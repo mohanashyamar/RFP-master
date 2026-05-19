@@ -1,0 +1,56 @@
+"""Per-project rotating log file handlers."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from local_rag import config
+
+_PROJECT_LOG_DIR = config.LOG_DIR / "projects"
+_PROJECT_HANDLERS: dict[str, RotatingFileHandler] = {}
+_HANDLERS_LOCK = threading.Lock()
+_PROJECT_LOG_MAX_BYTES = 2 * 1024 * 1024
+_PROJECT_LOG_BACKUP_COUNT = 2
+
+
+def _project_log_path(project_id: str) -> Path:
+    safe = project_id.replace("/", "_").replace("\\", "_")
+    return _PROJECT_LOG_DIR / f"{safe}.log"
+
+
+def attach_project_file_handler(project_id: str) -> None:
+    """Add or reuse a rotating file handler for a KB project."""
+    from local_rag.logger import log
+
+    _PROJECT_LOG_DIR.mkdir(parents=True, exist_ok=True)
+    path = _project_log_path(project_id)
+    with _HANDLERS_LOCK:
+        if project_id in _PROJECT_HANDLERS:
+            return
+        handler = RotatingFileHandler(
+            path,
+            maxBytes=_PROJECT_LOG_MAX_BYTES,
+            backupCount=_PROJECT_LOG_BACKUP_COUNT,
+            encoding="utf-8",
+        )
+        handler.setFormatter(logging.Formatter(
+            fmt="%(asctime)s [%(levelname)-8s] %(name)s - %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        ))
+        handler.setLevel(logging.DEBUG)
+        log.addHandler(handler)
+        _PROJECT_HANDLERS[project_id] = handler
+
+
+def detach_project_file_handler(project_id: str) -> None:
+    """Remove project handler from the shared logger (optional cleanup)."""
+    from local_rag.logger import log
+
+    with _HANDLERS_LOCK:
+        handler = _PROJECT_HANDLERS.pop(project_id, None)
+    if handler is not None:
+        log.removeHandler(handler)
+        handler.close()

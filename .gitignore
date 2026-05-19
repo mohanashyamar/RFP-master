@@ -1,0 +1,37 @@
+# Virtual Environment
+venv/
+.venv/
+env/
+
+# Python Cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Environment / Secrets
+.env
+
+# Databases and large files
+vector_db/
+logs/
+*.log
+
+# Temp files
+scratch/
+.tempmediaStorage/
+tmp_inspect_quant.py
+server_test_out.txt
+server_test_err.txt
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Node
+node_modules/
+ui/node_modules/
+out.txt

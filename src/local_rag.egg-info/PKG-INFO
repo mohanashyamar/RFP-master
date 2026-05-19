@@ -1,0 +1,65 @@
+Metadata-Version: 2.4
+Name: local-rag
+Version: 0.1.0
+Summary: Local hybrid RAG platform (Chroma + BM25 + rerank) for MCP and CLI consumers
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: typer>=0.16
+Requires-Dist: fastapi>=0.136
+Requires-Dist: uvicorn>=0.46
+Requires-Dist: mcp>=1.27
+Requires-Dist: markitdown>=0.1.5
+Requires-Dist: pandas>=3.0
+Requires-Dist: chromadb>=1.5.8
+Requires-Dist: langchain-text-splitters>=1.1
+Requires-Dist: rank-bm25>=0.2
+Requires-Dist: python-dotenv>=1.2
+Requires-Dist: httpx>=0.28
+Requires-Dist: pydantic>=2.13
+Requires-Dist: pydantic-settings>=2.12
+Requires-Dist: sentence-transformers>=5.4
+Requires-Dist: cryptography>=44
+Requires-Dist: rich>=15
+Requires-Dist: tqdm>=4.67
+Requires-Dist: pyyaml>=6.0
+Provides-Extra: gpu
+Requires-Dist: torch>=2.11; extra == "gpu"
+Requires-Dist: transformers>=5.7; extra == "gpu"
+Requires-Dist: accelerate>=1.13; extra == "gpu"
+Requires-Dist: bitsandbytes>=0.49; extra == "gpu"
+
+# Local RAG Framework
+
+`local_rag` is the internal platform package for hybrid retrieval (Chroma + BM25 + RRF + rerank). Product teams own documents, prompts, and deployment; the framework team owns retrieval, ingest, security hooks, and adapters.
+
+## Layout
+
+- `src/local_rag/` — SDK (install with `pip install -e .`)
+- `apps/rfp/` — reference product (MCP tools, RFP prompts, synonyms)
+- `examples/minimal/` — smallest neutral MCP KB
+- `templates/app/` — scaffold source for `local-rag init`
+
+## Golden path
+
+1. `pip install -e .`
+2. `local-rag init my-kb`
+3. Add files under `apps/my-kb/data/`
+4. `local-rag ingest --path apps/my-kb/data`
+5. Point Claude Desktop at `apps/my-kb/mcp_server.py`
+
+## Public API
+
+- `RetrievalEngine.from_env().bootstrap()` then `.search()` / `.format_context()`
+- `RetrievalEngine.from_settings(Settings(...))` for tests and multi-tenant setups
+- `IngestPipeline.from_env().run(files, clean_first=...)`
+- `local_rag.adapters.mcp.create_mcp_server(...)`
+- `local_rag.adapters.fastapi.create_bench_app(...)` for REST bench surfaces
+
+## Deployment (RAM)
+
+Embedding and rerank models load **once per process**. For laptops with limited RAM:
+
+- Run **either** the MCP server **or** the FastAPI bench API in production — not both on the same machine unless you accept ~2× model memory.
+- Use `python app.py start --api` or MCP only for day-to-day work.
+
+See [ADOPTION.md](ADOPTION.md), [EXTENDING.md](EXTENDING.md), and [RAG_STUDIO.md](RAG_STUDIO.md) for the enterprise wizard.

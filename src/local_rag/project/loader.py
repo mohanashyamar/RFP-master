@@ -1,0 +1,257 @@
+"""Load, save, and apply KB project manifests."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import threading
+from pathlib import Path
+from typing import Any
+
+from dotenv import set_key
+
+from local_rag import config
+from local_rag.compatibility import apply_stack_to_manifest_slice, validate_project
+from local_rag.compatibility.types import CompatibilityIssue
+from local_rag.inference.presets import TUNING_BALANCED, TUNING_PERMISSIVE, TUNING_STRICT
+from local_rag.settings_schema import BUILTIN_DEFAULTS
+from local_rag.project.manifest import (
+    ProjectManifest,
+    new_project_manifest,
+    update_index_fingerprint,
+    validate_project_id,
+)
+
+PROJECTS_ROOT = config.PROJECT_ROOT / "projects"
+MANIFEST_FILENAME = "kb.project.yaml"
+ENV_FILENAME = ".env"
+
+_PROFILE_TUNING = {
+    "strict": TUNING_STRICT,
+    "permissive": TUNING_PERMISSIVE,
+    "balanced": TUNING_BALANCED,
+}
+
+_apply_lock = threading.Lock()
+
+
+def project_dir(project_id: str) -> Path:
+    validate_project_id(project_id)
+    return PROJECTS_ROOT / project_id
+
+
+def manifest_path(project_id: str) -> Path:
+    return project_dir(project_id) / MANIFEST_FILENAME
+
+
+def _manifest_to_text(manifest: ProjectManifest) -> str:
+    from local_rag.project.io import dumps_manifest
+    return dumps_manifest(manifest.to_dict())
+
+
+def _manifest_from_text(text: str) -> ProjectManifest:
+    from local_rag.project.io import loads_manifest
+    return ProjectManifest.from_dict(loads_manifest(text))
+
+
+def save_manifest(manifest: ProjectManifest) -> Path:
+    path = manifest_path(manifest.project_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_manifest_to_text(manifest), encoding="utf-8")
+    return path
+
+
+def load_manifest(project_id: str) -> ProjectManifest | None:
+    path = manifest_path(project_id)
+    if not path.is_file():
+        return None
+    return _manifest_from_text(path.read_text(encoding="utf-8"))
+
+
+def list_projects() -> list[str]:
+    if not PROJECTS_ROOT.is_dir():
+        return []
+    return sorted(
+        p.name for p in PROJECTS_ROOT.iterdir()
+        if p.is_dir() and (p / MANIFEST_FILENAME).is_file()
+    )
+
+
+def _corpus_tags_json(manifest: ProjectManifest) -> str:
+    from local_rag.ingest.corpus_tags import ALLOWED_CORPUS_TAG_KEYS
+
+    raw = (manifest.corpus.get("tags") or {}) if isinstance(manifest.corpus, dict) else {}
+    if not isinstance(raw, dict):
+        return ""
+    filtered: dict[str, str] = {}
+    for key, value in raw.items():
+        name = str(key).strip()
+        if name not in ALLOWED_CORPUS_TAG_KEYS:
+            continue
+        text = str(value).strip()
+        if text:
+            filtered[name] = text
+    if not filtered:
+        return ""
+    return json.dumps(filtered, separators=(",", ":"))
+
+
+def manifest_to_env_updates(manifest: ProjectManifest) -> dict[str, str]:
+    """Map manifest fields to bench .env keys."""
+    index = manifest.index
+    embedding = manifest.embedding
+    retrieval = manifest.retrieval
+    rerank = retrieval.get("rerank") or {}
+    prose = (manifest.chunking.get("prose") or {})
+    tabular = (manifest.chunking.get("tabular") or {})
+    ingest_cfg = manifest.ingest if isinstance(manifest.ingest, dict) else {}
+    updates: dict[str, str] = {
+        "COLLECTION_NAME": str(index.get("collection", "kb")),
+        "VECTOR_DB_PATH": str(index.get("path", f"projects/{manifest.project_id}/vector_db")),
+        "KNOWLEDGE_BASE_PATH": str(index.get("knowledge_base_path", f"projects/{manifest.project_id}/data")),
+        "EMBEDDING_MODEL": str(embedding.get("model", BUILTIN_DEFAULTS["EMBEDDING_MODEL"])),
+        "LOCAL_EMBEDDING_FAMILY": str(embedding.get("family", "bge")),
+        "RERANKER_MODEL": str(rerank.get("model", BUILTIN_DEFAULTS["RERANKER_MODEL"])),
+        "LOCAL_RERANKER_BACKEND": "cross_encoder",
+        "INGEST_CHUNK_SIZE_TOKENS": str(prose.get("chunk_tokens", 512)),
+        "INGEST_CHUNK_OVERLAP_TOKENS": str(prose.get("overlap_tokens", 64)),
+        "INGEST_MIN_CHUNK_CHARS": str(prose.get("min_chars", 40)),
+        "QUERY_VARIANT_MODE": str(retrieval.get("variant_mode", "smart")),
+        "INGEST_EXCEL_MARKDOWN_MODE": str(tabular.get("mode", "tabular")),
+        "INGEST_ENRICH_METADATA": "true" if ingest_cfg.get("enrich_metadata") else "false",
+        "INGEST_PDF_TABLE_MODE": str(ingest_cfg.get("pdf_table_mode", "auto")),
+    }
+    tags_json = _corpus_tags_json(manifest)
+    if tags_json:
+        updates["INGEST_CORPUS_TAGS"] = tags_json
+    profile = str(retrieval.get("profile", "balanced")).lower()
+    updates.update(_PROFILE_TUNING.get(profile, TUNING_BALANCED))
+    return updates
+
+
+def write_project_env(manifest: ProjectManifest) -> Path:
+    env_path = project_dir(manifest.project_id) / ENV_FILENAME
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    if not env_path.is_file():
+        env_path.write_text("# Generated by RAG Studio\n", encoding="utf-8")
+    for key, value in manifest_to_env_updates(manifest).items():
+        set_key(str(env_path), key, value)
+    return env_path
+
+
+def apply_project(
+    manifest: ProjectManifest,
+    *,
+    activate_bench: bool = True,
+) -> list[CompatibilityIssue]:
+    """
+    Persist manifest, write project .env, optionally sync repo root .env for bench API.
+    """
+    issues = validate_project(manifest.to_dict())
+    blocking = [i for i in issues if i.severity == "block"]
+    if blocking:
+        return issues
+    with _apply_lock:
+        save_manifest(manifest)
+        write_project_env(manifest)
+        data_dir = project_dir(manifest.project_id) / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        vector_dir = config.PROJECT_ROOT / str(manifest.index.get("path", ""))
+        vector_dir.mkdir(parents=True, exist_ok=True)
+        if activate_bench:
+            from local_rag import config as _cfg
+            from local_rag.runtime_config.keys import ROOT_ENV_ON_APPLY_KEYS
+            from local_rag.logging_config import attach_project_file_handler
+            from local_rag.project.context import set_active_project_id
+
+            attach_project_file_handler(manifest.project_id)
+            updates = manifest_to_env_updates(manifest)
+            os.environ.update(updates)
+            _cfg.set_active_manifest(manifest)
+            _cfg.reload_runtime_config()
+            root_env = config.PROJECT_ROOT / ".env"
+            if not root_env.is_file():
+                root_env.write_text(
+                    "# Root .env — IT secrets/infra only; per-KB behavior in kb.project.yaml\n",
+                    encoding="utf-8",
+                )
+            for key, value in updates.items():
+                if key in ROOT_ENV_ON_APPLY_KEYS:
+                    set_key(str(root_env), key, value)
+            set_active_project_id(manifest.project_id)
+    return issues
+
+
+def set_search_stack(manifest: ProjectManifest, stack_id: str) -> ProjectManifest:
+    manifest.merge_stack_slice(apply_stack_to_manifest_slice(stack_id))
+    return manifest
+
+
+def export_to_app(manifest: ProjectManifest, app_name: str | None = None) -> Path:
+    """Scaffold apps/<name>/ from templates/app."""
+    name = app_name or manifest.project_id
+    validate_project_id(name.replace("_", "-") if "_" in name else name)
+    safe_name = name.replace("-", "_")
+    dest = config.PROJECT_ROOT / "apps" / safe_name
+    template = config.PROJECT_ROOT / "templates" / "app"
+    if dest.exists():
+        raise FileExistsError(f"App directory already exists: {dest}")
+    shutil.copytree(template, dest)
+    env_example = dest / ".env.example"
+    if env_example.is_file():
+        text = env_example.read_text(encoding="utf-8")
+        text = text.replace("__APP_NAME__", safe_name)
+        env_example.write_text(text, encoding="utf-8")
+    apply_project(manifest, activate_bench=False)
+    project_env = write_project_env(manifest)
+    target_env = dest / ".env"
+    shutil.copy(project_env, target_env)
+    save_manifest(manifest)
+    return dest
+
+
+def record_ingest_complete(manifest: ProjectManifest, chunk_count: int) -> None:
+    update_index_fingerprint(manifest, chunk_count=chunk_count)
+    save_manifest(manifest)
+
+
+def duplicate_project(source_id: str, new_id: str, *, display_name: str | None = None) -> ProjectManifest:
+    """Clone manifest and paths; does not copy vector data."""
+    validate_project_id(new_id)
+    source = load_manifest(source_id)
+    if source is None:
+        raise FileNotFoundError(f"Project not found: {source_id}")
+    if load_manifest(new_id) is not None:
+        raise FileExistsError(f"Project already exists: {new_id}")
+    data = source.to_dict()
+    data["project_id"] = new_id
+    data["display_name"] = display_name or f"{source.display_name} (copy)"
+    data["index"] = {
+        "backend": "chroma",
+        "path": f"projects/{new_id}/vector_db",
+        "collection": f"{new_id.replace('-', '_')}_kb",
+        "knowledge_base_path": f"projects/{new_id}/data",
+    }
+    data["index_fingerprint"] = None
+    manifest = ProjectManifest.from_dict(data)
+    save_manifest(manifest)
+    write_project_env(manifest)
+    project_dir(new_id).mkdir(parents=True, exist_ok=True)
+    (project_dir(new_id) / "data").mkdir(exist_ok=True)
+    (project_dir(new_id) / "uploads").mkdir(exist_ok=True)
+    return manifest
+
+
+def finalize_ingest_for_active_project() -> None:
+    """Update active project fingerprint after successful ingest."""
+    from local_rag.project.context import get_active_project_id
+    pid = get_active_project_id()
+    if not pid:
+        return
+    manifest = load_manifest(pid)
+    if manifest is None:
+        return
+    from local_rag import vectorstore
+    count = vectorstore.status().chunk_count if vectorstore.is_ready() else 0
+    record_ingest_complete(manifest, chunk_count=count)

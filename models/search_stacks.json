@@ -1,0 +1,41 @@
+{
+  "stacks": [
+    {
+      "id": "standard",
+      "label": "Standard",
+      "description": "Large document sets with acceptable latency.",
+      "embedding_model": "BAAI/bge-small-en-v1.5",
+      "reranker_model": "BAAI/bge-reranker-base",
+      "chunk_tokens": 512,
+      "overlap_tokens": 64,
+      "retrieval_profile": "balanced",
+      "min_recommended_ram_gb": 8,
+      "requires_rebuild_on_switch_from": ["balanced", "high"]
+    },
+    {
+      "id": "balanced",
+      "label": "Balanced — recommended",
+      "description": "Default for most enterprise knowledge bases.",
+      "embedding_model": "BAAI/bge-small-en-v1.5",
+      "reranker_model": "BAAI/bge-reranker-base",
+      "chunk_tokens": 512,
+      "overlap_tokens": 64,
+      "retrieval_profile": "balanced",
+      "min_recommended_ram_gb": 8,
+      "requires_rebuild_on_switch_from": ["high"]
+    },
+    {
+      "id": "high",
+      "label": "High quality",
+      "description": "Maximum retrieval accuracy when IT provisions strong CPU or GPU.",
+      "embedding_model": "BAAI/bge-base-en-v1.5",
+      "reranker_model": "BAAI/bge-reranker-base",
+      "chunk_tokens": 512,
+      "overlap_tokens": 64,
+      "retrieval_profile": "balanced",
+      "min_recommended_ram_gb": 12,
+      "requires_rebuild_on_switch_from": ["standard", "balanced"]
+    }
+  ],
+  "default_stack_id": "balanced"
+}

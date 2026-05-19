@@ -1,0 +1,1 @@
+COLLECTION_NAME = "__APP_NAME___kb"

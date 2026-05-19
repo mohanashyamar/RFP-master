@@ -1,0 +1,277 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { COPY, FILE_GROUPS } from '../../studio/copy'
+import { IngestLogLine } from '../../studio/ingest-log'
+import {
+  applyProject,
+  getIngestJob,
+  listIngestFiles,
+  previewFile,
+  startIngest,
+  syncFolderConnector,
+  uploadIngestFiles,
+} from '../../studio/api'
+import { StudioCorpusTags } from './StudioCorpusTags'
+
+export const StudioFilesStep = ({
+  projectId,
+  extensions,
+  onToggleExtension,
+  onIndexed,
+  onApplyFirst,
+  corpusTags,
+  onCorpusTagsChange,
+  enrichMetadata,
+  onEnrichMetadataChange,
+  canEnrich,
+  onPersistManifest,
+}) => {
+  const [files, setFiles] = useState([])
+  const [previews, setPreviews] = useState([])
+  const [job, setJob] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [folderPath, setFolderPath] = useState('')
+  const [folderOpen, setFolderOpen] = useState(false)
+  const pollRef = useRef(null)
+  const inputRef = useRef(null)
+
+  const loadFiles = useCallback(async () => {
+    try {
+      const d = await listIngestFiles()
+      setFiles(d.files || [])
+    } catch {
+      setFiles([])
+    }
+  }, [])
+
+  useEffect(() => {
+    loadFiles()
+    return () => clearInterval(pollRef.current)
+  }, [loadFiles, projectId])
+
+  const pollJob = () => {
+    if (pollRef.current) return
+    pollRef.current = setInterval(async () => {
+      const d = await getIngestJob()
+      setJob(d)
+      if (!d.running) {
+        clearInterval(pollRef.current)
+        pollRef.current = null
+        loadFiles()
+        if (d.status === 'done' && onIndexed) onIndexed()
+      }
+    }, 1500)
+  }
+
+  const handleUpload = async (fileList) => {
+    if (!projectId || !fileList?.length) return
+    setBusy(true)
+    setError('')
+    try {
+      if (onPersistManifest) await onPersistManifest()
+      if (onApplyFirst) await onApplyFirst()
+      await uploadIngestFiles(Array.from(fileList))
+      await loadFiles()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handlePreview = async (file) => {
+    if (!projectId || !file) return
+    setBusy(true)
+    setError('')
+    try {
+      const d = await previewFile(projectId, file)
+      setPreviews(d.previews || [])
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleIndex = async (cleanFirst = false) => {
+    if (!projectId) return
+    setBusy(true)
+    setError('')
+    try {
+      if (onPersistManifest) await onPersistManifest()
+      if (onApplyFirst) await onApplyFirst()
+      await applyProject(projectId)
+      const fmts = extensions.length ? extensions : null
+      await startIngest(cleanFirst, fmts)
+      pollJob()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleFolderSync = async () => {
+    if (!projectId || !folderPath.trim()) return
+    setBusy(true)
+    setError('')
+    try {
+      if (onPersistManifest) await onPersistManifest()
+      if (onApplyFirst) await onApplyFirst()
+      await syncFolderConnector(projectId, folderPath.trim(), false)
+      pollJob()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const pending = files.filter((f) => f.status === 'pending')
+  const indexed = files.filter((f) => f.status === 'indexed')
+
+  return (
+    <section className="space-y-4">
+      <h2 className="text-lg font-semibold text-slate-900">{COPY.step3Title}</h2>
+      <p className="text-sm text-slate-600">{COPY.step3Hint}</p>
+      {FILE_GROUPS.map((group) => (
+        <div key={group.id} className="border border-slate-200 rounded-lg p-4">
+          <p className="font-medium text-slate-800 mb-2">{group.label}</p>
+          <div className="flex flex-wrap gap-2">
+            {group.extensions.map((ext) => (
+              <label key={ext} className="inline-flex items-center gap-1 text-sm">
+                <input
+                  type="checkbox"
+                  checked={extensions.includes(ext)}
+                  onChange={() => onToggleExtension(ext)}
+                />
+                .{ext}
+              </label>
+            ))}
+          </div>
+        </div>
+      ))}
+      <p className="text-sm text-slate-600">{COPY.step3Prose}</p>
+      <p className="text-sm text-slate-600">{COPY.step3Tabular}</p>
+      <p className="text-sm text-slate-600">{COPY.step3Incremental}</p>
+      <StudioCorpusTags
+        tags={corpusTags}
+        onChange={onCorpusTagsChange}
+        enrichMetadata={enrichMetadata}
+        onEnrichChange={onEnrichMetadataChange}
+        canEnrich={canEnrich}
+      />
+      <div className="border border-slate-200 rounded-lg overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setFolderOpen((v) => !v)}
+          className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-800 bg-slate-50 hover:bg-slate-100"
+          aria-expanded={folderOpen}
+        >
+          {COPY.folderSyncTitle}
+          <span className="text-slate-400" aria-hidden>{folderOpen ? '▾' : '▸'}</span>
+        </button>
+        {folderOpen && (
+          <div className="p-4 space-y-2 border-t border-slate-200">
+            <p className="text-xs text-slate-500">{COPY.folderSyncHint}</p>
+            <input
+              type="text"
+              value={folderPath}
+              onChange={(e) => setFolderPath(e.target.value)}
+              placeholder="e.g. D:\incoming\rfp"
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              aria-label="Server folder path"
+            />
+            <button
+              type="button"
+              disabled={busy || !projectId || !folderPath.trim()}
+              onClick={handleFolderSync}
+              className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
+            >
+              {COPY.folderSyncCta}
+            </button>
+          </div>
+        )}
+      </div>
+      <div
+        className="border-2 border-dashed border-slate-300 rounded-xl p-6 text-center"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault()
+          handleUpload(e.dataTransfer.files)
+        }}
+      >
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(e) => handleUpload(e.target.files)}
+        />
+        <button
+          type="button"
+          disabled={busy || !projectId}
+          onClick={() => inputRef.current?.click()}
+          className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+        >
+          Upload files
+        </button>
+        <p className="text-xs text-slate-500 mt-2">or drag and drop here</p>
+      </div>
+      {pending.length > 0 && (
+        <p className="text-sm text-slate-700">{pending.length} file(s) ready to index</p>
+      )}
+      {indexed.length > 0 && (
+        <p className="text-sm text-emerald-700">{indexed.length} file(s) indexed</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={busy || !projectId || pending.length === 0}
+          onClick={() => handleIndex(false)}
+          className="px-4 py-2 bg-slate-800 text-white text-sm rounded-lg disabled:opacity-50"
+        >
+          Index now
+        </button>
+        <button
+          type="button"
+          disabled={busy || !projectId}
+          onClick={() => handleIndex(true)}
+          className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
+        >
+          Rebuild from scratch
+        </button>
+        <button
+          type="button"
+          disabled={busy || !inputRef.current?.files?.[0]}
+          onClick={() => handlePreview(inputRef.current?.files?.[0])}
+          className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
+        >
+          Preview sample passages
+        </button>
+      </div>
+      {previews.length > 0 && (
+        <ul className="space-y-2 text-sm border border-slate-200 rounded-lg p-3">
+          {previews.map((p, i) => (
+            <li key={i} className="text-slate-700">
+              <span className="font-medium">{p.source}</span>
+              {p.heading ? <span className="text-slate-500"> — {p.heading}</span> : null}
+              <p className="mt-1 text-slate-600">{p.passage}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {job?.running && (
+        <p className="text-sm text-indigo-700" role="status">Indexing in progress…</p>
+      )}
+      {job?.logs?.length > 0 && (
+        <pre className="text-xs bg-slate-900 text-slate-100 p-3 rounded-lg max-h-32 overflow-y-auto">
+          {job.logs.slice(-12).map((line, i) => (
+            <div key={i}><IngestLogLine line={line} /></div>
+          ))}
+        </pre>
+      )}
+      {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+    </section>
+  )
+}

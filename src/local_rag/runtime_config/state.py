@@ -1,0 +1,43 @@
+"""In-memory and per-request manifest for manifest-first runtime."""
+
+from __future__ import annotations
+
+import contextvars
+from contextlib import contextmanager
+from typing import Any, Iterator
+
+_active_manifest: Any = None
+_request_manifest: contextvars.ContextVar[Any] = contextvars.ContextVar(
+    "request_manifest",
+    default=None,
+)
+
+
+def get_active_manifest() -> Any:
+    return _active_manifest
+
+
+def set_active_manifest(manifest: Any) -> None:
+    global _active_manifest
+    _active_manifest = manifest
+
+
+def get_request_manifest() -> Any:
+    return _request_manifest.get()
+
+
+def push_request_manifest(manifest: Any) -> contextvars.Token[Any]:
+    return _request_manifest.set(manifest)
+
+
+def reset_request_manifest(token: contextvars.Token[Any]) -> None:
+    _request_manifest.reset(token)
+
+
+@contextmanager
+def request_manifest_context(manifest: Any) -> Iterator[None]:
+    token = push_request_manifest(manifest)
+    try:
+        yield
+    finally:
+        reset_request_manifest(token)

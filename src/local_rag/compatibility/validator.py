@@ -1,0 +1,121 @@
+"""Project manifest validation — single entry point for Studio and ingest."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from local_rag.compatibility.catalog import get_model_spec
+from local_rag.compatibility.fingerprint import build_fingerprint_from_manifest, compare_fingerprints
+from local_rag.compatibility.pairing import validate_rerank_pairing
+from local_rag.compatibility.probe import probe_model
+from local_rag.compatibility.types import CompatibilityIssue, IndexFingerprint, UserStatus
+
+
+def validate_chunking(manifest: dict[str, Any]) -> list[CompatibilityIssue]:
+    issues: list[CompatibilityIssue] = []
+    chunking = manifest.get("chunking") or {}
+    prose = chunking.get("prose") or {}
+    chunk_tokens = int(prose.get("chunk_tokens", 512))
+    overlap_tokens = int(prose.get("overlap_tokens", 64))
+    embedding = manifest.get("embedding") or {}
+    model_id = str(embedding.get("model", ""))
+    spec = get_model_spec(model_id) if model_id else None
+    max_tokens = spec.max_input_tokens if spec else None
+    if max_tokens is None and model_id:
+        probe = probe_model(model_id)
+        max_tokens = probe.max_input_tokens
+    if max_tokens is not None and chunk_tokens > max_tokens:
+        issues.append(
+            CompatibilityIssue(
+                code="CHUNK_TOO_LARGE",
+                severity="block",
+                message=f"Passage size {chunk_tokens} exceeds model limit {max_tokens}.",
+                remediation="Reduce passage length or choose a different Search Stack.",
+            )
+        )
+    if overlap_tokens >= chunk_tokens:
+        issues.append(
+            CompatibilityIssue(
+                code="CHUNK_OVERLAP_INVALID",
+                severity="block",
+                message="Passage overlap must be smaller than passage size.",
+                remediation="Lower overlap or increase passage size.",
+            )
+        )
+    return issues
+
+
+def validate_stack_and_rerank_changes(manifest: dict[str, Any]) -> list[CompatibilityIssue]:
+    issues: list[CompatibilityIssue] = []
+    fp_raw = manifest.get("index_fingerprint")
+    if not fp_raw:
+        return issues
+    stored_stack = str(fp_raw.get("search_stack", ""))
+    current_stack = str(manifest.get("search_stack", ""))
+    if stored_stack and current_stack and stored_stack != current_stack:
+        from local_rag.compatibility.stacks import get_search_stack
+        stack = get_search_stack(current_stack)
+        if stack and stored_stack in stack.requires_rebuild_on_switch_from:
+            issues.append(
+                CompatibilityIssue(
+                    code="STACK_SWITCH",
+                    severity="block",
+                    message="Search quality tier changed; rebuild the knowledge base.",
+                    remediation="Run ingest with clean_first: true",
+                )
+            )
+    stored_rerank = str(fp_raw.get("reranker_model", ""))
+    retrieval = manifest.get("retrieval") or {}
+    rerank = retrieval.get("rerank") or {}
+    current_rerank = str(rerank.get("model", ""))
+    stored_embed = str(fp_raw.get("embedding_model", ""))
+    current_embed = str((manifest.get("embedding") or {}).get("model", ""))
+    if (
+        stored_rerank
+        and current_rerank
+        and stored_rerank != current_rerank
+        and stored_embed == current_embed
+        and not any(i.code == "STACK_SWITCH" for i in issues)
+    ):
+        issues.append(
+            CompatibilityIssue(
+                code="RERANK_RESTART",
+                severity="warn",
+                message="Search reranking model changed.",
+                remediation="Restart the API or assistant to load the new model.",
+            )
+        )
+    return issues
+
+
+def validate_project(manifest: dict[str, Any]) -> list[CompatibilityIssue]:
+    """Return all compatibility issues for a manifest (no side effects)."""
+    issues: list[CompatibilityIssue] = []
+    issues.extend(validate_chunking(manifest))
+    embedding = manifest.get("embedding") or {}
+    retrieval = manifest.get("retrieval") or {}
+    rerank = retrieval.get("rerank") or {}
+    embed_model = str(embedding.get("model", ""))
+    rerank_model = str(rerank.get("model", ""))
+    if embed_model and rerank_model:
+        issues.extend(validate_rerank_pairing(embed_model, rerank_model))
+    stored_fp = IndexFingerprint.from_dict(manifest.get("index_fingerprint"))
+    current_fp = build_fingerprint_from_manifest(manifest)
+    if current_fp is not None:
+        issues.extend(compare_fingerprints(stored_fp, current_fp))
+    issues.extend(validate_stack_and_rerank_changes(manifest))
+    return issues
+
+
+def resolve_user_status(issues: list[CompatibilityIssue]) -> UserStatus:
+    """Map internal issues to consumer-facing status."""
+    blocking = [i for i in issues if i.severity == "block"]
+    if not blocking:
+        rerank_only = all(i.code in ("RERANK_RESTART", "RERANK_INCOMPATIBLE") for i in issues)
+        if issues and rerank_only:
+            return "restart_required"
+        return "ready"
+    codes = {i.code for i in blocking}
+    if codes <= {"RERANK_RESTART"}:
+        return "restart_required"
+    return "rebuild_required"

@@ -1,0 +1,200 @@
+"""
+Centralized logging for the RFP Knowledge Base.
+
+Provides:
+  1. Rich terminal output (stderr).
+  2. Rotating file logging (logs/app.log).
+  3. Optional per-project logs (logs/projects/<id>.log).
+  4. In-memory ring buffer + subscriber queues for SSE live streaming.
+
+MCP servers must keep stdout reserved for JSON-RPC protocol messages.
+"""
+
+from __future__ import annotations
+
+import collections
+import contextvars
+import logging
+import os
+import queue as _queue
+import threading
+from contextlib import contextmanager
+from datetime import datetime
+from logging.handlers import RotatingFileHandler
+from typing import Iterator
+
+from rich.console import Console
+from rich.logging import RichHandler
+
+from local_rag import config
+
+LOG_DIR = config.LOG_DIR
+LOG_DIR.mkdir(exist_ok=True)
+LOG_FILE = LOG_DIR / "app.log"
+
+log_project_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("log_project_id", default=None)
+log_phase: contextvars.ContextVar[str | None] = contextvars.ContextVar("log_phase", default=None)
+log_component: contextvars.ContextVar[str | None] = contextvars.ContextVar("log_component", default=None)
+
+log_buffer: collections.deque = collections.deque(maxlen=500)
+_subscribers: list[_queue.Queue] = []
+_subscribers_lock = threading.Lock()
+
+
+def get_log_context() -> dict[str, str | None]:
+    return {
+        "project_id": log_project_id.get(),
+        "phase": log_phase.get(),
+        "component": log_component.get(),
+    }
+
+
+@contextmanager
+def log_context(
+    *,
+    project_id: str | None = None,
+    phase: str | None = None,
+    component: str | None = None,
+) -> Iterator[None]:
+    """Set optional structured fields for downstream handlers."""
+    tokens: list[contextvars.Token] = []
+    if project_id is not None:
+        tokens.append((log_project_id, log_project_id.set(project_id)))
+    if phase is not None:
+        tokens.append((log_phase, log_phase.set(phase)))
+    if component is not None:
+        tokens.append((log_component, log_component.set(component)))
+    try:
+        yield
+    finally:
+        for var, token in tokens:
+            var.reset(token)
+
+
+def add_subscriber(q: _queue.Queue) -> None:
+    with _subscribers_lock:
+        _subscribers.append(q)
+
+
+def remove_subscriber(q: _queue.Queue) -> None:
+    with _subscribers_lock:
+        try:
+            _subscribers.remove(q)
+        except ValueError:
+            pass
+
+
+class ContextInjectingFilter(logging.Filter):
+    """Attach contextvars to LogRecord for formatters."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.project_id = log_project_id.get() or ""
+        record.phase = log_phase.get() or ""
+        record.component = log_component.get() or ""
+        return True
+
+
+class InMemoryLogHandler(logging.Handler):
+    """Ring buffer + SSE fan-out with optional project/phase fields."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            entry: dict[str, str] = {
+                "time": datetime.now().strftime("%H:%M:%S"),
+                "level": record.levelname,
+                "module": record.module,
+                "message": record.getMessage(),
+                "source": "API",
+            }
+            pid = getattr(record, "project_id", None) or log_project_id.get()
+            phase = getattr(record, "phase", None) or log_phase.get()
+            if pid:
+                entry["project_id"] = pid
+            if phase:
+                entry["phase"] = phase
+            log_buffer.append(entry)
+            with _subscribers_lock:
+                dead: list[_queue.Queue] = []
+                for q in _subscribers:
+                    try:
+                        q.put_nowait(entry)
+                    except _queue.Full:
+                        dead.append(q)
+                for q in dead:
+                    _subscribers.remove(q)
+        except Exception:
+            self.handleError(record)
+
+
+def _build_file_formatter() -> logging.Formatter:
+    return logging.Formatter(
+        fmt=(
+            "%(asctime)s [%(levelname)-8s] %(name)s:%(lineno)d"
+            "%(project_id_fmt)s%(phase_fmt)s - %(message)s"
+        ),
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+
+class ProjectPhaseFormatter(logging.Formatter):
+    """File formatter that includes project_id and phase when set."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        pid = getattr(record, "project_id", "") or ""
+        phase = getattr(record, "phase", "") or ""
+        record.project_id_fmt = f" project={pid}" if pid else ""
+        record.phase_fmt = f" phase={phase}" if phase else ""
+        return super().format(record)
+
+
+log = logging.getLogger("rfp_system")
+log.setLevel(logging.DEBUG)
+
+if not log.handlers:
+    _ctx_filter = ContextInjectingFilter()
+    _console = Console(stderr=True)
+    _rich_handler = RichHandler(
+        console=_console,
+        show_time=True,
+        show_path=False,
+        markup=True,
+    )
+    _console_level = getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
+    _rich_handler.setLevel(_console_level)
+    _rich_handler.addFilter(_ctx_filter)
+    _file_handler = RotatingFileHandler(
+        LOG_FILE,
+        maxBytes=5 * 1024 * 1024,
+        backupCount=3,
+        encoding="utf-8",
+    )
+    _file_handler.setFormatter(ProjectPhaseFormatter(
+        fmt="%(asctime)s [%(levelname)-8s] %(name)s:%(lineno)d%(project_id_fmt)s%(phase_fmt)s - %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    ))
+    _file_handler.setLevel(logging.DEBUG)
+    _file_handler.addFilter(_ctx_filter)
+    _mem_handler = InMemoryLogHandler()
+    _mem_handler.setLevel(logging.DEBUG)
+    _mem_handler.addFilter(_ctx_filter)
+    log.addHandler(_rich_handler)
+    log.addHandler(_file_handler)
+    log.addHandler(_mem_handler)
+    log.propagate = False
+
+launcher_log = logging.getLogger("app_launcher")
+launcher_log.setLevel(logging.DEBUG)
+if not launcher_log.handlers:
+    _launcher_handler = RotatingFileHandler(
+        LOG_FILE,
+        maxBytes=5 * 1024 * 1024,
+        backupCount=3,
+        encoding="utf-8",
+    )
+    _launcher_handler.setFormatter(ProjectPhaseFormatter(
+        fmt="%(asctime)s [%(levelname)-8s] %(name)s%(project_id_fmt)s%(phase_fmt)s - %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    ))
+    _launcher_handler.addFilter(ContextInjectingFilter())
+    launcher_log.addHandler(_launcher_handler)
+    launcher_log.propagate = False

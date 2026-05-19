@@ -1,0 +1,8 @@
+# Deployment profile: single developer laptop (bench + product UI).
+# Activate with CONFIG_PROFILE=workstation in root .env
+#
+# Does not replace kb.project.yaml — only host-wide defaults.
+
+MCP_REQUIRE_LOCAL_INFERENCE: "true"
+MCP_LOG_REDACT: "true"
+HF_OFFLINE: "false"

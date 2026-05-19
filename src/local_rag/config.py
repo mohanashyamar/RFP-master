@@ -1,0 +1,119 @@
+"""
+Centralized configuration for local_rag.
+
+Values are merged by ``local_rag.runtime_config.resolver`` (defaults → profile → env → manifest)
+and applied to this module via ``reload_runtime_config()``.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+
+from local_rag.runtime_config.parse import (  # noqa: E402
+    parse_positive_float_env as _parse_positive_float_env,
+    parse_positive_int_env as _parse_positive_int_env,
+)
+
+HF_OFFLINE: bool = False
+LOG_DIR: Path = PROJECT_ROOT / "logs"
+VECTOR_DB_PATH: Path = PROJECT_ROOT / "vector_db"
+KNOWLEDGE_BASE_PATH: Path = PROJECT_ROOT / "knowledge_base"
+COLLECTION_NAME: str = "rfp_knowledge"
+EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
+RERANKER_MODEL: str = "BAAI/bge-reranker-base"
+RETRIEVAL_PRESET: str = "recommended"
+RERANKER_LOAD_IN_4BIT: bool = False
+RERANKER_LOAD_IN_8BIT: bool = False
+RERANKER_QUANT_TYPE: str = "nf4"
+RERANKER_DEVICE_MAP: str = "auto"
+LOCAL_EMBEDDING_FAMILY: str = "bge"
+LOCAL_RERANKER_BACKEND: str = "cross_encoder"
+VECTOR_FETCH_PER_QUERY: int = 10
+RERANK_POOL_MULTIPLIER: int = 4
+RRF_K: int = 60
+RRF_WEIGHT_DENSE: float = 1.0
+RRF_WEIGHT_SPARSE: float = 1.0
+QUERY_VARIANT_MODE: str = "smart"
+QUERY_LONG_WORD_THRESHOLD: int = 12
+QUERY_VARIANT_MAX: int = 6
+RETRIEVAL_ENABLE_RESCUE: bool = False
+RETRIEVAL_CONFIDENCE_THRESHOLD: float = 0.45
+RETRIEVAL_CONFIDENCE_MARGIN: float = 0.05
+RETRIEVAL_RESCUE_TOPN_MULTIPLIER: int = 2
+RETRIEVAL_RESCUE_VARIANT_MODE: str = "smart"
+RETRIEVAL_LOG_NO_MATCH_CANDIDATES: bool = False
+RETRIEVAL_LOG_NO_MATCH_TOP_K: int = 5
+RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS: int = 200
+RERANKER_MICRO_BATCH_SIZE: int = 8
+RERANKER_MAX_CONCURRENT: int = 1
+INGEST_BATCH_SIZE: int = 32
+INGEST_PARSE_WORKERS: int = 2
+INGEST_EXCEL_MARKDOWN_MODE: str = "tabular"
+INGEST_EXCEL_FLATTEN_MERGES: bool = True
+INGEST_ANCHOR_COLUMN: str | None = None
+INGEST_ANCHOR_COLUMN_INDEX: int = 0
+CROSS_ENCODER_LOGIT_BIAS: float = 0.25
+RERANK_INSTRUCTION: str = "Retrieve the most relevant passage for the given question."
+RFP_DB_ENCRYPTION_KEY: str = ""
+MCP_REQUIRE_LOCAL_INFERENCE: bool = True
+RETRIEVAL_AUDIT_ENABLED: bool = False
+INGEST_QUARANTINE_SUSPICIOUS: bool = False
+MCP_LOG_REDACT: bool = True
+LLM_PROVIDER: str = ""
+LLM_API_KEY: str = ""
+LLM_MODEL: str = ""
+LLM_BASE_URL: str = ""
+LLM_MAX_OUTPUT_TOKENS: int = 8192
+INGEST_CHUNK_SIZE_TOKENS: int = 512
+INGEST_CHUNK_OVERLAP_TOKENS: int = 64
+INGEST_MIN_CHUNK_CHARS: int = 40
+INGEST_PARENT_CHILD_ROLLUP: bool = True
+INGEST_PARENT_TEXT_MAX_CHARS: int = 8000
+INGEST_PDF_TABLE_MODE: str = "auto"
+INGEST_ENRICH_METADATA: bool = False
+
+
+def active_vector_db_path() -> Path:
+    return VECTOR_DB_PATH
+
+
+def active_collection_name() -> str:
+    return COLLECTION_NAME
+
+
+def reload_runtime_config() -> dict[str, str]:
+    from local_rag.runtime_config.resolver import reload_runtime_config as _reload
+    return _reload()
+
+
+def reload_from_env() -> dict[str, str]:
+    from local_rag.runtime_config.resolver import reload_from_env as _reload_env
+    return _reload_env()
+
+
+def get_runtime_config() -> dict[str, str]:
+    from local_rag.runtime_config.resolver import get_runtime_config as _get
+    return _get()
+
+
+def set_active_manifest(manifest: object | None) -> None:
+    from local_rag.runtime_config.state import set_active_manifest as _set
+    _set(manifest)
+
+
+def get_active_manifest() -> object | None:
+    from local_rag.runtime_config.state import get_active_manifest as _get
+    return _get()
+
+
+reload_runtime_config()
+
+from local_rag.project.bootstrap import apply_active_project_to_runtime  # noqa: E402
+
+apply_active_project_to_runtime()

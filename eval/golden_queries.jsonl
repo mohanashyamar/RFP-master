@@ -1,0 +1,3 @@
+{"query": "SOC 2 Type II certification", "expected_sources": ["security.pdf"], "min_recall_at_k": 1}
+{"query": "data retention policy", "expected_sources": ["privacy.pdf"], "min_recall_at_k": 1}
+{"query": "disaster recovery RTO RPO", "expected_sources": ["bcp.pdf"], "min_recall_at_k": 1}

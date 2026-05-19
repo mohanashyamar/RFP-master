@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv\\\\Scripts\\\\python.exe -m uvicorn api.main:app --host 0.0.0.0 --port 8000)",
+      "PowerShell(Invoke-RestMethod -Uri \"http://127.0.0.1:8000/api/health\" -Method GET -ErrorAction SilentlyContinue)",
+      "PowerShell($proc = Start-Process -FilePath \"d:\\\\Workspace\\\\RFP-master\\\\.venv\\\\Scripts\\\\python.exe\" -ArgumentList \"-m uvicorn api.main:app --host 0.0.0.0 --port 8000\" -WorkingDirectory \"d:\\\\Workspace\\\\RFP-master\" -PassThru -RedirectStandardOutput \"C:\\\\Users\\\\MohanashyamArumugam\\\\AppData\\\\Local\\\\Temp\\\\api_stdout.txt\" -RedirectStandardError \"C:\\\\Users\\\\MohanashyamArumugam\\\\AppData\\\\Local\\\\Temp\\\\api_stderr.txt\"; Write-Host \"Started PID: $\\($proc.Id\\)\")",
+      "Read(//c/Users/MohanashyamArumugam/AppData/Local/Temp/**)",
+      "Read(//d/Workspace/RFP-master/**)",
+      "PowerShell(Stop-Process -Id 16072 -Force -ErrorAction SilentlyContinue)",
+      "PowerShell($proc = Start-Process -FilePath \"D:\\\\Workspace\\\\RFP-master\\\\.venv\\\\Scripts\\\\python.exe\" -ArgumentList \"-m uvicorn api.main:app --host 0.0.0.0 --port 8000\" -WorkingDirectory \"D:\\\\Workspace\\\\RFP-master\" -PassThru -RedirectStandardOutput \"C:\\\\Users\\\\MohanashyamArumugam\\\\AppData\\\\Local\\\\Temp\\\\api_stdout.txt\" -RedirectStandardError \"C:\\\\Users\\\\MohanashyamArumugam\\\\AppData\\\\Local\\\\Temp\\\\api_stderr.txt\"; Write-Host \"Started PID: $\\($proc.Id\\)\")",
+      "PowerShell($sqlite = \"d:\\\\Workspace\\\\RFP-master\\\\vector_db\\\\chroma.sqlite3\")",
+      "PowerShell(& \"d:\\\\Workspace\\\\RFP-master\\\\.venv\\\\Scripts\\\\python.exe\" -c $script)",
+      "PowerShell(& \"d:\\\\Workspace\\\\RFP-master\\\\.venv\\\\Scripts\\\\python.exe\" \"d:\\\\Workspace\\\\RFP-master\\\\check_db.py\")",
+      "Bash(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\" -Directory -Force)",
+      "Bash(Select-Object Name)",
+      "PowerShell(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\" -Depth 1 -Directory | Where-Object { $_.Name -notlike \".venv\" -and $_.Name -notlike \"venv\" } | Select-Object -ExpandProperty Name)"
+    ]
+  }
+}

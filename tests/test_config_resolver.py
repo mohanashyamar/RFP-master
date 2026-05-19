@@ -1,0 +1,47 @@
+"""Config layering resolver tests."""
+
+from __future__ import annotations
+
+import os
+from unittest.mock import patch
+
+import pytest
+
+from local_rag.config import reload_runtime_config, set_active_manifest
+from local_rag.runtime_config.resolver import build_effective_values
+from local_rag.project.manifest import new_project_manifest
+from local_rag.settings_schema import ALLOWED_CONFIG_KEYS, BUILTIN_DEFAULTS
+
+
+def test_build_effective_values_defaults():
+    from local_rag.config import set_active_manifest
+    set_active_manifest(None)
+    with patch.dict(os.environ, {}, clear=False):
+        values = build_effective_values()
+    assert values["COLLECTION_NAME"] == BUILTIN_DEFAULTS["COLLECTION_NAME"]
+    assert values["EMBEDDING_MODEL"] == BUILTIN_DEFAULTS["EMBEDDING_MODEL"]
+
+
+def test_manifest_overrides_env():
+    manifest = new_project_manifest("test-kb", display_name="Test")
+    manifest.index["collection"] = "custom_kb"
+    set_active_manifest(manifest)
+    try:
+        with patch.dict(os.environ, {"COLLECTION_NAME": "from_env"}, clear=False):
+            values = build_effective_values()
+        assert values["COLLECTION_NAME"] == "custom_kb"
+    finally:
+        set_active_manifest(None)
+        reload_runtime_config()
+
+
+def test_reload_updates_config_module():
+    from local_rag import config
+    with patch.dict(os.environ, {"COLLECTION_NAME": "reload_test_col"}, clear=False):
+        reload_runtime_config()
+    assert config.COLLECTION_NAME == "reload_test_col"
+
+
+def test_runtime_keys_cover_allowed():
+    from local_rag.runtime_config.resolver import RUNTIME_STRING_KEYS
+    assert ALLOWED_CONFIG_KEYS <= RUNTIME_STRING_KEYS

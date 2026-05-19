@@ -1,0 +1,60 @@
+/** Enterprise RAG Studio — user-facing strings (no framework jargon). */
+
+export const STUDIO_TITLE = 'RAG Studio'
+export const STUDIO_SUBTITLE = 'Build a knowledge base in your environment'
+
+export const STEPS = [
+  { id: 1, label: 'Name' },
+  { id: 2, label: 'Database' },
+  { id: 3, label: 'Files' },
+  { id: 4, label: 'Quality' },
+  { id: 5, label: 'Try & connect' },
+]
+
+export const COPY = {
+  step1Title: 'Name your knowledge base',
+  step1Hint: 'Choose a short name your team will recognize.',
+  step2Title: 'Where to store your knowledge base',
+  step2Hint: 'Data stays on this server in your environment.',
+  step2Path: 'Storage location',
+  step3Title: 'Your files',
+  step3Hint: 'Select file types and upload documents to index.',
+  step3Prose:
+    'Documents are split into sections for search; answers use the full section context when a match is found.',
+  step3Tabular: 'Spreadsheets: one row = one searchable entry',
+  step3Incremental:
+    'Re-upload changed files to update only modified passages. Use Rebuild from scratch to wipe and recreate the entire index.',
+  documentLabelsTitle: 'Document labels (optional)',
+  documentLabelsHint:
+    'Applied to every indexed passage. Use the same values when narrowing search on the Try step.',
+  enrichToggleLabel: 'Enrich documents with AI labels',
+  enrichToggleDisabled: 'Configure an LLM provider in IT settings to enable enrichment.',
+  folderSyncTitle: 'Sync from server folder',
+  folderSyncHint: 'Copy files from an allowed folder on this server into staging, then index.',
+  folderSyncCta: 'Sync and index',
+  narrowSearchTitle: 'Narrow search',
+  narrowSearchHint: 'Filter by file or labels set at index time.',
+  narrowSearchEmptyTags:
+    'Filters are active but no document labels were set at index time. Add labels on the Files step and re-index.',
+  lastIndexedLabel: 'Last indexed',
+  step4Title: 'Search quality',
+  step4Hint: 'Pick one tier. Indexing and search models are matched for you.',
+  step4Faq: 'Your files are stored in a search index built with the indexing model you chose. Search uses that index plus an optional reranking step on the same text.',
+  step5Title: 'Try it & connect',
+  step5Hint: 'Test a question, then connect your assistant.',
+  rebuildCta: 'Rebuild knowledge base',
+  applyCta: 'Save & apply',
+  testSearch: 'Test search',
+}
+
+export const CORPUS_TAG_FIELDS = [
+  { key: 'team', label: 'Team' },
+  { key: 'doc_year', label: 'Year' },
+  { key: 'corpus_type', label: 'Category' },
+  { key: 'business_unit', label: 'Business unit' },
+]
+
+export const FILE_GROUPS = [
+  { id: 'documents', label: 'Documents', extensions: ['pdf', 'docx', 'pptx', 'txt', 'md', 'html'] },
+  { id: 'spreadsheets', label: 'Spreadsheets', extensions: ['xlsx', 'xls', 'csv'] },
+]

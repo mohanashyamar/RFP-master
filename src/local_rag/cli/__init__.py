@@ -1,0 +1,1 @@
+"""local-rag CLI entrypoints."""

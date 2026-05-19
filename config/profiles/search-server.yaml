@@ -1,0 +1,9 @@
+# Deployment profile: dedicated on-prem search API host.
+# Activate with CONFIG_PROFILE=search-server in root .env
+#
+# Pair with secrets from vault/K8s — never commit API keys here.
+
+MCP_REQUIRE_LOCAL_INFERENCE: "true"
+MCP_LOG_REDACT: "true"
+RETRIEVAL_AUDIT_ENABLED: "true"
+HF_OFFLINE: "true"
