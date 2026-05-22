@@ -173,6 +173,9 @@ class HealthResponse(BaseModel):
     embedding_model: str
     db_path        : str
     version        : str = "1.0.0"
+    llm_ready      : bool | None = None
+    reranker_ready : bool | None = None
+    models         : dict[str, bool] | None = None
 
 
 class ProviderModelsResponse(BaseModel):

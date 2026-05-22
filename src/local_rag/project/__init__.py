@@ -2,6 +2,7 @@
 
 from local_rag.project.loader import (
     apply_project,
+    delete_project,
     duplicate_project,
     export_to_app,
     finalize_ingest_for_active_project,
@@ -23,6 +24,7 @@ from local_rag.project.manifest import (
 __all__ = [
     "ProjectManifest",
     "apply_project",
+    "delete_project",
     "duplicate_project",
     "export_to_app",
     "finalize_ingest_for_active_project",

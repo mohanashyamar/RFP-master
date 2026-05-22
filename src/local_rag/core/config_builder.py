@@ -1,0 +1,431 @@
+"""Build frozen RAGConfig from merged runtime string maps."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Mapping
+
+from local_rag.ingest.corpus_tags import parse_corpus_tags_json
+
+from local_rag.core.rag_config import (
+    IngestConfig,
+    ModelConfig,
+    RAGConfig,
+    RetrievalConfig,
+    SecurityConfig,
+    StorageConfig,
+)
+from local_rag.runtime_config.parse import (
+    parse_bool_env,
+    parse_positive_float_env,
+    parse_positive_int_env,
+)
+
+_active: RAGConfig | None = None
+
+RUNTIME_CONFIG_KEYS: frozenset[str] = frozenset({
+    "HF_OFFLINE",
+    "LOG_DIR",
+    "VECTOR_DB_PATH",
+    "KNOWLEDGE_BASE_PATH",
+    "COLLECTION_NAME",
+    "EMBEDDING_MODEL",
+    "RERANKER_MODEL",
+    "RETRIEVAL_PRESET",
+    "LOCAL_EMBEDDING_FAMILY",
+    "LOCAL_RERANKER_BACKEND",
+    "VECTOR_FETCH_PER_QUERY",
+    "RERANK_POOL_MULTIPLIER",
+    "RRF_K",
+    "RRF_WEIGHT_DENSE",
+    "RRF_WEIGHT_SPARSE",
+    "QUERY_VARIANT_MODE",
+    "QUERY_LONG_WORD_THRESHOLD",
+    "QUERY_VARIANT_MAX",
+    "RETRIEVAL_ENABLE_RESCUE",
+    "RETRIEVAL_CONFIDENCE_THRESHOLD",
+    "RETRIEVAL_CONFIDENCE_MARGIN",
+    "RETRIEVAL_RESCUE_TOPN_MULTIPLIER",
+    "RETRIEVAL_RESCUE_VARIANT_MODE",
+    "RETRIEVAL_LOG_NO_MATCH_CANDIDATES",
+    "RETRIEVAL_LOG_NO_MATCH_TOP_K",
+    "RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS",
+    "RERANKER_MICRO_BATCH_SIZE",
+    "RERANKER_MAX_CONCURRENT",
+    "INGEST_BATCH_SIZE",
+    "INGEST_PARSE_WORKERS",
+    "INGEST_EXCEL_MARKDOWN_MODE",
+    "INGEST_EXCEL_FLATTEN_MERGES",
+    "INGEST_ANCHOR_COLUMN",
+    "INGEST_ANCHOR_COLUMN_INDEX",
+    "CROSS_ENCODER_LOGIT_BIAS",
+    "RERANK_INSTRUCTION",
+    "RFP_DB_ENCRYPTION_KEY",
+    "MCP_REQUIRE_LOCAL_INFERENCE",
+    "RETRIEVAL_AUDIT_ENABLED",
+    "INGEST_QUARANTINE_SUSPICIOUS",
+    "MCP_LOG_REDACT",
+    "LLM_PROVIDER",
+    "LLM_API_KEY",
+    "LLM_MODEL",
+    "LLM_BASE_URL",
+    "LLM_MAX_OUTPUT_TOKENS",
+    "INGEST_CHUNK_SIZE_TOKENS",
+    "INGEST_CHUNK_OVERLAP_TOKENS",
+    "INGEST_MIN_CHUNK_CHARS",
+    "INGEST_PARENT_CHILD_ROLLUP",
+    "INGEST_PARENT_TEXT_MAX_CHARS",
+    "INGEST_PDF_TABLE_MODE",
+    "INGEST_ENRICH_METADATA",
+    "INGEST_CORPUS_TAGS",
+    "RERANKER_LOAD_IN_4BIT",
+    "RERANKER_LOAD_IN_8BIT",
+    "RERANKER_QUANT_TYPE",
+    "RERANKER_DEVICE_MAP",
+})
+
+_CONFIG_ATTR_MAP: dict[str, str] = {
+    "EMBEDDING_MODEL": "models.embedding_model",
+    "RERANKER_MODEL": "models.reranker_model",
+    "COLLECTION_NAME": "storage.collection_name",
+    "VECTOR_FETCH_PER_QUERY": "retrieval.vector_fetch_per_query",
+    "RETRIEVAL_CONFIDENCE_THRESHOLD": "retrieval.confidence_threshold",
+    "INGEST_CHUNK_SIZE_TOKENS": "ingest.chunk_size_tokens",
+}
+
+
+def _s(values: Mapping[str, str], key: str, default: str = "") -> str:
+    return str(values.get(key, default)).strip()
+
+
+def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
+    """Parse merged env/manifest strings into ``RAGConfig``."""
+    from local_rag.inference.presets import apply_preset_to_updates
+
+    preset_id = _s(values, "RETRIEVAL_PRESET", "recommended").lower()
+    values = {**apply_preset_to_updates(preset_id), **dict(values)}
+    root = project_root.resolve()
+    chunk_size = parse_positive_int_env(
+        "INGEST_CHUNK_SIZE_TOKENS", values.get("INGEST_CHUNK_SIZE_TOKENS"), 512,
+    )
+    chunk_size = min(32768, max(16, chunk_size))
+    overlap = parse_positive_int_env(
+        "INGEST_CHUNK_OVERLAP_TOKENS", values.get("INGEST_CHUNK_OVERLAP_TOKENS"), 64,
+    )
+    if overlap >= chunk_size:
+        overlap = max(0, chunk_size - 1)
+    anchor = _s(values, "INGEST_ANCHOR_COLUMN")
+    excel_mode = _s(values, "INGEST_EXCEL_MARKDOWN_MODE", "tabular").lower()
+    if excel_mode not in ("tabular", "pandas_gfm", "markitdown"):
+        excel_mode = "tabular"
+    pdf_mode = _s(values, "INGEST_PDF_TABLE_MODE", "auto").lower()
+    if pdf_mode not in ("auto", "markitdown_only"):
+        pdf_mode = "auto"
+    try:
+        anchor_idx = int(_s(values, "INGEST_ANCHOR_COLUMN_INDEX", "0"))
+    except ValueError:
+        anchor_idx = 0
+    parent_cap = min(
+        32_000,
+        max(
+            512,
+            parse_positive_int_env(
+                "INGEST_PARENT_TEXT_MAX_CHARS",
+                values.get("INGEST_PARENT_TEXT_MAX_CHARS"),
+                8000,
+            ),
+        ),
+    )
+    storage = StorageConfig(
+        project_root=root,
+        log_dir=root / _s(values, "LOG_DIR", "logs"),
+        vector_db_path=root / _s(values, "VECTOR_DB_PATH", "vector_db"),
+        knowledge_base_path=root / _s(values, "KNOWLEDGE_BASE_PATH", "knowledge_base"),
+        collection_name=_s(values, "COLLECTION_NAME", "kb_default"),
+        db_encryption_key=_s(values, "RFP_DB_ENCRYPTION_KEY"),
+        hf_offline=parse_bool_env(values.get("HF_OFFLINE"), default=False),
+    )
+    models = ModelConfig(
+        embedding_model=_s(values, "EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"),
+        reranker_model=_s(values, "RERANKER_MODEL", "BAAI/bge-reranker-base"),
+        local_embedding_family=_s(values, "LOCAL_EMBEDDING_FAMILY", "bge").lower(),
+        reranker_load_in_4bit=parse_bool_env(values.get("RERANKER_LOAD_IN_4BIT")),
+        reranker_load_in_8bit=parse_bool_env(values.get("RERANKER_LOAD_IN_8BIT")),
+        reranker_quant_type=_s(values, "RERANKER_QUANT_TYPE", "nf4"),
+        reranker_device_map=_s(values, "RERANKER_DEVICE_MAP", "auto"),
+        llm_provider=_s(values, "LLM_PROVIDER"),
+        llm_api_key=_s(values, "LLM_API_KEY"),
+        llm_model=_s(values, "LLM_MODEL"),
+        llm_base_url=_s(values, "LLM_BASE_URL"),
+        llm_max_output_tokens=parse_positive_int_env(
+            "LLM_MAX_OUTPUT_TOKENS", values.get("LLM_MAX_OUTPUT_TOKENS"), 8192,
+        ),
+    )
+    retrieval = RetrievalConfig(
+        preset=_s(values, "RETRIEVAL_PRESET", "recommended").lower(),
+        vector_fetch_per_query=parse_positive_int_env(
+            "VECTOR_FETCH_PER_QUERY", values.get("VECTOR_FETCH_PER_QUERY"), 10,
+        ),
+        rerank_pool_multiplier=parse_positive_int_env(
+            "RERANK_POOL_MULTIPLIER", values.get("RERANK_POOL_MULTIPLIER"), 4,
+        ),
+        rrf_k=parse_positive_int_env("RRF_K", values.get("RRF_K"), 60),
+        rrf_weight_dense=parse_positive_float_env(
+            "RRF_WEIGHT_DENSE", values.get("RRF_WEIGHT_DENSE"), 1.0,
+        ),
+        rrf_weight_sparse=parse_positive_float_env(
+            "RRF_WEIGHT_SPARSE", values.get("RRF_WEIGHT_SPARSE"), 1.0,
+        ),
+        query_variant_mode=_s(values, "QUERY_VARIANT_MODE", "smart").lower(),
+        query_long_word_threshold=parse_positive_int_env(
+            "QUERY_LONG_WORD_THRESHOLD", values.get("QUERY_LONG_WORD_THRESHOLD"), 12,
+        ),
+        query_variant_max=min(
+            12,
+            max(2, parse_positive_int_env("QUERY_VARIANT_MAX", values.get("QUERY_VARIANT_MAX"), 6)),
+        ),
+        enable_rescue=parse_bool_env(values.get("RETRIEVAL_ENABLE_RESCUE")),
+        confidence_threshold=parse_positive_float_env(
+            "RETRIEVAL_CONFIDENCE_THRESHOLD",
+            values.get("RETRIEVAL_CONFIDENCE_THRESHOLD"),
+            0.45,
+        ),
+        confidence_margin=parse_positive_float_env(
+            "RETRIEVAL_CONFIDENCE_MARGIN",
+            values.get("RETRIEVAL_CONFIDENCE_MARGIN"),
+            0.05,
+        ),
+        rescue_topn_multiplier=parse_positive_int_env(
+            "RETRIEVAL_RESCUE_TOPN_MULTIPLIER",
+            values.get("RETRIEVAL_RESCUE_TOPN_MULTIPLIER"),
+            2,
+        ),
+        rescue_variant_mode=_s(values, "RETRIEVAL_RESCUE_VARIANT_MODE", "smart").lower(),
+        log_no_match_candidates=parse_bool_env(values.get("RETRIEVAL_LOG_NO_MATCH_CANDIDATES")),
+        log_no_match_top_k=min(
+            15,
+            max(
+                1,
+                parse_positive_int_env(
+                    "RETRIEVAL_LOG_NO_MATCH_TOP_K",
+                    values.get("RETRIEVAL_LOG_NO_MATCH_TOP_K"),
+                    5,
+                ),
+            ),
+        ),
+        log_no_match_snippet_chars=min(
+            2000,
+            max(
+                40,
+                parse_positive_int_env(
+                    "RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS",
+                    values.get("RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS"),
+                    200,
+                ),
+            ),
+        ),
+        rerank_instruction=_s(
+            values,
+            "RERANK_INSTRUCTION",
+            "Retrieve the most relevant passage for the given question.",
+        ),
+        cross_encoder_logit_bias=float(_s(values, "CROSS_ENCODER_LOGIT_BIAS", "0.25")),
+        reranker_micro_batch_size=parse_positive_int_env(
+            "RERANKER_MICRO_BATCH_SIZE", values.get("RERANKER_MICRO_BATCH_SIZE"), 8,
+        ),
+        reranker_max_concurrent=parse_positive_int_env(
+            "RERANKER_MAX_CONCURRENT", values.get("RERANKER_MAX_CONCURRENT"), 1,
+        ),
+        local_reranker_backend=_s(values, "LOCAL_RERANKER_BACKEND", "cross_encoder").lower(),
+    )
+    ingest = IngestConfig(
+        batch_size=parse_positive_int_env("INGEST_BATCH_SIZE", values.get("INGEST_BATCH_SIZE"), 32),
+        parse_workers=parse_positive_int_env(
+            "INGEST_PARSE_WORKERS", values.get("INGEST_PARSE_WORKERS"), 2,
+        ),
+        chunk_size_tokens=chunk_size,
+        chunk_overlap_tokens=overlap,
+        min_chunk_chars=parse_positive_int_env(
+            "INGEST_MIN_CHUNK_CHARS", values.get("INGEST_MIN_CHUNK_CHARS"), 40,
+        ),
+        parent_child_rollup=parse_bool_env(values.get("INGEST_PARENT_CHILD_ROLLUP"), default=True),
+        parent_text_max_chars=parent_cap,
+        pdf_table_mode=pdf_mode,
+        excel_markdown_mode=excel_mode,
+        excel_flatten_merges=parse_bool_env(
+            values.get("INGEST_EXCEL_FLATTEN_MERGES"), default=True,
+        ),
+        anchor_column=anchor or None,
+        anchor_column_index=anchor_idx,
+        quarantine_suspicious=parse_bool_env(values.get("INGEST_QUARANTINE_SUSPICIOUS")),
+        enrich_metadata=parse_bool_env(values.get("INGEST_ENRICH_METADATA"), default=False),
+        corpus_tags=parse_corpus_tags_json(_s(values, "INGEST_CORPUS_TAGS")),
+    )
+    security = SecurityConfig(
+        mcp_require_local_inference=parse_bool_env(
+            values.get("MCP_REQUIRE_LOCAL_INFERENCE"), default=True,
+        ),
+        mcp_log_redact=parse_bool_env(values.get("MCP_LOG_REDACT"), default=True),
+        retrieval_audit_enabled=parse_bool_env(values.get("RETRIEVAL_AUDIT_ENABLED")),
+    )
+    return RAGConfig(
+        retrieval=retrieval,
+        ingest=ingest,
+        models=models,
+        storage=storage,
+        security=security,
+    )
+
+
+def from_env() -> RAGConfig:
+    from local_rag.runtime_config.resolver import build_effective_values
+    from local_rag.config import PROJECT_ROOT
+    return from_values(build_effective_values(), PROJECT_ROOT)
+
+
+def from_snapshot(snapshot: Any) -> RAGConfig:
+    from local_rag.runtime_config.snapshot import RuntimeSnapshot
+    from local_rag.config import PROJECT_ROOT
+    if not isinstance(snapshot, RuntimeSnapshot):
+        raise TypeError("snapshot must be RuntimeSnapshot")
+    return from_values(snapshot.values, PROJECT_ROOT)
+
+
+def from_manifest(manifest: dict[str, Any]) -> RAGConfig:
+    from local_rag.runtime_config.snapshot import RuntimeSnapshot
+    return from_snapshot(RuntimeSnapshot.from_manifest(manifest))
+
+
+def set_active_rag_config(cfg: RAGConfig | None) -> None:
+    global _active
+    _active = cfg
+
+
+def clear_active_rag_config() -> None:
+    set_active_rag_config(None)
+
+
+def get_active_rag_config() -> RAGConfig:
+    if _active is not None:
+        return _active
+    cfg = from_env()
+    apply_config_to_module(cfg)
+    return cfg
+
+
+def refresh_active_rag_config() -> RAGConfig:
+    from local_rag.runtime_config.resolver import get_runtime_config
+    from local_rag.config import PROJECT_ROOT
+    cfg = from_values(get_runtime_config(), PROJECT_ROOT)
+    set_active_rag_config(cfg)
+    apply_config_to_module(cfg)
+    return cfg
+
+
+def _config_attr_lookup(cfg: RAGConfig) -> dict[str, Any]:
+    return {
+        "HF_OFFLINE": cfg.storage.hf_offline,
+        "LOG_DIR": cfg.storage.log_dir,
+        "VECTOR_DB_PATH": cfg.storage.vector_db_path,
+        "KNOWLEDGE_BASE_PATH": cfg.storage.knowledge_base_path,
+        "COLLECTION_NAME": cfg.storage.collection_name,
+        "EMBEDDING_MODEL": cfg.models.embedding_model,
+        "RERANKER_MODEL": cfg.models.reranker_model,
+        "RETRIEVAL_PRESET": cfg.retrieval.preset,
+        "LOCAL_EMBEDDING_FAMILY": cfg.models.local_embedding_family,
+        "LOCAL_RERANKER_BACKEND": cfg.retrieval.local_reranker_backend,
+        "VECTOR_FETCH_PER_QUERY": cfg.retrieval.vector_fetch_per_query,
+        "RERANK_POOL_MULTIPLIER": cfg.retrieval.rerank_pool_multiplier,
+        "RRF_K": cfg.retrieval.rrf_k,
+        "RRF_WEIGHT_DENSE": cfg.retrieval.rrf_weight_dense,
+        "RRF_WEIGHT_SPARSE": cfg.retrieval.rrf_weight_sparse,
+        "QUERY_VARIANT_MODE": cfg.retrieval.query_variant_mode,
+        "QUERY_LONG_WORD_THRESHOLD": cfg.retrieval.query_long_word_threshold,
+        "QUERY_VARIANT_MAX": cfg.retrieval.query_variant_max,
+        "RETRIEVAL_ENABLE_RESCUE": cfg.retrieval.enable_rescue,
+        "RETRIEVAL_CONFIDENCE_THRESHOLD": cfg.retrieval.confidence_threshold,
+        "RETRIEVAL_CONFIDENCE_MARGIN": cfg.retrieval.confidence_margin,
+        "RETRIEVAL_RESCUE_TOPN_MULTIPLIER": cfg.retrieval.rescue_topn_multiplier,
+        "RETRIEVAL_RESCUE_VARIANT_MODE": cfg.retrieval.rescue_variant_mode,
+        "RETRIEVAL_LOG_NO_MATCH_CANDIDATES": cfg.retrieval.log_no_match_candidates,
+        "RETRIEVAL_LOG_NO_MATCH_TOP_K": cfg.retrieval.log_no_match_top_k,
+        "RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS": cfg.retrieval.log_no_match_snippet_chars,
+        "RERANKER_MICRO_BATCH_SIZE": cfg.retrieval.reranker_micro_batch_size,
+        "RERANKER_MAX_CONCURRENT": cfg.retrieval.reranker_max_concurrent,
+        "INGEST_BATCH_SIZE": cfg.ingest.batch_size,
+        "INGEST_PARSE_WORKERS": cfg.ingest.parse_workers,
+        "INGEST_EXCEL_MARKDOWN_MODE": cfg.ingest.excel_markdown_mode,
+        "INGEST_EXCEL_FLATTEN_MERGES": cfg.ingest.excel_flatten_merges,
+        "INGEST_ANCHOR_COLUMN": cfg.ingest.anchor_column,
+        "INGEST_ANCHOR_COLUMN_INDEX": cfg.ingest.anchor_column_index,
+        "CROSS_ENCODER_LOGIT_BIAS": cfg.retrieval.cross_encoder_logit_bias,
+        "RERANK_INSTRUCTION": cfg.retrieval.rerank_instruction,
+        "RFP_DB_ENCRYPTION_KEY": cfg.storage.db_encryption_key,
+        "MCP_REQUIRE_LOCAL_INFERENCE": cfg.security.mcp_require_local_inference,
+        "RETRIEVAL_AUDIT_ENABLED": cfg.security.retrieval_audit_enabled,
+        "INGEST_QUARANTINE_SUSPICIOUS": cfg.ingest.quarantine_suspicious,
+        "MCP_LOG_REDACT": cfg.security.mcp_log_redact,
+        "LLM_PROVIDER": cfg.models.llm_provider,
+        "LLM_API_KEY": cfg.models.llm_api_key,
+        "LLM_MODEL": cfg.models.llm_model,
+        "LLM_BASE_URL": cfg.models.llm_base_url,
+        "LLM_MAX_OUTPUT_TOKENS": cfg.models.llm_max_output_tokens,
+        "INGEST_CHUNK_SIZE_TOKENS": cfg.ingest.chunk_size_tokens,
+        "INGEST_CHUNK_OVERLAP_TOKENS": cfg.ingest.chunk_overlap_tokens,
+        "INGEST_MIN_CHUNK_CHARS": cfg.ingest.min_chunk_chars,
+        "INGEST_PARENT_CHILD_ROLLUP": cfg.ingest.parent_child_rollup,
+        "INGEST_PARENT_TEXT_MAX_CHARS": cfg.ingest.parent_text_max_chars,
+        "INGEST_PDF_TABLE_MODE": cfg.ingest.pdf_table_mode,
+        "INGEST_ENRICH_METADATA": cfg.ingest.enrich_metadata,
+        "INGEST_CORPUS_TAGS": (
+            json.dumps(cfg.ingest.corpus_tags, ensure_ascii=False)
+            if cfg.ingest.corpus_tags
+            else ""
+        ),
+        "RERANKER_LOAD_IN_4BIT": cfg.models.reranker_load_in_4bit,
+        "RERANKER_LOAD_IN_8BIT": cfg.models.reranker_load_in_8bit,
+        "RERANKER_QUANT_TYPE": cfg.models.reranker_quant_type,
+        "RERANKER_DEVICE_MAP": cfg.models.reranker_device_map,
+        "PROJECT_ROOT": cfg.storage.project_root,
+    }
+
+
+def apply_config_to_module(cfg: RAGConfig | None = None) -> None:
+    """Sync legacy ``local_rag.config`` module attributes from active ``RAGConfig``."""
+    import local_rag.config as config_mod
+    active = cfg or get_active_rag_config()
+    set_active_rag_config(active)
+    lookup = _config_attr_lookup(active)
+    mod_dict = vars(config_mod)
+    for key in RUNTIME_CONFIG_KEYS:
+        if key in lookup:
+            # Write __dict__ directly so config.__setattr__ does not emit DeprecationWarning.
+            mod_dict[key] = lookup[key]
+
+
+def activate_context_config(ctx: object) -> RAGConfig:
+    """Apply ``RAGContext.config`` to active RAGConfig and the config module shim."""
+    from local_rag.core.context import RAGContext
+    if not isinstance(ctx, RAGContext):
+        raise TypeError("ctx must be RAGContext")
+    set_active_rag_config(ctx.config)
+    apply_config_to_module(ctx.config)
+    return ctx.config
+
+
+class RAGConfigBuilder:
+    """Build frozen config from env, snapshot, or manifest."""
+
+    from_env = staticmethod(from_env)
+    from_values = staticmethod(from_values)
+    from_snapshot = staticmethod(from_snapshot)
+    from_manifest = staticmethod(from_manifest)
+
+
+def resolve_config_attr(name: str) -> Any:
+    """Map legacy ``config.EMBEDDING_MODEL`` names to ``RAGConfig`` fields."""
+    lookup = _config_attr_lookup(get_active_rag_config())
+    if name not in lookup:
+        raise AttributeError(f"module 'local_rag.config' has no attribute {name!r}")
+    return lookup[name]

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from pathlib import Path
 
 from local_rag import config
@@ -91,8 +93,22 @@ def extract_document_tags(filename: str, preview: str) -> dict[str, str]:
     from local_rag.llm import complete_task
 
     user = _ENRICH_USER_TEMPLATE.format(filename=filename, preview=preview)
+    timeout_s = float(os.environ.get("ENRICHMENT_TIMEOUT_S", "30"))
+    max_tokens = int(os.environ.get("ENRICHMENT_MAX_TOKENS", "256"))
     try:
-        raw = complete_task(system=_ENRICH_SYSTEM, user=user, max_tokens=256)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(
+                complete_task,
+                system=_ENRICH_SYSTEM,
+                user=user,
+                max_tokens=max_tokens,
+            )
+            raw = future.result(timeout=timeout_s)
+    except FuturesTimeout:
+        log.warning(
+            f"  [enrich] LLM enrichment timed out after {timeout_s}s — skipping for {filename}"
+        )
+        return {}
     except Exception as exc:
         log.warning(f"  [enrich] LLM skipped for {filename}: {exc}")
         return {}

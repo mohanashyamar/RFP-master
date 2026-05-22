@@ -1,0 +1,58 @@
+"""Load third-party plugins via importlib.metadata entry points."""
+
+from __future__ import annotations
+
+import importlib.metadata
+import logging
+
+_log = logging.getLogger(__name__)
+
+_ENTRY_GROUPS = (
+    "local_rag.parsers",
+    "local_rag.backends",
+    "local_rag.rerankers",
+    "local_rag.llm_providers",
+)
+
+
+def load_plugins() -> None:
+    """Register entry point classes into the in-process plugin registry."""
+    from local_rag.plugins.registry import (
+        register_backend_class,
+        register_llm_class,
+        register_parser_class,
+        register_reranker_class,
+    )
+
+    for group in _ENTRY_GROUPS:
+        try:
+            eps = importlib.metadata.entry_points(group=group)
+        except TypeError:
+            eps = importlib.metadata.entry_points().get(group, ())
+        for ep in eps:
+            try:
+                cls = ep.load()
+            except Exception as exc:
+                _log.warning("Failed to load entry point %s: %s", ep.name, exc)
+                continue
+            if group == "local_rag.parsers":
+                register_parser_class(f".{ep.name}", cls=cls)
+            elif group == "local_rag.backends":
+                register_backend_class(ep.name, cls)
+            elif group == "local_rag.rerankers":
+                register_reranker_class(ep.name, cls)
+            elif group == "local_rag.llm_providers":
+                register_llm_class(ep.name, cls)
+
+
+def register_builtin_plugins() -> None:
+    """Register built-in Chroma backend and document parsers."""
+    from local_rag.ingest.parsers.builtin import register_builtin_parsers
+    from local_rag.index.backend import ChromaBm25Backend
+    from local_rag.plugins.registry import register_backend_class
+
+    register_builtin_parsers()
+    register_backend_class("chroma", ChromaBm25Backend)
+    from local_rag.providers.llm.factory import register_builtin_llm_providers
+
+    register_builtin_llm_providers()

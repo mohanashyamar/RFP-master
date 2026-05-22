@@ -8,9 +8,10 @@ How settings flow through the RFP / RAG Studio stack. Use this when deciding whe
 |-------|--------|-----------|---------|
 | 1. Code defaults | [`settings_schema.py`](../src/local_rag/settings_schema.py) `BUILTIN_DEFAULTS` | Framework | Safe baselines |
 | 2. Curated catalogs | [`models/search_stacks.json`](../models/search_stacks.json), model catalog | Framework | Search Stacks, model compatibility |
-| 3. Project manifest | `projects/<id>/kb.project.yaml` | RAG Studio / operator | Per–knowledge-base truth |
-| 4. Deployment profile | `config/profiles/*.yaml` (optional) | IT | Host-wide overlay via `CONFIG_PROFILE` |
-| 5. Environment | Root `.env`, `projects/<id>/.env` | IT / bench | Secrets, infra, expert overrides |
+| 3. Workspace manifest | `projects/_workspace/workspace.yaml` | RAG Studio Structure step | Org tree, storage profile, collection bindings |
+| 4. Project manifest | `projects/<id>/kb.project.yaml` | RAG Studio / operator | Per–collection library truth |
+| 5. Deployment profile | `config/profiles/*.yaml` (optional) | IT | Host-wide overlay via `CONFIG_PROFILE` |
+| 6. Environment | Root `.env`, `projects/<id>/.env` | IT / bench | Secrets, infra, expert overrides |
 
 Later layers override earlier ones for the same key.
 
@@ -45,7 +46,11 @@ Encoded in [`api/routes/config.py`](../api/routes/config.py) and bench UI copy:
 - API keys (`TIR_*`, `GEMINI_*`, `JINA_*`, `LLM_*`)
 - `HF_OFFLINE`, optional `HF_HOME`
 - `MCP_REQUIRE_LOCAL_INFERENCE`, `MCP_LOG_REDACT`
-- `RFP_DB_ENCRYPTION_KEY`
+- `CORS_ALLOWED_ORIGINS` — comma-separated browser origins (default `http://localhost:3000,http://localhost:3001`; no wildcard in production)
+- `MAX_UPLOAD_BYTES` — per-file cap for `POST /api/ingest/upload` (default 100 MB)
+- `LOCAL_RAG_DEV_MODE` — when `1`/`true`/`yes`, exposes `/docs` and `/redoc` and allows dev-only BM25 key fallback
+- `RFP_DB_ENCRYPTION_KEY` (also encrypts Builder API keys in `projects/_workspace/credentials.json`; optional alias `SMARTD_CREDENTIAL_KEY`)
+- `SMARTD_AUTO_DOWNLOAD_MODELS` — when `1`/`true`, `RAGApp.startup()` downloads missing HuggingFace models into `models/local/`
 - Optional `CONFIG_PROFILE=workstation` or `search-server`
 
 **Avoid for enterprise operators (use manifest + stack instead):**
@@ -127,6 +132,13 @@ Add fields under `manifest.retrieval` and kernel logic in `local_rag` — **not*
 | `INGEST_PDF_TABLE_MODE` | `auto` | `auto` uses pdfplumber for PDF tables; `markitdown_only` skips table extraction |
 
 Search filters (`filter_team`, `filter_doc_year`, etc.) match these metadata keys.
+
+### Workspace vs project manifest
+
+- **Workspace** (`projects/_workspace/workspace.yaml`) — organization name, `storage_profile`, structure nodes (division / team / collection). Each collection leaf references a `project_id`.
+- **Project** (`projects/<project_id>/kb.project.yaml`) — stack, ingest, index paths, fingerprint for that library only.
+
+See [WORKSPACE_STRUCTURE.md](WORKSPACE_STRUCTURE.md) and [RAG_BUILDER.md](RAG_BUILDER.md).
 
 ### RAG Studio (product UI)
 

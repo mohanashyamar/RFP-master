@@ -1,0 +1,253 @@
+import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
+import { AnswerSources, resolveAnswerSources } from '../components/AnswerSources'
+import { CopyButton } from '../components/CopyButton'
+import { QueryHistoryList } from '../components/QueryHistoryList'
+import { useQueryHistory } from '../hooks/useQueryHistory'
+import { useHealth, useWorkspaceStructure } from '../hooks/useApiQuery'
+import { testSearch } from '../studio/api'
+import { consumeGenerateStream } from '../studio/stream-generate'
+import { normalizeSearchResult } from '../studio/normalize-result'
+import { scopedSearch } from '../studio/workspace-api'
+import { StudioSearchFilters, emptySearchFilters } from './studio/StudioSearchFilters'
+
+const buildFilterPayload = (filters) => {
+  const payload = {}
+  Object.entries(filters).forEach(([key, value]) => {
+    const text = String(value || '').trim()
+    if (text) payload[key] = text
+  })
+  return payload
+}
+
+export default function QueryPage() {
+  const { data: health } = useHealth()
+  const { data: structureData } = useWorkspaceStructure()
+  const libraries = useMemo(
+    () => (structureData?.structure?.nodes || []).filter((n) => n.project_id),
+    [structureData],
+  )
+  const [projectId, setProjectId] = useState('')
+  const [scopeNodeId, setScopeNodeId] = useState('')
+  const [useScope, setUseScope] = useState(false)
+  const [query, setQuery] = useState('')
+  const [filters, setFilters] = useState(emptySearchFilters)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [passages, setPassages] = useState([])
+  const [searchStatus, setSearchStatus] = useState(null)
+  const [answer, setAnswer] = useState('')
+  const [sources, setSources] = useState([])
+  const [resultRows, setResultRows] = useState([])
+  const [searching, setSearching] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [error, setError] = useState('')
+  const historyKey = `product-query-${projectId || scopeNodeId || 'none'}`
+  const { history, pushQuery, clearHistory } = useQueryHistory(historyKey)
+
+  const kbReady = health?.db_ready !== false
+  const activeProjectId = useScope ? '' : projectId
+  const scopeOptions = useMemo(() => {
+    const nodes = structureData?.structure?.nodes || []
+    return nodes.filter((n) => n.type !== 'collection' || !n.project_id)
+  }, [structureData])
+
+  const handleSearchOnly = async () => {
+    if (!query.trim()) return
+    pushQuery(query.trim())
+    setSearching(true)
+    setError('')
+    setPassages([])
+    setSearchStatus(null)
+    try {
+      const filterPayload = buildFilterPayload(filters)
+      const res = useScope
+        ? await scopedSearch({
+            query: query.trim(),
+            scope_node_id: scopeNodeId,
+            max_results: 8,
+            ...filterPayload,
+          })
+        : await testSearch(projectId, query.trim(), 8, filterPayload)
+      setSearchStatus(res.status || 'ok')
+      setPassages((res.results || []).map(normalizeSearchResult))
+    } catch (e) {
+      setError(e.message)
+      toast.error(e.message)
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  const handleGenerate = async () => {
+    if (!query.trim() || useScope) return
+    if (!projectId) return
+    pushQuery(query.trim())
+    setGenerating(true)
+    setError('')
+    setAnswer('')
+    setSources([])
+    setResultRows([])
+    try {
+      const body = { question: query.trim(), max_results: 8, ...buildFilterPayload(filters) }
+      await consumeGenerateStream('/api/generate/stream', body, {
+        onToken: (token) => setAnswer((prev) => prev + token),
+        onDone: (payload) => {
+          setAnswer(payload.answer ?? '')
+          const rows = payload.results ?? []
+          setResultRows(rows)
+          setSources(resolveAnswerSources(payload.sources, rows))
+          if (rows.length) {
+            setPassages(rows.map(normalizeSearchResult))
+          }
+          setSearchStatus(payload.status ?? 'ok')
+        },
+        onError: (msg) => {
+          setError(msg)
+          toast.error(msg)
+        },
+      })
+    } catch (e) {
+      setError(e.message)
+      toast.error(e.message)
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  return (
+    <div className="space-y-5 max-w-3xl">
+      <div>
+        <h2 className="text-lg font-semibold text-slate-900">Ask your knowledge base</h2>
+        <p className="text-sm text-slate-600 mt-1">
+          Search passages or generate a grounded answer from indexed documents.
+        </p>
+      </div>
+      {!kbReady && (
+        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3" role="status">
+          Knowledge base is not ready. Index documents under Libraries before asking questions.
+        </p>
+      )}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <label className="block text-sm font-medium text-slate-700">
+          Library
+          <select
+            value={useScope ? '' : projectId}
+            disabled={useScope || !kbReady}
+            onChange={(e) => setProjectId(e.target.value)}
+            className="mt-1 block w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+          >
+            <option value="">— Select library —</option>
+            {libraries.map((lib) => (
+              <option key={lib.project_id} value={lib.project_id}>
+                {lib.display_name || lib.project_id}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            checked={useScope}
+            disabled={!kbReady}
+            onChange={(e) => setUseScope(e.target.checked)}
+          />
+          Search under a structure node (retrieval only)
+        </label>
+        {useScope && (
+          <select
+            value={scopeNodeId}
+            disabled={!kbReady}
+            onChange={(e) => setScopeNodeId(e.target.value)}
+            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+            aria-label="Structure scope"
+          >
+            <option value="">— Select node —</option>
+            {scopeOptions.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.display_name} ({n.type})
+              </option>
+            ))}
+          </select>
+        )}
+        <button
+          type="button"
+          onClick={() => setFiltersOpen((v) => !v)}
+          className="text-xs font-medium text-slate-700"
+          aria-expanded={filtersOpen}
+        >
+          Filters {filtersOpen ? '▾' : '▸'}
+        </button>
+        {filtersOpen && (
+          <StudioSearchFilters
+            filters={filters}
+            onChange={setFilters}
+            projectId={activeProjectId}
+          />
+        )}
+        <QueryHistoryList history={history} onSelect={setQuery} onClear={clearHistory} />
+        <textarea
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          rows={3}
+          disabled={!kbReady}
+          placeholder="Ask a question…"
+          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm resize-none"
+          aria-label="Question"
+        />
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={!kbReady || searching || !query.trim() || (!useScope && !projectId) || (useScope && !scopeNodeId)}
+            onClick={handleSearchOnly}
+            className="px-4 py-2 text-sm bg-slate-800 text-white rounded-lg disabled:opacity-40"
+          >
+            {searching ? 'Searching…' : 'Search passages'}
+          </button>
+          <button
+            type="button"
+            disabled={!kbReady || generating || useScope || !query.trim() || !projectId}
+            onClick={handleGenerate}
+            className="px-4 py-2 text-sm bg-indigo-600 text-white rounded-lg disabled:opacity-40"
+          >
+            {generating ? 'Generating…' : 'Generate answer'}
+          </button>
+        </div>
+      </div>
+      {error && <p className="text-sm text-red-700 bg-red-50 p-3 rounded-lg">{error}</p>}
+      {(answer || generating) && (
+        <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-indigo-700 uppercase tracking-wide">Answer</p>
+            <CopyButton text={answer} label="Copy answer" />
+          </div>
+          <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
+            {answer || (generating ? '…' : '')}
+            {generating && <span className="inline-block w-2 h-4 bg-indigo-400 animate-pulse ml-0.5 align-middle" />}
+          </p>
+          <AnswerSources sources={sources} results={resultRows} tone="indigo" />
+        </div>
+      )}
+      {passages.length > 0 && (
+        <details className="bg-white border border-slate-200 rounded-xl p-4" open>
+          <summary className="text-sm font-medium text-slate-800 cursor-pointer">
+            Passages ({passages.length}) — status {searchStatus || 'ok'}
+          </summary>
+          <ul className="mt-3 space-y-2 text-sm text-slate-700 max-h-64 overflow-y-auto">
+            {passages.map((r, i) => (
+              <li key={i} className="border-b border-slate-100 pb-2 last:border-0">
+                <span className="text-xs text-slate-500 block">{r.source}</span>
+                {r.document?.slice(0, 280)}
+                {r.document?.length > 280 ? '…' : ''}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {searchStatus === 'no_match' && !passages.length && !answer && (
+        <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
+          No relevant passages found. Try rephrasing or check that documents are indexed.
+        </p>
+      )}
+    </div>
+  )
+}

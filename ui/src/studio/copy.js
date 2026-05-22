@@ -5,18 +5,27 @@ export const STUDIO_SUBTITLE = 'Build a knowledge base in your environment'
 
 export const STEPS = [
   { id: 1, label: 'Name' },
-  { id: 2, label: 'Database' },
-  { id: 3, label: 'Files' },
-  { id: 4, label: 'Quality' },
-  { id: 5, label: 'Try & connect' },
+  { id: 2, label: 'Structure' },
+  { id: 3, label: 'Database' },
+  { id: 4, label: 'Files' },
+  { id: 5, label: 'Quality' },
+  { id: 6, label: 'Try & connect' },
 ]
 
 export const COPY = {
-  step1Title: 'Name your knowledge base',
-  step1Hint: 'Choose a short name your team will recognize.',
+  step1Title: 'Name your organization',
+  step1Hint: 'This label appears at the top of your structure tree.',
+  structureTitle: 'Organization structure',
+  structureHint:
+    'Build divisions, teams, and document collections. Each collection is its own searchable library.',
+  structureEmptyCta: 'Add your first collection under a team to start uploading documents.',
+  structureDeleteConfirm:
+    'Removing a collection takes it out of the tree. You can permanently delete files in the next step.',
   step2Title: 'Where to store your knowledge base',
   step2Hint: 'Data stays on this server in your environment.',
   step2Path: 'Storage location',
+  step2StorageLocal: 'Store on this server (recommended)',
+  step2StorageCustom: 'Custom folder (IT)',
   step3Title: 'Your files',
   step3Hint: 'Select file types and upload documents to index.',
   step3Prose:

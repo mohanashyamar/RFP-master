@@ -34,6 +34,8 @@ _PROFILE_TUNING = {
 }
 
 _apply_lock = threading.Lock()
+_manifest_cache: dict[str, ProjectManifest] = {}
+_manifest_cache_lock = threading.Lock()
 
 
 def project_dir(project_id: str) -> Path:
@@ -59,14 +61,33 @@ def save_manifest(manifest: ProjectManifest) -> Path:
     path = manifest_path(manifest.project_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_manifest_to_text(manifest), encoding="utf-8")
+    with _manifest_cache_lock:
+        _manifest_cache[manifest.project_id] = manifest
     return path
 
 
 def load_manifest(project_id: str) -> ProjectManifest | None:
     path = manifest_path(project_id)
     if not path.is_file():
+        with _manifest_cache_lock:
+            _manifest_cache.pop(project_id, None)
         return None
-    return _manifest_from_text(path.read_text(encoding="utf-8"))
+    with _manifest_cache_lock:
+        cached = _manifest_cache.get(project_id)
+    if cached is not None:
+        return cached
+    manifest = _manifest_from_text(path.read_text(encoding="utf-8"))
+    with _manifest_cache_lock:
+        _manifest_cache[project_id] = manifest
+    return manifest
+
+
+def clear_manifest_cache(project_id: str | None = None) -> None:
+    with _manifest_cache_lock:
+        if project_id is None:
+            _manifest_cache.clear()
+        else:
+            _manifest_cache.pop(project_id, None)
 
 
 def list_projects() -> list[str]:
@@ -74,8 +95,25 @@ def list_projects() -> list[str]:
         return []
     return sorted(
         p.name for p in PROJECTS_ROOT.iterdir()
-        if p.is_dir() and (p / MANIFEST_FILENAME).is_file()
+        if p.is_dir()
+        and p.name not in {"_workspace"}
+        and (p / MANIFEST_FILENAME).is_file()
     )
+
+
+def delete_project(project_id: str, *, hard: bool = True) -> None:
+    """Remove project from disk and workspace tree if linked."""
+    from local_rag.workspace.operations import delete_node, load_workspace
+    from local_rag.workspace.schema import NODE_COLLECTION
+
+    validate_project_id(project_id)
+    ws = load_workspace()
+    for node in ws.nodes:
+        if node.type == NODE_COLLECTION and node.project_id == project_id:
+            delete_node(node.id, cascade=True, hard_project=hard)
+            return
+    if hard:
+        shutil.rmtree(project_dir(project_id), ignore_errors=True)
 
 
 def _corpus_tags_json(manifest: ProjectManifest) -> str:
@@ -106,13 +144,16 @@ def manifest_to_env_updates(manifest: ProjectManifest) -> dict[str, str]:
     prose = (manifest.chunking.get("prose") or {})
     tabular = (manifest.chunking.get("tabular") or {})
     ingest_cfg = manifest.ingest if isinstance(manifest.ingest, dict) else {}
+    generation = manifest.generation if isinstance(manifest.generation, dict) else {}
     updates: dict[str, str] = {
         "COLLECTION_NAME": str(index.get("collection", "kb")),
         "VECTOR_DB_PATH": str(index.get("path", f"projects/{manifest.project_id}/vector_db")),
         "KNOWLEDGE_BASE_PATH": str(index.get("knowledge_base_path", f"projects/{manifest.project_id}/data")),
         "EMBEDDING_MODEL": str(embedding.get("model", BUILTIN_DEFAULTS["EMBEDDING_MODEL"])),
+        "EMBEDDING_PROVIDER": str(embedding.get("provider", "local")),
         "LOCAL_EMBEDDING_FAMILY": str(embedding.get("family", "bge")),
         "RERANKER_MODEL": str(rerank.get("model", BUILTIN_DEFAULTS["RERANKER_MODEL"])),
+        "RERANK_PROVIDER": str(rerank.get("provider", "local")),
         "LOCAL_RERANKER_BACKEND": "cross_encoder",
         "INGEST_CHUNK_SIZE_TOKENS": str(prose.get("chunk_tokens", 512)),
         "INGEST_CHUNK_OVERLAP_TOKENS": str(prose.get("overlap_tokens", 64)),
@@ -122,11 +163,28 @@ def manifest_to_env_updates(manifest: ProjectManifest) -> dict[str, str]:
         "INGEST_ENRICH_METADATA": "true" if ingest_cfg.get("enrich_metadata") else "false",
         "INGEST_PDF_TABLE_MODE": str(ingest_cfg.get("pdf_table_mode", "auto")),
     }
+    if generation.get("max_output_tokens") is not None:
+        updates["LLM_MAX_OUTPUT_TOKENS"] = str(int(generation["max_output_tokens"]))
+    gen_provider = str(generation.get("provider", "") or "").strip()
+    if gen_provider:
+        updates["LLM_PROVIDER"] = gen_provider
+    gen_model = str(generation.get("model", "") or "").strip()
+    if gen_model:
+        updates["LLM_MODEL"] = gen_model
+    if generation.get("temperature") is not None:
+        updates["LLM_TEMPERATURE"] = str(float(generation["temperature"]))
+    profile = str(generation.get("context_profile", "") or "").strip()
+    if profile:
+        updates["GENERATION_CONTEXT_PROFILE"] = profile
     tags_json = _corpus_tags_json(manifest)
     if tags_json:
         updates["INGEST_CORPUS_TAGS"] = tags_json
-    profile = str(retrieval.get("profile", "balanced")).lower()
-    updates.update(_PROFILE_TUNING.get(profile, TUNING_BALANCED))
+    retrieval_profile = str(retrieval.get("profile", "balanced")).lower()
+    updates.update(_PROFILE_TUNING.get(retrieval_profile, TUNING_BALANCED))
+    if retrieval.get("confidence_threshold") is not None:
+        updates["RETRIEVAL_CONFIDENCE_THRESHOLD"] = str(float(retrieval["confidence_threshold"]))
+    if retrieval.get("top_k") is not None:
+        updates["RETRIEVAL_LOG_NO_MATCH_TOP_K"] = str(int(retrieval["top_k"]))
     return updates
 
 
@@ -198,11 +256,16 @@ def export_to_app(manifest: ProjectManifest, app_name: str | None = None) -> Pat
     if dest.exists():
         raise FileExistsError(f"App directory already exists: {dest}")
     shutil.copytree(template, dest)
-    env_example = dest / ".env.example"
-    if env_example.is_file():
-        text = env_example.read_text(encoding="utf-8")
-        text = text.replace("__APP_NAME__", safe_name)
-        env_example.write_text(text, encoding="utf-8")
+    for path in dest.rglob("*"):
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        if "__APP_NAME__" not in text:
+            continue
+        path.write_text(text.replace("__APP_NAME__", safe_name), encoding="utf-8")
     apply_project(manifest, activate_bench=False)
     project_env = write_project_env(manifest)
     target_env = dest / ".env"
@@ -240,6 +303,23 @@ def duplicate_project(source_id: str, new_id: str, *, display_name: str | None =
     project_dir(new_id).mkdir(parents=True, exist_ok=True)
     (project_dir(new_id) / "data").mkdir(exist_ok=True)
     (project_dir(new_id) / "uploads").mkdir(exist_ok=True)
+    from local_rag.workspace.loader import load_workspace
+    from local_rag.workspace.operations import register_existing_collection_node
+
+    ws = load_workspace()
+    source_parent: str | None = None
+    source_type = "collection"
+    for node in ws.nodes:
+        if ws.is_library_node(node) and node.project_id == source_id:
+            source_parent = node.parent_id
+            source_type = node.type
+            break
+    register_existing_collection_node(
+        project_id=new_id,
+        display_name=manifest.display_name,
+        parent_id=source_parent,
+        node_type=source_type,
+    )
     return manifest
 
 

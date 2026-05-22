@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useInferenceStack } from '../context/InferenceStackContext'
+import { benchHealth, benchStatus } from '../studio/bench-api'
 import { cloudStackLabel, activeIndexHint } from './settings/inference-stack'
 
 function StatusPill({ ok }) {
@@ -38,8 +39,8 @@ export default function CloudTestingDashboard({ onNavigate }) {
     setError(null)
     try {
       const [h, s] = await Promise.all([
-        fetch('/api/health').then(r => r.json()),
-        fetch('/api/status').then(r => r.json()).catch(() => null),
+        benchHealth(),
+        benchStatus().catch(() => null),
       ])
       setHealth(h)
       setStatus(s)

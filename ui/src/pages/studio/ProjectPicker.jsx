@@ -1,36 +1,37 @@
 export const ProjectPicker = ({
   projects,
   projectId,
+  structureLabel,
   onSelect,
-  onDuplicate,
   busy,
 }) => (
   <div className="mb-4 flex flex-wrap items-end gap-3">
-    <label className="text-sm font-medium text-slate-700">
-      Knowledge base
-      <select
-        value={projectId}
-        onChange={(e) => onSelect(e.target.value)}
-        className="mt-1 block border border-slate-300 rounded-lg px-3 py-2 text-sm min-w-[12rem]"
-        aria-label="Select knowledge base"
-      >
-        <option value="">— Select —</option>
-        {projects.map((p) => (
-          <option key={p.project_id} value={p.project_id}>
-            {p.display_name || p.project_id}
-          </option>
-        ))}
-      </select>
-    </label>
-    {projectId && (
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onDuplicate}
-        className="text-sm text-indigo-600 hover:underline disabled:opacity-50"
-      >
-        Duplicate
-      </button>
+    {structureLabel ? (
+      <p className="text-sm text-slate-700">
+        <span className="font-medium text-slate-900">Selected: </span>
+        {structureLabel}
+        {projectId && (
+          <span className="text-slate-500 ml-2">({projectId})</span>
+        )}
+      </p>
+    ) : (
+      <label className="text-sm font-medium text-slate-700">
+        Collection
+        <select
+          value={projectId}
+          onChange={(e) => onSelect(e.target.value)}
+          disabled={busy}
+          className="mt-1 block border border-slate-300 rounded-lg px-3 py-2 text-sm min-w-[12rem]"
+          aria-label="Select collection library"
+        >
+          <option value="">— Select collection —</option>
+          {projects.map((p) => (
+            <option key={p.project_id} value={p.project_id}>
+              {p.display_name || p.project_id}
+            </option>
+          ))}
+        </select>
+      </label>
     )}
   </div>
 )

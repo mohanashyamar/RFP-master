@@ -27,3 +27,8 @@ def get_model_spec(model_id: str) -> ModelSpec | None:
 
 def catalog_path() -> Path:
     return _CATALOG_PATH
+
+
+def clear_catalog_cache() -> None:
+    """Invalidate cached catalog after models are added on disk (e.g. download)."""
+    load_catalog.cache_clear()

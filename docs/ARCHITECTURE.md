@@ -1,6 +1,8 @@
 # System Architecture
 
-Enterprise RFP Knowledge Base is a local retrieval-augmented generation support system. It does not generate final proposal answers by itself. Instead, it retrieves, reranks, and formats source-grounded context that an LLM, agent, or user interface can use to draft answers.
+**SmartD** (product vision) ships as **RAG Studio** + the **RFP Knowledge Base API** on top of the `local_rag` kernel. This document describes the technical retrieval and ingest pipeline (repository layout may still use `RFP` / `projects/` paths).
+
+The system always performs **hybrid retrieval** (dense + BM25 + RRF + rerank). **Answer synthesis is optional:** `POST /api/generate` and `GenerationPipeline` call a configured LLM when `generation.enabled` is true in the active manifest; otherwise the API returns ranked chunks only (`answer: null`). The RFP domain routes (`/api/rfp/fill`) still return compiled context for an external caller’s LLM.
 
 ## Design Goals
 
@@ -13,15 +15,20 @@ Enterprise RFP Knowledge Base is a local retrieval-augmented generation support 
 ## Components
 
 ```text
-knowledge_base/ -> local_rag.ingest -> vector_db/
+projects/<id>/data -> local_rag.ingest -> projects/<id>/vector_db/
                          |
                          v
-                  local_rag retrieval
+              RetrievalEngine / GenerationPipeline
                          |
-              +----------+----------+
-              v                     v
-    FastAPI bench (api/)       MCP (apps/rfp)
+              +----------+----------+----------+
+              v          v          v
+    RAG Studio UI    FastAPI (api/)    MCP (apps/rfp)
+    (product)        /api/search       reference tools
+                     /api/generate
+                     /api/workspace/search
 ```
+
+Bench playground: `vector_db/_bench` only (`/api/bench/*`).
 
 Legacy imports: top-level `core/` and `ingestor/` re-export `local_rag` (deprecated).
 
@@ -31,7 +38,7 @@ The ingestion pipeline lives in `src/local_rag/ingest/` (`local_rag.ingest` when
 
 ### 1. Document Discovery
 
-`ingestor/build_db.py` scans `knowledge_base/` recursively for supported document types.
+`local_rag.ingest.build_db` scans the project knowledge base path (`projects/<id>/data` or manifest `knowledge_base_path`) recursively for supported document types.
 
 Supported extensions are defined in `local_rag/ingest/parse_files.py` and include PDF, DOCX, XLSX, PPTX, TXT, CSV, HTML, Markdown, and XML.
 

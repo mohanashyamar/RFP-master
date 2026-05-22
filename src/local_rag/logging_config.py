@@ -1,4 +1,4 @@
-"""Per-project rotating log file handlers."""
+"""Per-project and bench playground rotating log file handlers."""
 
 from __future__ import annotations
 
@@ -10,10 +10,22 @@ from pathlib import Path
 from local_rag import config
 
 _PROJECT_LOG_DIR = config.LOG_DIR / "projects"
+_BENCH_LOG_PATH = config.LOG_DIR / "bench.log"
 _PROJECT_HANDLERS: dict[str, RotatingFileHandler] = {}
+_BENCH_HANDLER: RotatingFileHandler | None = None
 _HANDLERS_LOCK = threading.Lock()
 _PROJECT_LOG_MAX_BYTES = 2 * 1024 * 1024
 _PROJECT_LOG_BACKUP_COUNT = 2
+
+
+class BenchPhaseFilter(logging.Filter):
+    """Only emit records tagged with phase=bench* (playground isolation)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        from local_rag.logger import log_phase
+
+        phase = getattr(record, "phase", None) or log_phase.get() or ""
+        return str(phase).startswith("bench")
 
 
 def _project_log_path(project_id: str) -> Path:
@@ -43,6 +55,32 @@ def attach_project_file_handler(project_id: str) -> None:
         handler.setLevel(logging.DEBUG)
         log.addHandler(handler)
         _PROJECT_HANDLERS[project_id] = handler
+
+
+def attach_bench_file_handler() -> None:
+    """Add rotating handler for optimization bench (phase=bench* lines only)."""
+    from local_rag.logger import ContextInjectingFilter, ProjectPhaseFormatter, log
+
+    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+    global _BENCH_HANDLER
+    with _HANDLERS_LOCK:
+        if _BENCH_HANDLER is not None:
+            return
+        handler = RotatingFileHandler(
+            _BENCH_LOG_PATH,
+            maxBytes=_PROJECT_LOG_MAX_BYTES,
+            backupCount=_PROJECT_LOG_BACKUP_COUNT,
+            encoding="utf-8",
+        )
+        handler.setFormatter(ProjectPhaseFormatter(
+            fmt="%(asctime)s [%(levelname)-8s] %(name)s:%(lineno)d%(project_id_fmt)s%(phase_fmt)s - %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        ))
+        handler.setLevel(logging.DEBUG)
+        handler.addFilter(ContextInjectingFilter())
+        handler.addFilter(BenchPhaseFilter())
+        log.addHandler(handler)
+        _BENCH_HANDLER = handler
 
 
 def detach_project_file_handler(project_id: str) -> None:

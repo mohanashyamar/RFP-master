@@ -1,0 +1,102 @@
+"""Credential store encryption and scope isolation."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+from unittest.mock import patch
+
+import pytest
+
+from local_rag.db_crypto import reset_key_cache_for_tests
+from local_rag.design import credentials as cred_mod
+
+
+@pytest.fixture
+def cred_store_path(tmp_path, monkeypatch):
+    ws = tmp_path / "projects" / "_workspace"
+    ws.mkdir(parents=True)
+    monkeypatch.setattr(cred_mod, "_WORKSPACE_ROOT", tmp_path / "projects" / "_workspace")
+    monkeypatch.setattr(cred_mod.config, "PROJECT_ROOT", tmp_path)
+    return ws / "credentials.json"
+
+
+def _test_key_b64() -> str:
+    return base64.b64encode(b"x" * 32).decode("ascii")
+
+
+def test_list_never_returns_api_key(cred_store_path) -> None:
+    with patch.object(cred_mod.config, "RFP_DB_ENCRYPTION_KEY", _test_key_b64()):
+        reset_key_cache_for_tests()
+        cred_mod.upsert_credential(
+            label="OpenAI",
+            provider="openai",
+            api_key="sk-secret",
+        )
+    listed = cred_mod.list_credentials()
+    assert len(listed) == 1
+    assert "api_key" not in listed[0]
+    raw = json.loads(cred_store_path.read_text(encoding="utf-8"))
+    stored = raw["scopes"]["default"]["credentials"][0]["api_key"]
+    assert stored != "sk-secret"
+    assert stored.startswith("enc:v1:")
+
+
+def test_round_trip_decrypt(cred_store_path) -> None:
+    with patch.object(cred_mod.config, "RFP_DB_ENCRYPTION_KEY", _test_key_b64()):
+        reset_key_cache_for_tests()
+        created = cred_mod.upsert_credential(
+            label="TIR",
+            provider="tir",
+            api_key="key-123",
+        )
+    secret = cred_mod.get_credential_secret(created["id"])
+    assert secret is not None
+    assert secret["api_key"] == "key-123"
+
+
+def test_legacy_plaintext_migrates_on_read(cred_store_path) -> None:
+    cred_store_path.write_text(
+        json.dumps({
+            "scopes": {
+                "default": {
+                    "credentials": [{
+                        "id": "cred-legacy",
+                        "label": "Legacy",
+                        "provider": "openai",
+                        "api_key": "plain-key",
+                        "base_url": None,
+                    }],
+                },
+            },
+        }),
+        encoding="utf-8",
+    )
+    secret = cred_mod.get_credential_secret("cred-legacy")
+    assert secret is not None
+    assert secret["api_key"] == "plain-key"
+
+
+def test_scope_isolation(cred_store_path) -> None:
+    cred_mod.upsert_credential(
+        label="A",
+        provider="openai",
+        api_key="key-a",
+        scope="tenant-a",
+    )
+    cred_mod.upsert_credential(
+        label="B",
+        provider="openai",
+        api_key="key-b",
+        scope="tenant-b",
+    )
+    assert len(cred_mod.list_credentials(scope="tenant-a")) == 1
+    assert cred_mod.get_credential_secret(
+        cred_mod.list_credentials(scope="tenant-a")[0]["id"],
+        scope="tenant-a",
+    )["api_key"] == "key-a"
+    assert cred_mod.get_credential_secret(
+        cred_mod.list_credentials(scope="tenant-a")[0]["id"],
+        scope="tenant-b",
+    ) is None

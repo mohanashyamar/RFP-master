@@ -1,0 +1,119 @@
+import { useRef, useState } from 'react'
+import { toast } from 'sonner'
+import { AnswerSources, resolveAnswerSources } from '../../components/AnswerSources'
+import { CopyButton } from '../../components/CopyButton'
+import { consumeGenerateStream } from '../../studio/stream-generate'
+
+export const OperateGeneratePreview = ({ projectId, generationEnabled, llmConfigured }) => {
+  const [question, setQuestion] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [chunks, setChunks] = useState([])
+  const [sources, setSources] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const abortRef = useRef(null)
+
+  const handleGenerate = async () => {
+    if (!projectId || !question.trim()) return
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    setBusy(true)
+    setError('')
+    setAnswer('')
+    setChunks([])
+    setSources([])
+    try {
+      await consumeGenerateStream(
+        '/api/generate/stream',
+        { question: question.trim(), max_results: 5 },
+        {
+          onToken: (token) => setAnswer((prev) => prev + token),
+          onDone: (payload) => {
+            const rows = payload.results ?? payload.chunks ?? []
+            setAnswer(payload.answer ?? '')
+            setChunks(rows)
+            setSources(resolveAnswerSources(payload.sources, rows))
+          },
+          onError: (msg) => {
+            setError(msg)
+            toast.error(msg)
+          },
+        },
+        { signal: controller.signal },
+      )
+    } catch (e) {
+      if (e.name !== 'AbortError') {
+        setError(e.message)
+        toast.error(e.message)
+      }
+    } finally {
+      setBusy(false)
+      abortRef.current = null
+    }
+  }
+
+  return (
+    <section className="border rounded-xl p-4 bg-white space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="font-medium text-slate-900">Test answer generation</h3>
+        <span
+          className={`text-xs px-2 py-0.5 rounded-full ${
+            generationEnabled && llmConfigured
+              ? 'bg-emerald-100 text-emerald-800'
+              : 'bg-slate-100 text-slate-600'
+          }`}
+        >
+          {generationEnabled && llmConfigured
+            ? 'Generation configured'
+            : generationEnabled
+              ? 'LLM not configured'
+              : 'Generation disabled in pipeline'}
+        </span>
+      </div>
+      <input
+        type="text"
+        className="w-full border rounded-lg px-3 py-2 text-sm"
+        value={question}
+        onChange={(e) => setQuestion(e.target.value)}
+        placeholder="Question for full RAG answer…"
+        aria-label="Generation test question"
+        onKeyDown={(e) => e.key === 'Enter' && !busy && handleGenerate()}
+      />
+      <button
+        type="button"
+        disabled={busy || !question.trim() || !generationEnabled || !llmConfigured}
+        onClick={handleGenerate}
+        className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg disabled:opacity-50"
+      >
+        {busy ? 'Generating…' : 'Generate answer'}
+      </button>
+      {error && <p className="text-sm text-red-700 bg-red-50 p-2 rounded">{error}</p>}
+      {(answer || busy) && (
+        <div className="text-sm space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-medium text-slate-800">Answer</p>
+            <CopyButton text={answer} label="Copy answer" />
+          </div>
+          <p className="whitespace-pre-wrap text-slate-700">
+            {answer || (busy ? '…' : '')}
+            {busy && <span className="inline-block w-2 h-4 bg-indigo-300 animate-pulse ml-0.5 align-middle" />}
+          </p>
+          <AnswerSources sources={sources} results={chunks} />
+          {chunks.length > 0 && (
+            <details className="text-xs text-slate-600">
+              <summary className="cursor-pointer">{chunks.length} retrieved chunks</summary>
+              <ul className="mt-2 space-y-1 list-disc pl-4">
+                {chunks.map((c, i) => (
+                  <li key={i}>
+                    {c.source} p.{c.page ?? '—'} (score {c.rerank_score?.toFixed?.(3) ?? '—'})
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}

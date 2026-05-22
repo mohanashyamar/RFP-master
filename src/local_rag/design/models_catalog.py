@@ -1,0 +1,75 @@
+"""Model listings for RAG Builder — offline catalog + optional live provider fetch."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from local_rag.compatibility.catalog import load_catalog
+from local_rag.design.credentials import get_credential_secret
+
+
+_OFFLINE_CHAT_MODELS: list[dict[str, Any]] = [
+    {"id": "gpt-4o", "role": "chat", "source": "offline_catalog", "label": "GPT-4o"},
+    {"id": "gpt-4o-mini", "role": "chat", "source": "offline_catalog", "label": "GPT-4o mini"},
+    {"id": "claude-3-5-sonnet-20241022", "role": "chat", "source": "offline_catalog", "label": "Claude 3.5 Sonnet"},
+    {"id": "llama3.2", "role": "chat", "source": "offline_catalog", "label": "Llama 3.2 (Ollama)"},
+]
+
+
+def list_offline_models(*, role: str | None = None) -> list[dict[str, Any]]:
+    if role == "chat":
+        return list(_OFFLINE_CHAT_MODELS)
+    catalog = load_catalog()
+    out: list[dict[str, Any]] = []
+    for model_id, spec in catalog.items():
+        if role and spec.role != role:
+            continue
+        from local_rag.models import is_installed
+        from local_rag.models.paths import model_local_dir
+        installed = is_installed(model_id)
+        out.append({
+            "id": model_id,
+            "role": spec.role,
+            "source": "offline_catalog",
+            "tier": spec.tier,
+            "label": model_id.split("/")[-1],
+            "installed": installed,
+            "local_path": str(model_local_dir(model_id)) if installed else None,
+        })
+    return sorted(out, key=lambda x: x["id"])
+
+
+async def list_live_models(
+    *,
+    role: str,
+    credential_id: str,
+) -> list[dict[str, Any]]:
+    """Fetch models from provider using stored credential."""
+    cred = get_credential_secret(credential_id)
+    if cred is None:
+        raise ValueError("Credential not found")
+    base_url = cred.get("base_url") or "https://api.openai.com"
+    api_key = str(cred.get("api_key", ""))
+    from local_rag.design.providers_client import detect_provider, fetch_openai_compatible_models
+    provider = detect_provider(base_url)
+    names = await fetch_openai_compatible_models(base_url, api_key)
+    return [
+        {
+            "id": name,
+            "role": role,
+            "source": "provider",
+            "provider": provider,
+            "label": name,
+        }
+        for name in names
+    ]
+
+
+def list_builder_models(
+    *,
+    role: str | None = None,
+    source: str = "offline",
+) -> list[dict[str, Any]]:
+    if source == "offline":
+        return list_offline_models(role=role)
+    return list_offline_models(role=role)

@@ -10,6 +10,7 @@ import {
   syncFolderConnector,
   uploadIngestFiles,
 } from '../../studio/api'
+import { IngestProgressBar } from '../../components/IngestProgressBar'
 import { StudioCorpusTags } from './StudioCorpusTags'
 
 export const StudioFilesStep = ({
@@ -261,8 +262,11 @@ export const StudioFilesStep = ({
           ))}
         </ul>
       )}
-      {job?.running && (
-        <p className="text-sm text-indigo-700" role="status">Indexing in progress…</p>
+      {(job?.running || job?.progress) && (
+        <div className="space-y-2">
+          <p className="text-sm text-indigo-700 font-medium" role="status">Indexing in progress…</p>
+          <IngestProgressBar progress={job.progress} />
+        </div>
       )}
       {job?.logs?.length > 0 && (
         <pre className="text-xs bg-slate-900 text-slate-100 p-3 rounded-lg max-h-32 overflow-y-auto">

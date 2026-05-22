@@ -8,12 +8,12 @@ class TestFrameworkImports(unittest.TestCase):
         import local_rag
         self.assertTrue(hasattr(local_rag, "RetrievalEngine"))
         self.assertTrue(hasattr(local_rag, "IngestPipeline"))
-        self.assertEqual(local_rag.__version__, "0.1.0")
+        self.assertEqual(local_rag.__version__, "0.2.0")
 
     def test_settings_schema(self) -> None:
         from local_rag.settings_schema import ALLOWED_CONFIG_KEYS, BUILTIN_DEFAULTS
         self.assertIn("COLLECTION_NAME", ALLOWED_CONFIG_KEYS)
-        self.assertEqual(BUILTIN_DEFAULTS["COLLECTION_NAME"], "rfp_knowledge")
+        self.assertEqual(BUILTIN_DEFAULTS["COLLECTION_NAME"], "kb_default")
 
     def test_xml_formatter_neutral(self) -> None:
         from local_rag.formatting.xml_delimited import XmlDelimitedFormatter

@@ -8,7 +8,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from api.middleware.api_key import ApiKeyMiddleware
+from api.middleware.api_key import ApiKeyMiddleware, _api_keys_match
 
 
 def _client() -> TestClient:
@@ -44,3 +44,41 @@ def test_health_exempt() -> None:
     with patch.dict(os.environ, {"RFP_API_KEY": "secret"}, clear=False):
         client = _client()
         assert client.get("/api/health").status_code == 200
+
+
+def test_wrong_key_same_length_returns_401() -> None:
+    with patch.dict(os.environ, {"RFP_API_KEY": "secret-key-12"}, clear=False):
+        client = _client()
+        assert (
+            client.get("/api/search", headers={"X-API-Key": "secret-key-99"}).status_code
+            == 401
+        )
+
+
+def test_wrong_key_different_length_returns_401() -> None:
+    with patch.dict(os.environ, {"RFP_API_KEY": "secret"}, clear=False):
+        client = _client()
+        assert client.get("/api/search", headers={"X-API-Key": "x"}).status_code == 401
+
+
+def test_api_keys_match_uses_constant_time_compare() -> None:
+    assert _api_keys_match("abc", "abc") is True
+    assert _api_keys_match("abc", "abd") is False
+    assert _api_keys_match("ab", "abc") is False
+
+
+def test_exempt_paths_omits_docs_outside_dev_mode() -> None:
+    from api.middleware.api_key import _exempt_paths
+
+    with patch("api.middleware.api_key.is_dev_mode", return_value=False):
+        paths = _exempt_paths()
+    assert "/docs" not in paths
+    assert "/api/health" in paths
+
+
+def test_exempt_paths_includes_docs_in_dev_mode() -> None:
+    from api.middleware.api_key import _exempt_paths
+
+    with patch("api.middleware.api_key.is_dev_mode", return_value=True):
+        paths = _exempt_paths()
+    assert "/docs" in paths

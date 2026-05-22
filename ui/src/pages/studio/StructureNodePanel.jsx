@@ -1,0 +1,115 @@
+const TYPE_LABELS = {
+  organization: 'Organization',
+  division: 'Division',
+  team: 'Team',
+  collection: 'Collection',
+}
+
+const formatSummary = (summary) => {
+  if (!summary) return null
+  if (summary.status === 'missing_manifest') return 'Library manifest missing'
+  if (summary.status === 'indexed') {
+    const chunks = summary.chunk_count ?? 0
+    const when = summary.last_indexed
+      ? new Date(summary.last_indexed).toLocaleString()
+      : ''
+    return `${chunks} passages indexed${when ? ` · ${when}` : ''}`
+  }
+  return 'No documents indexed yet'
+}
+
+export const StructureNodePanel = ({
+  node,
+  organization,
+  storageProfileLabel,
+  renameValue,
+  onRenameChange,
+  onRenameCommit,
+  busy,
+  inheritedTags = [],
+}) => {
+  if (!node) {
+    return (
+      <div className="border border-dashed border-slate-300 rounded-lg p-6 text-sm text-slate-500">
+        Select a node in the tree to view details or add children.
+      </div>
+    )
+  }
+  const summaryText = formatSummary(node.summary)
+  return (
+    <div className="border border-slate-200 rounded-lg p-4 space-y-4 bg-white">
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-medium uppercase tracking-wide text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
+          {TYPE_LABELS[node.type] || node.type}
+        </span>
+      </div>
+      <label className="block text-sm font-medium text-slate-700" htmlFor="node-rename">
+        Display name
+      </label>
+      <input
+        id="node-rename"
+        type="text"
+        value={renameValue}
+        disabled={busy || node.type === 'organization'}
+        onChange={(e) => onRenameChange(e.target.value)}
+        onBlur={onRenameCommit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            onRenameCommit()
+          }
+        }}
+        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+      />
+      {node.type === 'collection' && node.project_id && (
+        <p className="text-sm text-slate-600">
+          Documents stored in:{' '}
+          <code className="text-xs bg-slate-100 px-1 rounded">projects/{node.project_id}/</code>
+        </p>
+      )}
+      {summaryText && (
+        <p className="text-sm text-slate-600" role="status">
+          {summaryText}
+        </p>
+      )}
+      {node.type === 'organization' && organization && (
+        <p className="text-sm text-slate-600">
+          Organization: <strong>{organization.display_name}</strong>
+        </p>
+      )}
+      {storageProfileLabel && (
+        <p className="text-sm text-slate-600">
+          Storage: {storageProfileLabel}
+        </p>
+      )}
+      {inheritedTags.length > 0 && (
+        <div>
+          <p className="text-xs font-medium text-slate-500 mb-1">Inherited labels</p>
+          <ul className="flex flex-wrap gap-1.5">
+            {inheritedTags.map((tag) => (
+              <li
+                key={`${tag.from}-${tag.key}-${tag.value}`}
+                className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full"
+                title={`From ${tag.from}`}
+              >
+                {tag.key}: {tag.value}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {node.default_tags && Object.keys(node.default_tags).length > 0 && (
+        <div>
+          <p className="text-xs font-medium text-slate-500 mb-1">Default labels</p>
+          <ul className="text-sm text-slate-700 space-y-0.5">
+            {Object.entries(node.default_tags).map(([k, v]) => (
+              <li key={k}>
+                {k}: {v}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}

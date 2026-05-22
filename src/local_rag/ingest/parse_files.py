@@ -69,6 +69,20 @@ def _friendly_column_names(headers: list[str]) -> list[str]:
     return out
 
 
+def _dedupe_column_names(headers: list[str]) -> list[str]:
+    """Ensure unique labels so ``df[col]`` is always a Series (Excel duplicate headers)."""
+    seen: dict[str, int] = {}
+    unique: list[str] = []
+    for name in headers:
+        if name not in seen:
+            seen[name] = 1
+            unique.append(name)
+            continue
+        seen[name] += 1
+        unique.append(f"{name}__{seen[name]}")
+    return unique
+
+
 def _looks_numeric_cell(value: str) -> bool:
     text = value.strip()
     if not text:
@@ -132,7 +146,9 @@ def _apply_true_header_row(df: pd.DataFrame) -> pd.DataFrame:
     if sum(1 for h in new_headers if not h.startswith("Column_")) < 2:
         return _promote_header_row_if_generic(df)
     body = df.iloc[header_idx + 1 :].copy()
-    body.columns = _friendly_column_names(_clean_headers(new_headers))
+    body.columns = _dedupe_column_names(
+        _friendly_column_names(_clean_headers(new_headers)),
+    )
     return body.reset_index(drop=True)
 
 
@@ -154,7 +170,9 @@ def _promote_header_row_if_generic(df: pd.DataFrame) -> pd.DataFrame:
     if sum(1 for h in new_headers if not h.startswith("Column_")) < 2:
         return df
     df = df.copy()
-    df.columns = _friendly_column_names(_clean_headers(new_headers))
+    df.columns = _dedupe_column_names(
+        _friendly_column_names(_clean_headers(new_headers)),
+    )
     return df.iloc[1:].reset_index(drop=True)
 
 
@@ -162,7 +180,9 @@ def _normalize_tabular_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     """Shared cleaning for CSV and Excel before P0/P1 chunk generation."""
     df = df.copy()
     df = _apply_true_header_row(df)
-    df.columns = _friendly_column_names(_clean_headers(df.columns))
+    df.columns = _dedupe_column_names(
+        _friendly_column_names(_clean_headers(df.columns)),
+    )
     df = df.replace("", pd.NA)
     df = df.dropna(how="all")
     df = df.dropna(axis=1, how="all")
@@ -208,7 +228,10 @@ def _make_sheet_summary(filename: str, sheet_name: str,
     for col in headers:
         if col not in df.columns:
             continue
-        unique_vals = df[col].replace("", pd.NA).dropna().unique()
+        col_data = df[col]
+        if isinstance(col_data, pd.DataFrame):
+            col_data = col_data.iloc[:, 0]
+        unique_vals = col_data.replace("", pd.NA).dropna().unique()
         if 2 <= len(unique_vals) <= 12:
             sample = ", ".join(str(v) for v in sorted(unique_vals)[:8])
             value_hints.append(f"{col}: [{sample}]")
@@ -546,6 +569,10 @@ def _parse_prose(filepath: str) -> Generator[tuple[str, dict], None, None]:
         log.warning(f"  [WARN] No text extracted from: {name}")
         return
     sections = [s.strip() for s in text.split("\n---\n") if s.strip()]
+    if ext == ".pdf" and len(sections) <= 1:
+        page_splits = [s.strip() for s in text.split("\f") if s.strip()]
+        if len(page_splits) > 1:
+            sections = page_splits
     if not sections:
         sections = [text]
     for idx, section in enumerate(sections, start=1):
@@ -565,19 +592,13 @@ def parse_file(filepath: str) -> Generator[tuple[str, dict], None, None]:
     """
     Parse any supported document and yield (text, metadata) tuples.
 
+    Dispatches via ``@register_parser`` plugins (see ``ingest.parsers.builtin``).
     Tabular (.csv, .xlsx, .xls) yields P1 summary + P0 row chunks by default.
     Legacy Excel markdown modes: INGEST_EXCEL_MARKDOWN_MODE=pandas_gfm|markitdown.
     """
-    ext = Path(filepath).suffix.lower()
-    if ext not in SUPPORTED_EXTENSIONS:
-        log.info(f"  [SKIP] Unsupported format: {os.path.basename(filepath)}")
-        return
-    if ext == ".pdf":
-        yield from _parse_pdf(filepath)
-    elif ext in _TABULAR_EXTENSIONS:
-        yield from _parse_tabular(filepath)
-    else:
-        yield from _parse_prose(filepath)
+    from local_rag.ingest.parsers.dispatch import parse_via_registry
+
+    yield from parse_via_registry(filepath)
 
 
 def iter_knowledge_base(kb_dir: str) -> Generator[tuple[str, dict], None, None]:

@@ -1,0 +1,68 @@
+"""Process-level cache for GenerationPipeline instances."""
+
+from __future__ import annotations
+
+import os
+import threading
+from collections import OrderedDict
+from typing import Any
+
+from local_rag.core.context import RAGContext
+from local_rag.generation.pipeline import GenerationPipeline
+
+_CACHE_MAX_SIZE = max(1, int(os.environ.get("GENERATION_PIPELINE_CACHE_MAX_SIZE", "32")))
+_pipeline_cache: OrderedDict[tuple[str, str], GenerationPipeline] = OrderedDict()
+_pipeline_cache_lock = threading.RLock()
+
+
+def _cache_key(manifest: dict[str, Any]) -> tuple[str, str]:
+    project_id = str(manifest.get("project_id", ""))
+    generation = manifest.get("generation") if isinstance(manifest.get("generation"), dict) else {}
+    template_id = str((generation or {}).get("template_id", "general-qa"))
+    return project_id, template_id
+
+
+def _cache_put(key: tuple[str, str], pipeline: GenerationPipeline) -> None:
+    if key in _pipeline_cache:
+        _pipeline_cache.move_to_end(key)
+    _pipeline_cache[key] = pipeline
+    while len(_pipeline_cache) > _CACHE_MAX_SIZE:
+        _pipeline_cache.popitem(last=False)
+
+
+def get_cached_generation_pipeline(
+    manifest: dict[str, Any] | None,
+    *,
+    ctx: RAGContext | None = None,
+) -> GenerationPipeline:
+    """Return a cached pipeline keyed by ``(project_id, template_id)``."""
+    raw = manifest or {}
+    key = _cache_key(raw)
+    with _pipeline_cache_lock:
+        cached = _pipeline_cache.get(key)
+        if cached is not None:
+            _pipeline_cache.move_to_end(key)
+            return cached
+        pipeline = GenerationPipeline(raw, ctx=ctx)
+        _cache_put(key, pipeline)
+        return pipeline
+
+
+def invalidate_generation_pipeline_cache(
+    *,
+    project_id: str | None = None,
+    template_id: str | None = None,
+) -> None:
+    """Drop cached pipelines (all, or one project/template pair)."""
+    with _pipeline_cache_lock:
+        if project_id is None and template_id is None:
+            _pipeline_cache.clear()
+            return
+        keys = [
+            key
+            for key in _pipeline_cache
+            if (project_id is None or key[0] == project_id)
+            and (template_id is None or key[1] == template_id)
+        ]
+        for key in keys:
+            _pipeline_cache.pop(key, None)

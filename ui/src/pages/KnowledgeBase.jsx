@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { emitBenchIngestDone } from '../bench/events'
 import { useInferenceStack } from '../context/InferenceStackContext'
 import { IngestLogLine } from '../studio/ingest-log'
 
@@ -49,7 +50,8 @@ function ConfirmModal({ message, onConfirm, onCancel }) {
   )
 }
 
-export default function KnowledgeBase() {
+export default function KnowledgeBase({ playgroundMode = false }) {
+  const ingestBase = playgroundMode ? '/api/bench/ingest' : '/api/ingest'
   const [files,        setFiles]        = useState([])
   const [loading,      setLoading]      = useState(true)
   const [selectedFmts, setSelectedFmts] = useState(new Set())
@@ -68,7 +70,7 @@ export default function KnowledgeBase() {
 
   const loadFiles = useCallback(async () => {
     try {
-      const r = await fetch('/api/ingest/files')
+      const r = await fetch(`${ingestBase}/files`)
       const d = await r.json()
       const normalized = (d.files || []).map((f) => {
         const hasStatus = typeof f.status === 'string'
@@ -80,7 +82,7 @@ export default function KnowledgeBase() {
       setFiles([])
     }
     setLoading(false)
-  }, [])
+  }, [ingestBase])
 
   useEffect(() => { loadFiles() }, [loadFiles])
 
@@ -94,14 +96,17 @@ export default function KnowledgeBase() {
     if (pollRef.current) return
     pollRef.current = setInterval(async () => {
       try {
-        const r = await fetch('/api/ingest/job')
+        const r = await fetch(`${ingestBase}/job`)
         const d = await r.json()
         setJob(d)
         if (!d.running) {
           clearInterval(pollRef.current)
           pollRef.current = null
           loadFiles()
-          if (d.status === 'done')  showToast('success', 'Ingestion complete — knowledge base updated.')
+          if (d.status === 'done') {
+            showToast('success', 'Ingestion complete — knowledge base updated.')
+            if (playgroundMode) emitBenchIngestDone()
+          }
           if (d.status === 'error') showToast('error',   'Ingestion failed. See log for details.')
         }
       } catch {
@@ -109,7 +114,7 @@ export default function KnowledgeBase() {
         pollRef.current = null
       }
     }, 1500)
-  }, [loadFiles])
+  }, [loadFiles, playgroundMode])
 
   useEffect(() => () => clearInterval(pollRef.current), [])
 
@@ -138,7 +143,7 @@ export default function KnowledgeBase() {
     try {
       const fd = new FormData()
       accepted.forEach(f => fd.append('files', f))
-      const r = await fetch('/api/ingest/upload', { method: 'POST', body: fd })
+      const r = await fetch(`${ingestBase}/upload`, { method: 'POST', body: fd })
       const data = await r.json().catch(() => ({}))
       if (!r.ok) {
         showToast('error', data.detail || `Upload failed (${r.status}).`)
@@ -146,7 +151,28 @@ export default function KnowledgeBase() {
       }
       const names = (data.uploaded || []).map(u => u.saved_as || u.original_filename).join(', ')
       showToast('success', `Uploaded ${data.uploaded?.length || 0} file(s): ${names}`)
-      await loadFiles()
+      if (playgroundMode && data.uploaded?.length) {
+        setFiles((prev) => {
+          const seen = new Set(prev.map((f) => f.name))
+          const added = data.uploaded
+            .map((u) => {
+              const name = u.saved_as || u.original_filename
+              const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
+              return {
+                name,
+                ext,
+                size_kb: null,
+                doc_hash: null,
+                chunk_count: null,
+                status: 'pending',
+              }
+            })
+            .filter((f) => !seen.has(f.name))
+          return [...prev, ...added]
+        })
+      } else {
+        await loadFiles()
+      }
     } catch {
       showToast('error', 'Cannot reach API. Is the server running?')
     } finally {
@@ -173,7 +199,7 @@ export default function KnowledgeBase() {
   const handleIngest = async (cleanFirst = false) => {
     setJob({ running: true, status: 'running', logs: [], started_at: Date.now() / 1000 })
     try {
-      const r = await fetch('/api/ingest/start', {
+      const r = await fetch(`${ingestBase}/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -201,7 +227,7 @@ export default function KnowledgeBase() {
     const filename = confirmDelete
     setConfirmDelete(null)
     try {
-      const r = await fetch(`/api/ingest/files/${encodeURIComponent(filename)}`, { method: 'DELETE' })
+      const r = await fetch(`${ingestBase}/files/${encodeURIComponent(filename)}`, { method: 'DELETE' })
       if (r.ok) {
         showToast('success', `Deleted "${filename}" from the index.`)
         loadFiles()
@@ -219,7 +245,7 @@ export default function KnowledgeBase() {
   const handleClean = async () => {
     setConfirmClean(false)
     try {
-      const r = await fetch('/api/ingest/clean', { method: 'POST' })
+      const r = await fetch(`${ingestBase}/clean`, { method: 'POST' })
       if (r.ok) {
         showToast('success', 'Database wiped. Upload files and ingest to rebuild.')
         setJob(null)
@@ -251,7 +277,13 @@ export default function KnowledgeBase() {
 
   return (
     <div className="space-y-5">
-      {isCloudStack && (
+      {playgroundMode && (
+        <p className="text-xs text-slate-700 bg-slate-100 border border-slate-200 rounded-lg px-3 py-2">
+          Playground corpus only — stored under <code className="text-xs">vector_db/_bench</code>.
+          Production libraries are indexed in the product UI (Libraries → Operate).
+        </p>
+      )}
+      {isCloudStack && !playgroundMode && (
         <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
           Ingest targets the <strong className="font-medium">cloud</strong> index only. Do not upload sensitive production documents while cloud mode is on.
         </p>
@@ -286,9 +318,12 @@ export default function KnowledgeBase() {
       {/* ── Upload ─────────────────────────────────────────────────────── */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100">
-          <h2 className="text-sm font-semibold text-slate-900">Upload documents</h2>
+          <h2 className="text-sm font-semibold text-slate-900">
+            {playgroundMode ? 'Upload sample documents' : 'Upload documents'}
+          </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Files are staged temporarily. Click <strong>Ingest</strong> to index. Successful ingest removes staged files.
+            Files are staged temporarily. Click <strong>Ingest</strong> to index the playground.
+            Successful ingest removes staged files.
           </p>
         </div>
 

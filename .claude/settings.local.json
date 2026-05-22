@@ -4,7 +4,28 @@
       "Bash(curl -s http://127.0.0.1:8000/api/health)",
       "Bash(netstat -ano)",
       "Bash(findstr \"LISTENING\")",
-      "Bash(findstr \":8000\\\\|:8001\\\\|:3000\\\\|:3001\")"
+      "Bash(findstr \":8000\\\\|:8001\\\\|:3000\\\\|:3001\")",
+      "Bash(dir d:\\\\Workspace\\\\RFP-master\\\\docs)",
+      "Bash(Get-ChildItem -Force)",
+      "Bash(Select-Object Name, PSIsContainer)",
+      "Bash(Sort-Object PSIsContainer -Descending)",
+      "Bash(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\\\\src\\\\local_rag\" -Recurse -Filter \"*.py\")",
+      "Bash(Select-Object FullName)",
+      "Bash(Sort-Object FullName)",
+      "Bash(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\\\\api\" -Recurse -Filter \"*.py\")",
+      "Bash(awk -F'/' '{print $5}')",
+      "Bash(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\\\\src\\\\local_rag\\\\contracts\\\\\" -File)",
+      "Bash(python -m py_compile src/local_rag/engine.py src/local_rag/retrieval.py src/local_rag/vectorstore.py src/local_rag/llm.py src/local_rag/reranker.py src/local_rag/query_expansion.py src/local_rag/core/*.py)",
+      "Bash(python -c \"import sys; sys.path.insert\\(0, 'src'\\); from local_rag.generation.config import GenerationConfig; print\\('config OK'\\)\")",
+      "Bash(python -c \"import sys; sys.path.insert\\(0, 'src'\\); from local_rag.generation.pipeline import GenerationPipeline; print\\('pipeline OK'\\)\")",
+      "Bash(python -c \"import sys; sys.path.insert\\(0, 'src'\\); from local_rag.runtime_config.resolver import get_runtime_config; print\\('resolver OK'\\)\")",
+      "Bash(python -c \"import sys; sys.path.insert\\(0, 'src'\\); from local_rag.generation.pipeline import GenerationPipeline; from local_rag.generation.config import GenerationConfig; cfg = GenerationConfig\\(enabled=True\\); print\\(cfg.user_template\\)\")",
+      "Bash(cd /d \"D:\\\\Workspace\\\\RFP-master\")",
+      "Bash(python -c \"import hmac; a=b'ab'; b=b'abc'; print\\(hmac.compare_digest\\(a,b\\)\\)\")",
+      "Bash(python -c \"import sys; print\\(sys.version\\)\")",
+      "Bash(python -c ' *)",
+      "Bash(npx vite *)",
+      "Bash(xargs grep -l \"logging.getLogger\\\\|getLogger\")"
     ]
   }
 }

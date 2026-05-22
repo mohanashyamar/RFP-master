@@ -24,7 +24,7 @@ HF_OFFLINE: bool = False
 LOG_DIR: Path = PROJECT_ROOT / "logs"
 VECTOR_DB_PATH: Path = PROJECT_ROOT / "vector_db"
 KNOWLEDGE_BASE_PATH: Path = PROJECT_ROOT / "knowledge_base"
-COLLECTION_NAME: str = "rfp_knowledge"
+COLLECTION_NAME: str = "kb_default"
 EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
 RERANKER_MODEL: str = "BAAI/bge-reranker-base"
 RETRIEVAL_PRESET: str = "recommended"
@@ -78,13 +78,30 @@ INGEST_PARENT_TEXT_MAX_CHARS: int = 8000
 INGEST_PDF_TABLE_MODE: str = "auto"
 INGEST_ENRICH_METADATA: bool = False
 
+# Set True only by ``local_rag.runtime.bootstrap.bootstrap_runtime()``.
+_RUNTIME_BOOTSTRAPPED: bool = False
+
 
 def active_vector_db_path() -> Path:
-    return VECTOR_DB_PATH
+    from local_rag.runtime_config.snapshot import get_scoped_request_snapshot
+
+    snap = get_scoped_request_snapshot()
+    if snap is not None:
+        return snap.active_vector_db_path(PROJECT_ROOT)
+    from local_rag.core.config_builder import get_active_rag_config
+
+    return get_active_rag_config().active_vector_db_path()
 
 
 def active_collection_name() -> str:
-    return COLLECTION_NAME
+    from local_rag.runtime_config.snapshot import get_scoped_request_snapshot
+
+    snap = get_scoped_request_snapshot()
+    if snap is not None:
+        return snap.active_collection_name()
+    from local_rag.core.config_builder import get_active_rag_config
+
+    return get_active_rag_config().active_collection_name()
 
 
 def reload_runtime_config() -> dict[str, str]:
@@ -112,8 +129,29 @@ def get_active_manifest() -> object | None:
     return _get()
 
 
-reload_runtime_config()
+def __getattr__(name: str):
+    """Fallback for RUNTIME_CONFIG_KEYS not declared at module level (lines 23–79).
 
-from local_rag.project.bootstrap import apply_active_project_to_runtime  # noqa: E402
+    Existing keys are always in ``__dict__``; ``apply_config_to_module`` overwrites those
+    entries. This hook only runs for future keys added to RUNTIME_CONFIG_KEYS without a
+    matching module-level declaration.
+    """
+    from local_rag.core.config_builder import RUNTIME_CONFIG_KEYS, resolve_config_attr
+    if name in RUNTIME_CONFIG_KEYS:
+        return resolve_config_attr(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
-apply_active_project_to_runtime()
+
+def __setattr__(name: str, value: object) -> None:
+    """Warn on external runtime mutation (when CPython routes assignment through this hook)."""
+    import warnings
+    from local_rag.core.config_builder import RUNTIME_CONFIG_KEYS
+    if name in RUNTIME_CONFIG_KEYS:
+        warnings.warn(
+            f"Mutating config.{name} directly is deprecated. "
+            "Update env/manifest and call reload_runtime_config() or RAGApp.startup().",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+    globals()[name] = value
+

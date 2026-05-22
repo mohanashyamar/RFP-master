@@ -1,0 +1,233 @@
+"""Compile platform + library designs into workspace.yaml and kb.project.yaml."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from local_rag.compatibility import validate_project
+from local_rag.compatibility.catalog import get_model_spec
+from local_rag.compatibility.types import CompatibilityIssue
+from local_rag.design.loader import default_library_design, load_library_design
+from local_rag.design.schema import LibraryDesign, PlatformDesign
+from local_rag.design.validator import validate_library_design, validate_platform_design
+from local_rag.index.embedding_functions import resolve_local_embedding_family
+from local_rag.project.loader import load_manifest, save_manifest
+from local_rag.project.manifest import ProjectManifest, new_project_manifest
+from local_rag.workspace.loader import load_workspace, save_workspace
+from local_rag.design.loader import load_platform_design
+from local_rag.workspace.schema import (
+    STRUCTURE_SCHEMA_VERSION,
+    StructureNode,
+    WorkspaceManifest,
+)
+
+
+_VARIANT_MODES = frozenset({"minimal", "smart", "full", "hyde"})
+
+
+def _model_block_to_slice(
+    embed_block: dict[str, Any],
+    rerank_block: dict[str, Any],
+    chunk_block: dict[str, Any] | None,
+    retrieve_block: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    embed_id = str(embed_block.get("model_id", "BAAI/bge-small-en-v1.5"))
+    rerank_id = str(rerank_block.get("model_id", "BAAI/bge-reranker-base"))
+    embed_spec = get_model_spec(embed_id)
+    chunk_tokens = 512
+    overlap_tokens = 64
+    if chunk_block:
+        chunk_tokens = int(chunk_block.get("chunk_tokens", 512))
+        overlap_tokens = int(chunk_block.get("overlap_tokens", 64))
+    variant_mode = "smart"
+    if retrieve_block:
+        raw_mode = str(retrieve_block.get("variant_mode", "smart")).strip().lower()
+        if raw_mode in _VARIANT_MODES:
+            variant_mode = raw_mode
+    return {
+        "search_stack": "balanced",
+        "embedding": {
+            "provider": "local" if embed_block.get("source") != "provider" else "cloud",
+            "model": embed_id,
+            "family": resolve_local_embedding_family(embed_id),
+            "tier": embed_spec.tier if embed_spec else "unknown",
+        },
+        "retrieval": {
+            "mode": "hybrid",
+            "profile": "balanced",
+            "variant_mode": variant_mode,
+            "rerank": {
+                "provider": "local" if rerank_block.get("source") != "provider" else "cloud",
+                "model": rerank_id,
+            },
+        },
+        "chunking": {
+            "prose": {
+                "chunk_tokens": chunk_tokens,
+                "overlap_tokens": overlap_tokens,
+                "min_chars": 40,
+            },
+        },
+    }
+
+
+def _structure_nodes_from_block(struct_block: dict[str, Any]) -> tuple[list[StructureNode], dict[str, Any]]:
+    schema = {
+        "node_types": list(struct_block.get("node_types") or []),
+        "library_types": list(struct_block.get("library_types") or ["library"]),
+        "root_type": struct_block.get("root_type"),
+    }
+    nodes: list[StructureNode] = []
+    for raw in struct_block.get("nodes") or []:
+        if isinstance(raw, dict):
+            nodes.append(StructureNode.from_dict(raw))
+    return nodes, schema
+
+
+def _generator_to_manifest(gen_block: dict[str, Any]) -> dict[str, Any]:
+    prompts = gen_block.get("prompts") or {}
+    if not isinstance(prompts, dict):
+        prompts = {}
+    return {
+        "enabled": bool(gen_block.get("enabled", False)),
+        "credential_ref": gen_block.get("credential_ref") or None,
+        "provider": str(gen_block.get("provider", "") or ""),
+        "model": str(gen_block.get("model", "") or ""),
+        "temperature": float(gen_block.get("temperature", 0.2)),
+        "max_output_tokens": int(gen_block.get("max_output_tokens", 4096)),
+        "context_profile": str(gen_block.get("context_profile", "rfp") or "rfp"),
+        "prompts": {
+            "answer_system": str(prompts.get("answer_system", "") or ""),
+            "user_template": str(
+                prompts.get("user_template", "{{context}}\n\nQuestion: {{question}}")
+            ),
+        },
+    }
+
+
+def _vector_store_index_block(vs_block: dict[str, Any], project_id: str) -> dict[str, Any]:
+    provider = str(vs_block.get("provider", "chroma")).lower()
+    template = str(vs_block.get("path_template", "projects/{project_id}/vector_db"))
+    path = template.replace("{project_id}", project_id)
+    return {
+        "backend": provider,
+        "path": path,
+        "collection": f"{project_id.replace('-', '_')}_kb",
+    }
+
+
+def compile_platform(design: PlatformDesign) -> tuple[WorkspaceManifest, list[CompatibilityIssue]]:
+    issues = validate_platform_design(design)
+    if any(i.severity == "block" for i in issues):
+        return load_workspace(create_if_missing=False), issues
+    blocks = design.blocks
+    struct_block = blocks.get("structure") or {}
+    nodes, structure_schema = _structure_nodes_from_block(struct_block)
+    vs_block = blocks.get("vector_store") or {"provider": "chroma"}
+    org_name = "My Organization"
+    if nodes:
+        root = next((n for n in nodes if n.parent_id is None), None)
+        if root:
+            org_name = root.display_name
+    ws = WorkspaceManifest(
+        schema_version=STRUCTURE_SCHEMA_VERSION,
+        organization={
+            "display_name": org_name,
+            "storage_profile": "local",
+        },
+        nodes=nodes,
+        structure_schema=structure_schema,
+    )
+    save_workspace(ws)
+    library_types = set(structure_schema.get("library_types") or ["library"])
+    embed_block = blocks.get("embedding_default") or {}
+    rerank_block = blocks.get("rerank_default") or {}
+    for node in nodes:
+        if node.type not in library_types or not node.project_id:
+            continue
+        lib_design = load_library_design(node.project_id, create_if_missing=True)
+        compile_library(lib_design, platform=design, workspace=ws)
+    return ws, issues
+
+
+def compile_library(
+    design: LibraryDesign,
+    *,
+    platform: PlatformDesign | None = None,
+    workspace: WorkspaceManifest | None = None,
+) -> tuple[ProjectManifest, list[CompatibilityIssue]]:
+    platform = platform or load_platform_design()
+    issues = validate_library_design(design, platform)
+    if any(i.severity == "block" for i in issues):
+        existing = load_manifest(design.project_id)
+        if existing is None:
+            raise ValueError(issues[0].message)
+        return existing, issues
+    blocks = design.blocks
+    plat_blocks = platform.blocks
+    embed_block = dict(plat_blocks.get("embedding_default") or {})
+    rerank_block = dict(plat_blocks.get("rerank_default") or {})
+    override_embed = (design.overrides or {}).get("embedding")
+    override_rerank = (design.overrides or {}).get("rerank")
+    if override_embed and isinstance(override_embed, dict):
+        embed_block.update(override_embed)
+    if override_rerank and isinstance(override_rerank, dict):
+        rerank_block.update(override_rerank)
+    chunk_block = blocks.get("chunk") or {}
+    retrieve_block = blocks.get("retrieve") or {}
+    slice_data = _model_block_to_slice(embed_block, rerank_block, chunk_block, retrieve_block)
+    vs_block = plat_blocks.get("vector_store") or {}
+    manifest = load_manifest(design.project_id)
+    if manifest is None:
+        manifest = new_project_manifest(design.project_id, search_stack="balanced")
+    manifest.merge_stack_slice(slice_data)
+    manifest.index = _vector_store_index_block(vs_block, design.project_id)
+    ingest_block = blocks.get("ingest") or {}
+    manifest.ingest = {
+        **(manifest.ingest or {}),
+        "enrich_metadata": bool(ingest_block.get("enrich", False)),
+        "pdf_table_mode": str(chunk_block.get("pdf_table_mode", "auto")),
+    }
+    gen_block = blocks.get("generator") or {}
+    manifest.generation = _generator_to_manifest(gen_block if isinstance(gen_block, dict) else {})
+    if workspace:
+        library_types = set((workspace.structure_schema or {}).get("library_types") or ["library"])
+        for node in workspace.nodes:
+            if node.project_id == design.project_id and node.type in library_types:
+                manifest.display_name = node.display_name
+                tags = dict(node.default_tags)
+                if tags:
+                    manifest.corpus = {**(manifest.corpus or {}), "tags": tags}
+                break
+    proj_issues = validate_project(manifest.to_dict())
+    issues.extend(proj_issues)
+    if not any(i.severity == "block" for i in proj_issues):
+        save_manifest(manifest)
+    return manifest, issues
+
+
+def compile_all(platform: PlatformDesign | None = None) -> dict[str, Any]:
+    """Compile platform then every library referenced in structure."""
+    platform = platform or load_platform_design()
+    ws, plat_issues = compile_platform(platform)
+    library_types = set((ws.structure_schema or {}).get("library_types") or ["library"])
+    lib_results: dict[str, Any] = {}
+    all_issues = list(plat_issues)
+    for node in ws.nodes:
+        if node.type not in library_types or not node.project_id:
+            continue
+        try:
+            lib_design = load_library_design(node.project_id, create_if_missing=True)
+        except FileNotFoundError:
+            lib_design = default_library_design(node.project_id)
+        manifest, lib_issues = compile_library(lib_design, platform=platform, workspace=ws)
+        lib_results[node.project_id] = {"display_name": manifest.display_name}
+        all_issues.extend(lib_issues)
+    return {
+        "workspace": ws.to_dict(),
+        "libraries_compiled": list(lib_results.keys()),
+        "issues": [
+            {"code": i.code, "severity": i.severity, "message": i.message}
+            for i in all_issues
+        ],
+    }

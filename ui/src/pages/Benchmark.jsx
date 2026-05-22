@@ -1,4 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { benchGenerate, benchSearch, benchStatus } from '../studio/bench-api'
+
+const BENCH_STORAGE_KEY = 'bench-benchmark-prefs'
+const BENCH_RUNS_KEY = 'bench-benchmark-last-run'
 
 const PROFILE_PRESETS = {
   fast: {
@@ -42,6 +46,33 @@ function percentile(values, p) {
   const sorted = [...values].sort((a, b) => a - b)
   const idx = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)
   return sorted[Math.max(0, idx)]
+}
+
+function statusBadgeClass(status) {
+  if (status === 'ok') return 'bg-green-50 text-green-700'
+  if (status === 'no_match') return 'bg-amber-50 text-amber-700'
+  if (status === 'empty_kb') return 'bg-slate-50 text-slate-500'
+  return 'bg-red-50 text-red-700'
+}
+
+function loadBenchRun() {
+  try {
+    const raw = localStorage.getItem(BENCH_RUNS_KEY)
+    if (!raw) return null
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+function loadBenchPrefs() {
+  try {
+    const raw = sessionStorage.getItem(BENCH_STORAGE_KEY)
+    if (!raw) return null
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
 }
 
 function toCsv(rows) {
@@ -93,34 +124,81 @@ function downloadFile(filename, content, contentType) {
 }
 
 export default function Benchmark() {
-  const [profile, setProfile] = useState('balanced')
+  const [profile, setProfile] = useState(() => loadBenchPrefs()?.profile ?? 'balanced')
   const [queriesText, setQueriesText] = useState(
-    'offshore operations partner capabilities\nsecurity and compliance certifications'
+    () =>
+      loadBenchPrefs()?.queriesText ??
+      'offshore operations partner capabilities\nsecurity and compliance certifications'
   )
-  const [customMaxResults, setCustomMaxResults] = useState(5)
-  const [runCount, setRunCount] = useState(1)
-  const [includeGenerate, setIncludeGenerate] = useState(false)
+  const [customMaxResults, setCustomMaxResults] = useState(() => loadBenchPrefs()?.customMaxResults ?? 5)
+  const [customVariantsText, setCustomVariantsText] = useState(
+    () => loadBenchPrefs()?.customVariantsText ?? ''
+  )
+  const [runCount, setRunCount] = useState(() => loadBenchPrefs()?.runCount ?? 1)
+  const [includeGenerate, setIncludeGenerate] = useState(() => Boolean(loadBenchPrefs()?.includeGenerate))
   const [running, setRunning] = useState(false)
+  const [cancelled, setCancelled] = useState(false)
   const [progress, setProgress] = useState({ current: 0, total: 0 })
-  const [rows, setRows] = useState([])
-  const [meta, setMeta] = useState(null)
+  const savedRun = loadBenchRun()
+  const [rows, setRows] = useState(() => savedRun?.rows ?? [])
+  const [meta, setMeta] = useState(() => savedRun?.meta ?? null)
   const [error, setError] = useState('')
+  const [benchReady, setBenchReady] = useState(null)
+  const abortRef = useRef(null)
+
+  useEffect(() => {
+    sessionStorage.setItem(
+      BENCH_STORAGE_KEY,
+      JSON.stringify({
+        profile,
+        queriesText,
+        customMaxResults,
+        customVariantsText,
+        runCount,
+        includeGenerate,
+      })
+    )
+  }, [profile, queriesText, customMaxResults, customVariantsText, runCount, includeGenerate])
+
+  useEffect(() => {
+    let cancelled = false
+    benchStatus()
+      .then((data) => {
+        if (!cancelled) {
+          const count = Number(data?.chunk_count ?? 0)
+          setBenchReady(count > 0)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setBenchReady(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const parsedQueries = useMemo(
     () => queriesText.split('\n').map((line) => line.trim()).filter(Boolean),
     [queriesText]
   )
 
+  const parsedCustomVariants = useMemo(
+    () => customVariantsText.split('\n').map((line) => line.trim()).filter(Boolean),
+    [customVariantsText]
+  )
+
   const activePreset = PROFILE_PRESETS[profile]
   const effectiveMaxResults = profile === 'custom' ? customMaxResults : activePreset.maxResults
-  const effectiveVariants = profile === 'custom' ? [] : activePreset.queryVariants
+  const effectiveVariants =
+    profile === 'custom' ? parsedCustomVariants : activePreset.queryVariants
 
   const summary = useMemo(() => {
     if (!rows.length) return null
-    const totals = rows.map((row) => Number(row.totalMs || 0))
-    const reranks = rows.map((row) => Number(row.rerankMs || 0))
-    const topScores = rows.map((row) => Number(row.topScore || 0))
-    const successCount = rows.filter((row) => row.status === 'ok').length
+    const okRows = rows.filter((row) => row.status === 'ok')
+    const totals = okRows.map((row) => Number(row.totalMs || 0))
+    const reranks = okRows.map((row) => Number(row.rerankMs || 0))
+    const topScores = okRows.map((row) => Number(row.topScore || 0))
+    const successCount = okRows.length
     const total = rows.length
     const average = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0)
     return {
@@ -135,12 +213,38 @@ export default function Benchmark() {
     }
   }, [rows])
 
+  const persistRun = (nextRows, nextMeta = meta) => {
+    if (!nextMeta || !nextRows.length) return
+    localStorage.setItem(BENCH_RUNS_KEY, JSON.stringify({ meta: nextMeta, rows: nextRows }))
+  }
+
+  const setRowQuality = (index, quality) => {
+    setRows((prev) => {
+      const next = prev.map((row, i) => (i === index ? { ...row, quality } : row))
+      persistRun(next)
+      return next
+    })
+  }
+
+  const clearSavedRun = () => {
+    localStorage.removeItem(BENCH_RUNS_KEY)
+    setRows([])
+    setMeta(null)
+  }
+
+  const cancelBenchmark = () => {
+    abortRef.current?.abort()
+  }
+
   const runBenchmark = async () => {
     if (!parsedQueries.length) {
       setError('Enter at least one query (one per line).')
       return
     }
+    abortRef.current = new AbortController()
+    const { signal } = abortRef.current
     setRunning(true)
+    setCancelled(false)
     setError('')
     setRows([])
     const startedAt = new Date().toISOString()
@@ -149,17 +253,18 @@ export default function Benchmark() {
     try {
       let configSnapshot = {}
       try {
-        const configResp = await fetch('/api/config')
+        const configResp = await fetch('/api/config', { signal })
         if (configResp.ok) {
           configSnapshot = await configResp.json()
         }
-      } catch {
-        // Config snapshot is optional for benchmark.
+      } catch (err) {
+        if (err.name === 'AbortError') throw err
       }
       const allRows = []
       let completed = 0
       for (let runIndex = 1; runIndex <= runCount; runIndex += 1) {
         for (const query of parsedQueries) {
+          if (signal.aborted) break
           const row = {
             profile,
             query,
@@ -175,65 +280,64 @@ export default function Benchmark() {
             error: '',
           }
           try {
-            const searchResp = await fetch('/api/search', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
+            const searchBody = await benchSearch(
+              {
                 query,
                 max_results: effectiveMaxResults,
                 query_variants: effectiveVariants,
-              }),
-            })
-            const searchBody = await searchResp.json().catch(() => ({}))
-            if (!searchResp.ok) {
-              row.error = searchBody.detail || `Search failed (${searchResp.status})`
-            } else {
-              row.status = searchBody.status || 'unknown'
-              row.totalMs = Number(searchBody?.metadata?.total_ms || 0)
-              row.retrievalMs = Number(searchBody?.metadata?.retrieval_ms || 0)
-              row.rerankMs = Number(searchBody?.metadata?.rerank_ms || 0)
-              row.topScore = Number(searchBody?.metadata?.top_score || 0)
-              row.usedRescue = Boolean(searchBody?.metadata?.used_rescue)
-            }
+              },
+              { signal }
+            )
+            row.status = searchBody.status || 'unknown'
+            row.totalMs = Number(searchBody?.metadata?.total_ms || 0)
+            row.retrievalMs = Number(searchBody?.metadata?.retrieval_ms || 0)
+            row.rerankMs = Number(searchBody?.metadata?.rerank_ms || 0)
+            row.topScore = Number(searchBody?.metadata?.top_score || 0)
+            row.usedRescue = Boolean(searchBody?.metadata?.used_rescue)
             if (includeGenerate) {
-              const generateStart = performance.now()
-              const generateResp = await fetch('/api/generate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+              const generateBody = await benchGenerate(
+                {
                   question: query,
                   max_results: effectiveMaxResults,
-                }),
-              })
-              row.generateElapsedMs = performance.now() - generateStart
-              if (!generateResp.ok && !row.error) {
-                const generateBody = await generateResp.json().catch(() => ({}))
-                row.error = generateBody.detail || `Generate failed (${generateResp.status})`
-              }
+                },
+                { signal }
+              )
+              row.generateElapsedMs = Number(generateBody.generation_ms || 0)
             }
           } catch (err) {
-            row.error = String(err)
+            if (err.name === 'AbortError') throw err
+            row.error = String(err.message || err)
           }
           allRows.push(row)
           completed += 1
           setProgress({ current: completed, total: totalRuns })
           setRows([...allRows])
         }
+        if (signal.aborted) break
       }
-      setMeta({
-        startedAt,
-        completedAt: new Date().toISOString(),
-        profile,
-        runCount,
-        maxResults: effectiveMaxResults,
-        queryVariants: effectiveVariants,
-        includeGenerate,
-        configSnapshot,
-      })
+      if (!signal.aborted) {
+        const nextMeta = {
+          startedAt,
+          completedAt: new Date().toISOString(),
+          profile,
+          runCount,
+          maxResults: effectiveMaxResults,
+          queryVariants: effectiveVariants,
+          includeGenerate,
+          configSnapshot,
+        }
+        setMeta(nextMeta)
+        persistRun(allRows, nextMeta)
+      }
     } catch (err) {
-      setError(String(err))
+      if (err.name === 'AbortError') {
+        setCancelled(true)
+      } else {
+        setError(String(err.message || err))
+      }
     }
     setRunning(false)
+    abortRef.current = null
   }
 
   const exportJson = () => {
@@ -255,6 +359,16 @@ export default function Benchmark() {
 
   return (
     <div className="space-y-5">
+      {benchReady === false && (
+        <div
+          role="status"
+          className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-800"
+        >
+          Playground index is empty or not loaded. Go to <strong>Playground corpus</strong>, upload
+          files, and run Ingest before benchmarking.
+        </div>
+      )}
+
       <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div>
@@ -279,7 +393,9 @@ export default function Benchmark() {
               min="1"
               max="10"
               value={runCount}
-              onChange={(event) => setRunCount(Math.max(1, Number(event.target.value) || 1))}
+              onChange={(event) =>
+                setRunCount(Math.min(10, Math.max(1, Number(event.target.value) || 1)))
+              }
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
@@ -314,6 +430,23 @@ export default function Benchmark() {
           </div>
         </div>
 
+        {profile === 'custom' && (
+          <div>
+            <label className="text-xs font-medium text-slate-700 block mb-1">
+              Query variants (one per line, optional)
+            </label>
+            <textarea
+              rows={3}
+              value={customVariantsText}
+              onChange={(event) => setCustomVariantsText(event.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white"
+            />
+            <p className="text-xs text-slate-400 mt-1">
+              {parsedCustomVariants.length} variant(s)
+            </p>
+          </div>
+        )}
+
         <div>
           <label className="text-xs font-medium text-slate-700 block mb-1">
             Queries (one per line)
@@ -331,10 +464,13 @@ export default function Benchmark() {
           <div className="text-xs text-slate-500">
             {running
               ? `Running ${progress.current}/${progress.total}...`
-              : 'Ready'}
+              : cancelled
+                ? `Cancelled after ${progress.current}/${progress.total} runs`
+                : 'Ready'}
           </div>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={exportJson}
               disabled={!rows.length || running}
               className="px-3 py-2 text-xs bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 disabled:opacity-40"
@@ -342,13 +478,24 @@ export default function Benchmark() {
               Export JSON
             </button>
             <button
+              type="button"
               onClick={exportCsv}
               disabled={!rows.length || running}
               className="px-3 py-2 text-xs bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 disabled:opacity-40"
             >
               Export CSV
             </button>
+            {running && (
+              <button
+                type="button"
+                onClick={cancelBenchmark}
+                className="px-4 py-2 text-xs bg-red-600 text-white rounded-lg hover:bg-red-700"
+              >
+                Cancel
+              </button>
+            )}
             <button
+              type="button"
               onClick={runBenchmark}
               disabled={running}
               className="px-4 py-2 text-xs bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-40"
@@ -358,6 +505,19 @@ export default function Benchmark() {
           </div>
         </div>
       </div>
+
+      {savedRun && rows.length > 0 && !running && (
+        <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 flex flex-wrap items-center gap-2">
+          Restored last benchmark run from this browser.{' '}
+          <button
+            type="button"
+            onClick={clearSavedRun}
+            className="text-indigo-600 hover:underline"
+          >
+            Clear saved run
+          </button>
+        </p>
+      )}
 
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">
@@ -394,7 +554,8 @@ export default function Benchmark() {
             <p className="text-sm font-semibold text-slate-800">Benchmark Results</p>
             {meta && (
               <p className="text-xs text-slate-400">
-                Started {meta.startedAt} · Profile {meta.profile} · Runs {meta.runCount}
+                Started {new Date(meta.startedAt).toLocaleString()} · Profile {meta.profile} · Runs{' '}
+                {meta.runCount}
               </p>
             )}
           </div>
@@ -410,7 +571,11 @@ export default function Benchmark() {
                   <th className="text-right px-3 py-2">Retrieval</th>
                   <th className="text-right px-3 py-2">Rerank</th>
                   <th className="text-right px-3 py-2">Top Score</th>
-                  <th className="text-right px-3 py-2">Generate</th>
+                  {includeGenerate && (
+                    <th className="text-right px-3 py-2">Generate</th>
+                  )}
+                  <th className="text-center px-3 py-2">Quality</th>
+                  <th className="text-left px-3 py-2">Error</th>
                 </tr>
               </thead>
               <tbody>
@@ -418,13 +583,9 @@ export default function Benchmark() {
                   <tr key={`${row.profile}-${row.runIndex}-${row.query}-${index}`} className="border-t border-slate-100">
                     <td className="px-3 py-2">{row.profile}</td>
                     <td className="px-3 py-2">{row.runIndex}</td>
-                    <td className="px-3 py-2 max-w-[360px] truncate">{row.query}</td>
+                    <td className="px-3 py-2 max-w-[360px] truncate" title={row.query}>{row.query}</td>
                     <td className="px-3 py-2">
-                      <span className={`text-xs px-2 py-1 rounded ${
-                        row.status === 'ok'
-                          ? 'bg-green-50 text-green-700'
-                          : 'bg-amber-50 text-amber-700'
-                      }`}>
+                      <span className={`text-xs px-2 py-1 rounded ${statusBadgeClass(row.status)}`}>
                         {row.status}
                       </span>
                     </td>
@@ -432,7 +593,42 @@ export default function Benchmark() {
                     <td className="px-3 py-2 text-right">{formatMs(row.retrievalMs)}</td>
                     <td className="px-3 py-2 text-right">{formatMs(row.rerankMs)}</td>
                     <td className="px-3 py-2 text-right">{Number(row.topScore || 0).toFixed(4)}</td>
-                    <td className="px-3 py-2 text-right">{formatMs(row.generateElapsedMs)}</td>
+                    {includeGenerate && (
+                      <td className="px-3 py-2 text-right">
+                        {row.generateElapsedMs ? formatMs(row.generateElapsedMs) : '—'}
+                      </td>
+                    )}
+                    <td className="px-3 py-2 text-center">
+                      <div className="inline-flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setRowQuality(index, 'pass')}
+                          className={`text-xs px-2 py-0.5 rounded ${
+                            row.quality === 'pass'
+                              ? 'bg-green-100 text-green-800'
+                              : 'bg-slate-100 text-slate-600 hover:bg-green-50'
+                          }`}
+                          aria-label="Mark pass"
+                        >
+                          Pass
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRowQuality(index, 'fail')}
+                          className={`text-xs px-2 py-0.5 rounded ${
+                            row.quality === 'fail'
+                              ? 'bg-red-100 text-red-800'
+                              : 'bg-slate-100 text-slate-600 hover:bg-red-50'
+                          }`}
+                          aria-label="Mark fail"
+                        >
+                          Fail
+                        </button>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 max-w-[200px] truncate text-red-600 text-xs" title={row.error}>
+                      {row.error || ''}
+                    </td>
                   </tr>
                 ))}
               </tbody>

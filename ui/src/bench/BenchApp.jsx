@@ -10,6 +10,7 @@ import Settings from '../pages/Settings'
 import Search from '../pages/Search'
 import KnowledgeBase from '../pages/KnowledgeBase'
 import Benchmark from '../pages/Benchmark'
+import { BenchModelLab } from '../pages/bench/BenchModelLab'
 import LogPanel from '../components/LogPanel'
 
 const PRODUCT_UI_PORT = import.meta.env.VITE_PRODUCT_UI_PORT ?? '3000'
@@ -56,16 +57,12 @@ function BenchAppContent() {
     if (userPickedTab.current) return
     userPickedTab.current = true
     if (isCloudStack) setTab('search')
+    else setTab('dashboard')
   }, [loading, isCloudStack])
 
   const tabs = isCloudStack ? CLOUD_BENCH_TABS : BENCH_TABS
 
-  const handleTabClick = (id) => {
-    userPickedTab.current = true
-    setTab(id)
-  }
-
-  const handleNavigate = (id) => {
+  const handleTabChange = (id) => {
     userPickedTab.current = true
     setTab(id)
   }
@@ -78,13 +75,13 @@ function BenchAppContent() {
     : 'bg-white border-b border-slate-200 sticky top-0 z-20'
 
   const tabBar = (
-    <TabBar tabs={tabs} tab={tab} onTabClick={handleTabClick} cloudActive={isCloudStack} />
+    <TabBar tabs={tabs} tab={tab} onTabClick={handleTabChange} cloudActive={isCloudStack} />
   )
 
   return (
     <div className={rootClass}>
       <header className={headerClass}>
-        <BenchModeShell>
+        <BenchModeShell isCloudStack={isCloudStack}>
           <div className="max-w-4xl mx-auto px-6 py-4 flex items-center gap-3 flex-wrap">
             <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
               isCloudStack ? 'bg-sky-600' : 'bg-slate-600'
@@ -108,25 +105,28 @@ function BenchAppContent() {
             ← RAG Studio (product)
           </a>
         </div>
-          {isCloudStack && cfg && Object.keys(cfg).length > 0 ? (
-            <TestingModeShell cfg={cfg} onExitToLocal={() => handleNavigate('settings')}>
-              {tabBar}
-            </TestingModeShell>
-          ) : (
-            tabBar
+          {!loading && (
+            isCloudStack && cfg && Object.keys(cfg).length > 0 ? (
+              <TestingModeShell cfg={cfg} onExitToLocal={() => handleTabChange('settings')}>
+                {tabBar}
+              </TestingModeShell>
+            ) : (
+              tabBar
+            )
           )}
         </BenchModeShell>
       </header>
 
       <main className="max-w-4xl mx-auto px-6 py-8">
         {tab === 'settings' && <Settings />}
-        {tab === 'kb' && <KnowledgeBase />}
-        {tab === 'search' && <Search />}
+        {(tab === 'playground' || tab === 'kb') && <KnowledgeBase playgroundMode />}
+        {tab === 'modellab' && <BenchModelLab />}
+        {tab === 'search' && <Search playgroundMode />}
         {tab === 'benchmark' && <Benchmark />}
         {tab === 'dashboard' && (
           isCloudStack
-            ? <CloudTestingDashboard onNavigate={handleNavigate} />
-            : <Dashboard />
+            ? <CloudTestingDashboard onNavigate={handleTabChange} />
+            : <Dashboard playgroundMode />
         )}
       </main>
 

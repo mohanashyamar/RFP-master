@@ -6,6 +6,7 @@ Built from the merged runtime resolver (defaults → profile → env → manifes
 
 from __future__ import annotations
 
+import warnings
 from functools import lru_cache
 from pathlib import Path
 
@@ -52,8 +53,16 @@ class Settings(BaseSettings):
         return self.collection_name
 
     @classmethod
-    def from_runtime(cls) -> Settings:
-        raw = _runtime()
+    def from_snapshot(cls, snapshot: object) -> Settings:
+        from local_rag.runtime_config.snapshot import RuntimeSnapshot
+
+        if not isinstance(snapshot, RuntimeSnapshot):
+            raise TypeError("snapshot must be RuntimeSnapshot")
+        raw = dict(snapshot.values)
+        return cls.from_runtime_values(raw)
+
+    @classmethod
+    def from_runtime_values(cls, raw: dict[str, str]) -> Settings:
         return cls(
             vector_db_path=raw.get("VECTOR_DB_PATH", "vector_db"),
             knowledge_base_path=raw.get("KNOWLEDGE_BASE_PATH", "knowledge_base"),
@@ -88,9 +97,19 @@ class Settings(BaseSettings):
             ),
         )
 
+    @classmethod
+    def from_runtime(cls) -> Settings:
+        return cls.from_runtime_values(_runtime())
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    warnings.warn(
+        "get_settings() exposes a partial snapshot. Prefer get_active_rag_config() from "
+        "local_rag.core.config_builder for the full RAGConfig view.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     return Settings.from_runtime()
 
 

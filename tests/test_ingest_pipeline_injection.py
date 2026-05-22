@@ -1,0 +1,36 @@
+"""IngestPipeline applies RAGContext config before build_database runs."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from unittest.mock import MagicMock, patch
+
+from local_rag import config
+from local_rag.core.config_builder import from_values
+from local_rag.config import PROJECT_ROOT
+from local_rag.core.context import RAGContext
+from local_rag.index.backend import ChromaBm25Backend
+from local_rag.ingest.pipeline import IngestPipeline
+from local_rag.ingest.types import IngestResult
+from local_rag.providers.llm.openai_compat import OpenAICompatLLM
+from local_rag.providers.reranker.cross_encoder import CrossEncoderReranker
+
+
+def test_ingest_run_applies_ctx_chunk_size_to_config() -> None:
+    base = from_values({}, PROJECT_ROOT)
+    custom = replace(base, ingest=replace(base.ingest, chunk_size_tokens=999))
+    ctx = RAGContext(
+        config=custom,
+        index_backend=ChromaBm25Backend(),
+        reranker=CrossEncoderReranker(),
+        llm=OpenAICompatLLM(),
+    )
+    captured: dict[str, int] = {}
+
+    def _fake_build(files, *, clean_first=False, formats=None, ctx=None):
+        captured["chunk_size"] = config.INGEST_CHUNK_SIZE_TOKENS
+        return IngestResult(added=0, deleted=0, unchanged=0)
+
+    with patch("local_rag.ingest.build_db.build_database", side_effect=_fake_build):
+        IngestPipeline.from_context(ctx).run(["/tmp/none.txt"], clean_first=False)
+    assert captured["chunk_size"] == 999

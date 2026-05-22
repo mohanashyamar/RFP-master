@@ -59,14 +59,28 @@ def default_max_context_chars() -> int:
     return min(24_000, max(4_000, max_tokens * 3))
 
 
+def _formatter_for_profile(profile_id: str | None) -> XmlDelimitedFormatter:
+    if profile_id is None or profile_id.strip().lower() in ("", "rfp"):
+        return _RFP_FORMATTER
+    from local_rag.formatting.profiles import get_context_formatter
+
+    try:
+        return get_context_formatter(profile_id)
+    except ValueError:
+        return _RFP_FORMATTER
+
+
 def compile_xml_context(
     results: list[Any],
     max_context_chars: int | None = None,
+    *,
+    profile_id: str | None = None,
 ) -> str:
-    """RFP-tagged formatter with optional character budget for LLM prompts."""
+    """XML context with optional profile and character budget for LLM prompts."""
+    formatter = _formatter_for_profile(profile_id)
     budget = max_context_chars if max_context_chars is not None else default_max_context_chars()
     if not results or budget <= 0:
-        return _RFP_FORMATTER.format(results)
+        return formatter.format(results)
     ordered = sorted(
         results,
         key=lambda r: getattr(r, "rerank_score", 0) or 0,
@@ -75,9 +89,9 @@ def compile_xml_context(
     trimmed: list[Any] = []
     for res in ordered:
         trial = trimmed + [res]
-        if len(_RFP_FORMATTER.format(trial)) > budget and trimmed:
+        if len(formatter.format(trial)) > budget and trimmed:
             break
         trimmed = trial
     if not trimmed and ordered:
         trimmed = [ordered[0]]
-    return _RFP_FORMATTER.format(trimmed)
+    return formatter.format(trimmed)

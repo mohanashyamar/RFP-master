@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
+import { BENCH_INGEST_DONE_EVENT } from '../bench/events'
 import { useInferenceStack } from '../context/InferenceStackContext'
+import { benchHealth, benchStatus } from '../studio/bench-api'
 import { InferenceStackBanner } from './settings/InferenceStackBanner'
 
 function StatusPill({ ok }) {
@@ -26,7 +28,7 @@ function StatCard({ label, value, sub, ok }) {
   )
 }
 
-export default function Dashboard() {
+export default function Dashboard({ playgroundMode = false }) {
   const { cfg: config } = useInferenceStack()
   const [health,  setHealth]  = useState(null)
   const [status,  setStatus]  = useState(null)
@@ -37,21 +39,29 @@ export default function Dashboard() {
     setLoading(true)
     setError(null)
     try {
-      const [h, s] = await Promise.all([
-        fetch('/api/health').then(r => r.json()),
-        fetch('/api/status').then(r => r.json()).catch(() => null),
-      ])
+      const [h, s] = playgroundMode
+        ? await Promise.all([benchHealth(), benchStatus().catch(() => null)])
+        : await Promise.all([
+            fetch('/api/health').then((r) => r.json()),
+            fetch('/api/status').then((r) => r.json()).catch(() => null),
+          ])
       setHealth(h)
       setStatus(s)
     } catch {
       setError('Cannot reach API. Make sure the server is running: python app.py start')
     }
     setLoading(false)
-  }, [])
+  }, [playgroundMode])
 
   useEffect(() => { load() }, [load])
 
-  // Auto-refresh every 30 seconds so chunk counts stay current after ingestion
+  useEffect(() => {
+    if (!playgroundMode) return undefined
+    const onIngestDone = () => load()
+    window.addEventListener(BENCH_INGEST_DONE_EVENT, onIngestDone)
+    return () => window.removeEventListener(BENCH_INGEST_DONE_EVENT, onIngestDone)
+  }, [playgroundMode, load])
+
   useEffect(() => {
     const id = setInterval(load, 30_000)
     return () => clearInterval(id)
@@ -65,7 +75,9 @@ export default function Dashboard() {
     <div className="space-y-6">
       {/* Refresh bar */}
       <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold text-slate-800">System Status</h2>
+        <h2 className="text-base font-semibold text-slate-800">
+          {playgroundMode ? 'Playground status' : 'System Status'}
+        </h2>
         <button
           onClick={load}
           disabled={loading}
@@ -87,11 +99,15 @@ export default function Dashboard() {
       {/* Stat cards */}
       <div className="grid grid-cols-2 gap-4">
         <StatCard label="API Server"    value={health?.status ?? 'offline'} ok={apiOk} />
-        <StatCard label="Vector DB"     value={health?.db_ready ? 'ready' : 'not ready'} ok={dbOk}  />
         <StatCard
-          label="Knowledge Base"
+          label={playgroundMode ? 'Playground index' : 'Vector DB'}
+          value={health?.db_ready ? 'ready' : 'not loaded'}
+          ok={dbOk}
+        />
+        <StatCard
+          label={playgroundMode ? 'Playground chunks' : 'Knowledge Base'}
           value={status?.chunk_count != null ? status.chunk_count.toLocaleString() : '—'}
-          sub="chunks indexed"
+          sub={playgroundMode ? 'vector_db/_bench' : 'chunks indexed'}
           ok={dbOk && (status?.chunk_count ?? 0) > 0}
         />
         <StatCard
@@ -132,8 +148,16 @@ export default function Dashboard() {
       )}
       {!loading && apiOk && !dbOk && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 text-sm text-amber-800">
-          <p className="font-semibold mb-1">Knowledge base is empty</p>
-          <p className="text-xs">Open the <strong>Knowledge Base</strong> tab to upload files into staging, then click <strong>Ingest</strong>.</p>
+          <p className="font-semibold mb-1">Playground vector store not loaded</p>
+          <p className="text-xs">
+            Check API logs or restart the server. After models load, use <strong>Playground corpus</strong> to upload and Ingest.
+          </p>
+        </div>
+      )}
+      {!loading && apiOk && dbOk && (status?.chunk_count ?? 0) === 0 && playgroundMode && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 text-sm text-amber-800">
+          <p className="font-semibold mb-1">Playground index is empty</p>
+          <p className="text-xs">Upload sample files on <strong>Playground corpus</strong>, then click <strong>Ingest</strong>.</p>
         </div>
       )}
     </div>

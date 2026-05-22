@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import OrderedDict
 
 import chromadb
 
@@ -80,14 +81,7 @@ def _mark_kb_revision_synced() -> None:
 
 
 class VectorStoreManager:
-    """
-    The Core Engine of the RFP Knowledge Base.
-    
-    This is a Singleton manager that orchestrates the Hybrid Search pipeline.
-    It does not just query a database; it fuses Semantic Search (ChromaDB) 
-    with Sparse Keyword Search (BM25) to guarantee both conceptual understanding 
-    and exact keyword matching (like finding "ISO-27001" exactly).
-    """
+    """Singleton manager for the hybrid search pipeline (ChromaDB dense + BM25 sparse)."""
     
     def __init__(self) -> None:
         self._lock = _store_lock
@@ -99,15 +93,48 @@ class VectorStoreManager:
         self._source_files: list[str] = []   # cached at load time to avoid O(n) status() calls
         self._selected_embedding_model = config.EMBEDDING_MODEL
         self._dimension_mismatch_message = ""
+        self._bound_fingerprint: tuple[str, str, str] | None = None
 
     def is_ready(self) -> bool:
         with self._lock:
             return self._models_loaded and self._collection is not None
 
-    def load(self) -> bool:
+    def _binding_fingerprint(self) -> tuple[str, str, str]:
+        return (
+            str(config.active_vector_db_path()),
+            config.active_collection_name(),
+            get_selected_embedding_model(),
+        )
+
+    def load(self, *, force: bool = False) -> bool:
         with self._lock:
+            if not force and self._can_refresh_in_place():
+                return self._refresh_sidecars_unlocked()
             self._models_loaded = False
+            self._bound_fingerprint = None
             return self._load_unlocked()
+
+    def _can_refresh_in_place(self) -> bool:
+        return (
+            self._models_loaded
+            and self._collection is not None
+            and self._bound_fingerprint == self._binding_fingerprint()
+        )
+
+    def _refresh_sidecars_unlocked(self) -> bool:
+        """Reload BM25 + source list when Chroma binding unchanged (no embedding reload)."""
+        self._bm25_payload = load_bm25_payload(config.active_vector_db_path())
+        try:
+            all_meta = self._collection.get(include=["metadatas"])
+            self._source_files = sorted({
+                m.get("source", "Unknown")
+                for m in (all_meta.get("metadatas") or [])
+                if m.get("source")
+            })
+        except Exception:
+            self._source_files = []
+        _mark_kb_revision_synced()
+        return True
 
     def _load_unlocked(self) -> bool:
         t0 = time.perf_counter()
@@ -118,8 +145,10 @@ class VectorStoreManager:
 
         try:
             from sentence_transformers import SentenceTransformer
+            from local_rag.embeddings.registry import effective_embedding_model
+            load_ref = effective_embedding_model(config.EMBEDDING_MODEL)
             shared_st_model = SentenceTransformer(
-                config.EMBEDDING_MODEL, trust_remote_code=True, **hf_model_kwargs(),
+                load_ref, trust_remote_code=True, **hf_model_kwargs(),
             )
             fam = _resolve_local_embedding_family(config.EMBEDDING_MODEL)
             log.info(f"[vectorstore] Local embedding model loaded (family={fam}).")
@@ -202,6 +231,7 @@ class VectorStoreManager:
                 self._source_files = []
 
             self._models_loaded = True
+            self._bound_fingerprint = self._binding_fingerprint()
             elapsed = time.perf_counter() - t0
             chunk_count = self._collection.count() if self._collection else 0
             log.info(f"[vectorstore] Ready in {elapsed:.1f}s — {chunk_count} chunks")
@@ -257,7 +287,7 @@ class VectorStoreManager:
                 f"[vectorstore] Chroma query failed (collection recreated or stale handle?): {err} "
                 "— reloading from disk once."
             )
-            if db.load():
+            if self.load():
                 query_embeddings = self._embed_fn_query(query_texts)
                 kwargs["query_embeddings"] = query_embeddings
                 return self._collection.query(**kwargs)
@@ -273,8 +303,107 @@ class VectorStoreManager:
                 return 0
             return self._collection.count()
 
-# Module-level singleton to maintain API compatibility without global mutation
-db = VectorStoreManager()
+    def delete_by_source(self, source: str) -> int:
+        """Delete all chunks whose metadata source matches ``source``."""
+        with self._lock:
+            if self._collection is None:
+                return 0
+            before = self._collection.count()
+            self._collection.delete(where={"source": {"$eq": source}})
+            after = self._collection.count()
+            return max(0, before - after)
+
+    def reset_binding(self) -> None:
+        """Drop in-memory Chroma/BM25 handles without deleting on-disk data."""
+        with self._lock:
+            self._collection = None
+            self._bm25_payload = None
+            self._source_files = []
+            self._models_loaded = False
+            self._bound_fingerprint = None
+            self._embed_fn_doc = None
+            self._embed_fn_query = None
+
+    def rebuild_bm25_sidecar(self) -> None:
+        """Rebuild BM25 index and refresh cached source list from the active collection."""
+        with self._lock:
+            if self._collection is None:
+                return
+            from local_rag.index.bm25_store import rebuild_bm25_from_collection
+            rebuild_bm25_from_collection(
+                self._collection,
+                db_path=config.active_vector_db_path(),
+            )
+            try:
+                all_meta = self._collection.get(include=["metadatas"])
+                self._source_files = sorted({
+                    m.get("source", "Unknown")
+                    for m in (all_meta.get("metadatas") or [])
+                    if m.get("source")
+                })
+            except Exception:
+                self._source_files = []
+            _mark_kb_revision_synced()
+
+    def refresh_sidecars(self) -> bool:
+        """Reload BM25 payload and source list when collection binding is unchanged."""
+        with self._lock:
+            if self._can_refresh_in_place():
+                return self._refresh_sidecars_unlocked()
+            return False
+
+
+_MANAGER_CACHE_MAX = 3
+_manager_cache: OrderedDict[str, VectorStoreManager] = OrderedDict()
+_manager_cache_lock = threading.RLock()
+
+
+class _DeprecatedDbProxy:
+    """Legacy ``vectorstore.db`` access — prefer ``get_db()`` or ``index.operations``."""
+
+    def __getattr__(self, name: str):
+        import warnings
+        warnings.warn(
+            "Accessing vectorstore.db is deprecated. Use get_db(), RAGApp.context, or "
+            "local_rag.index.operations instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return getattr(get_db(), name)
+
+
+# Module-level proxy (legacy); prefer get_db() for per-snapshot isolation.
+db = _DeprecatedDbProxy()
+
+
+def _snapshot_cache_key() -> str:
+    from local_rag.runtime_config.snapshot import RuntimeSnapshot
+
+    snap = RuntimeSnapshot.current()
+    return "|".join([
+        snap.get("VECTOR_DB_PATH", ""),
+        snap.get("COLLECTION_NAME", ""),
+        snap.get("EMBEDDING_MODEL", ""),
+    ])
+
+
+def get_db() -> VectorStoreManager:
+    """Return a VectorStoreManager bound to the current runtime snapshot."""
+    key = _snapshot_cache_key()
+    # Fast path: GIL makes dict reads safe; skip lock on a hit.
+    cached = _manager_cache.get(key)
+    if cached is not None:
+        return cached
+    with _manager_cache_lock:
+        cached = _manager_cache.get(key)
+        if cached is not None:
+            return cached
+        while len(_manager_cache) >= _MANAGER_CACHE_MAX:
+            _, evicted = _manager_cache.popitem(last=False)
+            evicted.reset_binding()
+        manager = VectorStoreManager()
+        _manager_cache[key] = manager
+        return manager
 
 
 def sync_vectorstore_if_kb_rebuilt_externally() -> bool:
@@ -292,7 +421,7 @@ def sync_vectorstore_if_kb_rebuilt_externally() -> bool:
         f"[vectorstore] KB disk revision changed ({_last_synced_kb_revision!r} -> {current!r}); "
         "rebinding Chroma + BM25."
     )
-    return db.load()
+    return get_db().load()
 
 
 def peek_kb_disk_summary() -> KBStatus:
@@ -332,15 +461,15 @@ def peek_kb_disk_summary() -> KBStatus:
         )
 
 
-# Proxy functions so callers don't need to be heavily refactored
+# Proxy functions — use get_db() for snapshot-aware binding
 def is_ready() -> bool:
-    return db.is_ready()
+    return get_db().is_ready()
 
 def load() -> bool:
-    return db.load()
+    return get_db().load()
 
 def status() -> KBStatus:
-    return db.status()
+    return get_db().status()
 
 
 def expand_query_for_search(
@@ -473,7 +602,8 @@ def search_with_diagnostics(
     if not is_ready():
         raise RuntimeError("Vector store not loaded after KB sync. Call vectorstore.load() first.")
 
-    fetch_n = min(config.VECTOR_FETCH_PER_QUERY, db.count())
+    store = get_db()
+    fetch_n = min(config.VECTOR_FETCH_PER_QUERY, store.count())
     pool_cap = top_n * config.RERANK_POOL_MULTIPLIER
     seen: set[str] = set()
     results: list[SearchResult] = []
@@ -482,7 +612,7 @@ def search_with_diagnostics(
     for q in queries:
         try:
             # 1. Dense Search (Semantic)
-            res = db.search_collection(query_texts=[q], n_results=fetch_n, where=where)
+            res = store.search_collection(query_texts=[q], n_results=fetch_n, where=where)
             docs = res["documents"][0]
             metas = res["metadatas"][0]
             dists = res["distances"][0]
@@ -501,8 +631,8 @@ def search_with_diagnostics(
                 ))
                 
             # 2. Sparse Search (Keyword)
-            sparse_hits = db.search_bm25(query=q, n_results=fetch_n)
-            if not db._bm25_payload or not db._bm25_payload.get("ids"):
+            sparse_hits = store.search_bm25(query=q, n_results=fetch_n)
+            if not store._bm25_payload or not store._bm25_payload.get("ids"):
                 _align_sparse_chunk_ids_from_dense(dense_hits, sparse_hits)
 
             # 3. Hybrid Merge (weighted Reciprocal Rank Fusion)
@@ -543,3 +673,15 @@ def search(queries: list[str], top_n: int = DEFAULT_TOP_N,
            where: dict | None = None) -> list[SearchResult]:
     results, _ = search_with_diagnostics(queries, top_n=top_n, where=where)
     return results
+
+
+def hybrid_search(
+    query: str,
+    *,
+    top_n: int = DEFAULT_TOP_N,
+    where: dict | None = None,
+) -> tuple[list[SearchResult], SearchDiagnostics]:
+    """IndexBackend-compatible entry: single-query hybrid retrieval pool."""
+    return search_with_diagnostics([query], top_n=top_n, where=where)
+
+

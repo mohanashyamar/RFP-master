@@ -17,6 +17,7 @@ def test_build_effective_values_defaults():
     from local_rag.config import set_active_manifest
     set_active_manifest(None)
     with patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("COLLECTION_NAME", None)
         values = build_effective_values()
     assert values["COLLECTION_NAME"] == BUILTIN_DEFAULTS["COLLECTION_NAME"]
     assert values["EMBEDDING_MODEL"] == BUILTIN_DEFAULTS["EMBEDDING_MODEL"]
@@ -37,9 +38,11 @@ def test_manifest_overrides_env():
 
 def test_reload_updates_config_module():
     from local_rag import config
+    from local_rag.core.config_builder import get_active_rag_config
     with patch.dict(os.environ, {"COLLECTION_NAME": "reload_test_col"}, clear=False):
         reload_runtime_config()
     assert config.COLLECTION_NAME == "reload_test_col"
+    assert get_active_rag_config().storage.collection_name == "reload_test_col"
 
 
 def test_runtime_keys_cover_allowed():

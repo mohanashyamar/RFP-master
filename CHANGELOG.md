@@ -1,21 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — Framework conversion
 
-- **RAG Studio** enterprise wizard: Search Stacks, project manifests, in-wizard upload/index
-- `local_rag.compatibility` engine (validate, fingerprint, STACK_SWITCH, RERANK_RESTART)
-- Project-scoped ingest staging + fingerprint hook after ingest
-- APIs: projects CRUD, duplicate, preview, troubleshoot, MCP snippet, IT manifest
-- Docs: [RAG_STUDIO.md](docs/RAG_STUDIO.md), [RAG_STUDIO_IT.md](docs/RAG_STUDIO_IT.md)
+### Added
 
-## 0.1.0
+- `local_rag.contracts` — stable Protocol surface for embeddings, vector store, reranker, LLM, parsers, etc.
+- `local_rag.core` — frozen `RAGConfig`, `RAGContext`, `RAGApp` lifecycle
+- `local_rag.runtime.bootstrap` — explicit `bootstrap_runtime()` (no import-time config merge)
+- `local_rag.index.operations` — kernel API for delete/count/reload (no Chroma handles in `api/routes`)
+- `local_rag.plugins` — decorator + entry point registration
 
-- Package `local_rag` with `src` layout and `pip install -e .`
-- `RetrievalEngine`, `IngestPipeline`, MCP adapter factory
-- RFP reference app under `apps/rfp/`
-- `local-rag` CLI: `init`, `ingest`, `status`
-- Security baseline: log redaction, audit, optional DB encryption
-- Deprecated `core/` and `ingestor/` re-export shims
-- `Settings` (pydantic-settings), `create_bench_app` FastAPI factory
-- Index split: `embedding_functions`, `bm25_store`, `fusion`, `types`
-- Integration test for retrieval pipeline (mocked index)
+### Changed
+
+- `import local_rag.config` no longer reloads env/manifest automatically
+- FastAPI `create_bench_app` uses `RAGApp.startup()` / `shutdown()`
+- `RetrievalEngine`, `IngestPipeline`, `GenerationPipeline` accept injectable `RAGContext`
+- `vectorstore.db` is a deprecated proxy over `get_db()`
+
+### Migration
+
+1. Call `bootstrap_runtime()` or `RAGApp().startup()` before `RetrievalEngine.bootstrap()`.
+2. Replace `vectorstore.db._collection` in product code with `local_rag.index.operations` or pipelines.
+3. Prefer `from local_rag import RAGApp, RAGConfig, RetrievalEngine` for new integrations.
+
+Breaking removals planned in **0.3.0** (deprecated paths will raise).

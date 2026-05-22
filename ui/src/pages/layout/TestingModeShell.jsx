@@ -6,7 +6,7 @@ export function TestingModeShell({ cfg, onExitToLocal, children }) {
 
   const handleExit = () => {
     onExitToLocal()
-    window.setTimeout(() => openSettingsInferenceStack({ switchToLocal: true }), 0)
+    openSettingsInferenceStack({ switchToLocal: true })
   }
 
   return (

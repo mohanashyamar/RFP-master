@@ -2,14 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { StatusStrip } from './StatusStrip'
 import { ProjectPicker } from './ProjectPicker'
 import { StudioFilesStep } from './StudioFilesStep'
+import { StudioStructureStep } from './StudioStructureStep'
 import { StudioTryConnect } from './StudioTryConnect'
 import { ItManifestPanel } from './ItManifestPanel'
 import { COPY, CORPUS_TAG_FIELDS, FILE_GROUPS, STEPS } from '../../studio/copy'
 import { mapIssueToUser } from '../../studio/messages'
 import {
   applyProject,
-  createProject,
-  duplicateProject,
   fetchCapabilities,
   fetchStacks,
   getProject,
@@ -17,25 +16,34 @@ import {
   setStack,
   updateProject,
 } from '../../studio/api'
-
-const slugify = (name) =>
-  name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 64)
+import {
+  getStorageProfiles,
+  getStructure,
+  patchOrganization,
+} from '../../studio/workspace-api'
 
 const emptyCorpusTags = () =>
   Object.fromEntries(CORPUS_TAG_FIELDS.map(({ key }) => [key, '']))
 
-export default function RagStudio() {
-  const [step, setStep] = useState(1)
+const mergeCorpusTags = (defaults, existing) => ({
+  ...emptyCorpusTags(),
+  ...Object.fromEntries(
+    CORPUS_TAG_FIELDS.map(({ key }) => [key, String(existing?.[key] || defaults?.[key] || '')]),
+  ),
+})
+
+export default function RagStudio({ initialStep = 1 }) {
+  const [step, setStep] = useState(initialStep)
   const [stacks, setStacks] = useState([])
   const [projects, setProjects] = useState([])
   const [warnings, setWarnings] = useState([])
   const [projectId, setProjectId] = useState('')
-  const [displayName, setDisplayName] = useState('')
+  const [orgDisplayName, setOrgDisplayName] = useState('')
+  const [selectedNodeId, setSelectedNodeId] = useState(null)
+  const [structureLabel, setStructureLabel] = useState('')
+  const [hasCollections, setHasCollections] = useState(false)
+  const [storageProfiles, setStorageProfiles] = useState([])
+  const [storageProfile, setStorageProfile] = useState('local')
   const [selectedStack, setSelectedStack] = useState('balanced')
   const [extensions, setExtensions] = useState(() =>
     FILE_GROUPS.flatMap((g) => g.extensions),
@@ -51,6 +59,9 @@ export default function RagStudio() {
   const [canEnrich, setCanEnrich] = useState(false)
   const [lastIndexedAt, setLastIndexedAt] = useState('')
   const [pdfTableMode, setPdfTableMode] = useState('auto')
+
+  const storageProfileLabel =
+    storageProfiles.find((p) => p.id === storageProfile)?.label || COPY.step2StorageLocal
 
   const refreshProjectList = useCallback(async () => {
     const data = await listProjects()
@@ -68,15 +79,32 @@ export default function RagStudio() {
     const exts = data.project?.corpus?.allowed_extensions
     if (exts?.length) setExtensions(exts)
     const tags = data.project?.corpus?.tags || {}
-    setCorpusTags({
-      ...emptyCorpusTags(),
-      ...Object.fromEntries(
-        CORPUS_TAG_FIELDS.map(({ key }) => [key, String(tags[key] || '')]),
-      ),
-    })
+    setCorpusTags((prev) => mergeCorpusTags({}, { ...prev, ...tags }))
     setEnrichMetadata(Boolean(data.project?.ingest?.enrich_metadata))
     setPdfTableMode(data.project?.ingest?.pdf_table_mode || 'auto')
   }, [])
+
+  const loadWorkspaceMeta = useCallback(async () => {
+    const [structData, profileData] = await Promise.all([
+      getStructure(),
+      getStorageProfiles(),
+    ])
+    const org = structData.structure?.organization || {}
+    setOrgDisplayName(org.display_name || '')
+    setStorageProfile(org.storage_profile || profileData.default || 'local')
+    setStorageProfiles(profileData.profiles || [])
+    const nodes = structData.structure?.nodes || []
+    const collections = nodes.filter((n) => n.type === 'collection')
+    setHasCollections(collections.length > 0)
+    if (!projectId && collections[0]?.project_id) {
+      setProjectId(collections[0].project_id)
+      await refreshProject(collections[0].project_id)
+    }
+  }, [projectId, refreshProject])
+
+  useEffect(() => {
+    setStep(initialStep)
+  }, [initialStep])
 
   useEffect(() => {
     fetchStacks().then((data) => {
@@ -89,66 +117,30 @@ export default function RagStudio() {
         setCanEnrich(Boolean(cap.llm_configured))
       })
       .catch(() => {})
-    refreshProjectList().then(() => {
-      return listProjects()
-    }).then((data) => {
-      const first = data.projects?.[0]
-      if (first?.project_id) {
-        setProjectId(first.project_id)
-        setDisplayName(first.display_name || first.project_id)
-        refreshProject(first.project_id)
-      }
-    }).catch(() => {})
-  }, [refreshProject, refreshProjectList])
+    refreshProjectList().catch(() => {})
+    loadWorkspaceMeta().catch(() => {})
+  }, [loadWorkspaceMeta, refreshProjectList])
 
-  const handleCreate = async () => {
-    setError('')
-    setBusy(true)
-    try {
-      const id = slugify(displayName || projectId)
-      if (!id) throw new Error('Enter a knowledge base name.')
-      await createProject({
-        project_id: id,
-        display_name: displayName || id,
-        search_stack: selectedStack,
-      })
-      await updateProject(id, { corpus: { allowed_extensions: extensions } })
-      await applyProject(id)
+  const handleSaveOrganization = async () => {
+    if (!orgDisplayName.trim()) throw new Error('Enter an organization name.')
+    await patchOrganization({
+      display_name: orgDisplayName.trim(),
+      storage_profile: storageProfile,
+    })
+  }
+
+  const handleCollectionSelect = useCallback(
+    async (id, defaultTags) => {
       setProjectId(id)
-      await refreshProjectList()
+      setCorpusTags(mergeCorpusTags(defaultTags, {}))
       await refreshProject(id)
-      setStep(2)
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setBusy(false)
-    }
-  }
+    },
+    [refreshProject],
+  )
 
-  const handleSelectProject = async (id) => {
-    setProjectId(id)
-    const p = projects.find((x) => x.project_id === id)
-    setDisplayName(p?.display_name || id)
-    await refreshProject(id)
-  }
-
-  const handleDuplicate = async () => {
-    if (!projectId) return
-    const newId = `${projectId}-copy`.slice(0, 64)
-    setBusy(true)
-    try {
-      await duplicateProject(projectId, {
-        new_project_id: newId,
-        display_name: `${displayName} (copy)`,
-      })
-      await refreshProjectList()
-      setProjectId(newId)
-      await refreshProject(newId)
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setBusy(false)
-    }
+  const handleSelectStructureNode = (nodeId, label) => {
+    setSelectedNodeId(nodeId)
+    if (label) setStructureLabel(label)
   }
 
   const handleStackChange = async (stackId) => {
@@ -204,32 +196,83 @@ export default function RagStudio() {
         <section className="space-y-4">
           <h2 className="text-lg font-semibold text-slate-900">{COPY.step1Title}</h2>
           <p className="text-sm text-slate-600">{COPY.step1Hint}</p>
-          <label className="block text-sm font-medium text-slate-700" htmlFor="kb-name">
-            Knowledge base name
+          <label className="block text-sm font-medium text-slate-700" htmlFor="org-name">
+            Organization name
           </label>
           <input
-            id="kb-name"
+            id="org-name"
             type="text"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
+            value={orgDisplayName}
+            onChange={(e) => setOrgDisplayName(e.target.value)}
             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            placeholder="e.g. Proposal library"
+            placeholder="e.g. Acme Corp"
           />
         </section>
       )
     }
     if (step === 2) {
       return (
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold text-slate-900">{COPY.step2Title}</h2>
-          <p className="text-sm text-slate-600">{COPY.step2Hint}</p>
-          <p className="text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-lg p-3">
-            {COPY.step2Path}: <code className="text-xs">projects/{projectId || '…'}/vector_db</code>
-          </p>
-        </section>
+        <StudioStructureStep
+          busy={busy}
+          setBusy={setBusy}
+          setError={setError}
+          selectedNodeId={selectedNodeId}
+          onSelectNode={(id) => {
+            handleSelectStructureNode(id, '')
+          }}
+          onCollectionSelect={handleCollectionSelect}
+          onStructurePath={setStructureLabel}
+          storageProfileLabel={storageProfileLabel}
+        />
       )
     }
     if (step === 3) {
+      return (
+        <section className="space-y-4">
+          <h2 className="text-lg font-semibold text-slate-900">{COPY.step2Title}</h2>
+          <p className="text-sm text-slate-600">{COPY.step2Hint}</p>
+          <div className="space-y-2">
+            {storageProfiles.map((profile) => (
+              <label
+                key={profile.id}
+                className={`flex items-start gap-3 border rounded-xl p-4 cursor-pointer ${
+                  storageProfile === profile.id
+                    ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-200'
+                    : 'border-slate-200'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="storage-profile"
+                  value={profile.id}
+                  checked={storageProfile === profile.id}
+                  onChange={() => setStorageProfile(profile.id)}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="font-medium text-slate-900">{profile.label}</span>
+                  <span className="block text-sm text-slate-600 mt-0.5">{profile.description}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          {projectId && (
+            <p className="text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-lg p-3">
+              {COPY.step2Path}:{' '}
+              <code className="text-xs">projects/{projectId}/</code>
+            </p>
+          )}
+        </section>
+      )
+    }
+    if (step === 4) {
+      if (!projectId) {
+        return (
+          <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-4">
+            Select a collection in the Structure step before uploading files.
+          </p>
+        )
+      }
       return (
         <StudioFilesStep
           projectId={projectId}
@@ -250,7 +293,7 @@ export default function RagStudio() {
         />
       )
     }
-    if (step === 4) {
+    if (step === 5) {
       return (
         <section className="space-y-4">
           <h2 className="text-lg font-semibold text-slate-900">{COPY.step4Title}</h2>
@@ -285,6 +328,7 @@ export default function RagStudio() {
     return (
       <StudioTryConnect
         projectId={projectId}
+        scopeNodeId={selectedNodeId}
         status={status}
         corpusTags={corpusTags}
         busy={busy}
@@ -299,8 +343,11 @@ export default function RagStudio() {
       <ProjectPicker
         projects={projects}
         projectId={projectId}
-        onSelect={handleSelectProject}
-        onDuplicate={handleDuplicate}
+        structureLabel={structureLabel}
+        onSelect={async (id) => {
+          setProjectId(id)
+          await refreshProject(id)
+        }}
         busy={busy}
       />
 
@@ -309,6 +356,8 @@ export default function RagStudio() {
         indexed={indexed}
         status={status}
         lastIndexedAt={lastIndexedAt}
+        structureLabel={structureLabel}
+        hasCollections={hasCollections}
       />
 
       <nav className="flex gap-2 mb-6 flex-wrap" aria-label="Wizard steps">
@@ -366,19 +415,25 @@ export default function RagStudio() {
             Back
           </button>
         )}
-        {step < 5 && (
+        {step < 6 && (
           <button
             type="button"
             disabled={busy}
             onClick={async () => {
-              if (step === 1 && !projectId) {
-                await handleCreate()
-                return
+              setError('')
+              setBusy(true)
+              try {
+                if (step === 1) await handleSaveOrganization()
+                if (step === 3) {
+                  await patchOrganization({ storage_profile: storageProfile })
+                }
+                if (step === 4 && projectId) await persistFilesManifest()
+                setStep((s) => Math.min(6, s + 1))
+              } catch (e) {
+                setError(e.message)
+              } finally {
+                setBusy(false)
               }
-              if (step === 3 && projectId) {
-                await persistFilesManifest()
-              }
-              setStep((s) => Math.min(5, s + 1))
             }}
             className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 disabled:opacity-50"
           >

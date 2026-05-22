@@ -1,13 +1,15 @@
+import { parseApiDetail } from './api-errors'
+
 const BASE = ''
 
-const request = async (path, options = {}) => {
+export const request = async (path, options = {}) => {
   const res = await fetch(`${BASE}${path}`, {
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail))
+    throw new Error(parseApiDetail(err.detail))
   }
   return res.json()
 }
@@ -21,6 +23,8 @@ export const updateProject = (id, body) => request(`/api/projects/${encodeURICom
 export const duplicateProject = (id, body) => request(`/api/projects/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: JSON.stringify(body) })
 export const setStack = (id, search_stack) => request(`/api/projects/${encodeURIComponent(id)}/stack`, { method: 'POST', body: JSON.stringify({ search_stack }) })
 export const applyProject = (id) => request(`/api/projects/${encodeURIComponent(id)}/apply`, { method: 'POST' })
+export const deleteProject = (id, hard = false) =>
+  request(`/api/projects/${encodeURIComponent(id)}${hard ? '?hard=true' : ''}`, { method: 'DELETE' })
 export const testSearch = (id, query, max_results = 5, filters = {}) => request(`/api/projects/${encodeURIComponent(id)}/test-search`, {
   method: 'POST',
   body: JSON.stringify({ query, max_results, ...filters }),
@@ -34,6 +38,11 @@ export const exportProject = (id, app_name) => request(`/api/projects/${encodeUR
 export const getMcpSnippet = (id) => request(`/api/projects/${encodeURIComponent(id)}/mcp-snippet`)
 export const getManifestIt = (id) => request(`/api/projects/${encodeURIComponent(id)}/manifest`)
 export const troubleshoot = (id, q) => request(`/api/projects/${encodeURIComponent(id)}/troubleshoot?q=${encodeURIComponent(q)}`)
+
+export const fetchMetadataValues = (projectId, field) =>
+  request(
+    `/api/projects/${encodeURIComponent(projectId)}/metadata-values?field=${encodeURIComponent(field)}`,
+  )
 
 export const uploadIngestFiles = async (files) => {
   const form = new FormData()

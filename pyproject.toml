@@ -35,5 +35,33 @@ gpu = ["torch>=2.11", "transformers>=5.7", "accelerate>=1.13", "bitsandbytes>=0.
 [project.scripts]
 local-rag = "local_rag.cli.main:app"
 
+[project.entry-points."local_rag.backends"]
+chroma = "local_rag.index.backend:ChromaBm25Backend"
+
+[project.entry-points."local_rag.parsers"]
+csv = "local_rag.ingest.parsers.builtin:TabularParser"
+xlsx = "local_rag.ingest.parsers.builtin:TabularParser"
+xls = "local_rag.ingest.parsers.builtin:TabularParser"
+pdf = "local_rag.ingest.parsers.builtin:PdfParser"
+docx = "local_rag.ingest.parsers.builtin:ProseParser"
+pptx = "local_rag.ingest.parsers.builtin:ProseParser"
+txt = "local_rag.ingest.parsers.builtin:ProseParser"
+md = "local_rag.ingest.parsers.builtin:ProseParser"
+html = "local_rag.ingest.parsers.builtin:ProseParser"
+xml = "local_rag.ingest.parsers.builtin:ProseParser"
+
+[project.entry-points."local_rag.rerankers"]
+cross_encoder = "local_rag.providers.reranker.cross_encoder:CrossEncoderReranker"
+
+[project.entry-points."local_rag.llm_providers"]
+openai_compat = "local_rag.providers.llm.openai_compat:OpenAICompatLLM"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+# ChromaDB 1.5.x still uses asyncio.iscoroutinefunction (deprecated in 3.14, removed in 3.16).
+# Upstream: https://github.com/chroma-core/chroma/issues/6729 — harmless until Chroma releases a fix.
+filterwarnings = [
+    "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:chromadb.telemetry.opentelemetry",
+]

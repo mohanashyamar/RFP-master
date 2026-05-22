@@ -1,4 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { benchGenerate, benchSearch, benchStatus } from '../studio/bench-api'
+import { consumeGenerateStream } from '../studio/stream-generate'
+import { AnswerSources, resolveAnswerSources } from '../components/AnswerSources'
+import { CopyButton } from '../components/CopyButton'
+import { QueryHistoryList } from '../components/QueryHistoryList'
+import { useQueryHistory } from '../hooks/useQueryHistory'
+import { MetadataFilterSelect } from './studio/MetadataFilterSelect'
 import { openSettingsRetrieval } from './settings/settings-navigation'
 import { CORPUS_TAG_FIELDS } from '../studio/copy'
 
@@ -69,7 +76,7 @@ function ResultCard({ result, index }) {
   )
 }
 
-export default function Search() {
+export default function Search({ playgroundMode = false }) {
   const [query,        setQuery]        = useState('')
   const [maxResults,   setMaxResults]   = useState(5)
   const [results,      setResults]      = useState(null)
@@ -84,16 +91,28 @@ export default function Search() {
   const [filters,      setFilters]      = useState(emptyFilters)
   const [activeProjectId, setActiveProjectId] = useState(null)
   const [filtersOpen,  setFiltersOpen]  = useState(false)
+  const generateAbortRef = useRef(null)
+  const historyKey = playgroundMode ? 'bench-search-queries' : `product-search-${activeProjectId || 'none'}`
+  const { history, pushQuery, clearHistory } = useQueryHistory(historyKey)
 
   useEffect(() => {
+    if (playgroundMode) {
+      benchStatus()
+        .then((d) => {
+          setActiveProjectId(d.ready ? 'playground' : null)
+        })
+        .catch(() => setActiveProjectId(null))
+      return
+    }
     fetch('/api/projects')
       .then((r) => r.json())
       .then((d) => setActiveProjectId(d.active_project_id || null))
       .catch(() => setActiveProjectId(null))
-  }, [])
+  }, [playgroundMode])
 
   const handleSearch = async () => {
     if (!query.trim()) return
+    pushQuery(query.trim())
     setSearching(true)
     setError(null)
     setResults(null)
@@ -101,50 +120,78 @@ export default function Search() {
     setSearchStatus(null)
     setAnswer(null)
     try {
-      const r = await fetch('/api/search', {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ query: query.trim(), max_results: maxResults, ...buildFilterBody(filters) }),
-      })
-      if (!r.ok) {
-        const e = await r.json().catch(() => ({}))
-        setError(e.detail || `Search failed (${r.status})`)
-      } else {
-        const data = await r.json()
-        setResults(data.results ?? [])
-        setDebugResults(data.debug_results ?? [])
-        setSearchStatus(data.status ?? null)
-      }
-    } catch {
-      setError('Cannot reach API. Is the server running?')
+      const body = { query: query.trim(), max_results: maxResults, ...buildFilterBody(filters) }
+      const data = playgroundMode
+        ? await benchSearch(body)
+        : await (async () => {
+            const r = await fetch('/api/search', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            })
+            const parsed = await r.json().catch(() => ({}))
+            if (!r.ok) {
+              throw new Error(parsed.detail || `Search failed (${r.status})`)
+            }
+            return parsed
+          })()
+      setResults(data.results ?? [])
+      setDebugResults(data.debug_results ?? [])
+      setSearchStatus(data.status ?? null)
+    } catch (err) {
+      setError(err.message || 'Cannot reach API. Is the server running?')
     }
     setSearching(false)
   }
 
   const handleGenerate = async () => {
     if (!query.trim()) return
+    pushQuery(query.trim())
+    generateAbortRef.current?.abort()
+    const controller = new AbortController()
+    generateAbortRef.current = controller
     setGenerating(true)
     setGenError(null)
-    setAnswer(null)
+    setAnswer('')
+    setSources([])
     try {
-      const r = await fetch('/api/generate', {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ question: query.trim(), max_results: maxResults, ...buildFilterBody(filters) }),
-      })
-      if (!r.ok) {
-        const e = await r.json().catch(() => ({}))
-        setGenError(e.detail || `Generation failed (${r.status})`)
-      } else {
-        const data = await r.json()
+      const body = { question: query.trim(), max_results: maxResults, ...buildFilterBody(filters) }
+      if (playgroundMode) {
+        const data = await benchGenerate(body, { signal: controller.signal })
         setAnswer(data.answer)
-        setSources(data.sources ?? [])
-        if (data.results?.length) setResults(data.results)
+        const rows = data.results ?? []
+        setSources(resolveAnswerSources(data.sources, rows))
+        if (rows.length) setResults(rows)
+      } else {
+        let streamed = ''
+        await consumeGenerateStream(
+          '/api/generate/stream',
+          body,
+          {
+            onToken: (token) => {
+              streamed += token
+              setAnswer(streamed)
+            },
+            onDone: (payload) => {
+              const rows = payload.results ?? []
+              setAnswer(payload.answer ?? streamed)
+              setSources(resolveAnswerSources(payload.sources, rows))
+              if (rows.length) setResults(rows)
+            },
+            onError: (msg) => {
+              throw new Error(msg)
+            },
+          },
+          { signal: controller.signal },
+        )
       }
-    } catch {
-      setGenError('Cannot reach API. Is the server running?')
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        setGenError(err.message || 'Cannot reach API. Is the server running?')
+      }
     }
     setGenerating(false)
+    generateAbortRef.current = null
   }
 
   const handleKeyDown = (e) => {
@@ -153,15 +200,25 @@ export default function Search() {
 
   return (
     <div className="space-y-5">
-      {!activeProjectId && (
+      {playgroundMode && (
+        <p className="text-xs text-slate-600 bg-slate-100 border border-slate-200 rounded-lg px-3 py-2">
+          Search uses the isolated playground index at <code className="text-xs">vector_db/_bench</code>.
+          Upload sample files on the Playground corpus tab, then Ingest.
+        </p>
+      )}
+      {!playgroundMode && !activeProjectId && (
         <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-900">
-          No active knowledge base is set. Apply a project in RAG Studio so search uses the correct index
-          (<code className="text-xs">projects/.active_project</code>).
+          No active library. Apply a project in <strong>Libraries → Operate</strong> before using product search.
         </div>
       )}
-      {activeProjectId && (
+      {!playgroundMode && activeProjectId && (
         <p className="text-xs text-slate-500">
-          Active knowledge base: <span className="font-medium text-slate-700">{activeProjectId}</span>
+          Active library: <span className="font-medium text-slate-700">{activeProjectId}</span>
+        </p>
+      )}
+      {playgroundMode && activeProjectId && (
+        <p className="text-xs text-slate-500">
+          Playground index: <span className="font-medium text-slate-700">ready</span>
         </p>
       )}
       <div className="bg-white border border-slate-200 rounded-xl p-4">
@@ -193,23 +250,49 @@ export default function Search() {
                 className="mt-1 w-full border border-slate-200 rounded px-2 py-1.5"
               />
             </label>
-            {CORPUS_TAG_FIELDS.map(({ key, label }) => {
-              const field = `filter_${key}`
-              return (
-                <label key={field} className="block text-xs">
-                  <span className="text-slate-600">{label}</span>
-                  <input
-                    type="text"
-                    value={filters[field] || ''}
-                    onChange={(e) => setFilters((f) => ({ ...f, [field]: e.target.value }))}
-                    className="mt-1 w-full border border-slate-200 rounded px-2 py-1.5"
-                  />
-                </label>
-              )
-            })}
+            {!playgroundMode && activeProjectId ? (
+              <>
+                <MetadataFilterSelect
+                  projectId={activeProjectId}
+                  field="doc_type"
+                  label="Document type"
+                  value={filters.filter_doc_type}
+                  onChange={(v) => setFilters((f) => ({ ...f, filter_doc_type: v }))}
+                />
+                {CORPUS_TAG_FIELDS.map(({ key, label }) => {
+                  const field = `filter_${key}`
+                  return (
+                    <MetadataFilterSelect
+                      key={field}
+                      projectId={activeProjectId}
+                      field={key}
+                      label={label}
+                      value={filters[field] || ''}
+                      onChange={(v) => setFilters((f) => ({ ...f, [field]: v }))}
+                    />
+                  )
+                })}
+              </>
+            ) : (
+              CORPUS_TAG_FIELDS.map(({ key, label }) => {
+                const field = `filter_${key}`
+                return (
+                  <label key={field} className="block text-xs">
+                    <span className="text-slate-600">{label}</span>
+                    <input
+                      type="text"
+                      value={filters[field] || ''}
+                      onChange={(e) => setFilters((f) => ({ ...f, [field]: e.target.value }))}
+                      className="mt-1 w-full border border-slate-200 rounded px-2 py-1.5"
+                    />
+                  </label>
+                )
+              })
+            )}
           </div>
         )}
       </div>
+      <QueryHistoryList history={history} onSelect={setQuery} onClear={clearHistory} />
       <div className="bg-white border border-slate-200 rounded-xl p-5">
         <label className="text-xs font-medium text-slate-700 block mb-2">Query</label>
         <textarea
@@ -273,21 +356,16 @@ export default function Search() {
         </div>
       )}
 
-      {answer && (
+      {(answer || generating) && (
         <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-5">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-3 gap-2">
             <p className="text-xs font-semibold text-indigo-700 uppercase tracking-wide">Generated Answer</p>
-            {sources.length > 0 && (
-              <div className="flex items-center gap-1 flex-wrap justify-end">
-                {sources.map(s => (
-                  <span key={s} className="text-xs bg-indigo-100 text-indigo-600 px-2 py-0.5 rounded font-medium max-w-[180px] truncate">
-                    {s}
-                  </span>
-                ))}
-              </div>
-            )}
+            <CopyButton text={answer} label="Copy answer" />
           </div>
-          <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">{answer}</p>
+          <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
+            {answer || (generating ? '…' : '')}
+          </p>
+          <AnswerSources sources={sources} results={results} tone="indigo" />
         </div>
       )}
 

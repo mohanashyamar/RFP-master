@@ -16,7 +16,7 @@ def embed_gemini(texts: list[str], is_query: bool, gemini_model: str) -> list[li
         raise RuntimeError("GEMINI_API_KEY is required when EMBEDDING_PROVIDER=gemini.")
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{gemini_model}:batchEmbedContents?key={config.GEMINI_API_KEY}"
+        f"{gemini_model}:batchEmbedContents"
     )
     requests_payload: list[dict] = []
     for text in texts:
@@ -28,7 +28,10 @@ def embed_gemini(texts: list[str], is_query: bool, gemini_model: str) -> list[li
         })
     resp = httpx.post(
         url,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": config.GEMINI_API_KEY,
+        },
         json={"requests": requests_payload},
         timeout=120.0,
     )

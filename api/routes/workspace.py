@@ -1,0 +1,228 @@
+"""
+api/routes/workspace.py
+-----------------------
+Organization structure tree CRUD for RAG Studio.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from local_rag.logger import log, log_context
+from local_rag.workspace import (
+    add_node,
+    build_structure_response,
+    collection_project_ids_for_scope,
+    delete_node,
+    load_workspace,
+    move_node,
+    update_node,
+    update_organization,
+    validate_workspace_issues,
+)
+from local_rag.workspace.schema import STORAGE_PROFILES
+
+router = APIRouter(prefix="/api/workspace", tags=["workspace"])
+
+
+class CreateNodeRequest(BaseModel):
+    type: str = Field(..., min_length=1, max_length=32)
+    display_name: str = Field(..., min_length=1, max_length=128)
+    parent_id: str
+    project_id: str | None = None
+    search_stack: str | None = None
+
+
+class UpdateNodeRequest(BaseModel):
+    display_name: str | None = None
+    default_tags: dict[str, str] | None = None
+    sort_order: int | None = None
+
+
+class MoveNodeRequest(BaseModel):
+    parent_id: str | None = None
+    sort_order: int | None = None
+
+
+class DeleteNodeRequest(BaseModel):
+    cascade: bool = False
+    hard_project: bool = False
+
+
+class UpdateOrganizationRequest(BaseModel):
+    display_name: str | None = None
+    storage_profile: str | None = None
+
+
+class ScopedSearchRequest(BaseModel):
+    query: str
+    scope_node_id: str
+    max_results: int = Field(default=5, ge=1, le=20)
+    filter_source: str | None = None
+    filter_doc_type: str | None = None
+    filter_team: str | None = None
+    filter_doc_year: str | None = None
+    filter_corpus_type: str | None = None
+    filter_business_unit: str | None = None
+
+
+@router.get("/structure")
+async def get_structure() -> dict[str, Any]:
+    with log_context(phase="studio"):
+        manifest = load_workspace()
+        issues = validate_workspace_issues(manifest)
+        return {
+            "structure": build_structure_response(manifest),
+            "issues": [
+                {"code": i.code, "severity": i.severity, "message": i.message}
+                for i in issues
+            ],
+        }
+
+
+@router.post("/structure/nodes")
+async def create_structure_node(req: CreateNodeRequest) -> dict[str, Any]:
+    with log_context(phase="studio"):
+        try:
+            _, node = add_node(
+                node_type=req.type,
+                display_name=req.display_name,
+                parent_id=req.parent_id,
+                project_id=req.project_id,
+                search_stack=req.search_stack,
+            )
+        except FileExistsError as exc:
+            log.warning(f"Structure node conflict type={req.type} parent={req.parent_id}: {exc}")
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            log.warning(f"Structure node create failed type={req.type} parent={req.parent_id}: {exc}")
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        log.info(f"Structure node created type={req.type} id={node.id}")
+        manifest = load_workspace()
+        return {"node": node.to_dict(), "structure": build_structure_response(manifest)}
+
+
+@router.patch("/structure/nodes/{node_id}")
+async def patch_structure_node(node_id: str, req: UpdateNodeRequest) -> dict[str, Any]:
+    with log_context(phase="studio"):
+        try:
+            node = update_node(
+                node_id,
+                display_name=req.display_name,
+                default_tags=req.default_tags,
+                sort_order=req.sort_order,
+            )
+        except ValueError as exc:
+            log.warning(f"Structure node patch failed node={node_id}: {exc}")
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        manifest = load_workspace()
+        return {"node": node.to_dict(), "structure": build_structure_response(manifest)}
+
+
+@router.post("/structure/nodes/{node_id}/move")
+async def move_structure_node(node_id: str, req: MoveNodeRequest) -> dict[str, Any]:
+    with log_context(phase="studio"):
+        try:
+            node = move_node(node_id, parent_id=req.parent_id, sort_order=req.sort_order)
+        except ValueError as exc:
+            log.warning(f"Structure node move failed node={node_id}: {exc}")
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        manifest = load_workspace()
+        return {"node": node.to_dict(), "structure": build_structure_response(manifest)}
+
+
+@router.delete("/structure/nodes/{node_id}")
+async def remove_structure_node(
+    node_id: str,
+    cascade: bool = False,
+    hard_project: bool = False,
+) -> dict[str, Any]:
+    with log_context(phase="studio"):
+        try:
+            removed = delete_node(node_id, cascade=cascade, hard_project=hard_project)
+        except ValueError as exc:
+            log.warning(f"Structure node delete failed node={node_id}: {exc}")
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        manifest = load_workspace()
+        return {
+            "removed_project_ids": removed,
+            "structure": build_structure_response(manifest),
+        }
+
+
+@router.get("/storage-profiles")
+async def get_storage_profiles() -> dict[str, Any]:
+    return {
+        "profiles": [
+            {
+                "id": "local",
+                "label": "Store on this server (recommended)",
+                "description": "Documents and search indexes live under the projects folder on this machine.",
+            },
+            {
+                "id": "local_custom",
+                "label": "Custom folder (IT)",
+                "description": "Advanced path overrides via IT manifest panel.",
+            },
+        ],
+        "default": "local",
+    }
+
+
+@router.patch("/organization")
+async def patch_organization(req: UpdateOrganizationRequest) -> dict[str, Any]:
+    with log_context(phase="studio"):
+        if req.storage_profile is not None and req.storage_profile not in STORAGE_PROFILES:
+            raise HTTPException(status_code=400, detail="Unknown storage profile.")
+        org = update_organization(
+            display_name=req.display_name,
+            storage_profile=req.storage_profile,
+        )
+        manifest = load_workspace()
+        return {"organization": org, "structure": build_structure_response(manifest)}
+
+
+@router.post("/search")
+async def scoped_search(req: ScopedSearchRequest) -> dict[str, Any]:
+    """Search across all collection projects under a structure node."""
+    from local_rag.index.chroma_filters import build_chroma_where
+    from local_rag.workspace.scoped_search import execute_scoped_search
+
+    with log_context(phase="studio"):
+        project_ids = collection_project_ids_for_scope(req.scope_node_id)
+        if not project_ids:
+            raise HTTPException(status_code=400, detail="No collections in scope for this node.")
+        where = build_chroma_where(
+            filter_source=req.filter_source,
+            filter_doc_type=req.filter_doc_type,
+            filter_team=req.filter_team,
+            filter_doc_year=req.filter_doc_year,
+            filter_corpus_type=req.filter_corpus_type,
+            filter_business_unit=req.filter_business_unit,
+        )
+        outcome = execute_scoped_search(
+            project_ids,
+            query=req.query,
+            max_results=req.max_results,
+            where=where,
+        )
+        return {
+            "query": req.query,
+            "scope_node_id": req.scope_node_id,
+            "project_ids": outcome.project_ids,
+            "status": outcome.status,
+            "message": outcome.message,
+            "total_found": len(outcome.hits),
+            "results": [
+                {
+                    "document": hit.result.document,
+                    "source": hit.result.source,
+                    "score": hit.result.rerank_score,
+                    "project_id": hit.project_id,
+                }
+                for hit in outcome.hits
+            ],
+        }

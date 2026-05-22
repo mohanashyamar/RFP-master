@@ -8,11 +8,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from local_rag import config
+
+_rotation_lock = threading.Lock()
+_last_rotation_check: float = 0.0
+_ROTATION_CHECK_INTERVAL_S = 300.0
 
 
 def _audit_enabled() -> bool:
@@ -24,8 +30,36 @@ def _audit_path() -> Path:
     return Path(log_dir) / "retrieval_audit.jsonl"
 
 
+def rotate_retrieval_audit_log(*, max_bytes: int = 5_000_000) -> bool:
+    """
+    Rotate ``retrieval_audit.jsonl`` when it exceeds ``max_bytes``.
+
+    Returns True when a rotation occurred.
+    """
+    path = _audit_path()
+    if not path.is_file() or path.stat().st_size <= max_bytes:
+        return False
+    rotated = path.with_suffix(".jsonl.1")
+    if rotated.is_file():
+        rotated.unlink()
+    path.rename(rotated)
+    return True
+
+
 def _hash_query(query: str) -> str:
     return hashlib.sha256((query or "").encode("utf-8")).hexdigest()[:16]
+
+
+def _maybe_rotate_audit_log() -> None:
+    global _last_rotation_check
+    now = time.monotonic()
+    if now - _last_rotation_check < _ROTATION_CHECK_INTERVAL_S:
+        return
+    with _rotation_lock:
+        if now - _last_rotation_check < _ROTATION_CHECK_INTERVAL_S:
+            return
+        _last_rotation_check = now
+    rotate_retrieval_audit_log()
 
 
 def log_retrieval_event(
@@ -40,6 +74,7 @@ def log_retrieval_event(
 ) -> None:
     if not _audit_enabled():
         return
+    _maybe_rotate_audit_log()
     entry: dict[str, Any] = {
         "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "tool": tool,

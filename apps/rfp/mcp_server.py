@@ -35,6 +35,8 @@ _startup_done = threading.Event()
 
 
 def _preload_models() -> None:
+    from local_rag.runtime.bootstrap import bootstrap_runtime
+    bootstrap_runtime(apply_active_project=True)
     assert_mcp_local_inference_stack()
     log.info("=" * 50)
     log.info("RFP MCP Server starting up")
@@ -131,11 +133,18 @@ def reload_rfp_vectorstore_from_disk() -> str:
     """Reload Chroma + BM25 from disk (rare; normal ingest does not need this)."""
     if not _startup_done.is_set():
         return "[LOADING] Models still loading."
-    ok = vectorstore.db.load()
+    from local_rag.index import operations as index_ops
+    ok = index_ops.reload_store()
     if not ok or not vectorstore.is_ready():
         return "[ERROR] Reload failed."
     kb = vectorstore.status()
     return f"[OK] Chunks: {kb.chunk_count} | collection: {config.active_collection_name()}"
+
+
+@mcp.tool()
+def describe_knowledge_base() -> str:
+    """Describe the content and scope of the knowledge base."""
+    return get_knowledge_base_status()
 
 
 @mcp.tool()

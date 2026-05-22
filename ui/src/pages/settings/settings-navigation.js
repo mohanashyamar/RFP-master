@@ -1,6 +1,14 @@
 /** Navigate to Settings tab and optionally expand sections. */
 export const SETTINGS_NAV_EVENT = 'rfp-open-settings'
 
+let pendingSwitchToLocal = false
+
+export function consumePendingSwitchToLocal() {
+  const value = pendingSwitchToLocal
+  pendingSwitchToLocal = false
+  return value
+}
+
 export function openSettingsRetrieval() {
   window.dispatchEvent(new CustomEvent(SETTINGS_NAV_EVENT, {
     detail: { expandRetrieval: true },
@@ -8,6 +16,7 @@ export function openSettingsRetrieval() {
 }
 
 export function openSettingsInferenceStack({ switchToLocal = false } = {}) {
+  if (switchToLocal) pendingSwitchToLocal = true
   window.dispatchEvent(new CustomEvent(SETTINGS_NAV_EVENT, {
     detail: { openInferenceStack: true, switchToLocal },
   }))

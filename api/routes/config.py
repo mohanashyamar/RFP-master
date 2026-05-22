@@ -12,6 +12,7 @@ Keep `_BUILTIN_DEFAULTS` in sync with `os.getenv(..., default)` literals in
 """
 
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -179,7 +180,7 @@ def restart_api():
     new .env values are picked up from disk.
     """
     log.info("API restart triggered via UI — exiting with restart sentinel")
-    threading.Thread(target=lambda: (time.sleep(0.4), os._exit(3)), daemon=True).start()
+    threading.Thread(target=lambda: (time.sleep(0.4), sys.exit(3)), daemon=True).start()
     return {"status": "restarting"}
 
 
@@ -190,5 +191,5 @@ def restart_all_services():
     app.py can detect this code and relaunch API + MCP (when managed by the same app.py session).
     """
     log.info("Full restart triggered via UI — exiting with restart-all sentinel")
-    threading.Thread(target=lambda: (time.sleep(0.4), os._exit(4)), daemon=True).start()
+    threading.Thread(target=lambda: (time.sleep(0.4), sys.exit(4)), daemon=True).start()
     return {"status": "restarting_all"}

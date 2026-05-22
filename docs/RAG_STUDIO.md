@@ -1,66 +1,109 @@
-# RAG Studio
+# RAG Studio (product UI)
 
-Enterprise wizard for building knowledge bases without framework jargon. Powered by `local_rag` (internal teams only).
+The **shipped operator UI** for SmartD ([PRODUCT_VISION.md](PRODUCT_VISION.md)). User-facing title: **RAG Studio** (`ui/src/studio/copy.js`). The retrieval kernel (`local_rag`) is internal-only.
 
-## Audiences
+## UI surfaces
 
-| Audience | Surface |
-|----------|---------|
-| End users / operators | **RAG Studio** product UI (`index.html`, port 3000) — wizard, Search Stacks, plain language |
-| Backend / framework team | **Optimization bench** (`bench.html`, port 3001) — Settings, Search, Benchmark for tuning; not shipped to end users |
-| Framework team (code) | `src/local_rag/`, `models/catalog.json`, `models/search_stacks.json` |
+| Audience | Surface | URL (dev) | Role |
+|----------|---------|-----------|------|
+| Operators | **Product UI (RAG Studio)** | `http://127.0.0.1:3000` | Platform builder + Libraries (Operate / Pipeline) |
+| Developers / IT | **Optimization bench** | `http://127.0.0.1:3001/bench.html` | Isolated playground — never touches production library indexes |
 
-Dev launcher: `python app.py` starts API, RAG Studio (port 3000), bench UI (port 3001), and MCP together.  
-Trim with `python app.py --no-mcp` or `--no-bench-ui` when preparing production-like runs.
+Dev launcher: `python app.py` starts product UI, bench UI, API, and MCP.  
+Production: ship `npm run build` (product); use `--no-bench-ui` / `--no-mcp` when trimming.
 
-## Search Stacks (enterprise)
+## Product UI (current entry: `ProductApp`)
 
-| Stack id | User label | Embedding (internal) |
-|----------|------------|----------------------|
+Mounted from `ui/src/main.jsx` → `ui/src/product/ProductApp.jsx`.
+
+| Tab | What operators do |
+|-----|-------------------|
+| **Platform builder** | Configure search database (Chroma), organization structure block, default indexing/reranking models, API credentials. **Save** / **Compile** writes `workspace.yaml` and library manifests. |
+| **Libraries** | Pick a document library (workspace collection). **Operate** — upload, index, test search. **Pipeline** — per-library canvas (sources, chunking, search, generator, connect). |
+
+Typical flow:
+
+1. **Platform builder** — set defaults and compile organization structure.
+2. **Libraries → Pipeline** — configure the library pipeline; **Save & compile**.
+3. **Libraries → Operate** — **Apply** active project, upload files, **Index**, test search (`POST /api/projects/{id}/test-search` or ingest UI).
+4. Optional: **Generator** block enables `POST /api/generate` for LLM answers; leave disabled for retrieval-only (ranked chunks, no synthesis).
+
+See [RAG_BUILDER.md](RAG_BUILDER.md) for design files and `/api/builder` routes.
+
+## Legacy wizard (`RagStudio.jsx`)
+
+A six-step wizard (`Name → Structure → Database → Files → Quality → Try & connect`) still exists under `ui/src/pages/studio/RagStudio.jsx` but is **not** the product entry point. It uses **Search stacks** (`GET /api/projects/stacks`) on the Quality step. New work should target **Builder + Libraries** unless explicitly reviving the wizard.
+
+## Bench flow (internal)
+
+| Tab | API prefix | Storage |
+|-----|------------|---------|
+| Playground corpus | `/api/bench/ingest/*` | `vector_db/_bench/uploads` → `vector_db/_bench` |
+| Model lab | `/api/bench/models/validate-combo` | Probe + fingerprint vs playground index |
+| Search / generate | `/api/bench/search`, `/api/bench/generate` | `vector_db/_bench` |
+| Benchmark | `/api/bench/search` | Same playground index |
+| Settings | `/api/config` | Tuning keys (experiments only) |
+
+Use bench to validate embedding + reranker pairs before adding them to `models/search_stacks.json` or the Builder model catalog.
+
+## Search stacks (legacy parallel path)
+
+Preset bundles in `models/search_stacks.json` — used by `/api/projects/stacks` and the unwired `RagStudio` wizard:
+
+| Stack id | User label | Embedding |
+|----------|------------|-----------|
 | `standard` | Standard | BGE small |
-| `balanced` | Balanced — recommended (default) | BGE small |
+| `balanced` | Balanced (default) | BGE small |
 | `high` | High quality | BGE base |
 
-Stacks expand server-side; users never pick embedding and reranker independently.
+**Builder path (preferred):** per-library embedding and rerank blocks in `library.design.yaml` compile into `kb.project.yaml` (see [RAG_BUILDER.md](RAG_BUILDER.md)).
 
 ## Project layout
 
 ```
+projects/_workspace/
+  platform.design.yaml
+  workspace.yaml
+  credentials.json
 projects/<project_id>/
-  kb.project.yaml    # manifest (JSON on disk in MVP)
-  .env               # generated bench keys
-  data/              # upload staging
-  vector_db/         # Chroma + BM25
+  library.design.yaml
+  kb.project.yaml
+  .env
+  data/              # knowledge base path (ingest source)
+  uploads/           # staging until index succeeds
+  vector_db/         # Chroma + BM25 (product)
+models/local/        # offline HuggingFace installs
+vector_db/_bench/    # bench playground only
 ```
 
-## API
+## API (product — main prefixes)
 
-- `GET /api/projects/stacks` — stack cards for UI
-- `GET /api/projects` — list projects
-- `POST /api/projects` — create
-- `PATCH /api/projects/{id}` — update
-- `POST /api/projects/{id}/stack` — set Search Stack
-- `GET /api/projects/{id}/compatibility` — internal issues + user status
-- `POST /api/projects/{id}/apply` — write manifest + activate bench `.env`
-- `POST /api/projects/{id}/test-search` — test query
-- `POST /api/projects/{id}/export` — scaffold `apps/<name>/`
-- `GET /api/environment/capabilities` — soft RAM warnings only (never blocks)
+| Prefix | Purpose |
+|--------|---------|
+| `/api/builder` | Platform/library design, compile, credentials, templates |
+| `/api/workspace` | Structure CRUD, scoped search |
+| `/api/projects` | Project CRUD, apply, stacks (legacy), test-search |
+| `/api/ingest` | Upload and index (active project) |
+| `/api/search` | Hybrid search (active project) |
+| `/api/generate` | Retrieval + optional LLM answer |
+| `/api/models` | Download/list local HuggingFace models |
+| `/api/prompt-templates` | Prompt template registry |
+| `/api/health`, `/api/status` | Readiness |
 
-## Compatibility
+OpenAPI: `http://127.0.0.1:8000/docs`
 
-All validation runs in `local_rag.compatibility.validate_project()`. UI maps codes via `ui/src/studio/messages.js`.
+## API (bench)
 
-## End-to-end flow (enterprise)
-
-1. **RAG Studio** → name KB → apply database paths  
-2. **Files** → upload → **Index now** (project-scoped staging)  
-3. **Quality** → pick Search Stack → apply  
-4. **Try & connect** → test search → copy MCP snippet  
-
-Status strip: Files → Indexed → Search ready (fingerprint updates after ingest).
+- `GET /api/bench/health`, `GET /api/bench/status`
+- `POST /api/bench/ingest/*`
+- `POST /api/bench/search`, `POST /api/bench/generate`
+- `POST /api/bench/models/validate-combo`
 
 ## See also
 
-- [FRAMEWORK.md](FRAMEWORK.md) — kernel API
-- [ADOPTION.md](ADOPTION.md) — `local-rag init` for internal teams
-- [RAG_STUDIO_IT.md](RAG_STUDIO_IT.md) — deployment profiles for IT
+- [README.md](README.md)
+- [PRODUCT_VISION.md](PRODUCT_VISION.md)
+- [RAG_BUILDER.md](RAG_BUILDER.md)
+- [RAG_STUDIO_IT.md](RAG_STUDIO_IT.md)
+- [WORKSPACE_STRUCTURE.md](WORKSPACE_STRUCTURE.md)
+- [FRAMEWORK.md](FRAMEWORK.md)

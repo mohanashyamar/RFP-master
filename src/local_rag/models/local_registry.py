@@ -1,0 +1,111 @@
+"""Registry of models installed under ``models/local/``."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from local_rag.models.paths import local_models_root, model_local_dir, safe_model_dir_name
+
+
+@dataclass
+class LocalModelRecord:
+    model_id: str
+    path: Path
+    sha256: str | None = None
+
+
+def _registry_path() -> Path:
+    return local_models_root() / "registry.json"
+
+
+def _load_registry_data() -> dict[str, str]:
+    reg_path = _registry_path()
+    if not reg_path.is_file():
+        return {}
+    try:
+        raw = json.loads(reg_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _save_registry_atomic(data: dict[str, str]) -> None:
+    reg_path = _registry_path()
+    reg_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = reg_path.with_suffix(".json.tmp")
+    payload = json.dumps(data, indent=2)
+    tmp_path.write_text(payload, encoding="utf-8")
+    os.replace(tmp_path, reg_path)
+
+
+def list_installed() -> list[LocalModelRecord]:
+    root = local_models_root()
+    if not root.is_dir():
+        return []
+    registry_raw: dict[str, str] = {}
+    reg_path = _registry_path()
+    if reg_path.is_file():
+        try:
+            registry_raw = json.loads(reg_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            registry_raw = {}
+    records: list[LocalModelRecord] = []
+    for entry in sorted(root.iterdir()):
+        if not entry.is_dir() or entry.name == "registry.json":
+            continue
+        model_id = next(
+            (mid for mid, folder in registry_raw.items() if folder == entry.name),
+            entry.name,
+        )
+        checksum_path = entry / "SHA256SUMS"
+        sha = checksum_path.read_text(encoding="utf-8").strip() if checksum_path.is_file() else None
+        records.append(LocalModelRecord(model_id=model_id, path=entry, sha256=sha))
+    return records
+
+
+def register_model(model_id: str, install_dir: Path, *, sha256: str | None = None) -> LocalModelRecord:
+    root = local_models_root()
+    root.mkdir(parents=True, exist_ok=True)
+    target = model_local_dir(model_id)
+    record_path = target
+    if install_dir.resolve() != target.resolve():
+        if target.exists():
+            import shutil
+            shutil.rmtree(target)
+        import shutil
+        shutil.copytree(install_dir, target)
+    if sha256:
+        (target / "SHA256SUMS").write_text(sha256, encoding="utf-8")
+    data = _load_registry_data()
+    data[model_id] = safe_model_dir_name(model_id)
+    _save_registry_atomic(data)
+    return LocalModelRecord(model_id=model_id, path=record_path, sha256=sha256)
+
+
+def is_installed(model_id: str) -> bool:
+    return model_local_dir(model_id).is_dir()
+
+
+def uninstall_model(model_id: str) -> bool:
+    """Remove a model directory and registry entry. Returns True when removed."""
+    import shutil
+
+    target = model_local_dir(model_id)
+    if not target.is_dir():
+        data = _load_registry_data()
+        if model_id not in data:
+            return False
+        data.pop(model_id, None)
+        _save_registry_atomic(data)
+        return True
+    shutil.rmtree(target, ignore_errors=True)
+    data = _load_registry_data()
+    data.pop(model_id, None)
+    _save_registry_atomic(data)
+    from local_rag.compatibility.stacks import clear_compatibility_caches
+
+    clear_compatibility_caches()
+    return True

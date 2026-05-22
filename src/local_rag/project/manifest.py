@@ -44,6 +44,7 @@ class ProjectManifest:
     chunking: dict[str, Any] = field(default_factory=_default_chunking)
     embedding: dict[str, Any] = field(default_factory=dict)
     retrieval: dict[str, Any] = field(default_factory=dict)
+    generation: dict[str, Any] = field(default_factory=dict)
     index_fingerprint: dict[str, Any] | None = None
     security: dict[str, Any] = field(default_factory=lambda: {
         "mcp_local_only": True,
@@ -62,6 +63,7 @@ class ProjectManifest:
             "chunking": self.chunking,
             "embedding": self.embedding,
             "retrieval": self.retrieval,
+            "generation": self.generation,
             "security": self.security,
         }
         if self.index_fingerprint is not None:
@@ -81,6 +83,7 @@ class ProjectManifest:
             chunking=dict(raw.get("chunking") or _default_chunking()),
             embedding=dict(raw.get("embedding") or {}),
             retrieval=dict(raw.get("retrieval") or {}),
+            generation=dict(raw.get("generation") or {}),
             index_fingerprint=dict(raw["index_fingerprint"]) if raw.get("index_fingerprint") else None,
             security=dict(raw.get("security") or {"mcp_local_only": True, "db_encryption": False}),
         )

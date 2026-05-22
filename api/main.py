@@ -18,16 +18,21 @@ import apps.rfp  # noqa: F401 — registers RFP domain synonym variants
 
 from local_rag.adapters.fastapi.factory import create_bench_app
 from api.routes import (
+    bench,
     config,
     environment,
     generate,
     health,
     ingest,
     logs,
+    models,
     projects,
+    workspace,
+    builder,
     providers,
     rfp,
     search,
+    templates,
 )
 
 app = create_bench_app(
@@ -40,6 +45,7 @@ app = create_bench_app(
     version="1.0.0",
     routers=[
         health.router,
+        bench.router,
         search.router,
         ingest.router,
         config.router,
@@ -47,7 +53,11 @@ app = create_bench_app(
         rfp.router,
         logs.router,
         projects.router,
+        workspace.router,
+        builder.router,
         environment.router,
         providers.router,
+        templates.router,
+        models.router,
     ],
 )

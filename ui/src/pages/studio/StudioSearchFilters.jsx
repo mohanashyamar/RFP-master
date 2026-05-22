@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { COPY, CORPUS_TAG_FIELDS } from '../../studio/copy'
+import { MetadataFilterSelect } from './MetadataFilterSelect'
 
 const EMPTY_FILTERS = {
   filter_source: '',
@@ -12,7 +13,7 @@ const EMPTY_FILTERS = {
 
 export const emptySearchFilters = () => ({ ...EMPTY_FILTERS })
 
-export const StudioSearchFilters = ({ filters, onChange, sourceOptions = [] }) => {
+export const StudioSearchFilters = ({ filters, onChange, sourceOptions = [], projectId = '' }) => {
   const [open, setOpen] = useState(false)
   const setField = (key, value) => onChange({ ...filters, [key]: value })
   return (
@@ -43,27 +44,24 @@ export const StudioSearchFilters = ({ filters, onChange, sourceOptions = [] }) =
                 ))}
               </select>
             </label>
-            <label className="block text-sm">
-              <span className="text-slate-700 font-medium">Document type</span>
-              <input
-                type="text"
-                value={filters.filter_doc_type}
-                onChange={(e) => setField('filter_doc_type', e.target.value)}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
-              />
-            </label>
+            <MetadataFilterSelect
+              projectId={projectId}
+              field="doc_type"
+              label="Document type"
+              value={filters.filter_doc_type}
+              onChange={(v) => setField('filter_doc_type', v)}
+            />
             {CORPUS_TAG_FIELDS.map(({ key, label }) => {
               const field = `filter_${key}`
               return (
-                <label key={field} className="block text-sm">
-                  <span className="text-slate-700 font-medium">{label}</span>
-                  <input
-                    type="text"
-                    value={filters[field] || ''}
-                    onChange={(e) => setField(field, e.target.value)}
-                    className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm"
-                  />
-                </label>
+                <MetadataFilterSelect
+                  key={field}
+                  projectId={projectId}
+                  field={key}
+                  label={label}
+                  value={filters[field] || ''}
+                  onChange={(v) => setField(field, v)}
+                />
               )
             })}
           </div>

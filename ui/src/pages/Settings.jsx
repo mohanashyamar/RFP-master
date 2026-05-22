@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import { useInferenceStack } from '../context/InferenceStackContext'
 import { buildSavePayloadDirty } from './settings/settings-keys'
-import { Card, Label, Input, Select, Toast } from './settings/settings-ui'
+import { toast } from 'sonner'
+import { Card, Label, Input, Select } from './settings/settings-ui'
 import { InferenceBackendCard } from './settings/InferenceBackendCard'
 import { InferenceStackBanner } from './settings/InferenceStackBanner'
 import { RetrievalSettingsCard } from './settings/RetrievalSettingsCard'
-import { SETTINGS_NAV_EVENT } from './settings/settings-navigation'
+import { SETTINGS_NAV_EVENT, consumePendingSwitchToLocal } from './settings/settings-navigation'
 import { activeIndexHint } from './settings/inference-stack'
 import { applyLocalStackPreset } from './settings/inference-presets'
 
@@ -31,7 +32,6 @@ export default function Settings() {
   const [loading, setLoading]           = useState(true)
   const [loadError, setLoadError]       = useState(null)
   const [saving, setSaving]             = useState(false)
-  const [toast, setToast]               = useState(null)
   const [expandRetrieval, setExpandRetrieval] = useState(false)
   const [restartRequired, setNeedRestart] = useState(false)
   const [restarting, setRestarting]     = useState(false)
@@ -43,10 +43,16 @@ export default function Settings() {
   const [saveInfo, setSaveInfo] = useState(null)
 
   useEffect(() => {
+    if (consumePendingSwitchToLocal()) {
+      setCfg((prev) => applyLocalStackPreset(prev))
+    }
+  }, [])
+
+  useEffect(() => {
     const onSettingsNav = (e) => {
       if (e.detail?.expandRetrieval) setExpandRetrieval(true)
       if (e.detail?.switchToLocal) {
-        setCfg(prev => applyLocalStackPreset(prev))
+        setCfg((prev) => applyLocalStackPreset(prev))
       }
       if (e.detail?.openInferenceStack) {
         stackRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -129,11 +135,11 @@ export default function Settings() {
     if (llmProvider) {
       const cloudLlms = ['openai', 'anthropic', 'groq', 'gemini']
       if (cloudOn && llmProvider === 'ollama') {
-        showToast('error', 'Ollama is not allowed when cloud inference is enabled.')
+        toast.error('Ollama is not allowed when cloud inference is enabled.')
         return
       }
       if (!cloudOn && cloudLlms.includes(llmProvider)) {
-        showToast('error', 'Cloud LLM providers require cloud inference to be enabled. Use Ollama or leave LLM disabled.')
+        toast.error( 'Cloud LLM providers require cloud inference to be enabled. Use Ollama or leave LLM disabled.')
         return
       }
     }
@@ -142,27 +148,27 @@ export default function Settings() {
       const embed = (cfg.EMBEDDING_PROVIDER || '').toLowerCase()
       const rerank = (cfg.RERANK_PROVIDER || '').toLowerCase()
       if (!tirOn && embed !== 'gemini') {
-        showToast('error', 'Cloud stack requires TIR or Gemini embedding.')
+        toast.error( 'Cloud stack requires TIR or Gemini embedding.')
         return
       }
       if (!tirOn && rerank === 'local') {
-        showToast('error', 'Cloud stack requires Gemini or Jina reranking (not local).')
+        toast.error( 'Cloud stack requires Gemini or Jina reranking (not local).')
         return
       }
       if (tirOn && !cfg.TIR_API_KEY) {
-        showToast('error', 'TIR requires TIR_API_KEY.')
+        toast.error( 'TIR requires TIR_API_KEY.')
         return
       }
       if (tirOn && !cfg.TIR_EMBED_URL) {
-        showToast('error', 'TIR requires TIR_EMBED_URL.')
+        toast.error( 'TIR requires TIR_EMBED_URL.')
         return
       }
       if ((embed === 'gemini' || rerank === 'gemini') && !cfg.GEMINI_API_KEY) {
-        showToast('error', 'Gemini requires GEMINI_API_KEY.')
+        toast.error( 'Gemini requires GEMINI_API_KEY.')
         return
       }
       if (rerank === 'jina' && !cfg.JINA_API_KEY) {
-        showToast('error', 'Jina rerank requires JINA_API_KEY.')
+        toast.error( 'Jina rerank requires JINA_API_KEY.')
         return
       }
     }
@@ -180,24 +186,24 @@ export default function Settings() {
         await refreshConfig()
         if (data.restart_required) {
           setNeedRestart(true)
-          showToast('success', `Settings saved — restart required (${(data.restart_required_keys || []).join(', ') || 'model settings'}).`)
+          toast.success( `Settings saved — restart required (${(data.restart_required_keys || []).join(', ') || 'model settings'}).`)
         } else if (data.reingest_recommended) {
-          showToast('success', data.applied_live
+          toast.success( data.applied_live
             ? 'Settings saved and applied live. Re-run ingest for chunk changes to take effect.'
             : 'Settings saved. Re-run ingest for chunk changes to take effect.')
         } else if (data.applied_live) {
-          showToast('success', 'Settings saved and applied live.')
+          toast.success( 'Settings saved and applied live.')
         } else if ((data.changed_keys || []).length === 0) {
-          showToast('success', 'No changes to save.')
+          toast.success( 'No changes to save.')
         } else {
-          showToast('success', 'Settings saved.')
+          toast.success( 'Settings saved.')
         }
       } else {
         const err = await r.json().catch(() => ({}))
-        showToast('error', err.detail || 'Save failed.')
+        toast.error( err.detail || 'Save failed.')
       }
     } catch {
-      showToast('error', 'Cannot reach API. Is the server running?')
+      toast.error( 'Cannot reach API. Is the server running?')
     }
     setSaving(false)
   }
@@ -212,7 +218,7 @@ export default function Settings() {
       if (attempts > 30) {
         clearInterval(poll)
         setRestarting(false)
-        showToast('error', 'Services did not come back in time — check app.py output.')
+        toast.error( 'Services did not come back in time — check app.py output.')
         return
       }
       try {
@@ -222,15 +228,10 @@ export default function Settings() {
           setRestarting(false)
           setNeedRestart(false)
           await refreshConfig()
-          showToast('success', scope === 'all' ? 'API + MCP restart requested and API is back.' : 'API restarted with new settings.')
+          toast.success( scope === 'all' ? 'API + MCP restart requested and API is back.' : 'API restarted with new settings.')
         }
       } catch { /* still starting */ }
     }, 2000)
-  }
-
-  const showToast = (type, msg) => {
-    setToast({ type, msg })
-    setTimeout(() => setToast(null), 5000)
   }
 
   if (loading) {
@@ -275,8 +276,6 @@ export default function Settings() {
 
   return (
     <div className="space-y-5">
-      <Toast toast={toast} />
-
       {restartRequired && !restarting && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-5 py-4 flex items-center justify-between">
           <div>

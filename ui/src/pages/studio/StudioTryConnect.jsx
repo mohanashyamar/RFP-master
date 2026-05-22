@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { COPY } from '../../studio/copy'
 import { exportProject, getMcpSnippet, listIngestFiles, testSearch, troubleshoot } from '../../studio/api'
+import { normalizeSearchResult } from '../../studio/normalize-result'
+import { scopedSearch } from '../../studio/workspace-api'
+import { useQueryHistory } from '../../hooks/useQueryHistory'
+import { QueryHistoryList } from '../../components/QueryHistoryList'
 import { StudioSearchFilters, emptySearchFilters } from './StudioSearchFilters'
 
 const hasActiveFilters = (filters) =>
@@ -11,6 +15,7 @@ const hasCorpusTags = (tags) =>
 
 export const StudioTryConnect = ({
   projectId,
+  scopeNodeId,
   status,
   corpusTags,
   busy,
@@ -25,6 +30,10 @@ export const StudioTryConnect = ({
   const [showMcp, setShowMcp] = useState(false)
   const [filters, setFilters] = useState(emptySearchFilters)
   const [sourceOptions, setSourceOptions] = useState([])
+  const [useScopeSearch, setUseScopeSearch] = useState(false)
+  const { history, pushQuery, clearHistory } = useQueryHistory(
+    `rag-studio-queries-${projectId || 'workspace'}`,
+  )
 
   const loadSources = useCallback(async () => {
     try {
@@ -50,15 +59,25 @@ export const StudioTryConnect = ({
   }
 
   const handleTestSearch = async () => {
-    if (!projectId || !query.trim()) return
+    if (!query.trim()) return
+    if (!useScopeSearch && !projectId) return
+    if (useScopeSearch && !scopeNodeId) return
     setBusy(true)
     setError('')
     setHints(null)
     try {
+      pushQuery(query.trim())
       const filterPayload = buildFilterPayload()
-      const res = await testSearch(projectId, query.trim(), 5, filterPayload)
+      const res = useScopeSearch
+        ? await scopedSearch({
+            query: query.trim(),
+            scope_node_id: scopeNodeId,
+            max_results: 5,
+            ...filterPayload,
+          })
+        : await testSearch(projectId, query.trim(), 5, filterPayload)
       setSearchResults(res)
-      if (res.total_found === 0) {
+      if (!useScopeSearch && res.total_found === 0 && projectId) {
         const t = await troubleshoot(projectId, query.trim())
         setHints(t.hints || [])
       }
@@ -112,10 +131,26 @@ export const StudioTryConnect = ({
           Settings changed — run <strong>Rebuild from scratch</strong> on the Files step, then test again.
         </div>
       )}
+      {scopeNodeId && (
+        <label className="flex items-center gap-2 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            checked={useScopeSearch}
+            onChange={(e) => setUseScopeSearch(e.target.checked)}
+          />
+          Search all collections under the selected structure node
+        </label>
+      )}
       <StudioSearchFilters
         filters={filters}
         onChange={setFilters}
         sourceOptions={sourceOptions}
+        projectId={useScopeSearch ? '' : projectId}
+      />
+      <QueryHistoryList
+        history={history}
+        onSelect={setQuery}
+        onClear={clearHistory}
       />
       {tagsMissing && (
         <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3" role="status">
@@ -149,12 +184,19 @@ export const StudioTryConnect = ({
       )}
       {searchResults?.results?.length > 0 && (
         <ul className="space-y-2 text-sm text-slate-700 border border-slate-200 rounded-lg p-3 max-h-48 overflow-y-auto">
-          {searchResults.results.map((r, i) => (
+          {searchResults.results.map((r, i) => {
+            const row = normalizeSearchResult(r)
+            return (
             <li key={i} className="border-b border-slate-100 pb-2 last:border-0">
-              {r.document?.slice(0, 200)}
-              {r.document?.length > 200 ? '…' : ''}
+              {row.project_id && (
+                <span className="text-xs text-slate-400 block mb-0.5">{row.project_id}</span>
+              )}
+              <span className="text-xs text-slate-500 block">{row.source}</span>
+              {row.document?.slice(0, 200)}
+              {row.document?.length > 200 ? '…' : ''}
             </li>
-          ))}
+            )
+          })}
         </ul>
       )}
       {searchResults?.total_found === 0 && searchResults?.status === 'no_match' && !tagsMissing && (

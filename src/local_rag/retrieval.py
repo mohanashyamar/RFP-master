@@ -6,10 +6,13 @@ Shared adaptive retrieval orchestration for API and MCP callers.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import time
 
-from local_rag import config, reranker, vectorstore
+from local_rag import config, vectorstore
+from local_rag.trace import TraceCollector, TraceSpan
+from local_rag.tool_output_sanitize import sanitize_retrieval_documents
+from local_rag.core.context import RAGContext
 from local_rag.logger import log
 from local_rag.security.log_policy import format_query_for_log, should_log_no_match_snippets
 
@@ -34,6 +37,7 @@ class RetrievalOutcome:
     message: str
     results: list
     metadata: RetrievalMetadata
+    traces: list[TraceSpan] = field(default_factory=list)
 
 
 def _log_no_match_forensics(
@@ -97,10 +101,17 @@ def execute_retrieval(
     max_results: int,
     where: dict | None = None,
     query_variants: list[str] | None = None,
+    ctx: RAGContext | None = None,
 ) -> RetrievalOutcome:
+    if ctx is None:
+        from local_rag.core.active_context import get_active_context
+        ctx = get_active_context()
+    reranker_impl = ctx.reranker
+    cfg = ctx.config
     total_start = time.perf_counter()
-    threshold = config.RETRIEVAL_CONFIDENCE_THRESHOLD
+    threshold = cfg.retrieval.confidence_threshold
     used_rescue = False
+    trace = TraceCollector()
 
     if not vectorstore.is_ready():
         metadata = RetrievalMetadata(0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, False)
@@ -121,29 +132,35 @@ def execute_retrieval(
             metadata=metadata,
         )
 
+    trace.start("expand_query")
     expansion = vectorstore.expand_query_for_search(
         query,
         query_variants or None,
-        mode=config.QUERY_VARIANT_MODE,
+        mode=cfg.retrieval.query_variant_mode,
     )
+    trace.end("expand_query", variant_count=len(expansion.search_variants))
     queries = expansion.search_variants
     retrieval_start = time.perf_counter()
+    trace.start("hybrid_search")
     raw_results, diagnostics = vectorstore.search_with_diagnostics(
         queries,
         top_n=max_results,
         where=where,
     )
     retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
+    trace.end("hybrid_search", candidates=diagnostics.candidate_count)
 
     rerank_start = time.perf_counter()
-    ranked = reranker.rerank(
+    trace.start("rerank")
+    ranked = reranker_impl.rerank(
         query,
         raw_results,
         top_n=max_results,
-        instruction=config.RERANK_INSTRUCTION,
+        instruction=cfg.retrieval.rerank_instruction,
         rerank_query=expansion.rerank_query,
     )
     rerank_ms = (time.perf_counter() - rerank_start) * 1000
+    trace.end("rerank", result_count=len(ranked))
 
     top_score = ranked[0].rerank_score if ranked else 0.0
     if diagnostics.variant_failures >= diagnostics.variant_count and diagnostics.variant_count > 0:
@@ -159,9 +176,9 @@ def execute_retrieval(
         status = "ok"
         message = "Retrieved relevant content."
 
-    if status != "ok" and config.RETRIEVAL_ENABLE_RESCUE:
-        rescue_mode = config.RETRIEVAL_RESCUE_VARIANT_MODE
-        rescue_top_n = max_results * config.RETRIEVAL_RESCUE_TOPN_MULTIPLIER
+    if status != "ok" and cfg.retrieval.enable_rescue:
+        rescue_mode = cfg.retrieval.rescue_variant_mode
+        rescue_top_n = max_results * cfg.retrieval.rescue_topn_multiplier
         rescue_expansion = vectorstore.expand_query_for_search(
             query,
             query_variants or None,
@@ -179,11 +196,11 @@ def execute_retrieval(
         retrieval_ms += (time.perf_counter() - retrieval_start) * 1000
 
         rerank_start = time.perf_counter()
-        rescue_ranked = reranker.rerank(
+        rescue_ranked = reranker_impl.rerank(
             query,
             rescue_raw,
             top_n=max_results,
-            instruction=config.RERANK_INSTRUCTION,
+            instruction=cfg.retrieval.rerank_instruction,
             rerank_query=rescue_expansion.rerank_query,
         )
         rerank_ms += (time.perf_counter() - rerank_start) * 1000
@@ -226,4 +243,11 @@ def execute_retrieval(
         top_score=round(top_score, 4),
         used_rescue=used_rescue,
     )
-    return RetrievalOutcome(status=status, message=message, results=ranked, metadata=metadata)
+    sanitize_retrieval_documents(ranked)
+    return RetrievalOutcome(
+        status=status,
+        message=message,
+        results=ranked,
+        metadata=metadata,
+        traces=trace.spans(),
+    )

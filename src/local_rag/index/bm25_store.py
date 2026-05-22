@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import pickle
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,9 @@ from local_rag.index.types import SearchResult, tokenize_for_bm25
 
 _log = logging.getLogger(__name__)
 
+_DEFAULT_DEV_KEY = "rfp-bm25-index-dev-key"
+_DEV_MODE_VALUES = frozenset({"1", "true", "yes"})
+
 BM25_PICKLE_NAME = "bm25_index.pkl"
 BM25_JSON_NAME = "bm25_corpus.json"
 BM25_HMAC_NAME = "bm25_index.hmac"
@@ -42,7 +46,14 @@ def _hmac_key() -> bytes:
     raw = (config.RFP_DB_ENCRYPTION_KEY or "").strip()
     if raw:
         return raw.encode("utf-8")
-    return b"rfp-bm25-index-dev-key"
+    dev_mode = os.environ.get("LOCAL_RAG_DEV_MODE", "").strip().lower() in _DEV_MODE_VALUES
+    if dev_mode:
+        _log.warning("BM25 index: using dev encryption key — DO NOT use in production")
+        return _DEFAULT_DEV_KEY.encode("utf-8")
+    raise RuntimeError(
+        "RFP_DB_ENCRYPTION_KEY is not set. "
+        "Set it to a 32-byte base64 key, or set LOCAL_RAG_DEV_MODE=1 for local dev."
+    )
 
 
 def _sign_pickle(data: bytes) -> str:
@@ -64,7 +75,7 @@ def _write_json_corpus(
     metadatas: list[dict],
     tokenized: list[list[str]],
 ) -> None:
-    json_path, _, _ = _bm25_paths(db_path)
+    _, json_path, _ = _bm25_paths(db_path)
     payload = {
         "version": 1,
         "ids": ids,
@@ -129,14 +140,18 @@ def rebuild_bm25_from_collection(collection: Any, db_path: Path | None = None) -
     }
     blob = pickle.dumps(bm25_payload)
     pkl_path.write_bytes(blob)
-    hmac_path.write_text(_sign_pickle(blob), encoding="utf-8")
-    _write_json_corpus(
-        target,
-        ids=list(ids),
-        documents=stored_docs,
-        metadatas=stored_metas,
-        tokenized=tokenized,
-    )
+    signature = _sign_pickle(blob)
+    hmac_path.write_text(signature, encoding="utf-8")
+    if is_db_encryption_enabled():
+        json_path.unlink(missing_ok=True)
+    else:
+        _write_json_corpus(
+            target,
+            ids=list(ids),
+            documents=stored_docs,
+            metadatas=stored_metas,
+            tokenized=tokenized,
+        )
     _log.info("BM25 index written — %s documents.", len(docs))
 
 

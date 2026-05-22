@@ -32,5 +32,6 @@ mcp = create_mcp_server("__APP_NAME__", instructions=_INSTRUCTIONS, tools=[searc
 
 
 if __name__ == "__main__":
-  _engine.bootstrap()
+  if not _engine.is_ready() and not _engine.bootstrap():
+    sys.exit(1)
   mcp.run()

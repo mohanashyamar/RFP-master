@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextvars
+import warnings
 from contextlib import contextmanager
 from typing import Any, Iterator
 
@@ -18,6 +19,13 @@ def get_active_manifest() -> Any:
 
 
 def set_active_manifest(manifest: Any) -> None:
+    """Set process-global manifest (deprecated — prefer ``request_manifest_context``)."""
+    warnings.warn(
+        "set_active_manifest() is process-global and not safe for concurrent multi-project "
+        "requests. Use request_manifest_context() or pass manifest into RAGContext.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     global _active_manifest
     _active_manifest = manifest
 

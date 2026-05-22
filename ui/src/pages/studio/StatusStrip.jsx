@@ -24,7 +24,14 @@ const formatLastIndexed = (iso) => {
   return date.toLocaleString()
 }
 
-export const StatusStrip = ({ hasFiles, indexed, status, lastIndexedAt }) => {
+export const StatusStrip = ({
+  hasFiles,
+  indexed,
+  status,
+  lastIndexedAt,
+  structureLabel,
+  hasCollections,
+}) => {
   const searchReady = status === 'ready'
   const lastLabel = formatLastIndexed(lastIndexedAt)
   return (
@@ -33,6 +40,8 @@ export const StatusStrip = ({ hasFiles, indexed, status, lastIndexedAt }) => {
       role="status"
       aria-live="polite"
     >
+      <StepDot label="Structure" active={!hasCollections} done={hasCollections} />
+      <span className="text-slate-300" aria-hidden>→</span>
       <StepDot label="Files" active={!hasFiles} done={hasFiles} />
       <span className="text-slate-300" aria-hidden>→</span>
       <StepDot label="Indexed" active={hasFiles && !indexed} done={indexed} />
@@ -47,6 +56,11 @@ export const StatusStrip = ({ hasFiles, indexed, status, lastIndexedAt }) => {
         active={indexed && !searchReady}
         done={searchReady}
       />
+      {structureLabel && (
+        <span className="text-xs text-indigo-700 ml-auto truncate max-w-md">
+          {structureLabel}
+        </span>
+      )}
     </div>
   )
 }

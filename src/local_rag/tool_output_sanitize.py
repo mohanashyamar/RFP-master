@@ -18,6 +18,22 @@ _DANGEROUS_TAG_RE = re.compile(
 )
 
 
+def sanitize_retrieval_documents(results: list) -> list:
+    """Sanitize ``document`` text on search hits before MCP/API export."""
+    for hit in results:
+        doc = getattr(hit, "document", None)
+        if isinstance(doc, str) and doc:
+            hit.document = sanitize_tool_output(doc)
+    return results
+
+
+def sanitize_generation_answer(answer: str | None) -> str | None:
+    """Sanitize LLM answer text before tool/API export."""
+    if answer is None:
+        return None
+    return sanitize_tool_output(answer)
+
+
 def sanitize_tool_output(text: str) -> str:
     if not text:
         return text

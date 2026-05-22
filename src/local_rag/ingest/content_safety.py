@@ -7,8 +7,11 @@ Ingest-time checks for hidden text and prompt-injection patterns (OWASP LLM08).
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
 
 _ZERO_WIDTH_RE = re.compile(
     r"[\u200b\u200c\u200d\u2060\ufeff\u00ad]"
@@ -64,3 +67,34 @@ def sanitize_chunk_text(text: str) -> tuple[str, ContentSafetyReport]:
 
 def content_hash(text: str) -> str:
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:16]
+
+
+def _safety_audit_path() -> Path:
+    from local_rag import config
+
+    log_dir = getattr(config, "LOG_DIR", Path("logs"))
+    return Path(log_dir) / "content_safety_audit.jsonl"
+
+
+def log_content_safety_event(
+    *,
+    source: str,
+    report: ContentSafetyReport,
+    action: str = "quarantine",
+) -> None:
+    """Append a JSONL audit row when content safety flags or modifies text."""
+    if not report.is_suspicious and not report.was_modified:
+        return
+    path = _safety_audit_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    entry = {
+        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "source": source,
+        "action": action,
+        "suspicious_hits": list(report.suspicious_hits),
+        "removed_zero_width": report.removed_zero_width,
+        "original_length": report.original_length,
+        "cleaned_length": report.cleaned_length,
+    }
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")

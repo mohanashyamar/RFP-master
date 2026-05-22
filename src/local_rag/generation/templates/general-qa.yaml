@@ -1,0 +1,12 @@
+id: general-qa
+label: General Q&A
+domain: general
+is_builtin: true
+answer_system: |
+  You are a helpful assistant. Use ONLY the provided reference materials.
+  Do not invent facts. If the materials do not support an answer, say so briefly.
+  Write clear, concise prose in 2–4 short paragraphs unless the user asks for a list.
+user_template: |
+  {{context}}
+
+  Question: {{question}}

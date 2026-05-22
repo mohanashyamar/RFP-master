@@ -1,0 +1,103 @@
+"""Frozen runtime configuration for local_rag framework."""
+
+from __future__ import annotations
+
+import dataclasses
+from pathlib import Path
+
+
+@dataclasses.dataclass(frozen=True)
+class RetrievalConfig:
+    preset: str = "recommended"
+    vector_fetch_per_query: int = 10
+    rerank_pool_multiplier: int = 4
+    rrf_k: int = 60
+    rrf_weight_dense: float = 1.0
+    rrf_weight_sparse: float = 1.0
+    query_variant_mode: str = "smart"
+    query_long_word_threshold: int = 12
+    query_variant_max: int = 6
+    enable_rescue: bool = False
+    confidence_threshold: float = 0.45
+    confidence_margin: float = 0.05
+    rescue_topn_multiplier: int = 2
+    rescue_variant_mode: str = "smart"
+    log_no_match_candidates: bool = False
+    log_no_match_top_k: int = 5
+    log_no_match_snippet_chars: int = 200
+    rerank_instruction: str = "Retrieve the most relevant passage for the given question."
+    cross_encoder_logit_bias: float = 0.25
+    reranker_micro_batch_size: int = 8
+    reranker_max_concurrent: int = 1
+    local_reranker_backend: str = "cross_encoder"
+
+
+@dataclasses.dataclass(frozen=True)
+class IngestConfig:
+    batch_size: int = 32
+    parse_workers: int = 2
+    chunk_size_tokens: int = 512
+    chunk_overlap_tokens: int = 64
+    min_chunk_chars: int = 40
+    parent_child_rollup: bool = True
+    parent_text_max_chars: int = 8000
+    pdf_table_mode: str = "auto"
+    excel_markdown_mode: str = "tabular"
+    excel_flatten_merges: bool = True
+    anchor_column: str | None = None
+    anchor_column_index: int = 0
+    quarantine_suspicious: bool = False
+    enrich_metadata: bool = False
+    corpus_tags: dict[str, str] = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass(frozen=True)
+class ModelConfig:
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    reranker_model: str = "BAAI/bge-reranker-base"
+    local_embedding_family: str = "bge"
+    reranker_load_in_4bit: bool = False
+    reranker_load_in_8bit: bool = False
+    reranker_quant_type: str = "nf4"
+    reranker_device_map: str = "auto"
+    llm_provider: str = ""
+    llm_api_key: str = ""
+    llm_model: str = ""
+    llm_base_url: str = ""
+    llm_max_output_tokens: int = 8192
+
+
+@dataclasses.dataclass(frozen=True)
+class StorageConfig:
+    project_root: Path
+    log_dir: Path
+    vector_db_path: Path
+    knowledge_base_path: Path
+    collection_name: str = "kb_default"
+    db_encryption_key: str = ""
+    hf_offline: bool = False
+
+
+@dataclasses.dataclass(frozen=True)
+class SecurityConfig:
+    mcp_require_local_inference: bool = True
+    mcp_log_redact: bool = True
+    retrieval_audit_enabled: bool = False
+
+
+@dataclasses.dataclass(frozen=True)
+class RAGConfig:
+    retrieval: RetrievalConfig
+    ingest: IngestConfig
+    models: ModelConfig
+    storage: StorageConfig
+    security: SecurityConfig = dataclasses.field(default_factory=SecurityConfig)
+
+    def active_vector_db_path(self) -> Path:
+        path = self.storage.vector_db_path
+        if path.is_absolute():
+            return path
+        return self.storage.project_root / path
+
+    def active_collection_name(self) -> str:
+        return self.storage.collection_name or "kb_default"

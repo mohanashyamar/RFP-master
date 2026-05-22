@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from local_rag.index.types import KBStatus, SearchResult
 
 
+@runtime_checkable
 class IndexBackend(Protocol):
     """Abstraction for vector + sparse index stores."""
 

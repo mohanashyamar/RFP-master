@@ -6,13 +6,15 @@ Public retrieval lifecycle API for product teams.
 
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
-from local_rag import reranker, vectorstore
+from local_rag import vectorstore
+from local_rag.core.context import RAGContext
 from local_rag.formatters import compile_xml_context
+from local_rag.index.registry import reset_index_backend
 from local_rag.retrieval import RetrievalOutcome, execute_retrieval
+from local_rag.runtime_config.state import get_active_manifest
 from local_rag.settings import Settings, get_settings
 
 
@@ -22,23 +24,62 @@ class RetrievalEngine:
 
     _bootstrapped: bool = False
     _settings: Settings | None = None
+    _ctx: RAGContext | None = field(default=None, repr=False)
 
     @classmethod
     def from_env(cls) -> RetrievalEngine:
         return cls.from_settings(get_settings())
 
     @classmethod
+    def from_context(cls, ctx: RAGContext) -> RetrievalEngine:
+        return cls(_ctx=ctx)
+
+    @classmethod
     def from_settings(cls, settings: Settings) -> RetrievalEngine:
-        return cls(_settings=settings)
+        from local_rag.core.context_builder import RAGContextBuilder
+        from local_rag.runtime_config.snapshot import RuntimeSnapshot
+
+        snap = RuntimeSnapshot.from_values({
+            "VECTOR_DB_PATH": str(settings.vector_db_path),
+            "COLLECTION_NAME": settings.collection_name,
+            "EMBEDDING_MODEL": settings.embedding_model,
+            "RERANKER_MODEL": settings.reranker_model,
+        })
+        cfg = RAGContextBuilder.config_from_snapshot(snap)
+        return cls(_settings=settings, _ctx=RAGContextBuilder.from_config(cfg))
+
+    @property
+    def context(self) -> RAGContext:
+        if self._ctx is not None:
+            return self._ctx
+        from local_rag.core.active_context import get_active_context
+        return get_active_context()
 
     def bootstrap(self) -> bool:
-        ok1 = vectorstore.load()
-        ok2 = reranker.preload()
-        self._bootstrapped = bool(ok1 and ok2 and vectorstore.is_ready())
+        from local_rag.runtime_config.snapshot import RuntimeSnapshot, runtime_snapshot_context
+
+        if self._settings is not None:
+            snap = RuntimeSnapshot.from_values({
+                "VECTOR_DB_PATH": str(self._settings.vector_db_path),
+                "COLLECTION_NAME": self._settings.collection_name,
+                "EMBEDDING_MODEL": self._settings.embedding_model,
+                "RERANKER_MODEL": self._settings.reranker_model,
+            })
+            snap_ctx = runtime_snapshot_context(snap)
+        else:
+            from contextlib import nullcontext
+            snap_ctx = nullcontext()
+        with snap_ctx:
+            ctx = self.context
+            ok1 = ctx.index_backend.load()
+            ok2 = ctx.reranker.preload()
+            self._bootstrapped = bool(ok1 and ok2 and ctx.index_backend.is_ready())
         return self._bootstrapped
 
     def is_ready(self) -> bool:
-        return self._bootstrapped and vectorstore.is_ready()
+        if not self._bootstrapped:
+            return False
+        return self.context.index_backend.is_ready()
 
     def search(
         self,
@@ -58,13 +99,19 @@ class RetrievalEngine:
             if filter_doc_type:
                 conditions.append({"type": {"$eq": filter_doc_type.lower()}})
             where = {"$and": conditions} if len(conditions) > 1 else conditions[0]
-        return execute_retrieval(query=query, max_results=max_results, where=where)
+        return execute_retrieval(
+            query=query,
+            max_results=max_results,
+            where=where,
+            ctx=self.context,
+        )
 
-    def format_context(self, results: list[Any]) -> str:
-        return compile_xml_context(results)
+    def format_context(self, results: list[Any], *, profile_id: str | None = None) -> str:
+        return compile_xml_context(results, profile_id=profile_id)
 
     def status(self) -> vectorstore.KBStatus:
         return vectorstore.status()
 
     def shutdown(self) -> None:
         self._bootstrapped = False
+        reset_index_backend()

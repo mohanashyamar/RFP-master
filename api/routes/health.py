@@ -5,43 +5,73 @@ GET /api/health  — liveness + DB readiness check
 GET /api/status  — detailed knowledge base info
 """
 
-from fastapi import APIRouter
+from __future__ import annotations
+
+from fastapi import APIRouter, Request
 from local_rag import vectorstore
+from local_rag.core.app import RAGApp
 from api.models import HealthResponse
 
 router = APIRouter(prefix="/api", tags=["health"])
 
 
+def _kernel_health(request: Request) -> dict | None:
+    rag_app = getattr(request.app.state, "rag_app", None)
+    if isinstance(rag_app, RAGApp):
+        return rag_app.health()
+    return None
+
+
 @router.get("/health", response_model=HealthResponse, summary="Health check")
-async def health():
+async def health(request: Request):
     """
     Returns server liveness and vector database readiness.
 
     Use this as a readiness probe before sending RFP queries.
     """
     kb = vectorstore.status()
+    kernel = _kernel_health(request)
+    llm_ready = None
+    reranker_ready = None
+    models = None
+    if kernel is not None:
+        llm_ready = bool(kernel.get("llm", False))
+        reranker_ready = bool(kernel.get("reranker", False))
+        raw_models = kernel.get("models")
+        if isinstance(raw_models, dict):
+            models = {str(k): bool(v) for k, v in raw_models.items()}
+    degraded = not kb.ready
+    if kernel is not None:
+        degraded = degraded or not kernel.get("started", False)
+        if reranker_ready is not None and not reranker_ready:
+            degraded = True
     return HealthResponse(
-        status          = "ok" if kb.ready else "degraded",
-        db_ready        = kb.ready,
-        chunk_count     = kb.chunk_count,
-        embedding_model = kb.embedding_model,
-        db_path         = kb.db_path,
+        status="ok" if not degraded else "degraded",
+        db_ready=kb.ready,
+        chunk_count=kb.chunk_count,
+        embedding_model=kb.embedding_model,
+        db_path=kb.db_path,
+        llm_ready=llm_ready,
+        reranker_ready=reranker_ready,
+        models=models,
     )
 
 
 @router.get("/status", summary="Knowledge base details")
-async def status():
+async def status(request: Request):
     """
     Returns detailed knowledge base information including
     indexed source documents and configuration.
     """
     kb = vectorstore.status()
+    kernel = _kernel_health(request)
     return {
-        "ready"          : kb.ready,
-        "chunk_count"    : kb.chunk_count,
-        "source_files"   : kb.source_files,
-        "document_count" : len(kb.source_files),
+        "ready": kb.ready,
+        "chunk_count": kb.chunk_count,
+        "source_files": kb.source_files,
+        "document_count": len(kb.source_files),
         "embedding_model": kb.embedding_model,
-        "db_path"        : kb.db_path,
-        "message"        : kb.message or "Knowledge base is ready.",
+        "db_path": kb.db_path,
+        "message": kb.message or "Knowledge base is ready.",
+        "kernel": kernel,
     }

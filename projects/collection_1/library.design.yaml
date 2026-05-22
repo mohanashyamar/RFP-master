@@ -1,0 +1,89 @@
+design_version: 1
+project_id: collection_1
+canvas:
+  nodes:
+  - id: ingest
+    type: ingest
+    position:
+      x: 199.9441005975225
+      y: -267.0933508545953
+    data: {}
+  - id: chunk
+    type: chunk
+    position:
+      x: 201.67364441834042
+      y: -196.72007574121093
+    data: {}
+  - id: index
+    type: index
+    position:
+      x: 203.41252688306173
+      y: -119.48557466953781
+    data: {}
+  - id: retrieve
+    type: retrieve
+    position:
+      x: 206.54106323151098
+      y: -38.510030638283
+    data: {}
+  - id: generator
+    type: generator
+    position:
+      x: 207.59603977564166
+      y: -4.999794654250877
+    data: {}
+  - id: connect
+    type: connect
+    position:
+      x: 190.74348601710813
+      y: 618.4366996646586
+    data: {}
+  edges:
+  - id: e1
+    source: ingest
+    target: chunk
+  - id: e2
+    source: chunk
+    target: index
+  - id: e3
+    source: index
+    target: retrieve
+  - id: e4
+    source: retrieve
+    target: generator
+  - id: e5
+    source: generator
+    target: connect
+blocks:
+  ingest:
+    sources:
+    - upload
+    - folder
+    enrich: false
+  chunk:
+    chunk_tokens: 512
+    overlap_tokens: 64
+    pdf_table_mode: auto
+  retrieve:
+    hybrid: true
+    filters: true
+    variant_mode: smart
+  generator:
+    enabled: false
+    credential_ref: null
+    provider: ''
+    model: ''
+    temperature: 0.2
+    max_output_tokens: 4096
+    context_profile: rfp
+    prompts:
+      answer_system: ''
+      user_template: '{{context}}
+
+
+        Question: {{question}}'
+  connect:
+    mcp: true
+overrides:
+  embedding: null
+  rerank: null

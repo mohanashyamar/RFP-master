@@ -58,8 +58,10 @@ def main() -> int:
 
     from local_rag.db_crypto import collection_add_batch
 
+    batch_size = max(1, int(config.INGEST_BATCH_SIZE or 10))
+
     def _batch_add(coll, embed, ids, docs, metas):
-        collection_add_batch(coll, embed, ids, docs, metas, batch_size=10)
+        collection_add_batch(coll, embed, ids, docs, metas, batch_size=batch_size)
 
     added, deleted, _unchanged = apply_incremental_ingest(
         collection,

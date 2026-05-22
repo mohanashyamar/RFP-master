@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 
 from local_rag.ingest.chunk_meta import chunk_item_to_chroma_meta
@@ -65,24 +66,17 @@ def apply_incremental_ingest(
         for digest, chunk_id in old_hash_to_id.items()
         if digest not in new_hashes
     ]
-    unchanged = len(old_hash_to_id) - len(ids_to_delete) - len(to_add)
-    if unchanged < 0:
-        unchanged = 0
-
-    if ids_to_delete:
-        collection.delete(ids=ids_to_delete)
-        log.info(f"      {source_name}: removed {len(ids_to_delete)} stale chunk(s)")
+    unchanged = len(old_hash_to_id) - len(ids_to_delete)
 
     if not to_add and not ids_to_delete:
         if parsed_chunks:
             log.info(f"      {source_name}: {len(parsed_chunks)} chunk(s) unchanged (incremental)")
         return 0, 0, max(0, unchanged)
 
-    chunk_idx = collection.count()
     embed_texts: list[str] = []
     metas: list[dict] = []
     ids: list[str] = []
-    for item in to_add:
+    for chunk_index, item in enumerate(to_add):
         embed_texts.append(item["embed_text"])
         meta_row = chunk_item_to_chroma_meta(
             item,
@@ -90,15 +84,22 @@ def apply_incremental_ingest(
             file_type=file_type,
             doc_hash=doc_hash,
             ingested_at=ingested_at,
-            chunk_index=chunk_idx,
+            chunk_index=chunk_index,
         )
         merge_corpus_tags_into_meta(meta_row, corpus_tags)
         metas.append(meta_row)
-        ids.append(f"chunk_{chunk_idx}")
-        chunk_idx += 1
+        ids.append(f"chunk_{uuid.uuid4().hex}")
 
     if embed_texts:
-        batch_add(collection, embedding_fn, ids, embed_texts, metas)
+        try:
+            batch_add(collection, embedding_fn, ids, embed_texts, metas)
+        except Exception:
+            log.error(f"      {source_name}: add failed — stale chunks not deleted")
+            raise
         log.info(f"      {source_name}: added {len(embed_texts)} new chunk(s)")
+
+    if ids_to_delete:
+        collection.delete(ids=ids_to_delete)
+        log.info(f"      {source_name}: removed {len(ids_to_delete)} stale chunk(s)")
 
     return len(embed_texts), len(ids_to_delete), max(0, unchanged)

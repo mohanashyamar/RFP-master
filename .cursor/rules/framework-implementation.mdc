@@ -1,0 +1,17 @@
+---
+description: Framework kernel implementation program — tracker + deep analysis required per ID
+globs: src/local_rag/**,tests/**,pyproject.toml,docs/FRAMEWORK_IMPLEMENTATION.md
+alwaysApply: false
+---
+
+# Framework implementation (kernel only)
+
+When implementing tracker IDs (`B*`, `I*`, `K*`, `N*-K`, `D*`):
+
+1. Read [AGENTS.md](../../AGENTS.md) and [docs/FRAMEWORK_IMPLEMENTATION.md](../../docs/FRAMEWORK_IMPLEMENTATION.md).
+2. **Before coding each ID**, open the matching finding in [docs/FRAMEWORK_DEEP_ANALYSIS.md](../../docs/FRAMEWORK_DEEP_ANALYSIS.md) (see § map in tracker).
+3. Re-verify in `src/local_rag/` — analysis may be stale.
+4. Scope: **no `api/` or `ui/`** unless user expands program.
+5. On completion: tracker `done` + Evidence + **Deep analysis §** + test path + changelog line.
+
+Done already: **B2**, **B5**. Work **F2 → F8** in order.

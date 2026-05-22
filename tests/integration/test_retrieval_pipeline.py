@@ -5,12 +5,16 @@ from __future__ import annotations
 import unittest
 from unittest.mock import MagicMock, patch
 
+from local_rag.core.context import RAGContext
+from local_rag.core.config_builder import from_values
+from local_rag.config import PROJECT_ROOT
+from local_rag.index.backend import ChromaBm25Backend
 from local_rag.index.types import SearchResult
+from local_rag.providers.llm.openai_compat import OpenAICompatLLM
 from local_rag.retrieval import RetrievalOutcome, execute_retrieval
 
 
 class RetrievalPipelineIntegrationTest(unittest.TestCase):
-    @patch("local_rag.retrieval.reranker.rerank")
     @patch("local_rag.retrieval.vectorstore.search_with_diagnostics")
     @patch("local_rag.retrieval.vectorstore.expand_query_for_search")
     @patch("local_rag.retrieval.vectorstore.status")
@@ -21,7 +25,6 @@ class RetrievalPipelineIntegrationTest(unittest.TestCase):
         mock_status: MagicMock,
         mock_expand: MagicMock,
         mock_search: MagicMock,
-        mock_rerank: MagicMock,
     ) -> None:
         mock_status.return_value = MagicMock(chunk_count=10)
         mock_expand.return_value = MagicMock(
@@ -45,8 +48,16 @@ class RetrievalPipelineIntegrationTest(unittest.TestCase):
             vector_score=candidate.vector_score,
             rerank_score=0.92,
         )
-        mock_rerank.return_value = [ranked]
-        outcome = execute_retrieval(query="security policy", max_results=5)
+        mock_reranker = MagicMock()
+        mock_reranker.rerank.return_value = [ranked]
+        cfg = from_values({"RETRIEVAL_CONFIDENCE_THRESHOLD": "0.01"}, PROJECT_ROOT)
+        ctx = RAGContext(
+            config=cfg,
+            index_backend=ChromaBm25Backend(),
+            reranker=mock_reranker,
+            llm=OpenAICompatLLM(),
+        )
+        outcome = execute_retrieval(query="security policy", max_results=5, ctx=ctx)
         self.assertIsInstance(outcome, RetrievalOutcome)
         self.assertEqual(outcome.status, "ok")
         self.assertEqual(len(outcome.results), 1)

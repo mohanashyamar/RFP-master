@@ -38,7 +38,9 @@ def ingest_cmd(
     clean: bool = typer.Option(False, "--clean", help="Wipe collection before ingest"),
 ) -> None:
     from local_rag.ingest.pipeline import IngestPipeline
+    from local_rag.runtime.bootstrap import bootstrap_runtime
 
+    bootstrap_runtime(apply_active_project=True)
     target = path.resolve()
     if target.is_dir():
         files = [str(p) for p in sorted(target.rglob("*")) if p.is_file()]
@@ -72,7 +74,9 @@ def connector_folder_cmd(
 @app.command("status")
 def status_cmd() -> None:
     from local_rag.engine import RetrievalEngine
+    from local_rag.runtime.bootstrap import bootstrap_runtime
 
+    bootstrap_runtime(apply_active_project=True)
     engine = RetrievalEngine.from_env()
     if not engine.bootstrap():
         typer.echo("Engine not ready — check logs and vector DB path.")

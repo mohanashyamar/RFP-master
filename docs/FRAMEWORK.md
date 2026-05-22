@@ -17,13 +17,19 @@
 4. `local-rag ingest --path apps/my-kb/data`
 5. Point Claude Desktop at `apps/my-kb/mcp_server.py`
 
-## Public API
+## Public API (0.2)
 
-- `RetrievalEngine.from_env().bootstrap()` then `.search()` / `.format_context()`
-- `RetrievalEngine.from_settings(Settings(...))` for tests and multi-tenant setups
-- `IngestPipeline.from_env().run(files, clean_first=...)`
-- `local_rag.adapters.mcp.create_mcp_server(...)`
-- `local_rag.adapters.fastapi.create_bench_app(...)` for REST bench surfaces
+- `RAGApp().startup()` / `.shutdown()` — explicit lifecycle (no import-time config)
+- `RetrievalEngine` / `IngestPipeline` / `RAGContext` — DI-friendly pipelines
+- `local_rag.contracts` — stable Protocols for third-party backends and parsers
+- `register_parser`, `register_backend` — plugin decorators + `pyproject.toml` entry points
+- `local_rag.adapters.fastapi.create_bench_app(...)` — wires `RAGApp` in lifespan
+
+Legacy: `RetrievalEngine.from_env().bootstrap()` still works after `bootstrap_runtime()`.
+
+### MVP trade-off: `index_backend` vs split stores
+
+`RAGContext` exposes a single `index_backend: IndexBackend` (Chroma + BM25 today) instead of separate `embedding`, `vector_store`, and `sparse_index` fields. That keeps the consumer API small and matches how product KBs are deployed (one bound collection per project). You cannot swap only the embedding model without replacing the whole backend until `providers/embedding` and `providers/vector_store` are wired into `RAGContextBuilder`.
 
 ## Deployment (RAM)
 

@@ -88,10 +88,50 @@ def validate_stack_and_rerank_changes(manifest: dict[str, Any]) -> list[Compatib
     return issues
 
 
+def validate_generation(manifest: dict[str, Any]) -> list[CompatibilityIssue]:
+    from local_rag.design.credentials import get_credential_secret
+    from local_rag.formatting.profiles import KNOWN_PROFILE_IDS
+    from local_rag.generation.config import generation_from_manifest, validate_generation_config
+
+    issues: list[CompatibilityIssue] = []
+    cfg = generation_from_manifest(manifest)
+    for msg in validate_generation_config(cfg):
+        issues.append(
+            CompatibilityIssue(
+                code="GENERATION_INVALID",
+                severity="block",
+                message=msg,
+                remediation="Fix the Generator block settings and recompile.",
+            )
+        )
+    if not cfg.enabled:
+        return issues
+    if cfg.credential_ref and get_credential_secret(cfg.credential_ref) is None:
+        issues.append(
+            CompatibilityIssue(
+                code="GENERATION_CREDENTIAL_MISSING",
+                severity="warn",
+                message=f"Credential '{cfg.credential_ref}' was not found.",
+                remediation="Add the credential on the platform canvas or clear the reference.",
+            )
+        )
+    if cfg.context_profile not in KNOWN_PROFILE_IDS:
+        issues.append(
+            CompatibilityIssue(
+                code="GENERATION_PROFILE_UNKNOWN",
+                severity="block",
+                message=f"Unknown context profile '{cfg.context_profile}'.",
+                remediation="Choose default or rfp.",
+            )
+        )
+    return issues
+
+
 def validate_project(manifest: dict[str, Any]) -> list[CompatibilityIssue]:
     """Return all compatibility issues for a manifest (no side effects)."""
     issues: list[CompatibilityIssue] = []
     issues.extend(validate_chunking(manifest))
+    issues.extend(validate_generation(manifest))
     embedding = manifest.get("embedding") or {}
     retrieval = manifest.get("retrieval") or {}
     rerank = retrieval.get("rerank") or {}

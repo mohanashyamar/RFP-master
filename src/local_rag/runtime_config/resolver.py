@@ -8,7 +8,8 @@ from typing import Any
 
 from local_rag.settings_schema import ALLOWED_CONFIG_KEYS, BUILTIN_DEFAULTS
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+# ``local_rag/config.py`` lives at ``src/local_rag/`` — repo root is one level above ``src/``.
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 
 # Keys beyond bench ALLOWED_CONFIG_KEYS that the kernel reads from env/manifest.
 _EXTRA_RUNTIME_KEYS: frozenset[str] = frozenset({
@@ -55,7 +56,7 @@ def project_root() -> Path:
 
 
 def build_effective_values() -> dict[str, str]:
-    """Merge defaults → profile → env → active manifest."""
+    """Merge defaults → profile → env → active manifest (or bench path overrides)."""
     from local_rag.runtime_config.profile import load_deployment_profile
     from local_rag.runtime_config.state import get_active_manifest, get_request_manifest
     from local_rag.project.loader import manifest_to_env_updates
@@ -68,6 +69,19 @@ def build_effective_values() -> dict[str, str]:
         raw = os.environ.get(key)
         if raw is not None and str(raw).strip() != "":
             merged[key] = str(raw).strip()
+
+    from local_rag.bench.context import is_bench_runtime
+    from local_rag.bench.paths import bench_env_overrides
+
+    bench_ingest = os.environ.get("RFP_BENCH_INGEST", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    if is_bench_runtime() or bench_ingest:
+        merged.update(bench_env_overrides())
+        return merged
+
     manifest = get_active_manifest()
     if manifest is not None:
         merged.update(manifest_to_env_updates(manifest))
@@ -89,12 +103,19 @@ def reload_runtime_config() -> dict[str, str]:
     global _runtime_cache
     values = build_effective_values()
     _runtime_cache = dict(values)
+    from local_rag.runtime_config.snapshot import RuntimeSnapshot, set_global_snapshot
+    set_global_snapshot(RuntimeSnapshot.from_values(values))
     from local_rag.runtime_config.sync import sync_config_module
     import local_rag.config as config_mod
     sync_config_module(config_mod, values)
     try:
         from local_rag.settings import clear_settings_cache
         clear_settings_cache()
+    except ImportError:
+        pass
+    try:
+        from local_rag.core.config_builder import refresh_active_rag_config
+        refresh_active_rag_config()
     except ImportError:
         pass
     return values

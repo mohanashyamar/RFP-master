@@ -19,11 +19,15 @@ def build_fingerprint_from_manifest(manifest: dict[str, Any]) -> IndexFingerprin
     dims = probe.dimensions
     if dims is None:
         fp = manifest.get("index_fingerprint") or {}
-        dims = int(fp.get("dimensions", 0)) if fp.get("dimensions") else 0
+        stored_dim = fp.get("dimensions")
+        if stored_dim is not None:
+            dims = int(stored_dim)
+        else:
+            dims = -1
     return IndexFingerprint(
         embedding_model=model,
         embedding_provider=str(embedding.get("provider", "local")),
-        dimensions=int(dims or 0),
+        dimensions=int(dims if dims is not None else -1),
         embedding_family=str(embedding.get("family", probe.embedding_family or "bge")),
         chunk_tokens=int(prose.get("chunk_tokens", 512)),
         overlap_tokens=int(prose.get("overlap_tokens", 64)),
@@ -37,6 +41,19 @@ def compare_fingerprints(
     if stored is None:
         return []
     issues: list[CompatibilityIssue] = []
+    if stored.dimensions <= 0 or current.dimensions <= 0:
+        issues.append(
+            CompatibilityIssue(
+                code="REINGEST_REQUIRED",
+                severity="block",
+                message=(
+                    f"Embedding model '{current.embedding_model}' has unknown dimensions; "
+                    "re-ingest after confirming the model in the catalog or probing weights."
+                ),
+                remediation="Probe the model or pick a catalog entry, then re-ingest.",
+            )
+        )
+        return issues
     if stored.dimensions and current.dimensions and stored.dimensions != current.dimensions:
         issues.append(
             CompatibilityIssue(

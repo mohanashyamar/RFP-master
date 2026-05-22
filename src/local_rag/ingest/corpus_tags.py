@@ -14,32 +14,100 @@ ALLOWED_CORPUS_TAG_KEYS: Final[frozenset[str]] = frozenset({
 })
 
 
-def load_corpus_tags() -> dict[str, str]:
-    """Parse ``INGEST_CORPUS_TAGS`` JSON env, e.g. ``{"team":"infosec","doc_year":"2024"}``."""
-    raw = os.getenv("INGEST_CORPUS_TAGS", "").strip()
-    if not raw:
+def _tag_keys_from_allowed_list(allowed: object) -> set[str]:
+    if not isinstance(allowed, list):
+        return set()
+    return {str(k).strip() for k in allowed if str(k).strip()}
+
+
+def _tag_keys_from_corpus(corpus: object) -> set[str]:
+    if not isinstance(corpus, dict):
+        return set()
+    return _tag_keys_from_allowed_list(corpus.get("allowed_tags"))
+
+
+def _tag_keys_from_manifest_dict(manifest: dict) -> set[str]:
+    return _tag_keys_from_corpus(manifest.get("corpus") or {})
+
+
+def _tag_keys_from_active_manifest() -> set[str]:
+    try:
+        from local_rag.runtime_config.state import get_active_manifest
+
+        active = get_active_manifest()
+        if active is None:
+            return set()
+        if hasattr(active, "corpus"):
+            corpus = active.corpus or {}
+        elif isinstance(active, dict):
+            corpus = active.get("corpus") or {}
+        else:
+            corpus = {}
+        return _tag_keys_from_corpus(corpus)
+    except Exception:
+        return set()
+
+
+def resolve_allowed_corpus_tag_keys(manifest: dict | None = None) -> frozenset[str]:
+    """Built-in keys plus optional ``corpus.allowed_tags`` from project manifest."""
+    extra: set[str] = set()
+    if isinstance(manifest, dict):
+        extra |= _tag_keys_from_manifest_dict(manifest)
+    if manifest is None:
+        extra |= _tag_keys_from_active_manifest()
+    return frozenset(ALLOWED_CORPUS_TAG_KEYS | extra)
+
+
+def parse_corpus_tags_json(
+    raw: str,
+    *,
+    allowed_keys: frozenset[str] | None = None,
+) -> dict[str, str]:
+    """Parse ``INGEST_CORPUS_TAGS`` JSON, e.g. ``{"team":"infosec","doc_year":"2024"}``."""
+    text = raw.strip()
+    if not text:
         return {}
     try:
-        parsed = json.loads(raw)
+        parsed = json.loads(text)
     except json.JSONDecodeError:
         return {}
     if not isinstance(parsed, dict):
         return {}
+    keys = allowed_keys or ALLOWED_CORPUS_TAG_KEYS
     out: dict[str, str] = {}
     for key, value in parsed.items():
         name = str(key).strip()
-        if name not in ALLOWED_CORPUS_TAG_KEYS:
+        if name not in keys:
             continue
-        text = str(value).strip()
-        if text:
-            out[name] = text
+        tag_value = str(value).strip()
+        if tag_value:
+            out[name] = tag_value
     return out
 
 
-def merge_corpus_tags_into_meta(meta_row: dict, tags: dict[str, str] | None) -> None:
+def load_corpus_tags() -> dict[str, str]:
+    """Load corpus tags from active ``RAGConfig`` when set, else ``INGEST_CORPUS_TAGS`` env."""
+    try:
+        from local_rag.core.config_builder import get_active_rag_config
+
+        tags = get_active_rag_config().ingest.corpus_tags
+        if tags:
+            return dict(tags)
+    except Exception:
+        pass
+    return parse_corpus_tags_json(os.getenv("INGEST_CORPUS_TAGS", ""))
+
+
+def merge_corpus_tags_into_meta(
+    meta_row: dict,
+    tags: dict[str, str] | None,
+    *,
+    allowed_keys: frozenset[str] | None = None,
+) -> None:
     """Attach allowed tag keys to a Chroma metadata row in place."""
     if not tags:
         return
+    keys = allowed_keys or ALLOWED_CORPUS_TAG_KEYS
     for key, value in tags.items():
-        if key in ALLOWED_CORPUS_TAG_KEYS and value:
+        if key in keys and value:
             meta_row[key] = value

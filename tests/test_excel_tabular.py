@@ -136,6 +136,27 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
         finally:
             os.unlink(path)
 
+    def test_duplicate_column_headers_do_not_crash_summary(self) -> None:
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
+            path = tmp.name
+        wb = Workbook()
+        ws = wb.active
+        assert ws is not None
+        ws.title = "DupCols"
+        ws["A1"] = "Status"
+        ws["B1"] = "Status"
+        ws["A2"] = "Open"
+        ws["B2"] = "Closed"
+        wb.save(path)
+        try:
+            with patch.object(parse_files.config, "INGEST_EXCEL_MARKDOWN_MODE", "tabular"):
+                chunks = list(parse_files.parse_file(path))
+            summaries = [t for t, m in chunks if m.get("chunk_kind") == "summary"]
+            self.assertEqual(len(summaries), 1)
+            self.assertIn("Status", summaries[0])
+        finally:
+            os.unlink(path)
+
     def test_pandas_gfm_legacy_emits_markdown_table(self) -> None:
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
             path = tmp.name

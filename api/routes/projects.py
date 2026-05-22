@@ -24,6 +24,7 @@ from local_rag.compatibility.types import CompatibilityIssue
 from local_rag.project import (
     ProjectManifest,
     apply_project,
+    delete_project,
     duplicate_project,
     export_to_app,
     list_projects,
@@ -37,6 +38,10 @@ from local_rag.project.mcp_snippet import build_mcp_snippet, mcp_snippet_text
 from local_rag.project.preview import preview_file_chunks
 from local_rag.project.troubleshoot import diagnose_empty_search
 from local_rag.project.manifest import validate_project_id
+from local_rag.workspace.project_factory import (
+    list_archived_projects,
+    restore_collection_project,
+)
 from local_rag import vectorstore
 from local_rag.retrieval import execute_retrieval
 from local_rag.logger import log, log_context
@@ -102,6 +107,47 @@ async def get_search_stacks() -> dict[str, Any]:
     return {"stacks": list_stacks_for_ui(), "default_stack_id": default_stack_id()}
 
 
+@router.get("/archived")
+async def get_archived_projects() -> dict[str, Any]:
+    return {"archived": list_archived_projects()}
+
+
+@router.post("/{project_id}/restore")
+async def restore_project(project_id: str) -> dict[str, Any]:
+    with log_context(project_id=project_id, phase="studio"):
+        try:
+            restore_collection_project(project_id)
+        except FileNotFoundError as exc:
+            log.warning(f"Restore project not found {project_id}: {exc}")
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except FileExistsError as exc:
+            log.warning(f"Restore project conflict {project_id}: {exc}")
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        manifest = load_manifest(project_id)
+        if manifest is None:
+            raise HTTPException(status_code=500, detail="Restore failed.")
+        return {"ok": True, "project": _manifest_summary(manifest)}
+
+
+@router.get("/{project_id}/metadata-values")
+async def get_metadata_values(project_id: str, field: str) -> dict[str, Any]:
+    from local_rag.index import operations as index_ops
+    from local_rag.project.loader import apply_project
+
+    manifest = load_manifest(project_id)
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    apply_project(manifest)
+    allowed = {"team", "doc_year", "corpus_type", "business_unit", "source", "doc_type"}
+    if field not in allowed:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported field. Allowed: {', '.join(sorted(allowed))}",
+        )
+    values = index_ops.list_metadata_values(field)
+    return {"project_id": project_id, "field": field, "values": values}
+
+
 @router.get("")
 async def get_projects() -> dict[str, Any]:
     from local_rag.project.context import get_active_project_id
@@ -120,6 +166,7 @@ async def create_project(req: CreateProjectRequest) -> dict[str, Any]:
         try:
             validate_project_id(req.project_id)
         except ValueError as exc:
+            log.warning(f"Invalid project_id={req.project_id!r}: {exc}")
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if load_manifest(req.project_id) is not None:
             raise HTTPException(status_code=409, detail="Project already exists.")
@@ -146,6 +193,20 @@ async def get_project(project_id: str) -> dict[str, Any]:
         "issues": [_issue_to_response(i) for i in issues],
         "status": resolve_user_status(issues),
     }
+
+
+@router.delete("/{project_id}")
+async def remove_project(project_id: str, hard: bool = True) -> dict[str, Any]:
+    with log_context(project_id=project_id, phase="studio"):
+        if load_manifest(project_id) is None:
+            raise HTTPException(status_code=404, detail="Project not found.")
+        try:
+            delete_project(project_id, hard=hard)
+        except ValueError as exc:
+            log.warning(f"Delete project failed {project_id}: {exc}")
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        log.info(f"Project deleted hard={hard}")
+        return {"ok": True, "project_id": project_id}
 
 
 @router.patch("/{project_id}")
@@ -178,6 +239,7 @@ async def update_stack(project_id: str, req: StackRequest) -> dict[str, Any]:
         try:
             set_search_stack(manifest, req.search_stack)
         except ValueError as exc:
+            log.warning(f"Set search stack failed {project_id} stack={req.search_stack}: {exc}")
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         save_manifest(manifest)
         raw = manifest.to_dict()
@@ -218,10 +280,16 @@ async def apply_project_route(project_id: str) -> dict[str, Any]:
                 status_code=400,
                 detail={
                     "status": resolve_user_status(issues),
-                    "issues": [i.__dict__ for i in blocking],
+                    "issues": [_issue_to_response(i).model_dump() for i in blocking],
                 },
             )
         log.info(f"Project applied status={resolve_user_status(issues)}")
+        from local_rag import vectorstore
+        try:
+            from local_rag.index import operations as index_ops
+            index_ops.reload_store()
+        except Exception as exc:
+            log.warning(f"Vectorstore reload after apply failed: {exc}")
         return {
             "ok": True,
             "status": resolve_user_status(issues),
@@ -292,12 +360,13 @@ async def export_project(project_id: str, app_name: str | None = None) -> dict[s
         try:
             dest = export_to_app(manifest, app_name=app_name)
         except FileExistsError as exc:
+            log.warning(f"Export project conflict {project_id}: {exc}")
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         log.info(f"Project exported to {dest.name}")
         return {"path": str(dest), "app_name": dest.name}
 
 
-@router.post("/models/probe")
+@router.post("/model-probe")
 async def probe_model_route(model_id: str, load_weights: bool = False) -> dict[str, Any]:
     result = probe_model(model_id, load_weights=load_weights)
     return result.to_dict()
@@ -313,10 +382,13 @@ async def duplicate_project_route(project_id: str, req: DuplicateRequest) -> dic
                 display_name=req.display_name,
             )
         except FileNotFoundError as exc:
+            log.warning(f"Duplicate project source not found {project_id}: {exc}")
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except FileExistsError as exc:
+            log.warning(f"Duplicate project conflict {req.new_project_id}: {exc}")
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
+            log.warning(f"Duplicate project failed {project_id}→{req.new_project_id}: {exc}")
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         log.info(f"Project duplicated from {project_id}")
         return {"project": manifest.to_dict(), "summary": _manifest_summary(manifest)}
@@ -412,6 +484,7 @@ async def preview_upload(project_id: str, file: UploadFile = File(...)) -> dict[
     try:
         previews = preview_file_chunks(tmp_path, max_chunks=3)
     except ValueError as exc:
+        log.warning(f"Preview upload failed {project_id} file={file.filename!r}: {exc}")
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
         tmp_path.unlink(missing_ok=True)

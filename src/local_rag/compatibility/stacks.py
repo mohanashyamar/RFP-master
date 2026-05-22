@@ -22,6 +22,19 @@ def load_search_stacks() -> dict[str, SearchStackSpec]:
     return {str(s["id"]): SearchStackSpec.from_dict(s) for s in stacks}
 
 
+def clear_search_stacks_cache() -> None:
+    """Invalidate cached search stacks after catalog or stack files change."""
+    load_search_stacks.cache_clear()
+
+
+def clear_compatibility_caches() -> None:
+    """Clear all compatibility LRU caches (catalog + stacks)."""
+    clear_search_stacks_cache()
+    from local_rag.compatibility.catalog import clear_catalog_cache
+
+    clear_catalog_cache()
+
+
 def default_stack_id() -> str:
     if not _STACKS_PATH.is_file():
         return "balanced"
