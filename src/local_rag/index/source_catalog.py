@@ -63,6 +63,57 @@ def staging_fingerprint(path: Path) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:12]
 
 
+def _load_indexed_sources_from_vectorstore() -> tuple[dict[str, dict[str, Any]], set[str]]:
+    from local_rag import vectorstore
+
+    if not vectorstore.is_ready():
+        return {}, set()
+    try:
+        data = vectorstore.get_db()._collection.get(include=["metadatas"])
+        sources = aggregate_indexed_sources(data.get("metadatas") or [])
+        hashes = {info["doc_hash"] for info in sources.values() if info.get("doc_hash")}
+        return sources, hashes
+    except Exception:
+        return {}, set()
+
+
+def _indexed_catalog_entries(sources: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for name, info in sorted(sources.items()):
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        entries.append({
+            "name": name,
+            "ext": ext,
+            "size_kb": None,
+            "doc_hash": info["doc_hash"],
+            "chunk_count": info["chunk_count"],
+            "status": "indexed",
+        })
+    return entries
+
+
+def _staged_catalog_entries(uploads_dir: Path, hashes: set[str]) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for f in sorted(uploads_dir.rglob("*")):
+        if not f.is_file():
+            continue
+        if f.suffix.lower() not in SUPPORTED_EXTENSIONS:
+            continue
+        fp = staging_fingerprint(f)
+        if fp in hashes:
+            f.unlink(missing_ok=True)
+            continue
+        entries.append({
+            "name": f.name,
+            "ext": f.suffix.lower().lstrip("."),
+            "size_kb": round(f.stat().st_size / 1024, 1),
+            "doc_hash": fp,
+            "chunk_count": None,
+            "status": "pending",
+        })
+    return entries
+
+
 def list_upload_catalog(
     uploads_dir: Path,
     *,
@@ -76,51 +127,14 @@ def list_upload_catalog(
     collection. Pass precomputed summaries from ``chroma_indexed_sources`` to avoid
     loading embedding models (bench file list / delete refresh).
     """
-    from local_rag import vectorstore
-
     uploads_dir.mkdir(parents=True, exist_ok=True)
-    sources = indexed_sources
-    hashes = indexed_hashes
-    if sources is None:
-        sources = {}
-        hashes = set()
-        if vectorstore.is_ready():
-            try:
-                data = vectorstore.get_db()._collection.get(include=["metadatas"])
-                sources = aggregate_indexed_sources(data.get("metadatas") or [])
-                hashes = {info["doc_hash"] for info in sources.values() if info.get("doc_hash")}
-            except Exception:
-                sources = {}
-                hashes = set()
-
-    files: list[dict[str, Any]] = []
-    for name, info in sorted(sources.items()):
-        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-        files.append({
-            "name": name,
-            "ext": ext,
-            "size_kb": None,
-            "doc_hash": info["doc_hash"],
-            "chunk_count": info["chunk_count"],
-            "status": "indexed",
-        })
-    for f in sorted(uploads_dir.rglob("*")):
-        if not f.is_file():
-            continue
-        if f.suffix.lower() not in SUPPORTED_EXTENSIONS:
-            continue
-        fp = staging_fingerprint(f)
-        if fp in hashes:
-            f.unlink(missing_ok=True)
-            continue
-        files.append({
-            "name": f.name,
-            "ext": f.suffix.lower().lstrip("."),
-            "size_kb": round(f.stat().st_size / 1024, 1),
-            "doc_hash": fp,
-            "chunk_count": None,
-            "status": "pending",
-        })
+    if indexed_sources is None:
+        sources, hashes = _load_indexed_sources_from_vectorstore()
+    else:
+        sources = indexed_sources
+        hashes = indexed_hashes or set()
+    files = _indexed_catalog_entries(sources)
+    files.extend(_staged_catalog_entries(uploads_dir, hashes))
     return {"files": files}
 
 

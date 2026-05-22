@@ -103,6 +103,48 @@ def merge_bench_ingest_env(env: dict) -> None:
             env[key] = os.environ[key]
 
 
+def _append_ingest_job_log(job: dict, lock: threading.Lock, msg: str) -> None:
+    stripped = msg.rstrip()
+    if not stripped:
+        return
+    with lock:
+        job["logs"].append(stripped)
+    log.info(stripped)
+
+
+def _build_ingest_subprocess_env(
+    *,
+    staged_paths: list[str],
+    clean_first: bool,
+    formats: list[str] | None,
+    merge_env: Callable[[dict], None],
+) -> dict[str, str]:
+    env = os.environ.copy()
+    merge_env(env)
+    env["INGEST_FILES"] = ",".join(staged_paths)
+    env["INGEST_CLEAN_FIRST"] = "true" if clean_first else "false"
+    if formats:
+        env["INGEST_FORMATS"] = ",".join(formats)
+    else:
+        env.pop("INGEST_FORMATS", None)
+    src_path = str(ROOT / "src")
+    env["PYTHONPATH"] = src_path + os.pathsep + env.get("PYTHONPATH", "")
+    return env
+
+
+def _run_build_db_subprocess(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    script = ROOT / "src" / "local_rag" / "ingest" / "build_db.py"
+    return subprocess.run(
+        [sys.executable, str(script)],
+        cwd=str(ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+
+
 def run_ingest_job(
     *,
     job: dict,
@@ -130,40 +172,19 @@ def run_ingest_job(
         )
         exit_code = 1
         try:
-
-            def _capture(msg: str) -> None:
-                stripped = msg.rstrip()
-                if stripped:
-                    with lock:
-                        job["logs"].append(stripped)
-                    log.info(stripped)
-
-            env = os.environ.copy()
-            merge_env(env)
-            env["INGEST_FILES"] = ",".join(staged_paths)
-            env["INGEST_CLEAN_FIRST"] = "true" if clean_first else "false"
-            if formats:
-                env["INGEST_FORMATS"] = ",".join(formats)
-            else:
-                env.pop("INGEST_FORMATS", None)
-            script = ROOT / "src" / "local_rag" / "ingest" / "build_db.py"
-            src_path = str(ROOT / "src")
-            env["PYTHONPATH"] = src_path + os.pathsep + env.get("PYTHONPATH", "")
-            proc = subprocess.run(
-                [sys.executable, str(script)],
-                cwd=str(ROOT),
-                env=env,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
+            env = _build_ingest_subprocess_env(
+                staged_paths=staged_paths,
+                clean_first=clean_first,
+                formats=formats,
+                merge_env=merge_env,
             )
+            proc = _run_build_db_subprocess(env)
             exit_code = proc.returncode
             for line in (proc.stdout or "").splitlines():
-                _capture(line)
+                _append_ingest_job_log(job, lock, line)
             for line in (proc.stderr or "").splitlines():
                 if line.strip():
-                    _capture(line)
+                    _append_ingest_job_log(job, lock, line)
         except Exception as exc:
             with lock:
                 job["logs"].append(f"ERROR: {exc}")

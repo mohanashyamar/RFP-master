@@ -115,39 +115,48 @@ def _tcp_port_free(port: int) -> bool:
             return True   # refused → port is free
 
 
-def _kill_port(port: int) -> bool:
-    """Kill the process occupying *port*. Returns True if the port was freed."""
-    # Try psutil first (cross-platform, most reliable)
+def _kill_port_with_psutil(port: int) -> bool:
     try:
         import psutil
-        for conn in psutil.net_connections(kind="tcp"):
-            if conn.laddr.port == port and conn.pid:
-                try:
-                    psutil.Process(conn.pid).kill()
-                    time.sleep(0.6)
-                    return _tcp_port_free(port)
-                except (psutil.NoSuchProcess, psutil.AccessDenied):
-                    pass
     except ImportError:
-        pass
-
-    # Fallback: Windows netstat + taskkill
-    if sys.platform == "win32":
+        return False
+    for conn in psutil.net_connections(kind="tcp"):
+        if conn.laddr.port != port or not conn.pid:
+            continue
         try:
-            result = subprocess.run(
-                ["netstat", "-ano"],
-                capture_output=True, text=True,
-            )
-            for line in result.stdout.splitlines():
-                if f":{port} " in line and "LISTENING" in line:
-                    pid = line.split()[-1]
-                    subprocess.run(["taskkill", "/F", "/PID", pid], capture_output=True)
-                    time.sleep(0.6)
-                    return _tcp_port_free(port)
-        except Exception:
-            pass
-
+            psutil.Process(conn.pid).kill()
+            time.sleep(0.6)
+            return _tcp_port_free(port)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
     return False
+
+
+def _kill_port_on_windows(port: int) -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        result = subprocess.run(
+            ["netstat", "-ano"],
+            capture_output=True,
+            text=True,
+        )
+        for line in result.stdout.splitlines():
+            if f":{port} " in line and "LISTENING" in line:
+                pid = line.split()[-1]
+                subprocess.run(["taskkill", "/F", "/PID", pid], capture_output=True)
+                time.sleep(0.6)
+                return _tcp_port_free(port)
+    except Exception:
+        return False
+    return False
+
+
+def _kill_port(port: int) -> bool:
+    """Kill the process occupying *port*. Returns True if the port was freed."""
+    if _kill_port_with_psutil(port):
+        return True
+    return _kill_port_on_windows(port)
 
 
 def _uvicorn_import_ok() -> bool:

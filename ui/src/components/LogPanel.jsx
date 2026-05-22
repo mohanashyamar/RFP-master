@@ -61,6 +61,17 @@ function LogLine({ entry }) {
   )
 }
 
+function matchesLogEntry(entry, filters) {
+  const { filter, projectFilter, phaseFilter, needle, requestNeedle } = filters
+  if (requestNeedle && entry.request_id !== requestNeedle) return false
+  if (projectFilter !== 'ALL' && entry.project_id !== projectFilter) return false
+  if (phaseFilter !== 'ALL' && entry.phase !== phaseFilter) return false
+  if (needle && !String(entry.message || '').toLowerCase().includes(needle)) return false
+  if (filter === 'ALL') return true
+  if (filter === 'WARN') return entry.level === 'WARNING'
+  return entry.level === filter
+}
+
 // ── Main component ─────────────────────────────────────────────────────────────
 export default function LogPanel() {
   const [open,       setOpen]       = useState(() => localStorage.getItem('logpanel') === 'open')
@@ -165,15 +176,8 @@ export default function LogPanel() {
 
   const requestNeedle = requestFilter.trim()
 
-  const filtered = logs.filter(e => {
-    if (requestNeedle && e.request_id !== requestNeedle) return false
-    if (projectFilter !== 'ALL' && e.project_id !== projectFilter) return false
-    if (phaseFilter !== 'ALL' && e.phase !== phaseFilter) return false
-    if (needle && !String(e.message || '').toLowerCase().includes(needle)) return false
-    if (filter === 'ALL') return true
-    if (filter === 'WARN') return e.level === 'WARNING'
-    return e.level === filter
-  })
+  const filterState = { filter, projectFilter, phaseFilter, needle, requestNeedle }
+  const filtered = logs.filter((e) => matchesLogEntry(e, filterState))
 
   const handleDownload = () => {
     const lines = filtered.map((e) => {

@@ -234,6 +234,23 @@ def _handlers_for_app_log() -> list[RotatingFileHandler]:
     return found
 
 
+def _close_rotating_handler_streams(handlers: list[RotatingFileHandler]) -> None:
+    for handler in handlers:
+        handler.acquire()
+        try:
+            if handler.stream:
+                handler.stream.close()
+                handler.stream = None
+        finally:
+            handler.release()
+
+
+def _reopen_rotating_handler_streams(handlers: list[RotatingFileHandler]) -> None:
+    for handler in handlers:
+        if handler.stream is None:
+            handler.stream = handler._open()
+
+
 def rotate_app_log_file() -> bool:
     """
     Force rotation of ``logs/app.log``.
@@ -244,26 +261,12 @@ def rotate_app_log_file() -> bool:
     handlers = _handlers_for_app_log()
     if not handlers:
         return False
-    for handler in handlers:
-        handler.acquire()
-        try:
-            if handler.stream:
-                handler.stream.close()
-                handler.stream = None
-        finally:
-            handler.release()
+    _close_rotating_handler_streams(handlers)
     try:
         handlers[0].doRollover()
     except OSError:
         log.warning("App log rotation failed (file locked or missing)", exc_info=True)
-        for handler in handlers:
-            if handler.stream is None:
-                try:
-                    handler.stream = handler._open()
-                except OSError:
-                    pass
+        _reopen_rotating_handler_streams(handlers)
         return False
-    for handler in handlers:
-        if handler.stream is None:
-            handler.stream = handler._open()
+    _reopen_rotating_handler_streams(handlers)
     return True

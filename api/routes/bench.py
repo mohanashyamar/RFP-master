@@ -98,7 +98,10 @@ async def bench_status() -> dict[str, Any]:
     return st
 
 
-@router.post("/ingest/upload", responses=merge_responses(RESPONSE_400, RESPONSE_500))
+@router.post(
+    "/ingest/upload",
+    responses=merge_responses(RESPONSE_400, RESPONSE_500),
+)
 async def bench_upload(files: List[UploadFile] = File(...)) -> dict[str, Any]:
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
@@ -332,7 +335,7 @@ def bench_clean_legacy() -> dict[str, str]:
     return bench_clean()
 
 
-@router.post("/search", response_model=SearchResponse, responses=RESPONSE_503)
+@router.post("/search", responses=RESPONSE_503)
 async def bench_search(req: SearchRequest) -> SearchResponse:
     from local_rag.index.chroma_filters import build_chroma_where
     from local_rag.retrieval import execute_retrieval

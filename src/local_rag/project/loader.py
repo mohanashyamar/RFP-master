@@ -135,20 +135,20 @@ def _corpus_tags_json(manifest: ProjectManifest) -> str:
     return json.dumps(filtered, separators=(",", ":"))
 
 
-def manifest_to_env_updates(manifest: ProjectManifest) -> dict[str, str]:
-    """Map manifest fields to bench .env keys."""
+def _core_manifest_env_updates(manifest: ProjectManifest) -> dict[str, str]:
     index = manifest.index
     embedding = manifest.embedding
     retrieval = manifest.retrieval
     rerank = retrieval.get("rerank") or {}
-    prose = (manifest.chunking.get("prose") or {})
-    tabular = (manifest.chunking.get("tabular") or {})
+    prose = manifest.chunking.get("prose") or {}
+    tabular = manifest.chunking.get("tabular") or {}
     ingest_cfg = manifest.ingest if isinstance(manifest.ingest, dict) else {}
-    generation = manifest.generation if isinstance(manifest.generation, dict) else {}
-    updates: dict[str, str] = {
+    return {
         "COLLECTION_NAME": str(index.get("collection", "kb")),
         "VECTOR_DB_PATH": str(index.get("path", f"projects/{manifest.project_id}/vector_db")),
-        "KNOWLEDGE_BASE_PATH": str(index.get("knowledge_base_path", f"projects/{manifest.project_id}/data")),
+        "KNOWLEDGE_BASE_PATH": str(
+            index.get("knowledge_base_path", f"projects/{manifest.project_id}/data")
+        ),
         "EMBEDDING_MODEL": str(embedding.get("model", BUILTIN_DEFAULTS["EMBEDDING_MODEL"])),
         "EMBEDDING_PROVIDER": str(embedding.get("provider", "local")),
         "LOCAL_EMBEDDING_FAMILY": str(embedding.get("family", "bge")),
@@ -163,6 +163,10 @@ def manifest_to_env_updates(manifest: ProjectManifest) -> dict[str, str]:
         "INGEST_ENRICH_METADATA": "true" if ingest_cfg.get("enrich_metadata") else "false",
         "INGEST_PDF_TABLE_MODE": str(ingest_cfg.get("pdf_table_mode", "auto")),
     }
+
+
+def _generation_env_updates(generation: dict[str, Any]) -> dict[str, str]:
+    updates: dict[str, str] = {}
     if generation.get("max_output_tokens") is not None:
         updates["LLM_MAX_OUTPUT_TOKENS"] = str(int(generation["max_output_tokens"]))
     gen_provider = str(generation.get("provider", "") or "").strip()
@@ -176,15 +180,29 @@ def manifest_to_env_updates(manifest: ProjectManifest) -> dict[str, str]:
     profile = str(generation.get("context_profile", "") or "").strip()
     if profile:
         updates["GENERATION_CONTEXT_PROFILE"] = profile
-    tags_json = _corpus_tags_json(manifest)
-    if tags_json:
-        updates["INGEST_CORPUS_TAGS"] = tags_json
+    return updates
+
+
+def _retrieval_env_updates(retrieval: dict[str, Any]) -> dict[str, str]:
+    updates: dict[str, str] = {}
     retrieval_profile = str(retrieval.get("profile", "balanced")).lower()
     updates.update(_PROFILE_TUNING.get(retrieval_profile, TUNING_BALANCED))
     if retrieval.get("confidence_threshold") is not None:
         updates["RETRIEVAL_CONFIDENCE_THRESHOLD"] = str(float(retrieval["confidence_threshold"]))
     if retrieval.get("top_k") is not None:
         updates["RETRIEVAL_LOG_NO_MATCH_TOP_K"] = str(int(retrieval["top_k"]))
+    return updates
+
+
+def manifest_to_env_updates(manifest: ProjectManifest) -> dict[str, str]:
+    """Map manifest fields to bench .env keys."""
+    updates = _core_manifest_env_updates(manifest)
+    generation = manifest.generation if isinstance(manifest.generation, dict) else {}
+    updates.update(_generation_env_updates(generation))
+    tags_json = _corpus_tags_json(manifest)
+    if tags_json:
+        updates["INGEST_CORPUS_TAGS"] = tags_json
+    updates.update(_retrieval_env_updates(manifest.retrieval))
     return updates
 
 

@@ -113,23 +113,38 @@ def _find_import_insert_index(lines: list[str]) -> int:
     """Insert after the full import block (including multi-line imports)."""
     insert_at = 0
     paren_depth = 0
-    in_import_block = False
     for i, line in enumerate(lines):
         stripped = line.strip()
-        if i < 5 and (stripped.startswith('"""') or stripped.startswith("'''")):
-            continue
-        if not stripped or stripped.startswith("#"):
-            if in_import_block and paren_depth == 0:
-                return i
-            continue
-        if paren_depth > 0 or stripped.startswith(("from ", "import ")):
-            in_import_block = True
+        if stripped.startswith(("from ", "import ")) or paren_depth > 0:
             paren_depth += line.count("(") - line.count(")")
             insert_at = i + 1
-            continue
-        if in_import_block and paren_depth == 0:
-            return i
     return insert_at
+
+
+def _router_decorator(node: ast.AST) -> ast.AST | None:
+    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return None
+    for deco in node.decorator_list:
+        if _is_router_decorator(deco):
+            return deco
+    return None
+
+
+def _apply_responses_to_route(lines: list[str], node: ast.AST) -> bool:
+    router_deco = _router_decorator(node)
+    if router_deco is None:
+        return False
+    codes = _collect_status_codes(node)
+    if not codes:
+        return False
+    merge_expr = _merge_arg(codes)
+    deco_line_idx = router_deco.lineno - 1
+    old = lines[deco_line_idx]
+    new = _patch_decorator_line(old, merge_expr)
+    if new == old:
+        return False
+    lines[deco_line_idx] = new
+    return True
 
 
 def patch_file(path: Path) -> bool:
@@ -142,28 +157,7 @@ def patch_file(path: Path) -> bool:
 
     tree = ast.parse(source)
     lines = source.splitlines(keepends=True)
-    changed = False
-
-    for node in tree.body:
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        router_deco = None
-        for deco in node.decorator_list:
-            if _is_router_decorator(deco):
-                router_deco = deco
-                break
-        if router_deco is None:
-            continue
-        codes = _collect_status_codes(node)
-        if not codes:
-            continue
-        merge_expr = _merge_arg(codes)
-        deco_line_idx = router_deco.lineno - 1
-        old = lines[deco_line_idx]
-        new = _patch_decorator_line(old, merge_expr)
-        if new != old:
-            lines[deco_line_idx] = new
-            changed = True
+    changed = any(_apply_responses_to_route(lines, node) for node in tree.body)
 
     if changed:
         path.write_text("".join(lines), encoding="utf-8")
