@@ -88,13 +88,18 @@ def default_system_prompt() -> str:
 
 _SYSTEM_PROMPT = default_system_prompt()
 
+CONTENT_TYPE_JSON = "application/json"
+OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
+ERR_LLM_NOT_CONFIGURED = "LLM not configured. Set LLM_PROVIDER and LLM_MODEL in Settings."
+ERR_ANTHROPIC_API_KEY_REQUIRED = "LLM_API_KEY is required for Anthropic."
+
 
 def _effective_max_output_tokens() -> int:
     raw = int(getattr(config, "LLM_MAX_OUTPUT_TOKENS", 8192))
     return max(256, min(raw, 200_000))
 
 _PROVIDER_BASE_URLS: dict[str, str] = {
-    "openai":  "https://api.openai.com/v1",
+    "openai": OPENAI_DEFAULT_BASE_URL,
     "groq":    "https://api.groq.com/openai/v1",
     "gemini":  "https://generativelanguage.googleapis.com/v1beta/openai/v1",
     "ollama":  "http://localhost:11434/v1",
@@ -130,14 +135,14 @@ async def generate_stream_async(
     if provider == "gemini" and not model:
         model = os.getenv("GEMINI_CHAT_MODEL", "").strip()
     if not provider or not model:
-        raise ValueError("LLM not configured. Set LLM_PROVIDER and LLM_MODEL in Settings.")
+        raise ValueError(ERR_LLM_NOT_CONFIGURED)
     effective_user = user_message if user_message is not None else f"{context}\n\nQuestion: {question}"
     effective_system = system if system is not None else _SYSTEM_PROMPT
     max_out = max_tokens if max_tokens is not None else _effective_max_output_tokens()
     max_out = max(64, min(max_out, 200_000))
     if provider == "anthropic":
         if not api_key:
-            raise ValueError("LLM_API_KEY is required for Anthropic.")
+            raise ValueError(ERR_ANTHROPIC_API_KEY_REQUIRED)
         text = await _call_anthropic_async(
             api_key, model, effective_user, max_out,
             system=effective_system, temperature=temperature,
@@ -145,11 +150,11 @@ async def generate_stream_async(
         if text:
             yield text
         return
-    effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, "https://api.openai.com/v1")
+    effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, OPENAI_DEFAULT_BASE_URL)
     effective_base = effective_base.rstrip("/")
     if not effective_base.endswith("/v1"):
         effective_base += "/v1"
-    headers: dict[str, str] = {"Content-Type": "application/json"}
+    headers: dict[str, str] = {"Content-Type": CONTENT_TYPE_JSON}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     body: dict = {
@@ -203,18 +208,18 @@ async def generate_async(
     if provider == "gemini" and not model:
         model = os.getenv("GEMINI_CHAT_MODEL", "").strip()
     if not provider or not model:
-        raise ValueError("LLM not configured. Set LLM_PROVIDER and LLM_MODEL in Settings.")
+        raise ValueError(ERR_LLM_NOT_CONFIGURED)
     effective_user = user_message if user_message is not None else f"{context}\n\nQuestion: {question}"
     effective_system = system if system is not None else _SYSTEM_PROMPT
     max_out = max_tokens if max_tokens is not None else _effective_max_output_tokens()
     max_out = max(64, min(max_out, 200_000))
     if provider == "anthropic":
         if not api_key:
-            raise ValueError("LLM_API_KEY is required for Anthropic.")
+            raise ValueError(ERR_ANTHROPIC_API_KEY_REQUIRED)
         return await _call_anthropic_async(
             api_key, model, effective_user, max_out, system=effective_system, temperature=temperature,
         )
-    effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, "https://api.openai.com/v1")
+    effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, OPENAI_DEFAULT_BASE_URL)
     effective_base = effective_base.rstrip("/")
     if not effective_base.endswith("/v1"):
         effective_base += "/v1"
@@ -232,7 +237,7 @@ def generate(question: str, context: str) -> str:
 
     if not provider or not model:
         log.warning("[llm] Not configured — set LLM_PROVIDER and LLM_MODEL in Settings.")
-        raise ValueError("LLM not configured. Set LLM_PROVIDER and LLM_MODEL in Settings.")
+        raise ValueError(ERR_LLM_NOT_CONFIGURED)
 
     log.info(f"[llm] provider={provider}  model={model}")
     user_message = f"{context}\n\nQuestion: {question}"
@@ -241,10 +246,10 @@ def generate(question: str, context: str) -> str:
 
     if provider == "anthropic":
         if not api_key:
-            raise ValueError("LLM_API_KEY is required for Anthropic.")
+            raise ValueError(ERR_ANTHROPIC_API_KEY_REQUIRED)
         result = _call_anthropic(api_key, model, user_message, max_out)
     else:
-        effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, "https://api.openai.com/v1")
+        effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, OPENAI_DEFAULT_BASE_URL)
         effective_base = effective_base.rstrip("/")
         if not effective_base.endswith("/v1"):
             effective_base += "/v1"
@@ -263,13 +268,13 @@ def complete_task(*, system: str, user: str, max_tokens: int = 512) -> str:
     if provider == "gemini" and not model:
         model = os.getenv("GEMINI_CHAT_MODEL", "").strip()
     if not provider or not model:
-        raise ValueError("LLM not configured. Set LLM_PROVIDER and LLM_MODEL in Settings.")
+        raise ValueError(ERR_LLM_NOT_CONFIGURED)
     cap = max(64, min(max_tokens, 4096))
     if provider == "anthropic":
         if not api_key:
-            raise ValueError("LLM_API_KEY is required for Anthropic.")
+            raise ValueError(ERR_ANTHROPIC_API_KEY_REQUIRED)
         return _call_anthropic(api_key, model, user, cap, system=system)
-    effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, "https://api.openai.com/v1")
+    effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, OPENAI_DEFAULT_BASE_URL)
     effective_base = effective_base.rstrip("/")
     if not effective_base.endswith("/v1"):
         effective_base += "/v1"
@@ -290,7 +295,7 @@ def _call_anthropic(
             headers={
                 "x-api-key":          api_key,
                 "anthropic-version":  "2023-06-01",
-                "content-type":       "application/json",
+                "content-type": CONTENT_TYPE_JSON,
             },
             json={
                 "model":      model,
@@ -336,7 +341,7 @@ async def _call_anthropic_async(
             headers={
                 "x-api-key": api_key,
                 "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
+                "content-type": CONTENT_TYPE_JSON,
             },
             json=payload,
         )
@@ -354,7 +359,7 @@ async def _call_openai_compat_async(
     system: str = _SYSTEM_PROMPT,
     temperature: float | None = None,
 ) -> str:
-    headers: dict[str, str] = {"Content-Type": "application/json"}
+    headers: dict[str, str] = {"Content-Type": CONTENT_TYPE_JSON}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     body: dict = {
@@ -386,7 +391,7 @@ def _call_openai_compat(
     *,
     system: str = _SYSTEM_PROMPT,
 ) -> str:
-    headers: dict[str, str] = {"Content-Type": "application/json"}
+    headers: dict[str, str] = {"Content-Type": CONTENT_TYPE_JSON}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 

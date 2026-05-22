@@ -1,6 +1,20 @@
 """Local HuggingFace model folder API."""
 
 from __future__ import annotations
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_413,
+    RESPONSE_415,
+    RESPONSE_422,
+    RESPONSE_500,
+    RESPONSE_502,
+    RESPONSE_503,
+)
+
 
 from typing import Any
 
@@ -40,7 +54,7 @@ async def local_model_status(model_id: str) -> dict[str, Any]:
     return {"model_id": model_id, "installed": is_installed(model_id)}
 
 
-@router.post("/download")
+@router.post("/download", responses=RESPONSE_500)
 async def post_download_model(req: DownloadModelRequest) -> dict[str, Any]:
     try:
         path = download_model(req.model_id)
@@ -51,7 +65,7 @@ async def post_download_model(req: DownloadModelRequest) -> dict[str, Any]:
     return {"model_id": req.model_id, "path": str(path), "installed": True}
 
 
-@router.delete("/local/{model_id:path}")
+@router.delete("/local/{model_id:path}", responses=RESPONSE_404)
 async def delete_local_model(model_id: str) -> dict[str, Any]:
     if not uninstall_model(model_id):
         raise HTTPException(status_code=404, detail="Model not installed.")

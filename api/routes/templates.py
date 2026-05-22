@@ -1,6 +1,20 @@
 """Generation prompt template API (not design templates)."""
 
 from __future__ import annotations
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_413,
+    RESPONSE_415,
+    RESPONSE_422,
+    RESPONSE_500,
+    RESPONSE_502,
+    RESPONSE_503,
+)
+
 
 from typing import Any
 
@@ -36,7 +50,7 @@ async def list_prompt_templates() -> dict[str, Any]:
     }
 
 
-@router.get("/{template_id}")
+@router.get("/{template_id}", responses=RESPONSE_404)
 async def get_prompt_template(template_id: str) -> dict[str, Any]:
     item = get_template_registry().get(template_id)
     if item is None:
@@ -66,7 +80,7 @@ async def save_prompt_template(req: SaveTemplateRequest) -> dict[str, Any]:
     return {"id": template.id, "path": str(path)}
 
 
-@router.delete("/{template_id}")
+@router.delete("/{template_id}", responses=RESPONSE_404)
 async def delete_prompt_template(template_id: str) -> dict[str, Any]:
     if not get_template_registry().delete(template_id):
         raise HTTPException(status_code=404, detail="Template not found")

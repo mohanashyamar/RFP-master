@@ -75,7 +75,7 @@ def _write_json_corpus(
     metadatas: list[dict],
     tokenized: list[list[str]],
 ) -> None:
-    json_path, hmac_path = _bm25_paths(db_path)
+    _json_path, _hmac_path = _bm25_paths(db_path)
     payload = {
         "version": 2,
         "ids": ids,

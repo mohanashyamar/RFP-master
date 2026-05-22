@@ -13,12 +13,26 @@ from fastapi import APIRouter, HTTPException
 from local_rag import vectorstore
 from local_rag.retrieval import execute_retrieval
 from api.models import SearchRequest, SearchResponse, ChunkResult
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_413,
+    RESPONSE_415,
+    RESPONSE_422,
+    RESPONSE_500,
+    RESPONSE_502,
+    RESPONSE_503,
+)
+
 
 # API Route
 router = APIRouter(prefix="/api", tags=["search"])
 
 
-@router.post("/search", response_model=SearchResponse, summary="Search knowledge base")
+@router.post("/search", response_model=SearchResponse, summary="Search knowledge base", responses=RESPONSE_503)
 async def search(req: SearchRequest):
     """
     Search the local RFP knowledge base using hybrid retrieval

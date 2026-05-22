@@ -5,6 +5,20 @@ POST /api/generate — hybrid search + LLM answer synthesis.
 """
 
 from __future__ import annotations
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_413,
+    RESPONSE_415,
+    RESPONSE_422,
+    RESPONSE_500,
+    RESPONSE_502,
+    RESPONSE_503,
+)
+
 
 import json
 import time
@@ -125,7 +139,7 @@ def _results_payload(
     return payload
 
 
-@router.post("/generate")
+@router.post("/generate", responses=merge_responses(RESPONSE_400, RESPONSE_502, RESPONSE_503))
 async def generate_answer(req: GenerateRequest):
     with log_context(phase="generate"):
         log.info("Generate: q=%d chars", len(req.question))
@@ -164,7 +178,7 @@ async def generate_answer(req: GenerateRequest):
         return _results_payload(req, outcome, result.answer, generation_ms=result.generation_ms)
 
 
-@router.post("/generate/stream")
+@router.post("/generate/stream", responses=RESPONSE_503)
 async def generate_answer_stream(req: GenerateRequest):
     log.info("Generate stream: q=%d chars", len(req.question))
     if not vectorstore.is_ready():

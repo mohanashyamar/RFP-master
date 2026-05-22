@@ -9,6 +9,9 @@ from pathlib import Path
 from local_rag.models.paths import local_models_root, model_local_dir, safe_model_dir_name
 from local_rag.security.paths import replace_file_under_root, write_text_under_root
 
+REGISTRY_FILENAME = "registry.json"
+REGISTRY_TMP_FILENAME = "registry.json.tmp"
+
 
 @dataclass
 class LocalModelRecord:
@@ -18,7 +21,7 @@ class LocalModelRecord:
 
 
 def _registry_path() -> Path:
-    return local_models_root() / "registry.json"
+    return local_models_root() / REGISTRY_FILENAME
 
 
 def _load_registry_data() -> dict[str, str]:
@@ -36,8 +39,8 @@ def _save_registry_atomic(data: dict[str, str]) -> None:
     root = local_models_root()
     root.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(data, indent=2)
-    write_text_under_root(root, "registry.json.tmp", payload)
-    replace_file_under_root(root, "registry.json.tmp", "registry.json")
+    write_text_under_root(root, REGISTRY_TMP_FILENAME, payload)
+    replace_file_under_root(root, REGISTRY_TMP_FILENAME, REGISTRY_FILENAME)
 
 
 def list_installed() -> list[LocalModelRecord]:
@@ -53,7 +56,7 @@ def list_installed() -> list[LocalModelRecord]:
             registry_raw = {}
     records: list[LocalModelRecord] = []
     for entry in sorted(root.iterdir()):
-        if not entry.is_dir() or entry.name == "registry.json":
+        if not entry.is_dir() or entry.name == REGISTRY_FILENAME:
             continue
         model_id = next(
             (mid for mid, folder in registry_raw.items() if folder == entry.name),

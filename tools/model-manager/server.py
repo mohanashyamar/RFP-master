@@ -27,6 +27,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import requests
 
+from http_responses import merge_responses, RESPONSE_400, RESPONSE_404, RESPONSE_502
+
 # ── Configuration ──────────────────────────────────────────────────────────────
 DOWNLOADS_DIR = Path(__file__).parent / "downloads"
 DOWNLOADS_DIR.mkdir(exist_ok=True)
@@ -51,17 +53,17 @@ app.add_middleware(
 )
 
 
-def _validate_hf_model_id(model_id: str) -> str:
+def _parse_hf_model_id(model_id: str) -> str:
     cleaned = model_id.strip()
     if not _HF_MODEL_ID.fullmatch(cleaned):
-        raise HTTPException(400, "Invalid model_id; expected 'org/model-name'.")
+        raise ValueError("Invalid model_id; expected 'org/model-name'.")
     return cleaned
 
 
-def _validate_local_folder(folder_name: str) -> str:
+def _parse_local_folder(folder_name: str) -> str:
     cleaned = folder_name.strip()
     if not _SAFE_FOLDER.fullmatch(cleaned):
-        raise HTTPException(400, "Invalid local folder name.")
+        raise ValueError("Invalid local folder name.")
     return cleaned
 
 
@@ -118,7 +120,7 @@ def _hf_search(query: str, token: Optional[str] = None, limit: int = 30) -> list
 
 
 def _hf_model_info(model_id: str, token: Optional[str] = None) -> dict:
-    safe_id = _validate_hf_model_id(model_id)
+    safe_id = _parse_hf_model_id(model_id)
     headers = {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -137,7 +139,7 @@ def _download_worker(job_id: str, model_id: str, hf_token: Optional[str],
     """Download a model from HuggingFace into downloads/<model_id_safe>/"""
     from huggingface_hub import snapshot_download
 
-    safe_id = _validate_hf_model_id(model_id)
+    safe_id = _parse_hf_model_id(model_id)
     safe_name = safe_id.replace("/", "--")
     dest = DOWNLOADS_DIR / safe_name
 
@@ -170,7 +172,7 @@ def _download_worker(job_id: str, model_id: str, hf_token: Optional[str],
 
 
 def _upload_worker(job_id: str, local_model_id: str, e2e_config: E2EConfig, prefix: str):
-    safe_id = _validate_hf_model_id(local_model_id)
+    safe_id = _parse_hf_model_id(local_model_id)
     safe_name = safe_id.replace("/", "--")
     local_path = DOWNLOADS_DIR / safe_name
     if not local_path.exists():
@@ -230,7 +232,7 @@ async def root():
     return HTMLResponse(html)
 
 
-@app.get("/api/search")
+@app.get("/api/search", responses=merge_responses(RESPONSE_502))
 async def search_models(q: str = "", token: Optional[str] = None):
     try:
         results = _hf_search(q, token)
@@ -250,7 +252,7 @@ async def search_models(q: str = "", token: Optional[str] = None):
         raise HTTPException(502, str(e))
 
 
-@app.get("/api/model-info")
+@app.get("/api/model-info", responses=merge_responses(RESPONSE_502))
 async def model_info(model_id: str, token: Optional[str] = None):
     try:
         info = _hf_model_info(model_id, token)
@@ -267,10 +269,13 @@ async def model_info(model_id: str, token: Optional[str] = None):
         raise HTTPException(502, str(e))
 
 
-@app.post("/api/download")
+@app.post("/api/download", responses=merge_responses(RESPONSE_400))
 async def start_download(req: DownloadRequest):
     import uuid
-    _validate_hf_model_id(req.model_id)
+    try:
+        _parse_hf_model_id(req.model_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     job_id = str(uuid.uuid4())[:8]
     t = threading.Thread(
         target=_download_worker,
@@ -281,10 +286,13 @@ async def start_download(req: DownloadRequest):
     return {"job_id": job_id}
 
 
-@app.post("/api/upload")
+@app.post("/api/upload", responses=merge_responses(RESPONSE_400))
 async def start_upload(req: UploadRequest):
     import uuid
-    _validate_hf_model_id(req.local_model_id)
+    try:
+        _parse_hf_model_id(req.local_model_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     job_id = str(uuid.uuid4())[:8]
     t = threading.Thread(
         target=_upload_worker,
@@ -295,7 +303,7 @@ async def start_upload(req: UploadRequest):
     return {"job_id": job_id}
 
 
-@app.get("/api/job/{job_id}")
+@app.get("/api/job/{job_id}", responses=merge_responses(RESPONSE_404))
 async def get_job(job_id: str):
     if job_id not in jobs:
         raise HTTPException(404, "Job not found")
@@ -320,9 +328,15 @@ async def list_local_models():
     return {"models": models}
 
 
-@app.delete("/api/local-models/{folder_name}")
+@app.delete(
+    "/api/local-models/{folder_name}",
+    responses=merge_responses(RESPONSE_400, RESPONSE_404),
+)
 async def delete_local_model(folder_name: str):
-    safe_folder = _validate_local_folder(folder_name)
+    try:
+        safe_folder = _parse_local_folder(folder_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     path = DOWNLOADS_DIR / safe_folder
     if not path.exists():
         raise HTTPException(404, "Not found")
@@ -330,7 +344,7 @@ async def delete_local_model(folder_name: str):
     return {"message": f"Deleted {folder_name}"}
 
 
-@app.get("/api/bucket-models")
+@app.get("/api/bucket-models", responses=merge_responses(RESPONSE_502))
 async def list_bucket_models(access_key: str, secret_key: str,
                               bucket_name: str,
                               endpoint_url: str = "https://objectstore.e2enetworks.net"):

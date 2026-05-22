@@ -5,6 +5,20 @@ RAG Builder — platform/library design CRUD, compile, models, credentials.
 """
 
 from __future__ import annotations
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_413,
+    RESPONSE_415,
+    RESPONSE_422,
+    RESPONSE_500,
+    RESPONSE_502,
+    RESPONSE_503,
+)
+
 
 import json
 from typing import Any
@@ -29,6 +43,9 @@ from local_rag.generation.prompts import load_prompt_file, save_prompt_file
 from local_rag.project.loader import apply_project, load_manifest
 
 router = APIRouter(prefix="/api/builder", tags=["builder"])
+
+PROMPT_ANSWER_SYSTEM_FILE = "answer_system.md"
+PROMPT_USER_TEMPLATE_FILE = "user_template.md"
 
 BLOCK_METADATA = [
     {
@@ -131,7 +148,7 @@ async def get_templates() -> dict[str, Any]:
     return {"templates": list_templates()}
 
 
-@router.post("/templates/{template_id}/apply")
+@router.post("/templates/{template_id}/apply", responses=RESPONSE_404)
 async def apply_template(template_id: str) -> dict[str, Any]:
     from local_rag.design.templates import get_template
     from local_rag.design.loader import save_platform_design
@@ -216,7 +233,7 @@ async def put_library_design(
     return result
 
 
-@router.post("/libraries/{project_id}/apply")
+@router.post("/libraries/{project_id}/apply", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def post_apply_library(project_id: str) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
@@ -247,8 +264,8 @@ async def get_library_prompts(project_id: str) -> dict[str, Any]:
     prompts = {}
     if manifest is not None:
         prompts = dict((manifest.generation or {}).get("prompts") or {})
-    file_system = load_prompt_file(project_id, "answer_system.md")
-    file_user = load_prompt_file(project_id, "user_template.md")
+    file_system = load_prompt_file(project_id, PROMPT_ANSWER_SYSTEM_FILE)
+    file_user = load_prompt_file(project_id, PROMPT_USER_TEMPLATE_FILE)
     return {
         "prompts": {
             "answer_system": file_system or prompts.get("answer_system", ""),
@@ -261,16 +278,16 @@ async def get_library_prompts(project_id: str) -> dict[str, Any]:
 
 @router.put("/libraries/{project_id}/prompts")
 async def put_library_prompts(project_id: str, body: PromptsBody) -> dict[str, Any]:
-    save_prompt_file(project_id, "answer_system.md", body.answer_system)
-    save_prompt_file(project_id, "user_template.md", body.user_template)
+    save_prompt_file(project_id, PROMPT_ANSWER_SYSTEM_FILE, body.answer_system)
+    save_prompt_file(project_id, PROMPT_USER_TEMPLATE_FILE, body.user_template)
     manifest = load_manifest(project_id)
     if manifest is not None:
         gen = dict(manifest.generation or {})
         gen["prompts"] = {
             "answer_system": body.answer_system,
             "user_template": body.user_template,
-            "answer_system_file": "answer_system.md",
-            "user_template_file": "user_template.md",
+            "answer_system_file": PROMPT_ANSWER_SYSTEM_FILE,
+            "user_template_file": PROMPT_USER_TEMPLATE_FILE,
         }
         manifest.generation = gen
         from local_rag.project.loader import save_manifest
@@ -278,7 +295,7 @@ async def put_library_prompts(project_id: str, body: PromptsBody) -> dict[str, A
     return {"saved": True}
 
 
-@router.post("/libraries/{project_id}/generate-preview")
+@router.post("/libraries/{project_id}/generate-preview", responses=merge_responses(RESPONSE_400, RESPONSE_404, RESPONSE_502, RESPONSE_503))
 async def post_generate_preview(project_id: str, body: GeneratePreviewBody) -> dict[str, Any]:
     import time
 
@@ -329,7 +346,7 @@ async def post_generate_preview(project_id: str, body: GeneratePreviewBody) -> d
     }
 
 
-@router.get("/models")
+@router.get("/models", responses=merge_responses(RESPONSE_400, RESPONSE_502))
 async def get_models(
     role: str | None = Query(None),
     source: str = Query("offline"),
@@ -365,14 +382,14 @@ async def post_credential(body: CredentialBody) -> dict[str, Any]:
     return {"credential": meta}
 
 
-@router.delete("/credentials/{credential_id}")
+@router.delete("/credentials/{credential_id}", responses=RESPONSE_404)
 async def remove_credential(credential_id: str) -> dict[str, Any]:
     if not delete_credential(credential_id):
         raise HTTPException(status_code=404, detail="Credential not found.")
     return {"ok": True, "credential_id": credential_id}
 
 
-@router.post("/credentials/{credential_id}/test")
+@router.post("/credentials/{credential_id}/test", responses=RESPONSE_404)
 async def test_credential(credential_id: str) -> dict[str, Any]:
     from local_rag.design.credentials import get_credential_secret
     from local_rag.design.providers_client import detect_provider, fetch_openai_compatible_models

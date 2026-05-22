@@ -7,6 +7,8 @@ from typing import Any
 from local_rag.compatibility.probe import probe_model
 from local_rag.compatibility.types import CompatibilityIssue, IndexFingerprint
 
+REMEDIATION_REINGEST_CLEAN_FIRST = "Run ingest with clean_first: true"
+
 
 def build_fingerprint_from_manifest(manifest: dict[str, Any]) -> IndexFingerprint | None:
     embedding = manifest.get("embedding") or {}
@@ -63,7 +65,7 @@ def compare_fingerprints(
                     f"Index was built with {stored.dimensions}-dim vectors; "
                     f"selected model outputs {current.dimensions} dimensions."
                 ),
-                remediation="Run ingest with clean_first: true",
+                remediation=REMEDIATION_REINGEST_CLEAN_FIRST,
             )
         )
     elif stored.embedding_model != current.embedding_model:
@@ -72,7 +74,7 @@ def compare_fingerprints(
                 code="REINGEST_REQUIRED",
                 severity="warn",
                 message="Indexing model changed; re-ingest recommended for best quality.",
-                remediation="Run ingest with clean_first: true",
+                remediation=REMEDIATION_REINGEST_CLEAN_FIRST,
             )
         )
     if (
@@ -84,7 +86,7 @@ def compare_fingerprints(
                 code="REINGEST_REQUIRED",
                 severity="block",
                 message="Passage length settings changed after indexing.",
-                remediation="Run ingest with clean_first: true",
+                remediation=REMEDIATION_REINGEST_CLEAN_FIRST,
             )
         )
     return issues

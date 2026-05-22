@@ -140,7 +140,6 @@ def add_node(
     parent = manifest.node_by_id(parent_id)
     if parent is None and parent_id:
         raise ValueError(f"Parent not found: {parent_id}")
-    parent_type = parent.type if parent else None
     siblings = manifest.children_of(parent_id if parent_id else None)
     sort_order = len(siblings)
     node = StructureNode(

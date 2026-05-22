@@ -46,8 +46,19 @@ from local_rag import vectorstore
 from local_rag.retrieval import execute_retrieval
 from local_rag.logger import log, log_context
 from api.models import SearchRequest
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_500,
+    RESPONSE_503,
+)
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
+
+PROJECT_NOT_FOUND_DETAIL = "Project not found."
 
 
 class CreateProjectRequest(BaseModel):
@@ -112,7 +123,7 @@ async def get_archived_projects() -> dict[str, Any]:
     return {"archived": list_archived_projects()}
 
 
-@router.post("/{project_id}/restore")
+@router.post("/{project_id}/restore", responses=merge_responses(RESPONSE_404, RESPONSE_409, RESPONSE_500))
 async def restore_project(project_id: str) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         try:
@@ -129,14 +140,14 @@ async def restore_project(project_id: str) -> dict[str, Any]:
         return {"ok": True, "project": _manifest_summary(manifest)}
 
 
-@router.get("/{project_id}/metadata-values")
+@router.get("/{project_id}/metadata-values", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def get_metadata_values(project_id: str, field: str) -> dict[str, Any]:
     from local_rag.index import operations as index_ops
     from local_rag.project.loader import apply_project
 
     manifest = load_manifest(project_id)
     if manifest is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     apply_project(manifest)
     allowed = {"team", "doc_year", "corpus_type", "business_unit", "source", "doc_type"}
     if field not in allowed:
@@ -160,7 +171,7 @@ async def get_projects() -> dict[str, Any]:
     return {"projects": items, "active_project_id": get_active_project_id()}
 
 
-@router.post("")
+@router.post("", responses=merge_responses(RESPONSE_400, RESPONSE_409))
 async def create_project(req: CreateProjectRequest) -> dict[str, Any]:
     with log_context(project_id=req.project_id, phase="studio"):
         try:
@@ -180,11 +191,11 @@ async def create_project(req: CreateProjectRequest) -> dict[str, Any]:
         return {"project": manifest.to_dict(), "summary": _manifest_summary(manifest)}
 
 
-@router.get("/{project_id}")
+@router.get("/{project_id}", responses=RESPONSE_404)
 async def get_project(project_id: str) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     raw = manifest.to_dict()
     issues = validate_project(raw)
     return {
@@ -195,11 +206,11 @@ async def get_project(project_id: str) -> dict[str, Any]:
     }
 
 
-@router.delete("/{project_id}")
+@router.delete("/{project_id}", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def remove_project(project_id: str, hard: bool = True) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         if load_manifest(project_id) is None:
-            raise HTTPException(status_code=404, detail="Project not found.")
+            raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
         try:
             delete_project(project_id, hard=hard)
         except ValueError as exc:
@@ -209,12 +220,12 @@ async def remove_project(project_id: str, hard: bool = True) -> dict[str, Any]:
         return {"ok": True, "project_id": project_id}
 
 
-@router.patch("/{project_id}")
+@router.patch("/{project_id}", responses=RESPONSE_404)
 async def update_project(project_id: str, req: UpdateProjectRequest) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
-            raise HTTPException(status_code=404, detail="Project not found.")
+            raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
         if req.display_name is not None:
             manifest.display_name = req.display_name
         if req.search_stack is not None:
@@ -230,12 +241,12 @@ async def update_project(project_id: str, req: UpdateProjectRequest) -> dict[str
         return {"project": manifest.to_dict(), "summary": _manifest_summary(manifest)}
 
 
-@router.post("/{project_id}/stack")
+@router.post("/{project_id}/stack", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def update_stack(project_id: str, req: StackRequest) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
-            raise HTTPException(status_code=404, detail="Project not found.")
+            raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
         try:
             set_search_stack(manifest, req.search_stack)
         except ValueError as exc:
@@ -253,11 +264,11 @@ async def update_stack(project_id: str, req: StackRequest) -> dict[str, Any]:
         }
 
 
-@router.get("/{project_id}/compatibility")
+@router.get("/{project_id}/compatibility", responses=RESPONSE_404)
 async def get_compatibility(project_id: str) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     issues = validate_project(manifest.to_dict())
     return {
         "status": resolve_user_status(issues),
@@ -265,12 +276,12 @@ async def get_compatibility(project_id: str) -> dict[str, Any]:
     }
 
 
-@router.post("/{project_id}/apply")
+@router.post("/{project_id}/apply", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def apply_project_route(project_id: str) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
-            raise HTTPException(status_code=404, detail="Project not found.")
+            raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
         issues = apply_project(manifest, activate_bench=True)
         blocking = [i for i in issues if i.severity == "block"]
         if blocking:
@@ -298,7 +309,7 @@ async def apply_project_route(project_id: str) -> dict[str, Any]:
         }
 
 
-@router.post("/{project_id}/test-search")
+@router.post("/{project_id}/test-search", responses=merge_responses(RESPONSE_404, RESPONSE_503))
 async def test_search(project_id: str, req: SearchRequest) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         from local_rag import config as core_config
@@ -306,7 +317,7 @@ async def test_search(project_id: str, req: SearchRequest) -> dict[str, Any]:
 
         manifest = load_manifest(project_id)
         if manifest is None:
-            raise HTTPException(status_code=404, detail="Project not found.")
+            raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
         log.info(f"Test search query_len={len(req.query)}")
         with request_manifest_context(manifest):
             core_config.reload_runtime_config()
@@ -351,12 +362,12 @@ async def test_search(project_id: str, req: SearchRequest) -> dict[str, Any]:
             }
 
 
-@router.post("/{project_id}/export")
+@router.post("/{project_id}/export", responses=merge_responses(RESPONSE_404, RESPONSE_409))
 async def export_project(project_id: str, app_name: str | None = None) -> dict[str, str]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
-            raise HTTPException(status_code=404, detail="Project not found.")
+            raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
         try:
             dest = export_to_app(manifest, app_name=app_name)
         except FileExistsError as exc:
@@ -372,7 +383,7 @@ async def probe_model_route(model_id: str, load_weights: bool = False) -> dict[s
     return result.to_dict()
 
 
-@router.post("/{project_id}/duplicate")
+@router.post("/{project_id}/duplicate", responses=merge_responses(RESPONSE_400, RESPONSE_404, RESPONSE_409))
 async def duplicate_project_route(project_id: str, req: DuplicateRequest) -> dict[str, Any]:
     with log_context(project_id=req.new_project_id, phase="studio"):
         try:
@@ -419,7 +430,7 @@ def _path_under_connector_root(path: Path) -> bool:
     return False
 
 
-@router.post("/{project_id}/connector/folder")
+@router.post("/{project_id}/connector/folder", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409, RESPONSE_503))
 async def connector_folder(project_id: str, req: FolderConnectorRequest) -> dict[str, Any]:
     """Stage files from an allowlisted folder, then start ingest (same as upload + index)."""
     import os
@@ -433,7 +444,7 @@ async def connector_folder(project_id: str, req: FolderConnectorRequest) -> dict
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
-            raise HTTPException(status_code=404, detail="Project not found.")
+            raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
         roots = _connector_allowed_roots()
         if not roots:
             raise HTTPException(
@@ -471,11 +482,11 @@ async def connector_folder(project_id: str, req: FolderConnectorRequest) -> dict
         return {"ok": True, "staged_count": len(staged_paths), "status": "ingest_started"}
 
 
-@router.post("/{project_id}/preview")
+@router.post("/{project_id}/preview", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def preview_upload(project_id: str, file: UploadFile = File(...)) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     import tempfile
     suffix = Path(file.filename or "sample").suffix
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
@@ -491,34 +502,34 @@ async def preview_upload(project_id: str, file: UploadFile = File(...)) -> dict[
     return {"previews": previews}
 
 
-@router.get("/{project_id}/troubleshoot")
+@router.get("/{project_id}/troubleshoot", responses=RESPONSE_404)
 async def troubleshoot_search(project_id: str, q: str = "") -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
-            raise HTTPException(status_code=404, detail="Project not found.")
+            raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
         apply_project(manifest, activate_bench=True)
         log.info(f"Troubleshoot query_len={len(q)}")
         return diagnose_empty_search(project_id, q)
 
 
-@router.get("/{project_id}/mcp-snippet")
+@router.get("/{project_id}/mcp-snippet", responses=RESPONSE_404)
 async def get_mcp_snippet(project_id: str) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     return {
         "snippet": build_mcp_snippet(manifest),
         "text": mcp_snippet_text(manifest),
     }
 
 
-@router.get("/{project_id}/manifest")
+@router.get("/{project_id}/manifest", responses=RESPONSE_404)
 async def get_manifest_it(project_id: str) -> dict[str, Any]:
     """IT / operator manifest view (not shown in consumer wizard by default)."""
     manifest = load_manifest(project_id)
     if manifest is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     return {
         "project_id": project_id,
         "text": dumps_manifest(manifest.to_dict()),

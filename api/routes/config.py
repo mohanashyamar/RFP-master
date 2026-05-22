@@ -23,6 +23,20 @@ from local_rag.logger import log
 from local_rag import config as core_config
 from local_rag import vectorstore, reranker
 from local_rag.settings_schema import ALLOWED_CONFIG_KEYS, BUILTIN_DEFAULTS
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_413,
+    RESPONSE_415,
+    RESPONSE_422,
+    RESPONSE_500,
+    RESPONSE_502,
+    RESPONSE_503,
+)
+
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
@@ -118,7 +132,7 @@ class ConfigUpdate(BaseModel):
     updates: dict[str, str]
 
 
-@router.put("")
+@router.put("", responses=RESPONSE_400)
 def update_config(body: ConfigUpdate):
     """
     Write changed values back to the `.env` file.

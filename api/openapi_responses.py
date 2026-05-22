@@ -1,0 +1,29 @@
+"""OpenAPI response metadata for documented HTTPException raises."""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def _response(description: str) -> dict[str, Any]:
+    return {"description": description}
+
+
+RESPONSE_400 = {400: _response("Invalid request or validation failed")}
+RESPONSE_403 = {403: _response("Forbidden")}
+RESPONSE_404 = {404: _response("Resource not found")}
+RESPONSE_409 = {409: _response("Conflict with current state")}
+RESPONSE_413 = {413: _response("Upload payload too large")}
+RESPONSE_415 = {415: _response("Unsupported media type")}
+RESPONSE_422 = {422: _response("Unprocessable entity")}
+RESPONSE_500 = {500: _response("Internal server error")}
+RESPONSE_502 = {502: _response("Upstream provider error")}
+RESPONSE_503 = {503: _response("Service unavailable or not ready")}
+
+
+def merge_responses(*parts: dict[int, dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """Merge OpenAPI response maps (later entries override same status code)."""
+    merged: dict[int, dict[str, Any]] = {}
+    for part in parts:
+        merged.update(part)
+    return merged

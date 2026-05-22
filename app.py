@@ -34,6 +34,11 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+LABEL_RAG_STUDIO = "RAG Studio"
+LABEL_BENCH_UI = "Bench UI"
+STATUS_RUNNING = "[green]running[/green]"
+STATUS_OFFLINE = "[red]offline[/red]"
+
 
 def _bootstrap_stdio() -> None:
     """Reduce UnicodeEncodeError on legacy Windows consoles when Rich prints."""
@@ -539,7 +544,7 @@ def start(
     if start_ui:
         _ensure_ui_node_modules(install_ui_deps)
         if start_product_ui:
-            _ensure_port_free(ui_port, "RAG Studio")
+            _ensure_port_free(ui_port, LABEL_RAG_STUDIO)
         if start_bench_ui:
             _ensure_port_free(bench_ui_port, "optimization bench")
 
@@ -585,7 +590,7 @@ def start(
                 stream_label="UI",
                 stream_style="green",
             )
-            procs.append(("RAG Studio", product_proc))
+            procs.append((LABEL_RAG_STUDIO, product_proc))
             _launcher_log(f"RAG Studio UI started on port {ui_port}")
 
         if start_bench_ui:
@@ -599,7 +604,7 @@ def start(
                 stream_style="cyan",
                 extra_env={"VITE_PRODUCT_UI_PORT": str(ui_port)},
             )
-            procs.append(("Bench UI", bench_proc))
+            procs.append((LABEL_BENCH_UI, bench_proc))
             _launcher_log(f"Bench UI started on port {bench_ui_port}")
 
         if not procs:
@@ -622,7 +627,7 @@ def start(
         summary.add_column(style="bold")
         summary.add_column()
         if start_product_ui:
-            summary.add_row("RAG Studio (product)", product_url)
+            summary.add_row(f"{LABEL_RAG_STUDIO} (product)", product_url)
         if start_bench_ui:
             summary.add_row("Optimization bench (test)", bench_url)
         if start_api:
@@ -770,37 +775,37 @@ def status(
             detail += f", chunks={chunks}"
         if model:
             detail += f", model={model}"
-        table.add_row("API", api_base, "[green]running[/green]", detail)
+        table.add_row("API", api_base, STATUS_RUNNING, detail)
     else:
         table.add_row(
             "API",
             api_base,
-            "[red]offline[/red]",
+            STATUS_OFFLINE,
             f"run: python app.py start --api --api-port {api_port}",
         )
 
     if ui_ok:
-        table.add_row("RAG Studio", ui_base, "[green]running[/green]", "product UI")
+        table.add_row(LABEL_RAG_STUDIO, ui_base, STATUS_RUNNING, "product UI")
     else:
         table.add_row(
-            "RAG Studio",
+            LABEL_RAG_STUDIO,
             ui_base,
-            "[red]offline[/red]",
+            STATUS_OFFLINE,
             "run: python app.py",
         )
 
     if bench_ok:
         table.add_row(
-            "Bench UI",
+            LABEL_BENCH_UI,
             f"{bench_base}/bench.html",
-            "[green]running[/green]",
+            STATUS_RUNNING,
             "optimization / test UI",
         )
     else:
         table.add_row(
-            "Bench UI",
+            LABEL_BENCH_UI,
             f"{bench_base}/bench.html",
-            "[red]offline[/red]",
+            STATUS_OFFLINE,
             "run: python app.py",
         )
 

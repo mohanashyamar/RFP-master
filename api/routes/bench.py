@@ -7,6 +7,20 @@ Does not read ``projects/.active_project`` or update product fingerprints.
 """
 
 from __future__ import annotations
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_413,
+    RESPONSE_415,
+    RESPONSE_422,
+    RESPONSE_500,
+    RESPONSE_502,
+    RESPONSE_503,
+)
+
 
 import shutil
 import threading
@@ -84,7 +98,7 @@ async def bench_status() -> dict[str, Any]:
     return st
 
 
-@router.post("/ingest/upload")
+@router.post("/ingest/upload", responses=merge_responses(RESPONSE_400, RESPONSE_500))
 async def bench_upload(files: List[UploadFile] = File(...)) -> dict[str, Any]:
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
@@ -174,7 +188,7 @@ class BenchStartRequest(BaseModel):
     clean_first: bool = False
 
 
-@router.post("/ingest/start")
+@router.post("/ingest/start", responses=merge_responses(RESPONSE_400, RESPONSE_409))
 def bench_start_ingest(req: BenchStartRequest) -> dict[str, Any]:
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
@@ -252,7 +266,7 @@ def bench_reload_legacy() -> dict[str, Any]:
     return bench_reload()
 
 
-@router.delete("/ingest/files/{filename}")
+@router.delete("/ingest/files/{filename}", responses=merge_responses(RESPONSE_409, RESPONSE_500))
 def bench_delete_file(filename: str) -> dict[str, str]:
     with _lock:
         if _job["running"]:
@@ -281,7 +295,7 @@ def bench_delete_file_legacy(filename: str) -> dict[str, str]:
     return bench_delete_file(filename)
 
 
-@router.post("/ingest/clean")
+@router.post("/ingest/clean", responses=RESPONSE_409)
 def bench_clean() -> dict[str, str]:
     with _lock:
         if _job["running"]:
@@ -318,7 +332,7 @@ def bench_clean_legacy() -> dict[str, str]:
     return bench_clean()
 
 
-@router.post("/search", response_model=SearchResponse)
+@router.post("/search", response_model=SearchResponse, responses=RESPONSE_503)
 async def bench_search(req: SearchRequest) -> SearchResponse:
     from local_rag.index.chroma_filters import build_chroma_where
     from local_rag.retrieval import execute_retrieval
@@ -423,7 +437,7 @@ class BenchGenerateRequest(BaseModel):
     filter_business_unit: str | None = None
 
 
-@router.post("/generate")
+@router.post("/generate", responses=merge_responses(RESPONSE_400, RESPONSE_502, RESPONSE_503))
 async def bench_generate(req: BenchGenerateRequest) -> dict[str, Any]:
     import time
     from local_rag.generation.pipeline import GenerationPipeline
@@ -444,7 +458,6 @@ async def bench_generate(req: BenchGenerateRequest) -> dict[str, Any]:
             filter_corpus_type=req.filter_corpus_type,
             filter_business_unit=req.filter_business_unit,
         )
-        t0 = time.perf_counter()
         try:
             result = await pipeline.retrieve_and_generate(
                 question=req.question,

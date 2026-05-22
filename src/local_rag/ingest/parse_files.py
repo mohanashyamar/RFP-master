@@ -33,14 +33,16 @@ _md_converter = MarkItDown()
 _RERANK_TEXT_MAX_CHARS = 1500
 _EMPTY_CELL_VALUES = frozenset({"", "nan", "None", "NaN"})
 
+EXT_XLSX = ".xlsx"
+
 SUPPORTED_EXTENSIONS = {
-    ".pdf", ".docx", ".doc", ".xlsx", ".xls",
+    ".pdf", ".docx", ".doc", EXT_XLSX, ".xls",
     ".pptx", ".ppt", ".txt", ".csv", ".md",
     ".html", ".htm", ".xml",
 }
 
-_TABULAR_EXTENSIONS = {".csv", ".xlsx", ".xls"}
-_EXCEL_EXTENSIONS = {".xlsx", ".xls"}
+_TABULAR_EXTENSIONS = {".csv", EXT_XLSX, ".xls"}
+_EXCEL_EXTENSIONS = {EXT_XLSX, ".xls"}
 
 
 # ── Tabular helpers ────────────────────────────────────────────────────────────
@@ -394,9 +396,9 @@ def _read_xlsx_frames_flatten_merges(filepath: str) -> dict[str, pd.DataFrame]:
 
 
 def _load_excel_sheet_frames(filepath: str, ext: str) -> dict[str, pd.DataFrame] | None:
-    flatten = config.INGEST_EXCEL_FLATTEN_MERGES and ext == ".xlsx"
+    flatten = config.INGEST_EXCEL_FLATTEN_MERGES and ext == EXT_XLSX
     try:
-        if ext == ".xlsx" and flatten:
+        if ext == EXT_XLSX and flatten:
             return _read_xlsx_frames_flatten_merges(filepath)
         xl = pd.ExcelFile(filepath)
         out: dict[str, pd.DataFrame] = {}

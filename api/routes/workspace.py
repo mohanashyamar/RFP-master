@@ -5,6 +5,20 @@ Organization structure tree CRUD for RAG Studio.
 """
 
 from __future__ import annotations
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_413,
+    RESPONSE_415,
+    RESPONSE_422,
+    RESPONSE_500,
+    RESPONSE_502,
+    RESPONSE_503,
+)
+
 
 from typing import Any
 
@@ -83,7 +97,7 @@ async def get_structure() -> dict[str, Any]:
         }
 
 
-@router.post("/structure/nodes")
+@router.post("/structure/nodes", responses=merge_responses(RESPONSE_400, RESPONSE_409))
 async def create_structure_node(req: CreateNodeRequest) -> dict[str, Any]:
     with log_context(phase="studio"):
         try:
@@ -105,7 +119,7 @@ async def create_structure_node(req: CreateNodeRequest) -> dict[str, Any]:
         return {"node": node.to_dict(), "structure": build_structure_response(manifest)}
 
 
-@router.patch("/structure/nodes/{node_id}")
+@router.patch("/structure/nodes/{node_id}", responses=RESPONSE_400)
 async def patch_structure_node(node_id: str, req: UpdateNodeRequest) -> dict[str, Any]:
     with log_context(phase="studio"):
         try:
@@ -122,7 +136,7 @@ async def patch_structure_node(node_id: str, req: UpdateNodeRequest) -> dict[str
         return {"node": node.to_dict(), "structure": build_structure_response(manifest)}
 
 
-@router.post("/structure/nodes/{node_id}/move")
+@router.post("/structure/nodes/{node_id}/move", responses=RESPONSE_400)
 async def move_structure_node(node_id: str, req: MoveNodeRequest) -> dict[str, Any]:
     with log_context(phase="studio"):
         try:
@@ -134,7 +148,7 @@ async def move_structure_node(node_id: str, req: MoveNodeRequest) -> dict[str, A
         return {"node": node.to_dict(), "structure": build_structure_response(manifest)}
 
 
-@router.delete("/structure/nodes/{node_id}")
+@router.delete("/structure/nodes/{node_id}", responses=RESPONSE_400)
 async def remove_structure_node(
     node_id: str,
     cascade: bool = False,
@@ -172,7 +186,7 @@ async def get_storage_profiles() -> dict[str, Any]:
     }
 
 
-@router.patch("/organization")
+@router.patch("/organization", responses=RESPONSE_400)
 async def patch_organization(req: UpdateOrganizationRequest) -> dict[str, Any]:
     with log_context(phase="studio"):
         if req.storage_profile is not None and req.storage_profile not in STORAGE_PROFILES:
@@ -185,7 +199,7 @@ async def patch_organization(req: UpdateOrganizationRequest) -> dict[str, Any]:
         return {"organization": org, "structure": build_structure_response(manifest)}
 
 
-@router.post("/search")
+@router.post("/search", responses=RESPONSE_400)
 async def scoped_search(req: ScopedSearchRequest) -> dict[str, Any]:
     """Search across all collection projects under a structure node."""
     from local_rag.index.chroma_filters import build_chroma_where

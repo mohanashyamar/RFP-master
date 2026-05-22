@@ -12,6 +12,20 @@ from local_rag.logger import log, log_context
 import time
 import tempfile
 from pathlib import Path
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_413,
+    RESPONSE_415,
+    RESPONSE_422,
+    RESPONSE_500,
+    RESPONSE_502,
+    RESPONSE_503,
+)
+
 
 from fastapi import APIRouter, HTTPException, UploadFile, File
 from markitdown import MarkItDown
@@ -49,7 +63,7 @@ def _results_to_chunks(ranked: list) -> list[ChunkResult]:
     ]
 
 
-@router.post("/fill", response_model=RFPFillResponse, summary="Fill RFP from question list")
+@router.post("/fill", response_model=RFPFillResponse, summary="Fill RFP from question list", responses=RESPONSE_503)
 async def fill_from_questions(req: RFPFillRequest):
     """
     Given a list of RFP questions, search the knowledge base for
@@ -131,7 +145,7 @@ async def fill_from_questions(req: RFPFillRequest):
         )
 
 
-@router.post("/upload", summary="Upload RFP file and return parsed text")
+@router.post("/upload", summary="Upload RFP file and return parsed text", responses=merge_responses(RESPONSE_415, RESPONSE_422, RESPONSE_503))
 async def upload_and_fill(
     file: UploadFile = File(..., description="RFP document: PDF, DOCX, XLSX, PPTX, TXT"),
     max_results_per_question: int = 5,

@@ -123,7 +123,6 @@ def compile_platform(design: PlatformDesign) -> tuple[WorkspaceManifest, list[Co
     blocks = design.blocks
     struct_block = blocks.get("structure") or {}
     nodes, structure_schema = _structure_nodes_from_block(struct_block)
-    vs_block = blocks.get("vector_store") or {"provider": "chroma"}
     org_name = "My Organization"
     if nodes:
         root = next((n for n in nodes if n.parent_id is None), None)
@@ -140,8 +139,6 @@ def compile_platform(design: PlatformDesign) -> tuple[WorkspaceManifest, list[Co
     )
     save_workspace(ws)
     library_types = set(structure_schema.get("library_types") or ["library"])
-    embed_block = blocks.get("embedding_default") or {}
-    rerank_block = blocks.get("rerank_default") or {}
     for node in nodes:
         if node.type not in library_types or not node.project_id:
             continue

@@ -18,6 +18,14 @@ import chromadb
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_409,
+    RESPONSE_413,
+    RESPONSE_500,
+    RESPONSE_503,
+)
 from api.upload_limits import MAX_UPLOAD_BYTES
 from api.ingest_runtime import (
     list_ingest_files,
@@ -52,12 +60,10 @@ def _max_upload_label() -> str:
     return f"{MAX_UPLOAD_BYTES // 1024} KB"
 
 
-def _reject_if_upload_too_large(size_bytes: int) -> None:
+def _upload_too_large_detail(size_bytes: int) -> str | None:
     if size_bytes > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"File too large. Maximum allowed: {_max_upload_label()}.",
-        )
+        return f"File too large. Maximum allowed: {_max_upload_label()}."
+    return None
 
 
 def _on_product_ingest_success() -> None:
@@ -100,7 +106,10 @@ def _run_job_inprocess(clean_first: bool, formats: list[str] | None, staged_path
     )
 
 
-@router.post("/upload")
+@router.post(
+    "/upload",
+    responses=merge_responses(RESPONSE_400, RESPONSE_413),
+)
 async def upload_files(files: List[UploadFile] = File(...)):
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
@@ -127,7 +136,9 @@ async def upload_files(files: List[UploadFile] = File(...)):
                 dest = uploads / f"{stem}_{i}{suffix}"
                 i += 1
         content = await upload.read()
-        _reject_if_upload_too_large(len(content))
+        too_large = _upload_too_large_detail(len(content))
+        if too_large:
+            raise HTTPException(status_code=413, detail=too_large)
         dest.write_bytes(content)
         with log_context(phase="ingest"):
             log.info("Ingest: upload received — %s (%d bytes)", dest.name, len(content))
@@ -151,7 +162,7 @@ class StartRequest(BaseModel):
     use_inprocess: bool = True
 
 
-@router.post("/start")
+@router.post("/start", responses=merge_responses(RESPONSE_400, RESPONSE_409))
 def start_ingest(req: StartRequest):
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
@@ -204,7 +215,10 @@ def job_status():
         return dict(_job)
 
 
-@router.delete("/files/{filename}")
+@router.delete(
+    "/files/{filename}",
+    responses=merge_responses(RESPONSE_409, RESPONSE_503, RESPONSE_500),
+)
 def delete_file(filename: str):
     with _lock:
         if _job["running"]:
@@ -230,7 +244,7 @@ def delete_file(filename: str):
     return {"status": "deleted", "from": "index"}
 
 
-@router.post("/clean")
+@router.post("/clean", responses=merge_responses(RESPONSE_409))
 def clean_database():
     with _lock:
         if _job["running"]:
