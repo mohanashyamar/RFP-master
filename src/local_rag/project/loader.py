@@ -209,7 +209,7 @@ def apply_project(
     issues = validate_project(manifest.to_dict())
     blocking = [i for i in issues if i.severity == "block"]
     if blocking:
-        return issues
+        return list(blocking)
     with _apply_lock:
         save_manifest(manifest)
         write_project_env(manifest)
@@ -238,7 +238,7 @@ def apply_project(
                 if key in ROOT_ENV_ON_APPLY_KEYS:
                     set_key(str(root_env), key, value)
             set_active_project_id(manifest.project_id)
-    return issues
+    return [i for i in issues if i.severity != "block"]
 
 
 def set_search_stack(manifest: ProjectManifest, stack_id: str) -> ProjectManifest:

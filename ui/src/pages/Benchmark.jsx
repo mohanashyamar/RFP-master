@@ -1,4 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  parseBenchPrefsFromStorage,
+  sanitizeBenchRunPayload,
+  serializeBenchPrefs,
+  serializeBenchRun,
+} from '../lib/bench-storage'
 import { benchGenerate, benchSearch, benchStatus } from '../studio/bench-api'
 
 const BENCH_STORAGE_KEY = 'bench-benchmark-prefs'
@@ -59,20 +65,14 @@ function loadBenchRun() {
   try {
     const raw = localStorage.getItem(BENCH_RUNS_KEY)
     if (!raw) return null
-    return JSON.parse(raw)
+    return sanitizeBenchRunPayload(JSON.parse(raw))
   } catch {
     return null
   }
 }
 
 function loadBenchPrefs() {
-  try {
-    const raw = sessionStorage.getItem(BENCH_STORAGE_KEY)
-    if (!raw) return null
-    return JSON.parse(raw)
-  } catch {
-    return null
-  }
+  return parseBenchPrefsFromStorage(sessionStorage.getItem(BENCH_STORAGE_KEY))
 }
 
 function toCsv(rows) {
@@ -149,7 +149,7 @@ export default function Benchmark() {
   useEffect(() => {
     sessionStorage.setItem(
       BENCH_STORAGE_KEY,
-      JSON.stringify({
+      serializeBenchPrefs({
         profile,
         queriesText,
         customMaxResults,
@@ -215,7 +215,8 @@ export default function Benchmark() {
 
   const persistRun = (nextRows, nextMeta = meta) => {
     if (!nextMeta || !nextRows.length) return
-    localStorage.setItem(BENCH_RUNS_KEY, JSON.stringify({ meta: nextMeta, rows: nextRows }))
+    const serialized = serializeBenchRun({ meta: nextMeta, rows: nextRows })
+    if (serialized) localStorage.setItem(BENCH_RUNS_KEY, serialized)
   }
 
   const setRowQuality = (index, quality) => {

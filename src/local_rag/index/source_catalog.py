@@ -55,12 +55,12 @@ _STAGING_HASH_MAX_BYTES = 10 * 1024 * 1024
 
 
 def staging_fingerprint(path: Path) -> str:
-    """Staging id: content md5 for small files, else name+size+mtime (avoids large reads)."""
+    """Staging id: content sha256 for small files, else name+size+mtime (avoids large reads)."""
     stat = path.stat()
     if stat.st_size <= _STAGING_HASH_MAX_BYTES:
-        return hashlib.md5(path.read_bytes()).hexdigest()[:12]
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
     raw = f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}"
-    return hashlib.md5(raw.encode()).hexdigest()[:12]
+    return hashlib.sha256(raw.encode()).hexdigest()[:12]
 
 
 def list_upload_catalog(

@@ -53,7 +53,7 @@ HEADERS_TO_SPLIT_ON = [
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 def _file_hash(filepath: Path) -> str:
-    return hashlib.md5(filepath.read_bytes()).hexdigest()[:12]
+    return hashlib.sha256(filepath.read_bytes()).hexdigest()[:12]
 
 
 def _build_heading(chunk_meta: dict) -> str:

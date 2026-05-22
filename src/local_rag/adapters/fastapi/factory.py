@@ -26,11 +26,12 @@ def _load_middleware_class(dotted_path: str) -> type:
 
 
 def _cors_allowed_origins() -> list[str]:
-    raw = os.environ.get(
-        "CORS_ALLOWED_ORIGINS",
-        "http://localhost:3000,http://localhost:3001",
-    )
-    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+    raw = os.environ.get("CORS_ALLOWED_ORIGINS", "").strip()
+    if raw:
+        return [origin.strip() for origin in raw.split(",") if origin.strip()]
+    if is_dev_mode():
+        return ["http://localhost:3000", "http://localhost:3001"]
+    return []
 
 
 def create_bench_app(

@@ -86,7 +86,7 @@ class ProviderModelsRequest(BaseModel):
         examples=[
             "http://localhost:11434/v1",
             "https://api.openai.com/v1",
-            "http://192.168.1.100:8000/v1",
+            "http://localhost:8000/v1",
         ],
     )
     api_key: str = Field(

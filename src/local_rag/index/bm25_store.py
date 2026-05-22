@@ -7,7 +7,6 @@ import hmac
 import json
 import logging
 import os
-import pickle
 from pathlib import Path
 from typing import Any
 
@@ -23,20 +22,21 @@ from local_rag.db_crypto import (
 )
 from local_rag.index.parent_child import search_result_from_stored_hit
 from local_rag.index.types import SearchResult, tokenize_for_bm25
+from local_rag.security.paths import write_text_under_root
 
 _log = logging.getLogger(__name__)
 
 _DEFAULT_DEV_KEY = "rfp-bm25-index-dev-key"
 _DEV_MODE_VALUES = frozenset({"1", "true", "yes"})
 
-BM25_PICKLE_NAME = "bm25_index.pkl"
 BM25_JSON_NAME = "bm25_corpus.json"
 BM25_HMAC_NAME = "bm25_index.hmac"
+# Legacy sidecar from older builds; ignored unless JSON is missing (re-ingest recommended).
+BM25_PICKLE_NAME = "bm25_index.pkl"
 
 
-def _bm25_paths(db_path: Path) -> tuple[Path, Path, Path]:
+def _bm25_paths(db_path: Path) -> tuple[Path, Path]:
     return (
-        db_path / BM25_PICKLE_NAME,
         db_path / BM25_JSON_NAME,
         db_path / BM25_HMAC_NAME,
     )
@@ -56,15 +56,15 @@ def _hmac_key() -> bytes:
     )
 
 
-def _sign_pickle(data: bytes) -> str:
+def _sign_bytes(data: bytes) -> str:
     return hmac.new(_hmac_key(), data, hashlib.sha256).hexdigest()
 
 
-def _verify_pickle(data: bytes, signature_path: Path) -> bool:
+def _verify_signed_bytes(data: bytes, signature_path: Path) -> bool:
     if not signature_path.is_file():
         return False
     expected = signature_path.read_text(encoding="utf-8").strip()
-    return hmac.compare_digest(_sign_pickle(data), expected)
+    return hmac.compare_digest(_sign_bytes(data), expected)
 
 
 def _write_json_corpus(
@@ -75,25 +75,33 @@ def _write_json_corpus(
     metadatas: list[dict],
     tokenized: list[list[str]],
 ) -> None:
-    _, json_path, _ = _bm25_paths(db_path)
+    json_path, hmac_path = _bm25_paths(db_path)
     payload = {
-        "version": 1,
+        "version": 2,
         "ids": ids,
         "documents": documents,
         "metadatas": metadatas,
         "tokenized": tokenized,
     }
     try:
-        json_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    except (TypeError, OSError) as exc:
+        text = json.dumps(payload, ensure_ascii=False)
+        write_text_under_root(json_path, db_path.resolve(), text)
+        signature = _sign_bytes(text.encode("utf-8"))
+        write_text_under_root(hmac_path, db_path.resolve(), signature)
+    except (TypeError, OSError, ValueError) as exc:
         _log.warning("BM25 JSON corpus not written: %s", exc)
 
 
-def _load_from_json_corpus(json_path: Path) -> dict | None:
+def _load_from_json_corpus(json_path: Path, *, db_path: Path) -> dict | None:
     if not json_path.is_file():
         return None
+    _, hmac_path = _bm25_paths(db_path)
     try:
-        raw = json.loads(json_path.read_text(encoding="utf-8"))
+        raw_text = json_path.read_text(encoding="utf-8")
+        if not _verify_signed_bytes(raw_text.encode("utf-8"), hmac_path):
+            _log.warning("BM25 JSON HMAC mismatch — ignoring %s", json_path.name)
+            return None
+        raw = json.loads(raw_text)
     except (json.JSONDecodeError, OSError) as exc:
         _log.warning("BM25 JSON corpus unreadable: %s", exc)
         return None
@@ -112,7 +120,8 @@ def rebuild_bm25_from_collection(collection: Any, db_path: Path | None = None) -
     """Rebuild BM25 from full Chroma collection (decrypt before tokenize)."""
     target = db_path or config.active_vector_db_path()
     target.mkdir(parents=True, exist_ok=True)
-    pkl_path, json_path, hmac_path = _bm25_paths(target)
+    json_path, hmac_path = _bm25_paths(target)
+    legacy_pkl = target / BM25_PICKLE_NAME
 
     all_data = collection.get(include=["documents", "metadatas"])
     docs = all_data.get("documents") or []
@@ -120,9 +129,9 @@ def rebuild_bm25_from_collection(collection: Any, db_path: Path | None = None) -
     ids = all_data.get("ids") or []
 
     if not docs:
-        pkl_path.unlink(missing_ok=True)
         json_path.unlink(missing_ok=True)
         hmac_path.unlink(missing_ok=True)
+        legacy_pkl.unlink(missing_ok=True)
         _log.warning("BM25 rebuild: collection empty — index files removed.")
         return
 
@@ -132,26 +141,14 @@ def rebuild_bm25_from_collection(collection: Any, db_path: Path | None = None) -
     if not is_db_encryption_enabled():
         stored_docs, stored_metas = plain_docs, list(metas)
 
-    bm25_payload = {
-        "index": BM25Okapi(tokenized),
-        "documents": stored_docs,
-        "metadatas": stored_metas,
-        "ids": ids,
-    }
-    blob = pickle.dumps(bm25_payload)
-    pkl_path.write_bytes(blob)
-    signature = _sign_pickle(blob)
-    hmac_path.write_text(signature, encoding="utf-8")
-    if is_db_encryption_enabled():
-        json_path.unlink(missing_ok=True)
-    else:
-        _write_json_corpus(
-            target,
-            ids=list(ids),
-            documents=stored_docs,
-            metadatas=stored_metas,
-            tokenized=tokenized,
-        )
+    _write_json_corpus(
+        target,
+        ids=list(ids),
+        documents=stored_docs,
+        metadatas=stored_metas,
+        tokenized=tokenized,
+    )
+    legacy_pkl.unlink(missing_ok=True)
     _log.info("BM25 index written — %s documents.", len(docs))
 
 
@@ -161,8 +158,8 @@ def decode_stored_hit(doc: str, meta: dict) -> tuple[str, dict]:
 
 
 def load_bm25_payload(db_path: Path) -> dict | None:
-    _, json_path, _ = _bm25_paths(db_path)
-    from_json = _load_from_json_corpus(json_path)
+    json_path, _ = _bm25_paths(db_path)
+    from_json = _load_from_json_corpus(json_path, db_path=db_path)
     if from_json is not None:
         if from_json.get("documents"):
             from_json["documents"] = decrypt_documents_batch(list(from_json["documents"]))
@@ -171,21 +168,13 @@ def load_bm25_payload(db_path: Path) -> dict | None:
             ]
         return from_json
 
-    pkl_path, _, hmac_path = _bm25_paths(db_path)
-    if not pkl_path.is_file():
-        return None
-    blob = pkl_path.read_bytes()
-    if not _verify_pickle(blob, hmac_path):
-        _log.warning("BM25 pickle HMAC mismatch — ignoring bm25_index.pkl")
-        return _load_from_json_corpus(json_path)
-    payload = pickle.loads(blob)
-    if payload and payload.get("documents"):
-        payload["documents"] = decrypt_documents_batch(list(payload["documents"]))
-        payload["metadatas"] = [
-            decrypt_metadata(dict(m))
-            for m in payload.get("metadatas", [])
-        ]
-    return payload
+    legacy_pkl = db_path / BM25_PICKLE_NAME
+    if legacy_pkl.is_file():
+        _log.warning(
+            "Legacy BM25 pickle index at %s — re-run ingest to rebuild signed JSON index.",
+            legacy_pkl,
+        )
+    return None
 
 
 def search_bm25_payload(

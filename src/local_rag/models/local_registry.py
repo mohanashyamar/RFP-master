@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from local_rag.models.paths import local_models_root, model_local_dir, safe_model_dir_name
+from local_rag.security.paths import replace_file_under_root, write_text_under_root
 
 
 @dataclass
@@ -33,12 +33,13 @@ def _load_registry_data() -> dict[str, str]:
 
 
 def _save_registry_atomic(data: dict[str, str]) -> None:
-    reg_path = _registry_path()
+    root = local_models_root().resolve()
+    reg_path = root / "registry.json"
     reg_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = reg_path.with_suffix(".json.tmp")
+    tmp_path = root / "registry.json.tmp"
     payload = json.dumps(data, indent=2)
-    tmp_path.write_text(payload, encoding="utf-8")
-    os.replace(tmp_path, reg_path)
+    write_text_under_root(tmp_path, root, payload)
+    replace_file_under_root(tmp_path, reg_path, root)
 
 
 def list_installed() -> list[LocalModelRecord]:

@@ -11,6 +11,7 @@ Run:
 """
 
 import os
+import re
 import shutil
 import asyncio
 import threading
@@ -30,14 +31,45 @@ import requests
 DOWNLOADS_DIR = Path(__file__).parent / "downloads"
 DOWNLOADS_DIR.mkdir(exist_ok=True)
 
+_HF_MODEL_ID = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+_SAFE_FOLDER = re.compile(r"^[A-Za-z0-9._-]+$")
+_CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("MODEL_MANAGER_CORS_ORIGINS", "http://127.0.0.1:7860").split(",")
+    if origin.strip()
+]
+_BIND_HOST = os.getenv("MODEL_MANAGER_HOST", "127.0.0.1")
+_BIND_PORT = int(os.getenv("MODEL_MANAGER_PORT", "7860"))
+_S3_BUCKET_OWNER = os.getenv("E2E_EXPECTED_BUCKET_OWNER", "").strip() or None
+
 app = FastAPI(title="HF → E2E Model Manager")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
+    allow_origins=_CORS_ORIGINS,
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
+
+
+def _validate_hf_model_id(model_id: str) -> str:
+    cleaned = model_id.strip()
+    if not _HF_MODEL_ID.fullmatch(cleaned):
+        raise HTTPException(400, "Invalid model_id; expected 'org/model-name'.")
+    return cleaned
+
+
+def _validate_local_folder(folder_name: str) -> str:
+    cleaned = folder_name.strip()
+    if not _SAFE_FOLDER.fullmatch(cleaned):
+        raise HTTPException(400, "Invalid local folder name.")
+    return cleaned
+
+
+def _s3_extra_args() -> dict:
+    if not _S3_BUCKET_OWNER:
+        return {}
+    return {"ExpectedBucketOwner": _S3_BUCKET_OWNER}
 
 # ── State ──────────────────────────────────────────────────────────────────────
 jobs: dict[str, dict] = {}  # job_id → {status, progress, message, logs}
@@ -82,11 +114,12 @@ def _hf_search(query: str, token: Optional[str] = None, limit: int = 30) -> list
 
 
 def _hf_model_info(model_id: str, token: Optional[str] = None) -> dict:
+    safe_id = _validate_hf_model_id(model_id)
     headers = {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     resp = requests.get(
-        f"https://huggingface.co/api/models/{model_id}",
+        f"https://huggingface.co/api/models/{safe_id}",
         headers=headers,
         timeout=15,
     )
@@ -100,7 +133,8 @@ def _download_worker(job_id: str, model_id: str, hf_token: Optional[str],
     """Download a model from HuggingFace into downloads/<model_id_safe>/"""
     from huggingface_hub import snapshot_download
 
-    safe_name = model_id.replace("/", "--")
+    safe_id = _validate_hf_model_id(model_id)
+    safe_name = safe_id.replace("/", "--")
     dest = DOWNLOADS_DIR / safe_name
 
     jobs[job_id] = {"phase": "download", "status": "running", "progress": 0,
@@ -111,9 +145,9 @@ def _download_worker(job_id: str, model_id: str, hf_token: Optional[str],
         jobs[job_id]["message"] = msg
 
     try:
-        log(f"Starting download of '{model_id}' from HuggingFace...")
+        log(f"Starting download of '{safe_id}' from HuggingFace...")
         snapshot_download(
-            repo_id=model_id,
+            repo_id=safe_id,
             local_dir=str(dest),
             token=hf_token or None,
         )
@@ -121,7 +155,7 @@ def _download_worker(job_id: str, model_id: str, hf_token: Optional[str],
         log(f"Download complete → {dest}")
 
         if e2e_config:
-            _upload_to_e2e(job_id, str(dest), model_id, e2e_config, start_progress=50)
+            _upload_to_e2e(job_id, str(dest), safe_id, e2e_config, start_progress=50)
         else:
             jobs[job_id].update({"status": "done", "progress": 100,
                                    "message": "Download complete!"})
@@ -132,7 +166,8 @@ def _download_worker(job_id: str, model_id: str, hf_token: Optional[str],
 
 
 def _upload_worker(job_id: str, local_model_id: str, e2e_config: E2EConfig, prefix: str):
-    safe_name = local_model_id.replace("/", "--")
+    safe_id = _validate_hf_model_id(local_model_id)
+    safe_name = safe_id.replace("/", "--")
     local_path = DOWNLOADS_DIR / safe_name
     if not local_path.exists():
         jobs[job_id] = {"status": "error", "message": f"Folder not found: {local_path}",
@@ -141,7 +176,7 @@ def _upload_worker(job_id: str, local_model_id: str, e2e_config: E2EConfig, pref
 
     jobs[job_id] = {"phase": "upload", "status": "running", "progress": 0,
                     "message": "Starting upload...", "logs": []}
-    _upload_to_e2e(job_id, str(local_path), local_model_id, e2e_config,
+    _upload_to_e2e(job_id, str(local_path), safe_id, e2e_config,
                    prefix=prefix, start_progress=0)
 
 
@@ -167,7 +202,11 @@ def _upload_to_e2e(job_id: str, local_dir: str, model_id: str,
             rel = os.path.relpath(str(fp), local_dir)
             key = f"{prefix}/{rel}".lstrip("/") if prefix else rel
             log(f"  [{i+1}/{total}] {key}")
-            s3.upload_file(str(fp), cfg.bucket_name, key)
+            upload_kwargs: dict = {}
+            extra = _s3_extra_args()
+            if extra:
+                upload_kwargs["ExtraArgs"] = extra
+            s3.upload_file(str(fp), cfg.bucket_name, key, **upload_kwargs)
             jobs[job_id]["progress"] = start_progress + int((i + 1) / total * (100 - start_progress))
 
         jobs[job_id].update({"status": "done", "progress": 100,
@@ -226,6 +265,7 @@ async def model_info(model_id: str, token: Optional[str] = None):
 @app.post("/api/download")
 async def start_download(req: DownloadRequest):
     import uuid
+    _validate_hf_model_id(req.model_id)
     job_id = str(uuid.uuid4())[:8]
     t = threading.Thread(
         target=_download_worker,
@@ -239,6 +279,7 @@ async def start_download(req: DownloadRequest):
 @app.post("/api/upload")
 async def start_upload(req: UploadRequest):
     import uuid
+    _validate_hf_model_id(req.local_model_id)
     job_id = str(uuid.uuid4())[:8]
     t = threading.Thread(
         target=_upload_worker,
@@ -276,7 +317,8 @@ async def list_local_models():
 
 @app.delete("/api/local-models/{folder_name}")
 async def delete_local_model(folder_name: str):
-    path = DOWNLOADS_DIR / folder_name
+    safe_folder = _validate_local_folder(folder_name)
+    path = DOWNLOADS_DIR / safe_folder
     if not path.exists():
         raise HTTPException(404, "Not found")
     shutil.rmtree(str(path))
@@ -290,7 +332,10 @@ async def list_bucket_models(access_key: str, secret_key: str,
     try:
         s3 = boto3.client("s3", aws_access_key_id=access_key,
                           aws_secret_access_key=secret_key, endpoint_url=endpoint_url)
-        resp = s3.list_objects_v2(Bucket=bucket_name)
+        list_kwargs: dict = {"Bucket": bucket_name}
+        if _S3_BUCKET_OWNER:
+            list_kwargs["ExpectedBucketOwner"] = _S3_BUCKET_OWNER
+        resp = s3.list_objects_v2(**list_kwargs)
         objects = resp.get("Contents", [])
         return {"objects": [{"key": o["Key"], "size_mb": round(o["Size"]/1e6, 1),
                               "last_modified": str(o["LastModified"])} for o in objects[:100]]}
@@ -304,4 +349,4 @@ if __name__ == "__main__":
     print("  HuggingFace -> E2E Model Manager")
     print("  Open: http://localhost:7860")
     print("=" * 60)
-    uvicorn.run(app, host="0.0.0.0", port=7860)
+    uvicorn.run(app, host=_BIND_HOST, port=_BIND_PORT)

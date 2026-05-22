@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Generator
 from pathlib import Path
@@ -16,10 +17,11 @@ def _bm25_dev_mode() -> Generator[None, None, None]:
         yield
 
 from local_rag.index.bm25_store import (
+    BM25_HMAC_NAME,
     BM25_JSON_NAME,
     load_bm25_payload,
     rebuild_bm25_from_collection,
-    _verify_pickle,
+    _sign_bytes,
 )
 from local_rag.index.bm25_store import _bm25_paths as bm25_paths
 
@@ -48,17 +50,17 @@ def test_rebuild_decrypts_before_tokenize(tmp_path: Path) -> None:
         rebuild_bm25_from_collection(collection, db_path=tmp_path)
     decrypt_mock.assert_called_once()
     tokenize_mock.assert_called_once_with(plain[0])
-    pkl_path, json_path, hmac_path = bm25_paths(tmp_path)
-    assert pkl_path.is_file()
+    json_path, hmac_path = bm25_paths(tmp_path)
     assert json_path.is_file()
     assert json_path.name == BM25_JSON_NAME
-    assert not json_path.name.endswith(".pkl")
-    blob = pkl_path.read_bytes()
-    assert _verify_pickle(blob, hmac_path)
+    assert hmac_path.is_file()
+    assert hmac_path.name == BM25_HMAC_NAME
+    raw_text = json_path.read_text(encoding="utf-8")
+    assert _sign_bytes(raw_text.encode("utf-8")) == hmac_path.read_text(encoding="utf-8").strip()
     assert load_bm25_payload(tmp_path) is not None
 
 
-def test_rebuild_skips_json_sidecar_when_encryption_enabled(tmp_path: Path) -> None:
+def test_rebuild_writes_signed_json_when_encryption_enabled(tmp_path: Path) -> None:
     collection = MagicMock()
     collection.get.return_value = {
         "documents": ["cipher-text"],
@@ -79,5 +81,8 @@ def test_rebuild_skips_json_sidecar_when_encryption_enabled(tmp_path: Path) -> N
         return_value=["plain"],
     ):
         rebuild_bm25_from_collection(collection, db_path=tmp_path)
-    _, json_path, _ = bm25_paths(tmp_path)
-    assert not json_path.is_file()
+    json_path, hmac_path = bm25_paths(tmp_path)
+    assert json_path.is_file()
+    assert hmac_path.is_file()
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload.get("tokenized") == [["plain"]]

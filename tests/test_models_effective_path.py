@@ -14,7 +14,8 @@ def test_effective_model_uses_hub_id_when_not_installed() -> None:
         assert effective_reranker_model("BAAI/bge-reranker-base") == "BAAI/bge-reranker-base"
 
 
-def test_effective_model_uses_local_dir_when_installed() -> None:
-    fake = Path("/tmp/fake-bge")
+def test_effective_model_uses_local_dir_when_installed(tmp_path: Path) -> None:
+    fake = tmp_path / "fake-bge"
+    fake.mkdir()
     with patch("local_rag.embeddings.registry.resolve_model_path", return_value=fake):
         assert effective_embedding_model("BAAI/bge-small-en-v1.5") == str(fake)

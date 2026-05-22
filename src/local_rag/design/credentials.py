@@ -10,6 +10,7 @@ from typing import Any
 
 from local_rag import config
 from local_rag.db_crypto import decrypt_text, encrypt_text, is_encrypted_payload
+from local_rag.security.paths import write_text_under_root
 from local_rag.workspace.schema import WORKSPACE_DIR_NAME
 
 CREDENTIALS_FILENAME = "credentials.json"
@@ -42,8 +43,11 @@ def _load_store() -> dict[str, Any]:
 
 
 def _save_store(data: dict[str, Any]) -> None:
-    path = _credentials_path()
-    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    write_text_under_root(
+        _credentials_path(),
+        _WORKSPACE_ROOT,
+        json.dumps(data, indent=2),
+    )
 
 
 def _scope_bucket(store: dict[str, Any], scope: str) -> list[dict[str, Any]]:

@@ -121,11 +121,10 @@ def extract_document_tags(filename: str, preview: str) -> dict[str, str]:
 def enrich_chunk_payloads(filepath: Path, chunks: list[dict]) -> list[dict]:
     """Attach ``doc_tags`` to every chunk payload when enrichment is enabled."""
     if not chunks or not is_enrich_metadata_enabled():
-        return chunks
+        return list(chunks)
     preview = read_document_preview(filepath)
     tags = extract_document_tags(filepath.name, preview)
     if not tags:
-        return chunks
-    for item in chunks:
-        item["doc_tags"] = dict(tags)
-    return chunks
+        return list(chunks)
+    tag_copy = dict(tags)
+    return [{**item, "doc_tags": tag_copy} for item in chunks]

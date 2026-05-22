@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from local_rag.core.app import RAGApp
@@ -48,7 +49,7 @@ def test_rag_app_startup_shutdown_hooks() -> None:
     assert app.health()["started"] is False
 
 
-def test_rag_app_ingest_and_search_hooks() -> None:
+def test_rag_app_ingest_and_search_hooks(tmp_path: Path) -> None:
     app = RAGApp()
     ingest_events: list[str] = []
     search_events: list[str] = []
@@ -97,7 +98,7 @@ def test_rag_app_ingest_and_search_hooks() -> None:
         mock_ingest_cls.return_value = inner_pipeline
         app.startup(apply_active_project=False)
         pipeline = app.ingest_pipeline()
-        pipeline.run(["/tmp/doc.pdf"])
+        pipeline.run([str(tmp_path / "doc.pdf")])
         app.search("hello", max_results=5)
 
     assert ingest_events == ["before_ingest:1", "after_ingest:3"]

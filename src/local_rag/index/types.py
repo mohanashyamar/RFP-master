@@ -51,5 +51,5 @@ def similarity_from_chroma_cosine_distance(distance: float) -> float:
 def tokenize_for_bm25(text: str) -> list[str]:
     lowered = text.lower()
     parts = re.findall(r"[a-z0-9]+", lowered)
-    compounds = re.findall(r"[a-z0-9]+(?:[-_/][a-z0-9]+)+", lowered)
+    compounds = re.findall(r"[a-z0-9]+[-_/][a-z0-9]+", lowered)
     return parts + compounds
