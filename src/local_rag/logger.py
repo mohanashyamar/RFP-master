@@ -18,6 +18,7 @@ import logging
 import os
 import queue as _queue
 import threading
+from pathlib import Path
 from contextlib import contextmanager
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
@@ -35,6 +36,7 @@ LOG_FILE = LOG_DIR / "app.log"
 log_project_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("log_project_id", default=None)
 log_phase: contextvars.ContextVar[str | None] = contextvars.ContextVar("log_phase", default=None)
 log_component: contextvars.ContextVar[str | None] = contextvars.ContextVar("log_component", default=None)
+log_request_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("log_request_id", default=None)
 
 log_buffer: collections.deque = collections.deque(maxlen=500)
 _subscribers: list[_queue.Queue] = []
@@ -46,7 +48,15 @@ def get_log_context() -> dict[str, str | None]:
         "project_id": log_project_id.get(),
         "phase": log_phase.get(),
         "component": log_component.get(),
+        "request_id": log_request_id.get(),
     }
+
+
+def get_logging_stream_stats() -> dict[str, int]:
+    """In-memory ring buffer size and live SSE subscriber count."""
+    with _subscribers_lock:
+        sub_count = len(_subscribers)
+    return {"buffer_count": len(log_buffer), "subscribers": sub_count}
 
 
 @contextmanager
@@ -91,6 +101,7 @@ class ContextInjectingFilter(logging.Filter):
         record.project_id = log_project_id.get() or ""
         record.phase = log_phase.get() or ""
         record.component = log_component.get() or ""
+        record.request_id = log_request_id.get() or ""
         return True
 
 
@@ -99,19 +110,23 @@ class InMemoryLogHandler(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            entry: dict[str, str] = {
+            entry: dict[str, object] = {
                 "time": datetime.now().strftime("%H:%M:%S"),
                 "level": record.levelname,
                 "module": record.module,
                 "message": record.getMessage(),
                 "source": "API",
+                "lineno": record.lineno,
             }
             pid = getattr(record, "project_id", None) or log_project_id.get()
             phase = getattr(record, "phase", None) or log_phase.get()
+            req_id = getattr(record, "request_id", None) or log_request_id.get()
             if pid:
                 entry["project_id"] = pid
             if phase:
                 entry["phase"] = phase
+            if req_id:
+                entry["request_id"] = req_id
             log_buffer.append(entry)
             with _subscribers_lock:
                 dead: list[_queue.Queue] = []
@@ -142,8 +157,10 @@ class ProjectPhaseFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         pid = getattr(record, "project_id", "") or ""
         phase = getattr(record, "phase", "") or ""
+        req = getattr(record, "request_id", "") or ""
         record.project_id_fmt = f" project={pid}" if pid else ""
         record.phase_fmt = f" phase={phase}" if phase else ""
+        record.request_id_fmt = f" req={req}" if req else ""
         return super().format(record)
 
 
@@ -169,7 +186,10 @@ if not log.handlers:
         encoding="utf-8",
     )
     _file_handler.setFormatter(ProjectPhaseFormatter(
-        fmt="%(asctime)s [%(levelname)-8s] %(name)s:%(lineno)d%(project_id_fmt)s%(phase_fmt)s - %(message)s",
+        fmt=(
+            "%(asctime)s [%(levelname)-8s] %(name)s:%(lineno)d"
+            "%(project_id_fmt)s%(phase_fmt)s%(request_id_fmt)s - %(message)s"
+        ),
         datefmt="%Y-%m-%d %H:%M:%S",
     ))
     _file_handler.setLevel(logging.DEBUG)
@@ -192,9 +212,58 @@ if not launcher_log.handlers:
         encoding="utf-8",
     )
     _launcher_handler.setFormatter(ProjectPhaseFormatter(
-        fmt="%(asctime)s [%(levelname)-8s] %(name)s%(project_id_fmt)s%(phase_fmt)s - %(message)s",
+        fmt=(
+            "%(asctime)s [%(levelname)-8s] %(name)s"
+            "%(project_id_fmt)s%(phase_fmt)s%(request_id_fmt)s - %(message)s"
+        ),
         datefmt="%Y-%m-%d %H:%M:%S",
     ))
     _launcher_handler.addFilter(ContextInjectingFilter())
     launcher_log.addHandler(_launcher_handler)
     launcher_log.propagate = False
+
+
+def _handlers_for_app_log() -> list[RotatingFileHandler]:
+    """All rotating handlers writing to ``LOG_FILE`` (rfp_system + launcher)."""
+    target = LOG_FILE.resolve()
+    found: list[RotatingFileHandler] = []
+    for logger in (log, launcher_log):
+        for handler in logger.handlers:
+            if isinstance(handler, RotatingFileHandler) and Path(handler.baseFilename).resolve() == target:
+                found.append(handler)
+    return found
+
+
+def rotate_app_log_file() -> bool:
+    """
+    Force rotation of ``logs/app.log``.
+
+    Closes every handler stream on that path first so rotation works on Windows
+    when multiple handlers share the same file.
+    """
+    handlers = _handlers_for_app_log()
+    if not handlers:
+        return False
+    for handler in handlers:
+        handler.acquire()
+        try:
+            if handler.stream:
+                handler.stream.close()
+                handler.stream = None
+        finally:
+            handler.release()
+    try:
+        handlers[0].doRollover()
+    except OSError:
+        log.warning("App log rotation failed (file locked or missing)", exc_info=True)
+        for handler in handlers:
+            if handler.stream is None:
+                try:
+                    handler.stream = handler._open()
+                except OSError:
+                    pass
+        return False
+    for handler in handlers:
+        if handler.stream is None:
+            handler.stream = handler._open()
+    return True

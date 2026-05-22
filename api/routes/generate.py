@@ -13,11 +13,16 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from local_rag import llm, vectorstore
-from local_rag.formatters import compile_xml_context
-from local_rag.logger import log
+from local_rag import config, vectorstore
+from local_rag.generation.config import generation_from_manifest
+from local_rag.generation.pipeline import GenerationPipeline
+from local_rag.generation.prompts import build_user_message
+from local_rag.generation.runtime import generation_llm_env
+from local_rag import llm
+from local_rag.logger import log, log_context
 from local_rag.index.chroma_filters import build_chroma_where
 from local_rag.retrieval import execute_retrieval
+from local_rag.tool_output_sanitize import sanitize_generation_answer
 from api.models import ChunkResult
 
 router = APIRouter(prefix="/api", tags=["generate"])
@@ -34,13 +39,15 @@ class GenerateRequest(BaseModel):
     filter_business_unit: str | None = None
 
 
-def _retrieval_or_error(req: GenerateRequest):
-    if not vectorstore.is_ready():
-        raise HTTPException(
-            status_code=503,
-            detail="Knowledge base not ready. Ingest documents via the Knowledge Base tab first.",
-        )
-    where = build_chroma_where(
+def _active_manifest_dict() -> dict:
+    manifest = config.get_active_manifest()
+    if manifest is not None:
+        return manifest.to_dict()
+    return {}
+
+
+def _where_from_request(req: GenerateRequest) -> dict | None:
+    return build_chroma_where(
         filter_source=req.filter_source,
         filter_doc_type=req.filter_doc_type,
         filter_team=req.filter_team,
@@ -48,7 +55,6 @@ def _retrieval_or_error(req: GenerateRequest):
         filter_corpus_type=req.filter_corpus_type,
         filter_business_unit=req.filter_business_unit,
     )
-    return execute_retrieval(query=req.question, max_results=req.max_results, where=where)
 
 
 def _no_match_payload(req: GenerateRequest, outcome) -> dict:
@@ -61,22 +67,33 @@ def _no_match_payload(req: GenerateRequest, outcome) -> dict:
         "results": [],
         "status": outcome.status,
         "message": outcome.message,
-        "metadata": {
-            "variant_count": outcome.metadata.variant_count,
-            "variant_failures": outcome.metadata.variant_failures,
-            "candidate_count": outcome.metadata.candidate_count,
-            "rerank_count": outcome.metadata.rerank_count,
-            "source_count": outcome.metadata.source_count,
-            "retrieval_ms": outcome.metadata.retrieval_ms,
-            "rerank_ms": outcome.metadata.rerank_ms,
-            "total_ms": outcome.metadata.total_ms,
-            "top_score": outcome.metadata.top_score,
-            "used_rescue": outcome.metadata.used_rescue,
-        },
+        "metadata": _metadata_dict(outcome, generation_ms=0.0),
     }
 
 
-def _results_payload(req: GenerateRequest, outcome, answer: str) -> dict:
+def _metadata_dict(outcome, *, generation_ms: float) -> dict:
+    return {
+        "variant_count": outcome.metadata.variant_count,
+        "variant_failures": outcome.metadata.variant_failures,
+        "candidate_count": outcome.metadata.candidate_count,
+        "rerank_count": outcome.metadata.rerank_count,
+        "source_count": outcome.metadata.source_count,
+        "retrieval_ms": outcome.metadata.retrieval_ms,
+        "rerank_ms": outcome.metadata.rerank_ms,
+        "total_ms": outcome.metadata.total_ms,
+        "top_score": outcome.metadata.top_score,
+        "used_rescue": outcome.metadata.used_rescue,
+        "generation_ms": generation_ms,
+    }
+
+
+def _results_payload(
+    req: GenerateRequest,
+    outcome,
+    answer: str | None,
+    *,
+    generation_ms: float,
+) -> dict:
     ranked = outcome.results
     sources = list({r.source for r in ranked})
     results = [
@@ -91,73 +108,117 @@ def _results_payload(req: GenerateRequest, outcome, answer: str) -> dict:
         ).model_dump()
         for r in ranked
     ]
-    return {
+    payload = {
         "question": req.question,
-        "answer": answer,
+        "answer": sanitize_generation_answer(answer),
         "sources": sources,
         "results": results,
         "status": outcome.status,
         "message": outcome.message,
-        "metadata": {
-            "variant_count": outcome.metadata.variant_count,
-            "variant_failures": outcome.metadata.variant_failures,
-            "candidate_count": outcome.metadata.candidate_count,
-            "rerank_count": outcome.metadata.rerank_count,
-            "source_count": outcome.metadata.source_count,
-            "retrieval_ms": outcome.metadata.retrieval_ms,
-            "rerank_ms": outcome.metadata.rerank_ms,
-            "total_ms": outcome.metadata.total_ms,
-            "top_score": outcome.metadata.top_score,
-            "used_rescue": outcome.metadata.used_rescue,
-        },
+        "metadata": _metadata_dict(outcome, generation_ms=generation_ms),
     }
+    if getattr(outcome, "traces", None):
+        payload["traces"] = [
+            {"name": s.name, "duration_ms": s.duration_ms, "attributes": dict(s.attributes)}
+            for s in outcome.traces
+        ]
+    return payload
 
 
 @router.post("/generate")
 async def generate_answer(req: GenerateRequest):
-    log.info(f"GENERATE | question='{req.question[:80]}'")
-    t0 = time.perf_counter()
-    outcome = _retrieval_or_error(req)
-    ranked = outcome.results
-    sources = list({r.source for r in ranked})
-    log.info(
-        f"GENERATE | status={outcome.status} | "
-        f"retrieved {len(ranked)} chunk(s) from {len(sources)} source(s): {sources}"
-    )
-    if outcome.status in {"empty_kb", "no_match", "retrieval_error"}:
-        return _no_match_payload(req, outcome)
-    context = compile_xml_context(ranked)
-    try:
-        answer = await llm.generate_async(req.question, context)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        log.error(f"GENERATE | LLM call failed: {exc}")
-        raise HTTPException(status_code=502, detail=f"LLM error: {exc}") from exc
-    log.info(f"GENERATE done | {time.perf_counter() - t0:.2f}s | {len(answer)} chars")
-    return _results_payload(req, outcome, answer)
+    with log_context(phase="generate"):
+        log.info("Generate: q=%d chars", len(req.question))
+        t0 = time.perf_counter()
+        if not vectorstore.is_ready():
+            raise HTTPException(
+                status_code=503,
+                detail="Knowledge base not ready. Index documents in Libraries → Operate (product UI).",
+            )
+        pipeline = GenerationPipeline(_active_manifest_dict())
+        try:
+            result = await pipeline.retrieve_and_generate(
+                question=req.question,
+                max_results=req.max_results,
+                where=_where_from_request(req),
+            )
+        except ValueError as exc:
+            log.warning("Generate: pipeline validation error: %s", exc)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            log.exception("Generate: pipeline failed")
+            raise HTTPException(status_code=502, detail=f"LLM error: {exc}") from exc
+        outcome = result.outcome
+        ranked = outcome.results
+        if outcome.status in {"empty_kb", "no_match", "retrieval_error"}:
+            return _no_match_payload(req, outcome)
+        if result.answer is None:
+            log.info("Generate: retrieval-only, %d chunk(s)", len(ranked))
+            return _results_payload(req, outcome, None, generation_ms=result.generation_ms)
+        log.info(
+            "Generate: answer=%d chars, sources=%d (%.2fs)",
+            len(result.answer),
+            len({r.source for r in ranked}),
+            time.perf_counter() - t0,
+        )
+        return _results_payload(req, outcome, result.answer, generation_ms=result.generation_ms)
 
 
 @router.post("/generate/stream")
 async def generate_answer_stream(req: GenerateRequest):
-    log.info(f"GENERATE stream | question='{req.question[:80]}'")
-    outcome = _retrieval_or_error(req)
-    if outcome.status in {"empty_kb", "no_match", "retrieval_error"}:
-        payload = _no_match_payload(req, outcome)
-
-        async def err_stream():
-            yield f"data: {json.dumps(payload)}\n\n"
-
-        return StreamingResponse(err_stream(), media_type="text/event-stream")
-    context = compile_xml_context(outcome.results)
+    log.info("Generate stream: q=%d chars", len(req.question))
+    if not vectorstore.is_ready():
+        raise HTTPException(
+            status_code=503,
+            detail="Knowledge base not ready. Index documents in Libraries → Operate (product UI).",
+        )
+    manifest = _active_manifest_dict()
+    pipeline = GenerationPipeline(manifest)
+    where = _where_from_request(req)
 
     async def event_stream():
         try:
-            answer = await llm.generate_async(req.question, context)
-            payload = _results_payload(req, outcome, answer)
-            yield f"data: {json.dumps(payload)}\n\n"
+            outcome = execute_retrieval(
+                query=req.question,
+                max_results=req.max_results,
+                where=where,
+            )
+            if outcome.status in {"empty_kb", "no_match", "retrieval_error"}:
+                yield f"data: {json.dumps({'type': 'done', **_no_match_payload(req, outcome)})}\n\n"
+                return
+            gen_cfg = generation_from_manifest(manifest)
+            if not gen_cfg.enabled:
+                payload = _results_payload(req, outcome, None, generation_ms=0.0)
+                yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+                return
+            context = pipeline.compile_context(outcome.results)
+            user_message = build_user_message(
+                user_template=gen_cfg.user_template,
+                question=req.question,
+                context=context,
+            )
+            t0 = time.perf_counter()
+            answer_parts: list[str] = []
+            with generation_llm_env(gen_cfg):
+                async for token in llm.generate_stream_async(
+                    req.question,
+                    context,
+                    system=gen_cfg.effective_system_prompt(),
+                    user_message=user_message,
+                    max_tokens=gen_cfg.max_output_tokens,
+                    temperature=gen_cfg.temperature,
+                ):
+                    answer_parts.append(token)
+                    yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
+            answer = sanitize_generation_answer("".join(answer_parts))
+            generation_ms = (time.perf_counter() - t0) * 1000
+            payload = _results_payload(req, outcome, answer, generation_ms=generation_ms)
+            yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
         except Exception as exc:
-            err = {"error": str(exc)}
-            yield f"data: {json.dumps(err)}\n\n"
+            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

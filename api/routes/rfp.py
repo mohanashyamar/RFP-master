@@ -8,7 +8,7 @@ Both endpoints return retrieval or parsing results.
 Answer synthesis is left to the caller's LLM of choice.
 """
 
-from local_rag.logger import log
+from local_rag.logger import log, log_context
 import time
 import tempfile
 from pathlib import Path
@@ -26,9 +26,12 @@ from api.models import (
 router = APIRouter(prefix="/api/rfp", tags=["rfp"])
 _md = MarkItDown()
 
-# Cross-encoder scores are sigmoid-normalized to [0, 1].
-# 0.5 is the relevance boundary (equivalent to raw logit = 0).
-CONFIDENCE_THRESHOLD = 0.5
+def _confidence_threshold() -> float:
+    from local_rag.core.config_builder import get_active_rag_config
+    try:
+        return float(get_active_rag_config().retrieval.confidence_threshold)
+    except Exception:
+        return 0.45
 
 
 def _results_to_chunks(ranked: list) -> list[ChunkResult]:
@@ -78,57 +81,54 @@ async def fill_from_questions(req: RFPFillRequest):
             results=qa_list,
             metadata={"question_count": len(req.questions)},
         )
-    log.info(f"RFP FILL | {len(req.questions)} questions")
-
-    qa_list: list[QuestionAnswer] = []
-    answered_cnt = 0
-    review_cnt = 0
-    status_totals = {"ok": 0, "no_match": 0, "retrieval_error": 0}
-
-    for question in req.questions:
-        outcome = execute_retrieval(query=question, max_results=req.max_results_per_question)
-        ranked = outcome.results
-        chunks = _results_to_chunks(ranked)
-        top_score = ranked[0].rerank_score if ranked else 0.0
-        top_source = ranked[0].source if ranked else None
-        needs_review = (outcome.status != "ok") or (top_score < CONFIDENCE_THRESHOLD)
-        if outcome.status in status_totals:
-            status_totals[outcome.status] += 1
-
-        if needs_review:
-            review_cnt += 1
-        else:
-            answered_cnt += 1
-
-        qa_list.append(QuestionAnswer(
-            question=question,
-            top_source=top_source,
-            top_confidence=round(top_score, 4),
-            status=outcome.status,
-            compiled_context=compile_xml_context(chunks),
-        ))
-
-    elapsed = time.perf_counter() - t_start
-    log.info(
-        "RFP FILL done | "
-        f"{answered_cnt} answered | {review_cnt} needs review | {elapsed:.2f}s"
-    )
-
-    return RFPFillResponse(
-        status="ok" if answered_cnt > 0 else "no_match",
-        message="RFP fill completed.",
-        total_questions=len(req.questions),
-        answered=answered_cnt,
-        needs_review=review_cnt,
-        results=qa_list,
-        metadata={
-            "question_count": len(req.questions),
-            "answered_count": answered_cnt,
-            "needs_review_count": review_cnt,
-            "status_totals": status_totals,
-            "elapsed_ms": round(elapsed * 1000, 2),
-        },
-    )
+    with log_context(phase="rfp"):
+        log.info("RFP: processing %d questions", len(req.questions))
+        qa_list: list[QuestionAnswer] = []
+        answered_cnt = 0
+        review_cnt = 0
+        status_totals = {"ok": 0, "no_match": 0, "retrieval_error": 0}
+        for question in req.questions:
+            outcome = execute_retrieval(query=question, max_results=req.max_results_per_question)
+            ranked = outcome.results
+            chunks = _results_to_chunks(ranked)
+            top_score = ranked[0].rerank_score if ranked else 0.0
+            top_source = ranked[0].source if ranked else None
+            needs_review = (outcome.status != "ok") or (top_score < _confidence_threshold())
+            if outcome.status in status_totals:
+                status_totals[outcome.status] += 1
+            if needs_review:
+                review_cnt += 1
+            else:
+                answered_cnt += 1
+            qa_list.append(QuestionAnswer(
+                question=question,
+                top_source=top_source,
+                top_confidence=round(top_score, 4),
+                status=outcome.status,
+                compiled_context=compile_xml_context(chunks),
+            ))
+        elapsed = time.perf_counter() - t_start
+        log.info(
+            "RFP: completed %d/%d questions in %.1fs",
+            answered_cnt,
+            len(req.questions),
+            elapsed,
+        )
+        return RFPFillResponse(
+            status="ok" if answered_cnt > 0 else "no_match",
+            message="RFP fill completed.",
+            total_questions=len(req.questions),
+            answered=answered_cnt,
+            needs_review=review_cnt,
+            results=qa_list,
+            metadata={
+                "question_count": len(req.questions),
+                "answered_count": answered_cnt,
+                "needs_review_count": review_cnt,
+                "status_totals": status_totals,
+                "elapsed_ms": round(elapsed * 1000, 2),
+            },
+        )
 
 
 @router.post("/upload", summary="Upload RFP file and return parsed text")

@@ -48,6 +48,14 @@ function LogLine({ entry }) {
       {entry.module && entry.source === 'API' && (
         <span className="flex-shrink-0 text-slate-600 max-w-[80px] truncate">{entry.module}</span>
       )}
+      {entry.request_id && (
+        <span
+          className="flex-shrink-0 text-[10px] text-slate-600 font-mono"
+          title={`Request ID: ${entry.request_id}`}
+        >
+          #{entry.request_id}
+        </span>
+      )}
       <span className={`break-all ${levelColor}`}>{entry.message}</span>
     </div>
   )
@@ -62,6 +70,9 @@ export default function LogPanel() {
   const [autoScroll, setAutoScroll] = useState(true)
   const [paused,     setPaused]     = useState(false)
   const [projectFilter, setProjectFilter] = useState('ALL')
+  const [phaseFilter, setPhaseFilter] = useState('ALL')
+  const [textFilter, setTextFilter] = useState('')
+  const [requestFilter, setRequestFilter] = useState('')
 
   const listRef   = useRef(null)
   const pausedRef = useRef(false)
@@ -148,13 +159,37 @@ export default function LogPanel() {
 
   // ── Filtered view ────────────────────────────────────────────────────────────
   const projectIds = [...new Set(logs.map(e => e.project_id).filter(Boolean))]
+  const phaseIds = [...new Set(logs.map(e => e.phase).filter(Boolean))]
+
+  const needle = textFilter.trim().toLowerCase()
+
+  const requestNeedle = requestFilter.trim()
 
   const filtered = logs.filter(e => {
+    if (requestNeedle && e.request_id !== requestNeedle) return false
     if (projectFilter !== 'ALL' && e.project_id !== projectFilter) return false
+    if (phaseFilter !== 'ALL' && e.phase !== phaseFilter) return false
+    if (needle && !String(e.message || '').toLowerCase().includes(needle)) return false
     if (filter === 'ALL') return true
     if (filter === 'WARN') return e.level === 'WARNING'
     return e.level === filter
   })
+
+  const handleDownload = () => {
+    const lines = filtered.map((e) => {
+      const parts = [e.time, e.source, e.level, e.project_id, e.phase, e.message].filter(Boolean)
+      return parts.join('\t')
+    })
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `rag-studio-logs-${Date.now()}.txt`
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
+  }
 
   // ── Count badges per level ───────────────────────────────────────────────────
   const counts = logs.reduce((acc, e) => {
@@ -236,6 +271,13 @@ export default function LogPanel() {
               {paused ? '▶ resume' : '⏸ pause'}
             </button>
             <button
+              onClick={handleDownload}
+              title="Download filtered logs"
+              className="text-[11px] text-slate-500 hover:text-slate-300 px-1.5 transition-colors"
+            >
+              ↓ save
+            </button>
+            <button
               onClick={() => setLogs([])}
               title="Clear all logs"
               className="text-[11px] text-slate-500 hover:text-slate-300 px-1.5 transition-colors"
@@ -243,6 +285,25 @@ export default function LogPanel() {
               ✕ clear
             </button>
           </div>
+        </div>
+
+        <div className="px-3 py-1.5 border-b border-slate-800 flex-shrink-0 bg-slate-900/50">
+          <input
+            type="search"
+            value={textFilter}
+            onChange={(e) => setTextFilter(e.target.value)}
+            placeholder="Search log messages…"
+            aria-label="Search log messages"
+            className="w-full text-xs bg-slate-800 text-slate-200 border border-slate-600 rounded px-2 py-1 mb-1.5"
+          />
+          <input
+            type="text"
+            value={requestFilter}
+            onChange={(e) => setRequestFilter(e.target.value)}
+            placeholder="Filter by request ID…"
+            aria-label="Filter by request ID"
+            className="w-full text-xs bg-slate-800 text-slate-200 border border-slate-600 rounded px-2 py-1"
+          />
         </div>
 
         {/* Filter pills */}
@@ -272,11 +333,24 @@ export default function LogPanel() {
               </button>
             )
           })}
+          {phaseIds.length > 0 && (
+            <select
+              value={phaseFilter}
+              onChange={(e) => setPhaseFilter(e.target.value)}
+              className="text-[10px] bg-slate-800 text-slate-300 border border-slate-600 rounded px-1 py-0.5"
+              aria-label="Filter by phase"
+            >
+              <option value="ALL">All phases</option>
+              {phaseIds.map((id) => (
+                <option key={id} value={id}>{id}</option>
+              ))}
+            </select>
+          )}
           {projectIds.length > 0 && (
             <select
               value={projectFilter}
               onChange={(e) => setProjectFilter(e.target.value)}
-              className="ml-auto text-[10px] bg-slate-800 text-slate-300 border border-slate-600 rounded px-1 py-0.5"
+              className="text-[10px] bg-slate-800 text-slate-300 border border-slate-600 rounded px-1 py-0.5"
               aria-label="Filter by knowledge base"
             >
               <option value="ALL">All KBs</option>
@@ -285,7 +359,7 @@ export default function LogPanel() {
               ))}
             </select>
           )}
-          <div className={`flex items-center gap-2 text-[10px] ${projectIds.length === 0 ? 'ml-auto' : ''}`}>
+          <div className={`flex items-center gap-2 text-[10px] ${projectIds.length === 0 && phaseIds.length === 0 ? 'ml-auto' : ''}`}>
             <span className="text-blue-400 bg-blue-900/50 px-1 rounded">API</span>
             <span className="text-emerald-400 bg-emerald-900/50 px-1 rounded">UI</span>
           </div>

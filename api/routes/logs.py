@@ -20,11 +20,23 @@ from __future__ import annotations
 import asyncio
 import json
 import queue
+from datetime import datetime
+from pathlib import Path
 
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
-from local_rag.logger import add_subscriber, log_buffer, remove_subscriber
+from local_rag import config
+from local_rag.logger import (
+    LOG_FILE,
+    add_subscriber,
+    get_logging_stream_stats,
+    log,
+    log_buffer,
+    remove_subscriber,
+    rotate_app_log_file,
+)
+from local_rag.retrieval_audit import _audit_path, rotate_retrieval_audit_log
 
 router = APIRouter(prefix="/api/logs", tags=["logs"])
 
@@ -38,6 +50,83 @@ def _blocking_get(q: queue.Queue, timeout: float = _HEARTBEAT_INTERVAL):
         return q.get(timeout=timeout)
     except queue.Empty:
         return None
+
+
+def _human_size(n: int) -> str:
+    size = float(n)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024:
+            return f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+def _file_stat(label: str, path: Path) -> dict:
+    if not path.is_file():
+        return {"exists": False, "label": label}
+    stat = path.stat()
+    return {
+        "label": label,
+        "path": str(path),
+        "size_bytes": stat.st_size,
+        "size_human": _human_size(stat.st_size),
+        "modified": datetime.fromtimestamp(stat.st_mtime).isoformat(),
+    }
+
+
+@router.get("/status")
+async def get_log_status() -> dict:
+    """Return sizes and metadata for active log files and the live buffer."""
+    stream = get_logging_stream_stats()
+    return {
+        "files": {
+            "app": _file_stat("app", Path(LOG_FILE)),
+            "audit": _file_stat("audit", _audit_path()),
+        },
+        "buffer_count": stream["buffer_count"],
+        "subscribers": stream["subscribers"],
+    }
+
+
+@router.post("/rotate")
+async def rotate_logs() -> dict:
+    """Rotate app.log and retrieval_audit.jsonl immediately."""
+    app_rotated = rotate_app_log_file()
+    audit_rotated = rotate_retrieval_audit_log(max_bytes=0)
+    log.info("Manual log rotation triggered via API")
+    return {"app_log_rotated": app_rotated, "audit_log_rotated": audit_rotated}
+
+
+@router.get("/tail")
+async def tail_log(lines: int = 200) -> dict:
+    """Return the last N lines of logs/app.log."""
+    line_count = max(1, min(lines, 2000))
+    path = Path(LOG_FILE)
+    if not path.is_file():
+        return {"lines": [], "total": 0}
+    all_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return {"lines": all_lines[-line_count:], "total": len(all_lines)}
+
+
+@router.get("/audit")
+async def get_retrieval_audit(limit: int = 100) -> dict:
+    """Return recent retrieval audit JSONL rows (kernel file; requires RETRIEVAL_AUDIT_ENABLED)."""
+    path = _audit_path()
+    if not path.is_file():
+        return {"enabled": bool(getattr(config, "RETRIEVAL_AUDIT_ENABLED", False)), "entries": []}
+    lines = path.read_text(encoding="utf-8").strip().splitlines()
+    tail = lines[-max(1, min(limit, 500)) :]
+    entries = []
+    for line in tail:
+        try:
+            entries.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return {
+        "enabled": bool(getattr(config, "RETRIEVAL_AUDIT_ENABLED", False)),
+        "path": str(path),
+        "entries": entries,
+    }
 
 
 @router.get("/stream")
