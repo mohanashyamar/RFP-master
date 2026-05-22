@@ -30,8 +30,22 @@ def test_write_text_under_root(tmp_path: Path) -> None:
     assert (root / "registry.json").read_text(encoding="utf-8") == '{"ok": true}'
 
 
+def test_write_text_under_root_rejects_unknown_name(tmp_path: Path) -> None:
+    root = tmp_path / "models"
+    root.mkdir()
+    with pytest.raises(ValueError, match="not allowlisted"):
+        write_text_under_root(root, "unknown.json", "{}")
+
+
 def test_write_text_under_root_rejects_traversal(tmp_path: Path) -> None:
     root = tmp_path / "models"
     root.mkdir()
     with pytest.raises(ValueError, match="Invalid relative path"):
         write_text_under_root(root, "../escape.json", "{}")
+
+
+def test_write_text_under_root_rejects_nested_path(tmp_path: Path) -> None:
+    root = tmp_path / "models"
+    root.mkdir()
+    with pytest.raises(ValueError, match="Invalid relative path"):
+        write_text_under_root(root, "nested/file.json", "{}")
