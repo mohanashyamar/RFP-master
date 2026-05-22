@@ -40,7 +40,6 @@ _CORS_ORIGINS = [
 ]
 _BIND_HOST = os.getenv("MODEL_MANAGER_HOST", "127.0.0.1")
 _BIND_PORT = int(os.getenv("MODEL_MANAGER_PORT", "7860"))
-_S3_BUCKET_OWNER = os.getenv("E2E_EXPECTED_BUCKET_OWNER", "").strip() or None
 
 app = FastAPI(title="HF → E2E Model Manager")
 
@@ -66,10 +65,15 @@ def _validate_local_folder(folder_name: str) -> str:
     return cleaned
 
 
-def _s3_extra_args() -> dict:
-    if not _S3_BUCKET_OWNER:
-        return {}
-    return {"ExpectedBucketOwner": _S3_BUCKET_OWNER}
+def _s3_upload_extra_args() -> dict[str, str]:
+    """S3 uploads must verify bucket ownership (Sonar S7608 / AWS best practice)."""
+    owner = (os.getenv("E2E_EXPECTED_BUCKET_OWNER") or "").strip()
+    if not owner:
+        raise RuntimeError(
+            "E2E_EXPECTED_BUCKET_OWNER is required for S3 uploads. "
+            "Set it to the AWS account ID that owns the target bucket."
+        )
+    return {"ExpectedBucketOwner": owner}
 
 # ── State ──────────────────────────────────────────────────────────────────────
 jobs: dict[str, dict] = {}  # job_id → {status, progress, message, logs}
@@ -202,11 +206,12 @@ def _upload_to_e2e(job_id: str, local_dir: str, model_id: str,
             rel = os.path.relpath(str(fp), local_dir)
             key = f"{prefix}/{rel}".lstrip("/") if prefix else rel
             log(f"  [{i+1}/{total}] {key}")
-            upload_kwargs: dict = {}
-            extra = _s3_extra_args()
-            if extra:
-                upload_kwargs["ExtraArgs"] = extra
-            s3.upload_file(str(fp), cfg.bucket_name, key, **upload_kwargs)
+            s3.upload_file(
+                str(fp),
+                cfg.bucket_name,
+                key,
+                ExtraArgs=_s3_upload_extra_args(),
+            )
             jobs[job_id]["progress"] = start_progress + int((i + 1) / total * (100 - start_progress))
 
         jobs[job_id].update({"status": "done", "progress": 100,
@@ -332,9 +337,10 @@ async def list_bucket_models(access_key: str, secret_key: str,
     try:
         s3 = boto3.client("s3", aws_access_key_id=access_key,
                           aws_secret_access_key=secret_key, endpoint_url=endpoint_url)
+        owner = (os.getenv("E2E_EXPECTED_BUCKET_OWNER") or "").strip()
         list_kwargs: dict = {"Bucket": bucket_name}
-        if _S3_BUCKET_OWNER:
-            list_kwargs["ExpectedBucketOwner"] = _S3_BUCKET_OWNER
+        if owner:
+            list_kwargs["ExpectedBucketOwner"] = owner
         resp = s3.list_objects_v2(**list_kwargs)
         objects = resp.get("Contents", [])
         return {"objects": [{"key": o["Key"], "size_mb": round(o["Size"]/1e6, 1),

@@ -26,6 +26,12 @@ def test_resolve_path_under_root_rejects_escape(tmp_path: Path) -> None:
 def test_write_text_under_root(tmp_path: Path) -> None:
     root = tmp_path / "models"
     root.mkdir()
-    target = root / "registry.json"
-    write_text_under_root(target, root, '{"ok": true}')
-    assert target.read_text(encoding="utf-8") == '{"ok": true}'
+    write_text_under_root(root, "registry.json", '{"ok": true}')
+    assert (root / "registry.json").read_text(encoding="utf-8") == '{"ok": true}'
+
+
+def test_write_text_under_root_rejects_traversal(tmp_path: Path) -> None:
+    root = tmp_path / "models"
+    root.mkdir()
+    with pytest.raises(ValueError, match="Invalid relative path"):
+        write_text_under_root(root, "../escape.json", "{}")

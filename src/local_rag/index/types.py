@@ -48,8 +48,11 @@ def similarity_from_chroma_cosine_distance(distance: float) -> float:
     return max(0.0, min(1.0, raw_similarity))
 
 
+_MAX_BM25_TOKENIZE_CHARS = 200_000
+_BM25_TOKEN = re.compile(r"[a-z0-9]+")
+
+
 def tokenize_for_bm25(text: str) -> list[str]:
-    lowered = text.lower()
-    parts = re.findall(r"[a-z0-9]+", lowered)
-    compounds = re.findall(r"[a-z0-9]+[-_/][a-z0-9]+", lowered)
-    return parts + compounds
+    """Tokenize for BM25 without regex backtracking on untrusted long input."""
+    snippet = text[:_MAX_BM25_TOKENIZE_CHARS].lower()
+    return _BM25_TOKEN.findall(snippet)

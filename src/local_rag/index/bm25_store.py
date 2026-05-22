@@ -85,9 +85,9 @@ def _write_json_corpus(
     }
     try:
         text = json.dumps(payload, ensure_ascii=False)
-        write_text_under_root(json_path, db_path.resolve(), text)
+        write_text_under_root(db_path, BM25_JSON_NAME, text)
         signature = _sign_bytes(text.encode("utf-8"))
-        write_text_under_root(hmac_path, db_path.resolve(), signature)
+        write_text_under_root(db_path, BM25_HMAC_NAME, signature)
     except (TypeError, OSError, ValueError) as exc:
         _log.warning("BM25 JSON corpus not written: %s", exc)
 

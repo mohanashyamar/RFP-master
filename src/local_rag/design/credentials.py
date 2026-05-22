@@ -43,9 +43,10 @@ def _load_store() -> dict[str, Any]:
 
 
 def _save_store(data: dict[str, Any]) -> None:
+    _WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
     write_text_under_root(
-        _credentials_path(),
         _WORKSPACE_ROOT,
+        CREDENTIALS_FILENAME,
         json.dumps(data, indent=2),
     )
 

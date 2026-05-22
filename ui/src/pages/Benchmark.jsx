@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   parseBenchPrefsFromStorage,
+  saveBenchPrefsToSession,
+  saveBenchRunToLocal,
   sanitizeBenchRunPayload,
-  serializeBenchPrefs,
-  serializeBenchRun,
 } from '../lib/bench-storage'
 import { benchGenerate, benchSearch, benchStatus } from '../studio/bench-api'
 
@@ -147,17 +147,14 @@ export default function Benchmark() {
   const abortRef = useRef(null)
 
   useEffect(() => {
-    sessionStorage.setItem(
-      BENCH_STORAGE_KEY,
-      serializeBenchPrefs({
-        profile,
-        queriesText,
-        customMaxResults,
-        customVariantsText,
-        runCount,
-        includeGenerate,
-      })
-    )
+    saveBenchPrefsToSession(BENCH_STORAGE_KEY, {
+      profile,
+      queriesText,
+      customMaxResults,
+      customVariantsText,
+      runCount,
+      includeGenerate,
+    })
   }, [profile, queriesText, customMaxResults, customVariantsText, runCount, includeGenerate])
 
   useEffect(() => {
@@ -215,8 +212,7 @@ export default function Benchmark() {
 
   const persistRun = (nextRows, nextMeta = meta) => {
     if (!nextMeta || !nextRows.length) return
-    const serialized = serializeBenchRun({ meta: nextMeta, rows: nextRows })
-    if (serialized) localStorage.setItem(BENCH_RUNS_KEY, serialized)
+    saveBenchRunToLocal(BENCH_RUNS_KEY, { meta: nextMeta, rows: nextRows })
   }
 
   const setRowQuality = (index, quality) => {

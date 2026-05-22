@@ -33,13 +33,11 @@ def _load_registry_data() -> dict[str, str]:
 
 
 def _save_registry_atomic(data: dict[str, str]) -> None:
-    root = local_models_root().resolve()
-    reg_path = root / "registry.json"
-    reg_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = root / "registry.json.tmp"
+    root = local_models_root()
+    root.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(data, indent=2)
-    write_text_under_root(tmp_path, root, payload)
-    replace_file_under_root(tmp_path, reg_path, root)
+    write_text_under_root(root, "registry.json.tmp", payload)
+    replace_file_under_root(root, "registry.json.tmp", "registry.json")
 
 
 def list_installed() -> list[LocalModelRecord]:

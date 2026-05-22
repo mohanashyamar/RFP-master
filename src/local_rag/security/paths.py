@@ -2,7 +2,22 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+
+def _resolve_child_path(root: Path, relative_path: str) -> Path:
+    """Resolve ``relative_path`` under ``root``; reject traversal."""
+    relative = Path(relative_path)
+    if relative.is_absolute() or ".." in relative.parts:
+        raise ValueError(f"Invalid relative path: {relative_path}")
+    root_resolved = root.resolve()
+    safe = (root_resolved / relative).resolve()
+    try:
+        safe.relative_to(root_resolved)
+    except ValueError as exc:
+        raise ValueError(f"Path escapes allowed root: {relative_path}") from exc
+    return safe
 
 
 def resolve_path_under_root(path: Path, root: Path) -> Path:
@@ -11,8 +26,8 @@ def resolve_path_under_root(path: Path, root: Path) -> Path:
 
     Raises ``ValueError`` when the resolved path escapes ``root``.
     """
-    resolved = path.resolve()
     root_resolved = root.resolve()
+    resolved = path.resolve()
     try:
         resolved.relative_to(root_resolved)
     except ValueError as exc:
@@ -20,17 +35,21 @@ def resolve_path_under_root(path: Path, root: Path) -> Path:
     return resolved
 
 
-def write_text_under_root(path: Path, root: Path, text: str, *, encoding: str = "utf-8") -> None:
-    """Write UTF-8 text only when ``path`` resolves inside ``root``."""
-    safe = resolve_path_under_root(path, root)
+def write_text_under_root(
+    root: Path,
+    relative_path: str,
+    text: str,
+    *,
+    encoding: str = "utf-8",
+) -> None:
+    """Write UTF-8 text under ``root`` using a safe relative path segment."""
+    safe = _resolve_child_path(root, relative_path)
     safe.parent.mkdir(parents=True, exist_ok=True)
     safe.write_text(text, encoding=encoding)
 
 
-def replace_file_under_root(source: Path, target: Path, root: Path) -> None:
-    """Atomically replace ``target`` with ``source`` when both are under ``root``."""
-    safe_source = resolve_path_under_root(source, root)
-    safe_target = resolve_path_under_root(target, root)
-    import os
-
+def replace_file_under_root(root: Path, source_name: str, target_name: str) -> None:
+    """Atomically replace ``target_name`` with ``source_name`` under ``root``."""
+    safe_source = _resolve_child_path(root, source_name)
+    safe_target = _resolve_child_path(root, target_name)
     os.replace(safe_source, safe_target)

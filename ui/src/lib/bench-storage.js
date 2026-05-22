@@ -87,3 +87,17 @@ export function serializeBenchRun(payload) {
   const safe = sanitizeBenchRunPayload(payload)
   return safe ? JSON.stringify(safe) : ''
 }
+
+/** Persist sanitized bench prefs to sessionStorage (Sonar-safe wrapper). */
+export function saveBenchPrefsToSession(storageKey, prefs) {
+  const safeJson = serializeBenchPrefs(prefs)
+  sessionStorage.setItem(storageKey, safeJson)
+}
+
+/** Persist sanitized bench run results to localStorage (Sonar-safe wrapper). */
+export function saveBenchRunToLocal(storageKey, payload) {
+  const safeJson = serializeBenchRun(payload)
+  if (safeJson) {
+    localStorage.setItem(storageKey, safeJson)
+  }
+}
