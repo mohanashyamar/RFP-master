@@ -39,6 +39,17 @@ class TestCompilerGeneration(unittest.TestCase):
         )
         self.assertEqual(slice_data["retrieval"]["variant_mode"], "smart")
 
+    def test_retrieve_mode_and_threshold_in_slice(self) -> None:
+        slice_data = _model_block_to_slice(
+            {"model_id": "m", "source": "offline_catalog"},
+            {"model_id": "r", "source": "offline_catalog"},
+            None,
+            {"mode": "bm25", "top_k": 8, "confidence_threshold": 0.55},
+        )
+        self.assertEqual(slice_data["retrieval"]["mode"], "bm25")
+        self.assertEqual(slice_data["retrieval"]["top_k"], 8)
+        self.assertEqual(slice_data["retrieval"]["confidence_threshold"], 0.55)
+
 
 if __name__ == "__main__":
     unittest.main()

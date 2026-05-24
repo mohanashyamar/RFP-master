@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import List, Optional
 
 import chromadb
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 from api.openapi_responses import (
@@ -44,8 +44,11 @@ _lock = threading.Lock()
 _job = new_job_state()
 
 
-def _uploads_dir() -> Path:
-    from local_rag.project.context import resolve_uploads_dir
+def _uploads_dir(project_id: str | None = None) -> Path:
+    from local_rag.project.context import project_uploads_dir, resolve_uploads_dir
+
+    if project_id:
+        return project_uploads_dir(project_id)
     return resolve_uploads_dir()
 
 
@@ -110,15 +113,19 @@ def _run_job_inprocess(clean_first: bool, formats: list[str] | None, staged_path
     "/upload",
     responses=merge_responses(RESPONSE_400, RESPONSE_413),
 )
-async def upload_files(files: List[UploadFile] = File(...)):
+async def upload_files(
+    files: List[UploadFile] = File(...),
+    project_id: str | None = Query(None),
+):
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
-    if not _active_project_id():
+    target_project_id = project_id or _active_project_id()
+    if not target_project_id:
         raise HTTPException(
             status_code=400,
             detail="No active library. Apply a project in Libraries → Operate first.",
         )
-    uploads = _uploads_dir()
+    uploads = _uploads_dir(target_project_id)
     uploads.mkdir(parents=True, exist_ok=True)
     saved = []
     rejected = []
@@ -152,8 +159,8 @@ async def upload_files(files: List[UploadFile] = File(...)):
 
 
 @router.get("/files")
-def list_files():
-    return list_ingest_files(_uploads_dir())
+def list_files(project_id: str | None = Query(None)):
+    return list_ingest_files(_uploads_dir(project_id))
 
 
 class StartRequest(BaseModel):

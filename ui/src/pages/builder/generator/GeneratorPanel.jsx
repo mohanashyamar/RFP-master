@@ -1,13 +1,17 @@
+import PropTypes from 'prop-types'
 import { useEffect, useState } from 'react'
 import { Button } from '../../../components/ui/button'
 import { TemplatePickerPanel } from '../../../components/TemplatePickerPanel'
 import {
+  assignPromptTemplate,
   generatePreview,
   getLibraryPrompts,
   listBuilderModels,
   listCredentials,
   saveLibraryPrompts,
 } from '../../../studio/builder-api'
+import { savePromptTemplate } from '../../../studio/templates-api'
+import { slugFromLabel, validateTemplateId } from '../../../lib/template-form'
 
 const DEFAULT_USER_TEMPLATE = '{{context}}\n\nQuestion: {{question}}'
 
@@ -24,6 +28,12 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
   const [previewBusy, setPreviewBusy] = useState(false)
   const [previewError, setPreviewError] = useState('')
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false)
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false)
+  const [templateLabel, setTemplateLabel] = useState('')
+  const [templateId, setTemplateId] = useState('')
+  const [saveTemplateBusy, setSaveTemplateBusy] = useState(false)
+  const [templateMessage, setTemplateMessage] = useState('')
+  const [templateError, setTemplateError] = useState('')
 
   const updateGenerator = (patch) => {
     setDesign((d) => ({
@@ -96,6 +106,55 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
     }
   }
 
+  const handleDropTemplate = async (templateIdValue) => {
+    if (!projectId || !templateIdValue) return
+    setTemplateError('')
+    setTemplateMessage('')
+    try {
+      const assigned = await assignPromptTemplate(projectId, templateIdValue)
+      updateGenerator({
+        template_id: assigned.template_id,
+        prompts: {
+          ...prompts,
+          answer_system: assigned.answer_system || prompts.answer_system,
+          user_template: assigned.user_template || prompts.user_template,
+        },
+      })
+      setTemplateMessage(`Template assigned: ${assigned.template_label || assigned.template_id}`)
+    } catch (e) {
+      setTemplateError(e.message)
+    }
+  }
+
+  const handleSaveAsTemplate = async () => {
+    const cleanLabel = templateLabel.trim()
+    const resolvedId = (templateId || slugFromLabel(cleanLabel)).trim()
+    const idError = validateTemplateId(resolvedId)
+    if (!cleanLabel || idError) {
+      setTemplateError(idError || 'Template label is required.')
+      return
+    }
+    setSaveTemplateBusy(true)
+    setTemplateError('')
+    try {
+      await savePromptTemplate({
+        id: resolvedId,
+        label: cleanLabel,
+        domain: 'general',
+        answer_system: prompts.answer_system || DEFAULT_SYSTEM,
+        user_template: prompts.user_template || DEFAULT_USER_TEMPLATE,
+      })
+      setTemplateMessage(`Template saved: ${resolvedId}`)
+      setSaveDialogOpen(false)
+      setTemplateLabel('')
+      setTemplateId('')
+    } catch (e) {
+      setTemplateError(e.message)
+    } finally {
+      setSaveTemplateBusy(false)
+    }
+  }
+
   return (
     <div className="space-y-3">
       <label className="flex items-center gap-2">
@@ -115,10 +174,10 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
             updateGenerator(patch)
           }}
         />
-        Enable answer generation
+        <span>Enable answer generation</span>
       </label>
       <label className="block">
-        Credential
+        <span className="block">Credential</span>
         <select
           className="mt-1 w-full border rounded px-2 py-1"
           value={gen.credential_ref || ''}
@@ -133,7 +192,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
         </select>
       </label>
       <label className="block">
-        Model
+        <span className="block">Model</span>
         <select
           className="mt-1 w-full border rounded px-2 py-1"
           value={gen.model || ''}
@@ -148,7 +207,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
         </select>
       </label>
       <label className="block">
-        Temperature ({gen.temperature ?? 0.2})
+        <span className="block">Temperature ({gen.temperature ?? 0.2})</span>
         <input
           type="range"
           min="0"
@@ -160,7 +219,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
         />
       </label>
       <label className="block">
-        Max output tokens
+        <span className="block">Max output tokens</span>
         <input
           type="number"
           className="mt-1 w-full border rounded px-2 py-1"
@@ -169,7 +228,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
         />
       </label>
       <label className="block">
-        Context profile
+        <span className="block">Context profile</span>
         <select
           className="mt-1 w-full border rounded px-2 py-1"
           value={gen.context_profile || 'rfp'}
@@ -181,15 +240,45 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
       </label>
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium text-slate-700">Prompts</span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setTemplatePickerOpen(true)}
-        >
-          Select template
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setTemplatePickerOpen(true)}
+          >
+            Select template
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setSaveDialogOpen(true)
+              if (!templateId) setTemplateId(slugFromLabel(templateLabel || 'template'))
+            }}
+          >
+            Save as template
+          </Button>
+        </div>
       </div>
+      <button
+        type="button"
+        className="w-full text-left rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-600"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault()
+          const droppedId =
+            event.dataTransfer.getData('application/x-rfp-template-id') || event.dataTransfer.getData('text/plain')
+          handleDropTemplate(droppedId.trim())
+        }}
+        onClick={() => setTemplatePickerOpen(true)}
+      >
+        Drop a template here to assign it to this library generator, or click to browse templates.
+      </button>
+      <a href="#/settings/templates" className="inline-block text-xs text-indigo-600 hover:underline">
+        Manage templates
+      </a>
       <TemplatePickerPanel
         open={templatePickerOpen}
         onClose={() => setTemplatePickerOpen(false)}
@@ -201,7 +290,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
         }}
       />
       <label className="block">
-        System prompt
+        <span className="block">System prompt</span>
         <textarea
           rows={5}
           className="mt-1 w-full border rounded px-2 py-1 font-mono text-xs"
@@ -216,7 +305,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
         <code className="bg-slate-100 px-1 rounded">{'{{context}}'}</code>
       </p>
       <label className="block">
-        User message template
+        <span className="block">User message template</span>
         <textarea
           rows={3}
           className="mt-1 w-full border rounded px-2 py-1 font-mono text-xs"
@@ -227,8 +316,13 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
       <button type="button" className="px-2 py-1 text-xs border rounded" onClick={handleSavePrompts}>
         Save prompts
       </button>
+      {(templateMessage || templateError) && (
+        <p className={`text-xs rounded p-2 ${templateError ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
+          {templateError || templateMessage}
+        </p>
+      )}
       <label className="block pt-2 border-t">
-        Test question
+        <span className="block">Test question</span>
         <input
           type="text"
           className="mt-1 w-full border rounded px-2 py-1"
@@ -249,7 +343,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
         <p className="text-xs text-red-700 bg-red-50 p-2 rounded">{previewError}</p>
       )}
       {preview && (
-        <div className="text-xs space-y-2 bg-slate-50 p-2 rounded border" role="region" aria-label="Preview answer">
+        <section aria-label="Preview answer" className="text-xs space-y-2 bg-slate-50 p-2 rounded border">
           <p className="font-medium text-slate-800">Answer</p>
           <p className="whitespace-pre-wrap">{preview.answer}</p>
           {preview.latency_ms && (
@@ -258,8 +352,81 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
               {Math.round(preview.latency_ms.generation)} ms
             </p>
           )}
-        </div>
+        </section>
+      )}
+      {saveDialogOpen && (
+        <dialog open className="rounded-xl border border-slate-200 p-0 shadow-lg">
+          <div className="p-4 space-y-3 w-[22rem] max-w-full">
+            <h3 className="text-sm font-semibold text-slate-900">Save prompt template</h3>
+            <label className="block text-sm">
+              <span className="block">Label</span>
+              <input
+                type="text"
+                value={templateLabel}
+                onChange={(e) => {
+                  const label = e.target.value
+                  setTemplateLabel(label)
+                  if (!templateId) setTemplateId(slugFromLabel(label || 'template'))
+                }}
+                className="mt-1 w-full border rounded px-2 py-1"
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="block">Template id</span>
+              <input
+                type="text"
+                value={templateId}
+                onChange={(e) => setTemplateId(e.target.value)}
+                className="mt-1 w-full border rounded px-2 py-1"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                className="px-2 py-1 text-xs border rounded"
+                onClick={() => setSaveDialogOpen(false)}
+                disabled={saveTemplateBusy}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="px-2 py-1 text-xs bg-indigo-600 text-white rounded disabled:opacity-50"
+                onClick={handleSaveAsTemplate}
+                disabled={saveTemplateBusy}
+              >
+                {saveTemplateBusy ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </dialog>
       )}
     </div>
   )
+}
+
+const generatorPromptsPropType = PropTypes.shape({
+  answer_system: PropTypes.string,
+  user_template: PropTypes.string,
+})
+
+const generatorBlockPropType = PropTypes.shape({
+  enabled: PropTypes.bool,
+  credential_ref: PropTypes.string,
+  model: PropTypes.string,
+  temperature: PropTypes.number,
+  max_output_tokens: PropTypes.number,
+  context_profile: PropTypes.string,
+  template_id: PropTypes.string,
+  prompts: generatorPromptsPropType,
+})
+
+const blocksPropType = PropTypes.shape({
+  generator: generatorBlockPropType,
+})
+
+GeneratorPanel.propTypes = {
+  projectId: PropTypes.string,
+  blocks: blocksPropType,
+  setDesign: PropTypes.func.isRequired,
 }

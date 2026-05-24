@@ -21,6 +21,7 @@ from local_rag.workspace.schema import (
     WorkspaceManifest,
     new_node_id,
 )
+from local_rag.workspace.structure_rules import build_structure_rules
 from local_rag.workspace.validator import validate_move, validate_workspace
 
 
@@ -78,6 +79,7 @@ def build_structure_response(manifest: WorkspaceManifest) -> dict[str, Any]:
         "organization": dict(manifest.organization),
         "nodes": nodes_out,
         "tree": _nested_tree(manifest),
+        "rules": build_structure_rules(manifest),
     }
 
 

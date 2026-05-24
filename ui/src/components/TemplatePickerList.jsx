@@ -21,6 +21,12 @@ export const TemplatePickerList = ({ onSelect, busy: externalBusy }) => {
     }
   }
 
+  const handleDragStart = (event, templateId) => {
+    event.dataTransfer.setData('application/x-rfp-template-id', templateId)
+    event.dataTransfer.setData('text/plain', templateId)
+    event.dataTransfer.effectAllowed = 'copy'
+  }
+
   if (isLoading) {
     return <p className="text-sm text-slate-500">Loading templates…</p>
   }
@@ -38,6 +44,8 @@ export const TemplatePickerList = ({ onSelect, busy: externalBusy }) => {
           <button
             type="button"
             disabled={busy}
+            draggable={!busy}
+            onDragStart={(event) => handleDragStart(event, t.id)}
             onClick={() => handleSelect(t)}
             className="w-full text-left px-3 py-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
           >

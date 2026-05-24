@@ -41,20 +41,7 @@ retrieval:
   rerank:
     provider: local
     model: BAAI/bge-reranker-base
-generation:
-  enabled: false
-  credential_ref: null
-  provider: ''
-  model: ''
-  temperature: 0.2
-  max_output_tokens: 4096
-  context_profile: rfp
-  prompts:
-    answer_system: ''
-    user_template: '{{context}}
-
-
-      Question: {{question}}'
+generation: {}
 security:
   mcp_local_only: true
   db_encryption: false

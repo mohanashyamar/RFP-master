@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Handle, Position } from '@xyflow/react'
+import {
+  canvasNodePropTypes,
+  pluralSuffix,
+  renameCardA11yProps,
+} from './canvas-node-props'
 
 const ACCENT_COLORS = [
   'bg-indigo-500', 'bg-emerald-500', 'bg-violet-500',
@@ -8,7 +13,11 @@ const ACCENT_COLORS = [
 
 function colorForId(id = '') {
   let h = 0
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) & 0xffff
+  for (let i = 0; i < id.length; i++) {
+    const code = id.codePointAt(i) ?? 0
+    h = (h * 31 + code) & 0xffff
+    if (code > 0xffff) i += 1
+  }
   return ACCENT_COLORS[h % ACCENT_COLORS.length]
 }
 
@@ -43,10 +52,9 @@ export function DivisionNode({ data, selected }) {
     <div
       className={`relative bg-white rounded-xl border shadow-sm min-w-[210px] overflow-hidden transition-shadow ${
         selected ? 'border-indigo-400 shadow-indigo-100 shadow-md' : 'border-slate-200'
-      }`}
-      onDoubleClick={startEdit}
+      } ${data.isDropTarget ? 'ring-2 ring-emerald-400 ring-offset-2' : ''}`}
+      {...renameCardA11yProps(startEdit)}
     >
-      {/* Left color bar */}
       <div className={`absolute left-0 top-0 bottom-0 w-1 ${accent}`} />
 
       <Handle type="target" position={Position.Left} className="!bg-slate-400 !w-3 !h-3 !border-white !border-2 !left-0.5" />
@@ -79,18 +87,29 @@ export function DivisionNode({ data, selected }) {
         )}
 
         {data.childCount > 0 && (
-          <p className="text-xs text-slate-400 mt-0.5">{data.childCount} team{data.childCount !== 1 ? 's' : ''}</p>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {data.childCount} child{pluralSuffix(data.childCount, 'ren')}
+          </p>
         )}
       </div>
 
       <div className="pl-3.5 pr-3 pb-2.5 flex items-center gap-1.5 justify-between">
-        <button
-          type="button"
-          className="nodrag text-xs px-2 py-0.5 bg-slate-50 text-slate-600 rounded-lg hover:bg-slate-100 font-medium transition-colors"
-          onClick={(e) => { e.stopPropagation(); data.callbacks.onAddChild(data.id, 'team') }}
-        >
-          + Team
-        </button>
+        <div className="flex flex-wrap gap-1">
+          <button
+            type="button"
+            className="nodrag text-xs px-2 py-0.5 bg-slate-50 text-slate-600 rounded-lg hover:bg-slate-100 font-medium transition-colors"
+            onClick={(e) => { e.stopPropagation(); data.callbacks.onAddChild(data.id, 'team') }}
+          >
+            + Team
+          </button>
+          <button
+            type="button"
+            className="nodrag text-xs px-2 py-0.5 bg-slate-50 text-slate-600 rounded-lg hover:bg-slate-100 font-medium transition-colors"
+            onClick={(e) => { e.stopPropagation(); data.callbacks.onAddChild(data.id, 'collection') }}
+          >
+            + Collection
+          </button>
+        </div>
         <button
           type="button"
           className="nodrag text-xs px-1.5 py-0.5 text-slate-400 rounded hover:text-red-500 hover:bg-red-50 transition-colors"
@@ -103,3 +122,5 @@ export function DivisionNode({ data, selected }) {
     </div>
   )
 }
+
+DivisionNode.propTypes = canvasNodePropTypes

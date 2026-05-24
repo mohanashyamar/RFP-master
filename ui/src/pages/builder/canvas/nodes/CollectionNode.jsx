@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { Handle, Position } from '@xyflow/react'
+import {
+  canvasNodePropTypes,
+  pluralSuffix,
+  renameCardA11yProps,
+} from './canvas-node-props'
 
 const STATUS_BAR = {
-  indexed:   'bg-emerald-500',
-  stale:     'bg-amber-400',
-  indexing:  'bg-blue-500 animate-pulse',
-  error:     'bg-red-500',
-  empty:     'bg-slate-300',
-  default:   'bg-slate-200',
+  indexed: 'bg-emerald-500',
+  stale: 'bg-amber-400',
+  indexing: 'bg-blue-500 animate-pulse',
+  error: 'bg-red-500',
+  empty: 'bg-slate-300',
+  default: 'bg-slate-200',
 }
 
 function statusBarClass(status) {
@@ -45,13 +50,13 @@ export function CollectionNode({ data, selected }) {
     <div
       className={`relative bg-white rounded-xl border shadow-sm min-w-[210px] overflow-hidden transition-shadow ${
         selected ? 'border-indigo-400 shadow-indigo-100 shadow-md' : 'border-slate-200'
-      }`}
-      onDoubleClick={startEdit}
+      } ${data.isDropTarget ? 'ring-2 ring-emerald-400 ring-offset-2' : ''}`}
+      {...renameCardA11yProps(startEdit)}
     >
-      {/* Left status bar */}
       <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${barClass}`} />
 
       <Handle type="target" position={Position.Left} className="!bg-slate-400 !w-3 !h-3 !border-white !border-2 !left-1" />
+      <Handle type="source" position={Position.Right} className="!bg-slate-400 !w-3 !h-3 !border-white !border-2" />
 
       <div className="pl-4 pr-4 pt-3 pb-2">
         <div className="flex items-center gap-1.5 mb-1">
@@ -82,10 +87,23 @@ export function CollectionNode({ data, selected }) {
         {data.project_id && (
           <p className="text-xs text-slate-400 font-mono mt-0.5 truncate">{data.project_id}</p>
         )}
+
+        {data.childCount > 0 && (
+          <p className="text-xs text-slate-400 mt-0.5">
+            {data.childCount} sub-collection{pluralSuffix(data.childCount, 's')}
+          </p>
+        )}
       </div>
 
       <div className="pl-4 pr-3 pb-2.5 flex items-center gap-1.5 justify-between">
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
+          <button
+            type="button"
+            className="nodrag text-xs px-2 py-0.5 bg-slate-50 text-slate-600 rounded-lg hover:bg-slate-100 font-medium transition-colors"
+            onClick={(e) => { e.stopPropagation(); data.callbacks.onAddChild(data.id, 'collection') }}
+          >
+            + Sub-collection
+          </button>
           {data.project_id && (
             <button
               type="button"
@@ -109,3 +127,5 @@ export function CollectionNode({ data, selected }) {
     </div>
   )
 }
+
+CollectionNode.propTypes = canvasNodePropTypes

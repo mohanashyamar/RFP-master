@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from io import BytesIO
+from pathlib import Path
 from unittest.mock import patch
+
+import pytest
+from fastapi import UploadFile
 
 from api.routes import ingest
 
@@ -17,3 +22,35 @@ def test_upload_too_large_detail_returns_message() -> None:
 def test_upload_too_large_detail_within_limit_returns_none() -> None:
     with patch.object(ingest, "MAX_UPLOAD_BYTES", 1024):
         assert ingest._upload_too_large_detail(1024) is None
+
+
+@pytest.mark.anyio
+async def test_upload_files_uses_project_id_query_param(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, str | None] = {}
+    uploads = tmp_path / "uploads"
+
+    def fake_uploads_dir(project_id: str | None = None):
+        captured["project_id"] = project_id
+        uploads.mkdir(parents=True, exist_ok=True)
+        return uploads
+
+    monkeypatch.setattr(ingest, "_uploads_dir", fake_uploads_dir)
+    monkeypatch.setattr(ingest, "_active_project_id", lambda: None)
+    file = UploadFile(filename="doc.txt", file=BytesIO(b"hello world"))
+    result = await ingest.upload_files(files=[file], project_id="alpha-kb")
+    assert captured["project_id"] == "alpha-kb"
+    assert result["staged_count"] == 1
+    assert (uploads / "doc.txt").is_file()
+
+
+def test_list_files_uses_project_id_query_param(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    uploads = tmp_path / "uploads"
+    uploads.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(ingest, "_uploads_dir", lambda project_id=None: uploads)
+    monkeypatch.setattr(
+        ingest,
+        "list_ingest_files",
+        lambda path: {"files": [{"name": "doc.txt", "path": str(path / "doc.txt")}]},
+    )
+    result = ingest.list_files(project_id="alpha-kb")
+    assert result["files"][0]["name"] == "doc.txt"

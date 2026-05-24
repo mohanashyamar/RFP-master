@@ -23,6 +23,18 @@ from local_rag.workspace.schema import (
 
 
 _VARIANT_MODES = frozenset({"minimal", "smart", "full", "hyde"})
+_RETRIEVAL_MODES = frozenset({"hybrid", "vector", "bm25"})
+
+
+def _resolve_retrieval_mode(retrieve_block: dict[str, Any] | None) -> str:
+    if not retrieve_block:
+        return "hybrid"
+    raw_mode = str(retrieve_block.get("mode", "")).strip().lower()
+    if raw_mode in _RETRIEVAL_MODES:
+        return raw_mode
+    if retrieve_block.get("hybrid") is False:
+        return "vector"
+    return "hybrid"
 
 
 def _model_block_to_slice(
@@ -40,10 +52,30 @@ def _model_block_to_slice(
         chunk_tokens = int(chunk_block.get("chunk_tokens", 512))
         overlap_tokens = int(chunk_block.get("overlap_tokens", 64))
     variant_mode = "smart"
+    retrieval_mode = _resolve_retrieval_mode(retrieve_block)
+    confidence_threshold = None
+    top_k = None
     if retrieve_block:
         raw_mode = str(retrieve_block.get("variant_mode", "smart")).strip().lower()
         if raw_mode in _VARIANT_MODES:
             variant_mode = raw_mode
+        if retrieve_block.get("confidence_threshold") is not None:
+            confidence_threshold = float(retrieve_block["confidence_threshold"])
+        if retrieve_block.get("top_k") is not None:
+            top_k = int(retrieve_block["top_k"])
+    retrieval: dict[str, Any] = {
+        "mode": retrieval_mode,
+        "profile": "balanced",
+        "variant_mode": variant_mode,
+        "rerank": {
+            "provider": "local" if rerank_block.get("source") != "provider" else "cloud",
+            "model": rerank_id,
+        },
+    }
+    if confidence_threshold is not None:
+        retrieval["confidence_threshold"] = confidence_threshold
+    if top_k is not None:
+        retrieval["top_k"] = top_k
     return {
         "search_stack": "balanced",
         "embedding": {
@@ -52,15 +84,7 @@ def _model_block_to_slice(
             "family": resolve_local_embedding_family(embed_id),
             "tier": embed_spec.tier if embed_spec else "unknown",
         },
-        "retrieval": {
-            "mode": "hybrid",
-            "profile": "balanced",
-            "variant_mode": variant_mode,
-            "rerank": {
-                "provider": "local" if rerank_block.get("source") != "provider" else "cloud",
-                "model": rerank_id,
-            },
-        },
+        "retrieval": retrieval,
         "chunking": {
             "prose": {
                 "chunk_tokens": chunk_tokens,
@@ -147,6 +171,64 @@ def compile_platform(design: PlatformDesign) -> tuple[WorkspaceManifest, list[Co
     return ws, issues
 
 
+def _merge_library_model_blocks(
+    design: LibraryDesign,
+    platform: PlatformDesign,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
+    blocks = design.blocks
+    plat_blocks = platform.blocks
+    embed_block = dict(plat_blocks.get("embedding_default") or {})
+    rerank_block = dict(plat_blocks.get("rerank_default") or {})
+    override_embed = (design.overrides or {}).get("embedding")
+    override_rerank = (design.overrides or {}).get("rerank")
+    if override_embed and isinstance(override_embed, dict):
+        embed_block.update(override_embed)
+    if override_rerank and isinstance(override_rerank, dict):
+        rerank_block.update(override_rerank)
+    chunk_block = blocks.get("chunk") or {}
+    retrieve_block = blocks.get("retrieve") or {}
+    vs_block = plat_blocks.get("vector_store") or {}
+    return embed_block, rerank_block, chunk_block, retrieve_block, vs_block
+
+
+def _apply_library_blocks_to_manifest(
+    manifest: ProjectManifest,
+    *,
+    design: LibraryDesign,
+    slice_data: dict[str, Any],
+    vs_block: dict[str, Any],
+    chunk_block: dict[str, Any],
+    ingest_block: dict[str, Any],
+    gen_block: dict[str, Any],
+) -> None:
+    manifest.merge_stack_slice(slice_data)
+    manifest.index = _vector_store_index_block(vs_block, design.project_id)
+    manifest.ingest = {
+        **(manifest.ingest or {}),
+        "enrich_metadata": bool(ingest_block.get("enrich", False)),
+        "pdf_table_mode": str(chunk_block.get("pdf_table_mode", "auto")),
+    }
+    manifest.generation = _generator_to_manifest(gen_block if isinstance(gen_block, dict) else {})
+
+
+def _apply_workspace_node_metadata(
+    manifest: ProjectManifest,
+    design: LibraryDesign,
+    workspace: WorkspaceManifest | None,
+) -> None:
+    if workspace is None:
+        return
+    library_types = set((workspace.structure_schema or {}).get("library_types") or ["library"])
+    for node in workspace.nodes:
+        if node.project_id != design.project_id or node.type not in library_types:
+            continue
+        manifest.display_name = node.display_name
+        tags = dict(node.default_tags)
+        if tags:
+            manifest.corpus = {**(manifest.corpus or {}), "tags": tags}
+        break
+
+
 def compile_library(
     design: LibraryDesign,
     *,
@@ -161,41 +243,23 @@ def compile_library(
             raise ValueError(issues[0].message)
         return existing, issues
     blocks = design.blocks
-    plat_blocks = platform.blocks
-    embed_block = dict(plat_blocks.get("embedding_default") or {})
-    rerank_block = dict(plat_blocks.get("rerank_default") or {})
-    override_embed = (design.overrides or {}).get("embedding")
-    override_rerank = (design.overrides or {}).get("rerank")
-    if override_embed and isinstance(override_embed, dict):
-        embed_block.update(override_embed)
-    if override_rerank and isinstance(override_rerank, dict):
-        rerank_block.update(override_rerank)
-    chunk_block = blocks.get("chunk") or {}
-    retrieve_block = blocks.get("retrieve") or {}
+    embed_block, rerank_block, chunk_block, retrieve_block, vs_block = _merge_library_model_blocks(
+        design, platform,
+    )
     slice_data = _model_block_to_slice(embed_block, rerank_block, chunk_block, retrieve_block)
-    vs_block = plat_blocks.get("vector_store") or {}
     manifest = load_manifest(design.project_id)
     if manifest is None:
         manifest = new_project_manifest(design.project_id, search_stack="balanced")
-    manifest.merge_stack_slice(slice_data)
-    manifest.index = _vector_store_index_block(vs_block, design.project_id)
-    ingest_block = blocks.get("ingest") or {}
-    manifest.ingest = {
-        **(manifest.ingest or {}),
-        "enrich_metadata": bool(ingest_block.get("enrich", False)),
-        "pdf_table_mode": str(chunk_block.get("pdf_table_mode", "auto")),
-    }
-    gen_block = blocks.get("generator") or {}
-    manifest.generation = _generator_to_manifest(gen_block if isinstance(gen_block, dict) else {})
-    if workspace:
-        library_types = set((workspace.structure_schema or {}).get("library_types") or ["library"])
-        for node in workspace.nodes:
-            if node.project_id == design.project_id and node.type in library_types:
-                manifest.display_name = node.display_name
-                tags = dict(node.default_tags)
-                if tags:
-                    manifest.corpus = {**(manifest.corpus or {}), "tags": tags}
-                break
+    _apply_library_blocks_to_manifest(
+        manifest,
+        design=design,
+        slice_data=slice_data,
+        vs_block=vs_block,
+        chunk_block=chunk_block,
+        ingest_block=blocks.get("ingest") or {},
+        gen_block=blocks.get("generator") or {},
+    )
+    _apply_workspace_node_metadata(manifest, design, workspace)
     proj_issues = validate_project(manifest.to_dict())
     issues.extend(proj_issues)
     if not any(i.severity == "block" for i in proj_issues):

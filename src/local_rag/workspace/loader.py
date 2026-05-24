@@ -8,7 +8,7 @@ from pathlib import Path
 from local_rag import config
 from local_rag.compatibility.types import CompatibilityIssue
 from local_rag.project.io import dumps_manifest, loads_manifest
-from local_rag.workspace.migrate import adopt_legacy_projects
+from local_rag.workspace.migrate import DEFAULT_STRUCTURE_SCHEMA, adopt_legacy_projects
 from local_rag.workspace.schema import (
     WORKSPACE_DIR_NAME,
     WORKSPACE_FILENAME,
@@ -36,6 +36,14 @@ def workspace_path() -> Path:
     return WORKSPACE_ROOT / WORKSPACE_FILENAME
 
 
+def _ensure_structure_schema(manifest: WorkspaceManifest) -> bool:
+    """Inject default flexible schema when missing; return True if mutated."""
+    if manifest.structure_schema and manifest.structure_schema.get("library_types"):
+        return False
+    manifest.structure_schema = dict(DEFAULT_STRUCTURE_SCHEMA)
+    return True
+
+
 def load_workspace(*, create_if_missing: bool = True) -> WorkspaceManifest:
     global _workspace_cache, _workspace_cache_mtime
     path = workspace_path()
@@ -55,6 +63,9 @@ def load_workspace(*, create_if_missing: bool = True) -> WorkspaceManifest:
     if not isinstance(data, dict):
         raise ValueError("workspace.yaml must be a mapping")
     manifest = WorkspaceManifest.from_dict(data)
+    if _ensure_structure_schema(manifest):
+        save_workspace(manifest)
+        return manifest
     with _workspace_cache_lock:
         _workspace_cache = manifest
         _workspace_cache_mtime = mtime

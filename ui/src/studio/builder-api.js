@@ -44,6 +44,15 @@ export const saveLibraryDesign = (projectId, design, compile = false) =>
 export const applyLibrary = (projectId) =>
   request(`/api/builder/libraries/${encodeURIComponent(projectId)}/apply`, { method: 'POST' })
 
+export const compileLibraryDesign = (projectId) =>
+  request(`/api/builder/libraries/${encodeURIComponent(projectId)}/design/compile`, { method: 'POST' })
+
+export const assignPromptTemplate = (projectId, templateId) =>
+  request(
+    `/api/builder/libraries/${encodeURIComponent(projectId)}/prompt-templates/${encodeURIComponent(templateId)}/assign`,
+    { method: 'POST' },
+  )
+
 export const listBuilderModels = (role, source = 'offline', credentialId = null) => {
   const params = new URLSearchParams({ source })
   if (role) params.set('role', role)

@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { COPY, FILE_GROUPS } from '../../studio/copy'
 import { IngestLogLine } from '../../studio/ingest-log'
@@ -37,13 +38,17 @@ export const StudioFilesStep = ({
   const inputRef = useRef(null)
 
   const loadFiles = useCallback(async () => {
+    if (!projectId) {
+      setFiles([])
+      return
+    }
     try {
-      const d = await listIngestFiles()
+      const d = await listIngestFiles(projectId)
       setFiles(d.files || [])
     } catch {
       setFiles([])
     }
-  }, [])
+  }, [projectId])
 
   useEffect(() => {
     loadFiles()
@@ -71,7 +76,7 @@ export const StudioFilesStep = ({
     try {
       if (onPersistManifest) await onPersistManifest()
       if (onApplyFirst) await onApplyFirst()
-      await uploadIngestFiles(Array.from(fileList))
+      await uploadIngestFiles(Array.from(fileList), projectId)
       await loadFiles()
     } catch (e) {
       setError(e.message)
@@ -146,7 +151,7 @@ export const StudioFilesStep = ({
                   checked={extensions.includes(ext)}
                   onChange={() => onToggleExtension(ext)}
                 />
-                .{ext}
+                <span>.{ext}</span>
               </label>
             ))}
           </div>
@@ -194,31 +199,32 @@ export const StudioFilesStep = ({
           </div>
         )}
       </div>
-      <div
-        className="border-2 border-dashed border-slate-300 rounded-xl p-6 text-center"
+      <label
+        htmlFor="studio-files-upload"
+        className={`block border-2 border-dashed border-slate-300 rounded-xl p-6 text-center ${
+          busy || !projectId ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+        }`}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault()
+          if (busy || !projectId) return
           handleUpload(e.dataTransfer.files)
         }}
       >
         <input
+          id="studio-files-upload"
           ref={inputRef}
           type="file"
           multiple
+          disabled={busy || !projectId}
           className="hidden"
           onChange={(e) => handleUpload(e.target.files)}
         />
-        <button
-          type="button"
-          disabled={busy || !projectId}
-          onClick={() => inputRef.current?.click()}
-          className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 disabled:opacity-50"
-        >
+        <span className="inline-block px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700">
           Upload files
-        </button>
+        </span>
         <p className="text-xs text-slate-500 mt-2">or drag and drop here</p>
-      </div>
+      </label>
       {pending.length > 0 && (
         <p className="text-sm text-slate-700">{pending.length} file(s) ready to index</p>
       )}
@@ -253,8 +259,11 @@ export const StudioFilesStep = ({
       </div>
       {previews.length > 0 && (
         <ul className="space-y-2 text-sm border border-slate-200 rounded-lg p-3">
-          {previews.map((p, i) => (
-            <li key={i} className="text-slate-700">
+          {previews.map((p) => (
+            <li
+              key={`${p.source}-${p.heading || 'passage'}-${p.passage?.slice(0, 48)}`}
+              className="text-slate-700"
+            >
               <span className="font-medium">{p.source}</span>
               {p.heading ? <span className="text-slate-500"> — {p.heading}</span> : null}
               <p className="mt-1 text-slate-600">{p.passage}</p>
@@ -264,18 +273,32 @@ export const StudioFilesStep = ({
       )}
       {(job?.running || job?.progress) && (
         <div className="space-y-2">
-          <p className="text-sm text-indigo-700 font-medium" role="status">Indexing in progress…</p>
+          <output className="block text-sm text-indigo-700 font-medium">Indexing in progress…</output>
           <IngestProgressBar progress={job.progress} />
         </div>
       )}
       {job?.logs?.length > 0 && (
         <pre className="text-xs bg-slate-900 text-slate-100 p-3 rounded-lg max-h-32 overflow-y-auto">
-          {job.logs.slice(-12).map((line, i) => (
-            <div key={i}><IngestLogLine line={line} /></div>
+          {job.logs.slice(-12).map((line) => (
+            <div key={line}><IngestLogLine line={line} /></div>
           ))}
         </pre>
       )}
       {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
     </section>
   )
+}
+
+StudioFilesStep.propTypes = {
+  projectId: PropTypes.string,
+  extensions: PropTypes.arrayOf(PropTypes.string),
+  onToggleExtension: PropTypes.func,
+  onIndexed: PropTypes.func,
+  onApplyFirst: PropTypes.func,
+  corpusTags: PropTypes.object,
+  onCorpusTagsChange: PropTypes.func,
+  enrichMetadata: PropTypes.bool,
+  onEnrichMetadataChange: PropTypes.func,
+  canEnrich: PropTypes.bool,
+  onPersistManifest: PropTypes.func,
 }

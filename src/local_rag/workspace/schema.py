@@ -29,7 +29,8 @@ _CHILD_TYPES: dict[str | None, frozenset[str]] = {
     NODE_ORGANIZATION: frozenset({NODE_DIVISION}),
     NODE_DIVISION: frozenset({NODE_TEAM}),
     NODE_TEAM: frozenset({NODE_COLLECTION}),
-    NODE_COLLECTION: frozenset(),
+    # Sub-collections; flexible workspaces use structure_rules.allowed_child_types_for().
+    NODE_COLLECTION: frozenset({NODE_COLLECTION}),
 }
 
 STORAGE_PROFILES: Final[frozenset[str]] = frozenset({"local", "local_custom"})

@@ -11,7 +11,7 @@ from local_rag.project.manifest import new_project_manifest
 from local_rag.workspace.loader import load_workspace, workspace_path
 from local_rag.workspace.migrate import adopt_legacy_projects
 from local_rag.workspace.operations import add_node, delete_node, move_node
-from local_rag.workspace.schema import NODE_COLLECTION, NODE_DIVISION, NODE_TEAM
+from local_rag.workspace.schema import NODE_COLLECTION, NODE_DIVISION, NODE_TEAM, allowed_child_types
 from local_rag.workspace.validator import validate_workspace
 
 
@@ -36,6 +36,87 @@ def test_adopt_legacy_builds_tree(isolated_workspace: Path) -> None:
     collections = [n for n in ws.nodes if n.type == NODE_COLLECTION]
     assert len(collections) == 1
     assert collections[0].project_id == "alpha-kb"
+
+
+def test_collection_under_organization(isolated_workspace: Path) -> None:
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    coll = add_node(
+        node_type=NODE_COLLECTION,
+        display_name="Direct",
+        parent_id=root.id,
+    )[1]
+    assert coll.parent_id == root.id
+    assert coll.project_id
+
+
+def test_collection_under_division(isolated_workspace: Path) -> None:
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    div = add_node(node_type=NODE_DIVISION, display_name="Legal", parent_id=root.id)[1]
+    coll = add_node(node_type=NODE_COLLECTION, display_name="Contracts", parent_id=div.id)[1]
+    assert coll.parent_id == div.id
+
+
+def test_sub_collection_under_collection(isolated_workspace: Path) -> None:
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    parent_coll = add_node(
+        node_type=NODE_COLLECTION,
+        display_name="Parent Lib",
+        parent_id=root.id,
+    )[1]
+    child_coll = add_node(
+        node_type=NODE_COLLECTION,
+        display_name="Sub 2025",
+        parent_id=parent_coll.id,
+    )[1]
+    assert child_coll.parent_id == parent_coll.id
+    assert child_coll.project_id != parent_coll.project_id
+
+
+def test_reject_organization_as_non_root_child(isolated_workspace: Path) -> None:
+    from local_rag.workspace.schema import NODE_ORGANIZATION
+
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    with pytest.raises(ValueError, match="organization"):
+        add_node(
+            node_type=NODE_ORGANIZATION,
+            display_name="Duplicate Org",
+            parent_id=root.id,
+        )
+
+
+def test_move_cycle_rejected(isolated_workspace: Path) -> None:
+    from local_rag.workspace.validator import validate_move
+
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    div = add_node(node_type=NODE_DIVISION, display_name="D", parent_id=root.id)[1]
+    team = add_node(node_type=NODE_TEAM, display_name="T", parent_id=div.id)[1]
+    issues = validate_move(load_workspace(), div.id, new_parent_id=team.id)
+    assert any(i.code == "WORKSPACE_CYCLE" for i in issues)
+
+
+def test_structure_rules_include_sub_collection_parents(isolated_workspace: Path) -> None:
+    from local_rag.workspace.structure_rules import build_structure_rules
+
+    ws = load_workspace()
+    rules = build_structure_rules(ws)
+    coll_parents = rules["allowed_parent_types"].get(NODE_COLLECTION, [])
+    assert "collection" in coll_parents
+    add_types = {opt["type"] for opt in rules["add_options"]}
+    assert NODE_COLLECTION in add_types
+
+
+def test_static_child_types_allow_sub_collection() -> None:
+    assert NODE_COLLECTION in allowed_child_types(NODE_COLLECTION)
 
 
 def test_add_team_and_collection(isolated_workspace: Path) -> None:

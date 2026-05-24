@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Handle, Position } from '@xyflow/react'
+import {
+  canvasNodePropTypes,
+  pluralSuffix,
+  renameCardA11yProps,
+} from './canvas-node-props'
 
 export function TeamNode({ data, selected }) {
   const [editing, setEditing] = useState(false)
@@ -31,8 +36,8 @@ export function TeamNode({ data, selected }) {
     <div
       className={`bg-white rounded-xl border shadow-sm min-w-[200px] transition-shadow ${
         selected ? 'border-indigo-400 shadow-indigo-100 shadow-md' : 'border-slate-200'
-      }`}
-      onDoubleClick={startEdit}
+      } ${data.isDropTarget ? 'ring-2 ring-emerald-400 ring-offset-2' : ''}`}
+      {...renameCardA11yProps(startEdit)}
     >
       <Handle type="target" position={Position.Left} className="!bg-slate-400 !w-3 !h-3 !border-white !border-2" />
       <Handle type="source" position={Position.Right} className="!bg-slate-400 !w-3 !h-3 !border-white !border-2" />
@@ -64,7 +69,9 @@ export function TeamNode({ data, selected }) {
         )}
 
         {data.childCount > 0 && (
-          <p className="text-xs text-slate-400 mt-0.5">{data.childCount} collection{data.childCount !== 1 ? 's' : ''}</p>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {data.childCount} collection{pluralSuffix(data.childCount, 's')}
+          </p>
         )}
       </div>
 
@@ -88,3 +95,5 @@ export function TeamNode({ data, selected }) {
     </div>
   )
 }
+
+TeamNode.propTypes = canvasNodePropTypes

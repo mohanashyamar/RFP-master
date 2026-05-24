@@ -15,7 +15,7 @@ from local_rag.workspace.schema import (
     new_node_id,
 )
 
-_DEFAULT_STRUCTURE_SCHEMA = {
+DEFAULT_STRUCTURE_SCHEMA = {
     "node_types": [NODE_ORGANIZATION, NODE_DIVISION, NODE_TEAM, NODE_COLLECTION],
     "library_types": [NODE_COLLECTION, "library"],
     "root_type": NODE_ORGANIZATION,
@@ -68,7 +68,7 @@ def adopt_legacy_projects(org_display_name: str = "My Organization") -> Workspac
         schema_version=STRUCTURE_SCHEMA_VERSION,
         organization={"display_name": org_display_name, "storage_profile": "local"},
         nodes=nodes,
-        structure_schema=dict(_DEFAULT_STRUCTURE_SCHEMA),
+        structure_schema=dict(DEFAULT_STRUCTURE_SCHEMA),
     )
 
 

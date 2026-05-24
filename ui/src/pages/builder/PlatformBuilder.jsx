@@ -28,6 +28,7 @@ import {
   savePlatformDesign,
   testCredential,
 } from '../../studio/builder-api'
+import { CredentialForm, defaultCredentialForm } from '../../components/CredentialForm'
 
 const PLATFORM_BLOCKS = [
   { id: 'vector_store', label: 'Search database', x: 80, y: 40 },
@@ -75,7 +76,7 @@ export const PlatformBuilder = () => {
   const [message, setMessage] = useState('')
   const [offlineModels, setOfflineModels] = useState({ embedding: [], rerank: [] })
   const [credentials, setCredentials] = useState([])
-  const [credForm, setCredForm] = useState({ label: '', provider: 'openai', api_key: '', base_url: 'https://api.openai.com' })
+  const [credForm, setCredForm] = useState(defaultCredentialForm())
   const [templates, setTemplates] = useState([])
   const canvasSnapshotRef = useRef('')
 
@@ -186,7 +187,7 @@ export const PlatformBuilder = () => {
     setError('')
     try {
       await saveCredential(credForm)
-      setCredForm({ label: '', provider: 'openai', api_key: '', base_url: 'https://api.openai.com' })
+      setCredForm(defaultCredentialForm())
       const creds = await listCredentials()
       setCredentials(creds.credentials || [])
       setMessage('Credential saved.')
@@ -323,35 +324,12 @@ export const PlatformBuilder = () => {
             </li>
           ))}
         </ul>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <input
-            placeholder="Label"
-            className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
-            value={credForm.label}
-            onChange={(e) => setCredForm((f) => ({ ...f, label: e.target.value }))}
-          />
-          <input
-            placeholder="API key"
-            type="password"
-            className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
-            value={credForm.api_key}
-            onChange={(e) => setCredForm((f) => ({ ...f, api_key: e.target.value }))}
-          />
-          <input
-            placeholder="Base URL"
-            className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm sm:col-span-2"
-            value={credForm.base_url}
-            onChange={(e) => setCredForm((f) => ({ ...f, base_url: e.target.value }))}
-          />
-        </div>
-        <button
-          type="button"
+        <CredentialForm
+          credForm={credForm}
+          setCredForm={setCredForm}
           disabled={busy}
-          onClick={handleSaveCredential}
-          className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg disabled:opacity-50"
-        >
-          Add credential
-        </button>
+          onSubmit={handleSaveCredential}
+        />
       </section>
     </div>
   )

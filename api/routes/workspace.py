@@ -20,12 +20,16 @@ from api.openapi_responses import (
 )
 
 
+import json
+import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from local_rag.logger import log, log_context
+from local_rag.tool_output_sanitize import sanitize_generation_answer
 from local_rag.workspace import (
     add_node,
     build_structure_response,
@@ -38,6 +42,11 @@ from local_rag.workspace import (
     validate_workspace_issues,
 )
 from local_rag.workspace.schema import STORAGE_PROFILES
+from local_rag.workspace.scoped_generate import (
+    finalize_scoped_answer,
+    prepare_scoped_generate,
+    stream_scoped_answer,
+)
 
 router = APIRouter(prefix="/api/workspace", tags=["workspace"])
 
@@ -81,6 +90,66 @@ class ScopedSearchRequest(BaseModel):
     filter_doc_year: str | None = None
     filter_corpus_type: str | None = None
     filter_business_unit: str | None = None
+
+
+class ScopedGenerateRequest(BaseModel):
+    question: str
+    scope_node_id: str
+    max_results: int = Field(default=5, ge=1, le=20)
+    filter_source: str | None = None
+    filter_doc_type: str | None = None
+    filter_team: str | None = None
+    filter_doc_year: str | None = None
+    filter_corpus_type: str | None = None
+    filter_business_unit: str | None = None
+
+
+def _scoped_generate_payload(
+    req: ScopedGenerateRequest,
+    ctx,
+    answer: str | None,
+    *,
+    generation_ms: float,
+) -> dict[str, Any]:
+    hits = ctx.search_outcome.hits
+    sources = list({hit.result.source for hit in hits})
+    return {
+        "question": req.question,
+        "answer": sanitize_generation_answer(answer),
+        "sources": sources,
+        "results": [
+            {
+                "document": hit.result.document,
+                "source": hit.result.source,
+                "doc_type": hit.result.doc_type,
+                "page": hit.result.page,
+                "vector_score": hit.result.vector_score,
+                "rerank_score": hit.result.rerank_score,
+                "chunk_id": hit.result.chunk_id,
+                "project_id": hit.project_id,
+            }
+            for hit in hits
+        ],
+        "status": ctx.search_outcome.status,
+        "message": ctx.search_outcome.message,
+        "scope_node_id": req.scope_node_id,
+        "project_ids": ctx.search_outcome.project_ids,
+        "generator_project_id": ctx.plan.generator_project_id,
+        "generator_display_name": ctx.plan.generator_display_name,
+        "metadata": {
+            "variant_count": ctx.retrieval_outcome.metadata.variant_count,
+            "variant_failures": ctx.retrieval_outcome.metadata.variant_failures,
+            "candidate_count": ctx.retrieval_outcome.metadata.candidate_count,
+            "rerank_count": ctx.retrieval_outcome.metadata.rerank_count,
+            "source_count": ctx.retrieval_outcome.metadata.source_count,
+            "retrieval_ms": ctx.retrieval_outcome.metadata.total_ms,
+            "rerank_ms": 0.0,
+            "total_ms": ctx.retrieval_outcome.metadata.total_ms,
+            "top_score": ctx.retrieval_outcome.metadata.top_score,
+            "used_rescue": False,
+            "generation_ms": generation_ms,
+        },
+    }
 
 
 @router.get("/structure")
@@ -240,3 +309,48 @@ async def scoped_search(req: ScopedSearchRequest) -> dict[str, Any]:
                 for hit in outcome.hits
             ],
         }
+
+
+@router.post("/generate/stream", responses=RESPONSE_400)
+async def scoped_generate_stream(req: ScopedGenerateRequest):
+    """Stream generated answer for a structure scope using scoped retrieval."""
+    from local_rag.index.chroma_filters import build_chroma_where
+
+    async def event_stream():
+        try:
+            where = build_chroma_where(
+                filter_source=req.filter_source,
+                filter_doc_type=req.filter_doc_type,
+                filter_team=req.filter_team,
+                filter_doc_year=req.filter_doc_year,
+                filter_corpus_type=req.filter_corpus_type,
+                filter_business_unit=req.filter_business_unit,
+            )
+            ctx = prepare_scoped_generate(
+                scope_node_id=req.scope_node_id,
+                query=req.question,
+                max_results=req.max_results,
+                where=where,
+            )
+            if not ctx.search_outcome.project_ids:
+                raise HTTPException(status_code=400, detail="No collections in scope for this node.")
+            started = time.perf_counter()
+            answer_parts: list[str] = []
+            async for token in stream_scoped_answer(ctx, question=req.question):
+                answer_parts.append(token)
+                yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
+            answer = finalize_scoped_answer(answer_parts)
+            generation_ms = (time.perf_counter() - started) * 1000
+            payload = _scoped_generate_payload(req, ctx, answer, generation_ms=generation_ms)
+            yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+        except HTTPException as exc:
+            yield f"data: {json.dumps({'type': 'error', 'error': str(exc.detail)})}\n\n"
+        except Exception as exc:
+            log.error(f"Scoped generate error scope={req.scope_node_id}: {exc}")
+            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

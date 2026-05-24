@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { useMemo, useState } from 'react'
 import {
   DndContext,
@@ -13,6 +14,8 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+
+import { canDropOnParent } from './structure-rules-utils'
 
 const TYPE_ICONS = {
   organization: '🏢',
@@ -108,6 +111,7 @@ export const StructureTree = ({
   selectedId,
   onSelect,
   onMove,
+  structureRules,
   busy,
 }) => {
   const rows = useMemo(() => flattenTree(tree), [tree])
@@ -127,13 +131,7 @@ export const StructureTree = ({
     const target = nodesById[over.id]
     if (!dragged || !target) return
     if (dragged.type === 'organization') return
-    const parentTypeFor = {
-      division: ['organization'],
-      team: ['organization', 'division'],
-      collection: ['organization', 'division', 'team'],
-    }
-    const allowedParents = parentTypeFor[dragged.type]
-    if (allowedParents?.includes(target.type)) {
+    if (canDropOnParent(structureRules, dragged.type, target.type)) {
       await onMove(dragged.id, { parent_id: target.id, sort_order: 0 })
       return
     }
@@ -182,4 +180,40 @@ export const StructureTree = ({
       </DragOverlay>
     </DndContext>
   )
+}
+
+const structureRowPropType = PropTypes.shape({
+  id: PropTypes.string.isRequired,
+  type: PropTypes.string,
+  display_name: PropTypes.string,
+  project_id: PropTypes.string,
+  depth: PropTypes.number,
+  parentId: PropTypes.string,
+  sortIndex: PropTypes.number,
+})
+
+const structureNodePropType = PropTypes.shape({
+  id: PropTypes.string,
+  type: PropTypes.string,
+  display_name: PropTypes.string,
+  project_id: PropTypes.string,
+  parent_id: PropTypes.string,
+  sort_order: PropTypes.number,
+})
+
+SortableRow.propTypes = {
+  row: structureRowPropType.isRequired,
+  selectedId: PropTypes.string,
+  onSelect: PropTypes.func.isRequired,
+  dropTargetId: PropTypes.string,
+}
+
+StructureTree.propTypes = {
+  tree: PropTypes.array,
+  nodesById: PropTypes.objectOf(structureNodePropType),
+  selectedId: PropTypes.string,
+  onSelect: PropTypes.func.isRequired,
+  onMove: PropTypes.func.isRequired,
+  structureRules: PropTypes.object,
+  busy: PropTypes.bool,
 }

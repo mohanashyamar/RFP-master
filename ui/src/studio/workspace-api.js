@@ -1,4 +1,5 @@
 import { parseApiDetail } from './api-errors'
+import { consumeGenerateStream } from './stream-generate'
 
 const BASE = ''
 
@@ -34,9 +35,10 @@ export const deleteStructureNode = (nodeId, { cascade = false, hardProject = fal
   const params = new URLSearchParams()
   if (cascade) params.set('cascade', 'true')
   if (hardProject) params.set('hard_project', 'true')
-  const qs = params.toString()
+  const query = params.toString()
+  const suffix = query ? `?${query}` : ''
   return request(
-    `/api/workspace/structure/nodes/${encodeURIComponent(nodeId)}${qs ? `?${qs}` : ''}`,
+    `/api/workspace/structure/nodes/${encodeURIComponent(nodeId)}${suffix}`,
     { method: 'DELETE' },
   )
 }
@@ -48,6 +50,9 @@ export const patchOrganization = (body) =>
 
 export const scopedSearch = (body) =>
   request('/api/workspace/search', { method: 'POST', body: JSON.stringify(body) })
+
+export const scopedGenerateStream = (body, handlers, options = {}) =>
+  consumeGenerateStream('/api/workspace/generate/stream', body, handlers, options)
 
 export const deleteProject = (projectId, hard = false) => {
   const qs = hard ? '?hard=true' : ''

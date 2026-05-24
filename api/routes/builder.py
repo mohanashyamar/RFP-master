@@ -40,6 +40,7 @@ from local_rag.design.schema import LibraryDesign, PlatformDesign
 from local_rag.design.validator import validate_library_design, validate_platform_design
 from local_rag.compatibility import resolve_user_status
 from local_rag.generation.prompts import load_prompt_file, save_prompt_file
+from local_rag.generation.template_registry import get_template_registry
 from local_rag.project.loader import apply_project, load_manifest
 
 router = APIRouter(prefix="/api/builder", tags=["builder"])
@@ -233,6 +234,20 @@ async def put_library_design(
     return result
 
 
+@router.post("/libraries/{project_id}/design/compile")
+async def post_compile_library_design(project_id: str) -> dict[str, Any]:
+    design = load_library_design(project_id, create_if_missing=True)
+    platform = load_platform_design()
+    manifest, issues = compile_library(design, platform=platform)
+    return {
+        "project_id": manifest.project_id,
+        "issues": [
+            {"code": i.code, "severity": i.severity, "message": i.message}
+            for i in issues
+        ],
+    }
+
+
 @router.post("/libraries/{project_id}/apply", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def post_apply_library(project_id: str) -> dict[str, Any]:
     manifest = load_manifest(project_id)
@@ -293,6 +308,34 @@ async def put_library_prompts(project_id: str, body: PromptsBody) -> dict[str, A
         from local_rag.project.loader import save_manifest
         save_manifest(manifest)
     return {"saved": True}
+
+
+@router.post("/libraries/{project_id}/prompt-templates/{template_id}/assign", responses=RESPONSE_404)
+async def assign_library_prompt_template(project_id: str, template_id: str) -> dict[str, Any]:
+    template = get_template_registry().get(template_id)
+    if template is None:
+        raise HTTPException(status_code=404, detail="Template not found")
+    design = load_library_design(project_id, create_if_missing=True)
+    blocks = dict(design.blocks or {})
+    generator = dict(blocks.get("generator") or {})
+    prompts = dict(generator.get("prompts") or {})
+    prompts["answer_system"] = template.answer_system
+    prompts["user_template"] = template.user_template
+    generator["template_id"] = template.id
+    generator["prompts"] = prompts
+    blocks["generator"] = generator
+    design.blocks = blocks
+    save_library_design(design)
+    save_prompt_file(project_id, PROMPT_ANSWER_SYSTEM_FILE, template.answer_system)
+    save_prompt_file(project_id, PROMPT_USER_TEMPLATE_FILE, template.user_template)
+    return {
+        "assigned": True,
+        "project_id": project_id,
+        "template_id": template.id,
+        "template_label": template.label,
+        "answer_system": template.answer_system,
+        "user_template": template.user_template,
+    }
 
 
 @router.post("/libraries/{project_id}/generate-preview", responses=merge_responses(RESPONSE_400, RESPONSE_404, RESPONSE_502, RESPONSE_503))

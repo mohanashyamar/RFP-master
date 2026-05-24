@@ -4,7 +4,15 @@ import { StructureEditorPanel } from './StructureEditorPanel'
 
 const BLOCK_FIELDS = {
   vector_store: [
-    { key: 'provider', label: 'Database type', type: 'select', options: ['chroma'] },
+    {
+      key: 'provider',
+      label: 'Database type',
+      type: 'select',
+      options: [
+        { value: 'chroma', label: 'chroma', disabled: false, title: '' },
+        { value: 'qdrant', label: 'qdrant', disabled: true, title: 'Qdrant is planned but not available yet.' },
+      ],
+    },
     { key: 'path_template', label: 'Path template', type: 'text' },
   ],
   embedding_default: [
@@ -50,12 +58,19 @@ export const BlockInspector = ({
           {field.type === 'select' && (
             <select
               className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
-              value={values[field.key] || field.options[0]}
+              value={values[field.key] || selectOptionValue(field.options[0])}
               disabled={disabled}
               onChange={(e) => handleField(field.key, e.target.value)}
             >
               {field.options.map((opt) => (
-                <option key={opt} value={opt}>{opt}</option>
+                <option
+                  key={selectOptionValue(opt)}
+                  value={selectOptionValue(opt)}
+                  disabled={selectOptionDisabled(opt)}
+                  title={selectOptionTitle(opt)}
+                >
+                  {selectOptionLabel(opt)}
+                </option>
               ))}
             </select>
           )}
@@ -104,6 +119,19 @@ const StructureInspector = ({ disabled }) => {
       />
     </div>
   )
+}
+
+const selectOptionValue = (option) => (typeof option === 'string' ? option : option.value)
+const selectOptionLabel = (option) => (typeof option === 'string' ? option : option.label)
+const selectOptionDisabled = (option) => (typeof option === 'object' ? Boolean(option.disabled) : false)
+const selectOptionTitle = (option) => (typeof option === 'object' ? option.title || '' : '')
+
+BlockInspector.propTypes = {
+  blockId: PropTypes.string,
+  blockData: PropTypes.object,
+  onChange: PropTypes.func,
+  offlineModels: PropTypes.object,
+  disabled: PropTypes.bool,
 }
 
 StructureInspector.propTypes = {

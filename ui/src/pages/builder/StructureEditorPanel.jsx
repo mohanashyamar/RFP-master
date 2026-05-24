@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { COPY } from '../../studio/copy'
@@ -36,6 +37,7 @@ export const StructureEditorPanel = ({
   const queryClient = useQueryClient()
 
   const structure = data?.structure
+  const structureRules = structure?.rules
   const issues = data?.issues || []
   const nodes = structure?.nodes || []
   const tree = structure?.tree || []
@@ -191,6 +193,7 @@ export const StructureEditorPanel = ({
       )}
       <StructureToolbar
         selectedNode={selectedNode || nodes.find((n) => n.type === 'organization')}
+        structureRules={structureRules}
         busy={busy}
         onAdd={handleAddRequest}
         onDelete={() => selectedNode && setDeleteTarget(selectedNode)}
@@ -204,6 +207,7 @@ export const StructureEditorPanel = ({
           selectedId={selectedNodeId}
           onSelect={onSelectNode}
           onMove={handleMove}
+          structureRules={structureRules}
           busy={busy}
         />
         <div className="space-y-3">
@@ -254,4 +258,17 @@ export const StructureEditorPanel = ({
       />
     </div>
   )
+}
+
+StructureEditorPanel.propTypes = {
+  compact: PropTypes.bool,
+  showHeader: PropTypes.bool,
+  selectedNodeId: PropTypes.string,
+  onSelectNode: PropTypes.func,
+  onCollectionSelect: PropTypes.func,
+  onStructurePath: PropTypes.func,
+  storageProfileLabel: PropTypes.string,
+  busy: PropTypes.bool,
+  setBusy: PropTypes.func,
+  setError: PropTypes.func,
 }

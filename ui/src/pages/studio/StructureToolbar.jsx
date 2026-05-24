@@ -1,15 +1,9 @@
-const ADD_OPTIONS = [
-  { type: 'division', label: 'Division', parentTypes: ['organization'] },
-  { type: 'team', label: 'Team', parentTypes: ['organization', 'division'] },
-  {
-    type: 'collection',
-    label: 'Collection',
-    parentTypes: ['organization', 'division', 'team'],
-  },
-]
+import PropTypes from 'prop-types'
+import { addOptionsFromRules } from './structure-rules-utils'
 
 export const StructureToolbar = ({
   selectedNode,
+  structureRules,
   busy,
   onAdd,
   onDelete,
@@ -17,7 +11,8 @@ export const StructureToolbar = ({
   onUndo,
 }) => {
   const parentType = selectedNode?.type ?? 'organization'
-  const allowed = ADD_OPTIONS.filter((o) => o.parentTypes.includes(parentType))
+  const addOptions = addOptionsFromRules(structureRules)
+  const allowed = addOptions.filter((o) => o.parentTypes.includes(parentType))
   const parentId = selectedNode?.id ?? null
 
   return (
@@ -59,4 +54,21 @@ export const StructureToolbar = ({
       )}
     </div>
   )
+}
+
+const structureNodePropType = PropTypes.shape({
+  id: PropTypes.string,
+  type: PropTypes.string,
+  display_name: PropTypes.string,
+  project_id: PropTypes.string,
+})
+
+StructureToolbar.propTypes = {
+  selectedNode: structureNodePropType,
+  structureRules: PropTypes.object,
+  busy: PropTypes.bool,
+  onAdd: PropTypes.func.isRequired,
+  onDelete: PropTypes.func.isRequired,
+  canUndo: PropTypes.bool,
+  onUndo: PropTypes.func.isRequired,
 }

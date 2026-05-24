@@ -34,7 +34,13 @@ export const syncFolderConnector = (id, source_path, clean_first = false) => req
   `/api/projects/${encodeURIComponent(id)}/connector/folder`,
   { method: 'POST', body: JSON.stringify({ source_path, clean_first }) },
 )
-export const exportProject = (id, app_name) => request(`/api/projects/${encodeURIComponent(id)}/export${app_name ? `?app_name=${encodeURIComponent(app_name)}` : ''}`, { method: 'POST' })
+export const exportProject = (id, app_name) => {
+  const params = new URLSearchParams()
+  if (app_name) params.set('app_name', app_name)
+  const query = params.toString()
+  const suffix = query ? `?${query}` : ''
+  return request(`/api/projects/${encodeURIComponent(id)}/export${suffix}`, { method: 'POST' })
+}
 export const getMcpSnippet = (id) => request(`/api/projects/${encodeURIComponent(id)}/mcp-snippet`)
 export const getManifestIt = (id) => request(`/api/projects/${encodeURIComponent(id)}/manifest`)
 export const troubleshoot = (id, q) => request(`/api/projects/${encodeURIComponent(id)}/troubleshoot?q=${encodeURIComponent(q)}`)
@@ -44,10 +50,13 @@ export const fetchMetadataValues = (projectId, field) =>
     `/api/projects/${encodeURIComponent(projectId)}/metadata-values?field=${encodeURIComponent(field)}`,
   )
 
-export const uploadIngestFiles = async (files) => {
+export const uploadIngestFiles = async (files, projectId = '') => {
   const form = new FormData()
   files.forEach((f) => form.append('files', f))
-  const res = await fetch('/api/ingest/upload', { method: 'POST', body: form })
+  const params = new URLSearchParams()
+  if (projectId) params.set('project_id', projectId)
+  const suffix = params.toString() ? `?${params}` : ''
+  const res = await fetch(`/api/ingest/upload${suffix}`, { method: 'POST', body: form })
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
@@ -59,7 +68,13 @@ export const startIngest = (clean_first = false, formats = null) => request('/ap
 
 export const getIngestJob = () => request('/api/ingest/job')
 
-export const listIngestFiles = () => request('/api/ingest/files')
+export const listIngestFiles = (projectId = '') => {
+  const params = new URLSearchParams()
+  if (projectId) params.set('project_id', projectId)
+  const query = params.toString()
+  const suffix = query ? `?${query}` : ''
+  return request(`/api/ingest/files${suffix}`)
+}
 
 export const previewFile = async (projectId, file) => {
   const form = new FormData()

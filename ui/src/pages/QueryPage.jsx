@@ -8,7 +8,7 @@ import { useHealth, useWorkspaceStructure } from '../hooks/useApiQuery'
 import { testSearch } from '../studio/api'
 import { consumeGenerateStream } from '../studio/stream-generate'
 import { normalizeSearchResult } from '../studio/normalize-result'
-import { scopedSearch } from '../studio/workspace-api'
+import { scopedGenerateStream, scopedSearch } from '../studio/workspace-api'
 import { StudioSearchFilters, emptySearchFilters } from './studio/StudioSearchFilters'
 
 const buildFilterPayload = (filters) => {
@@ -79,8 +79,9 @@ export default function QueryPage() {
   }
 
   const handleGenerate = async () => {
-    if (!query.trim() || useScope) return
-    if (!projectId) return
+    if (!query.trim()) return
+    if (!projectId && !useScope) return
+    if (!scopeNodeId && useScope) return
     pushQuery(query.trim())
     setGenerating(true)
     setError('')
@@ -89,23 +90,45 @@ export default function QueryPage() {
     setResultRows([])
     try {
       const body = { question: query.trim(), max_results: 8, ...buildFilterPayload(filters) }
-      await consumeGenerateStream('/api/generate/stream', body, {
-        onToken: (token) => setAnswer((prev) => prev + token),
-        onDone: (payload) => {
-          setAnswer(payload.answer ?? '')
-          const rows = payload.results ?? []
-          setResultRows(rows)
-          setSources(resolveAnswerSources(payload.sources, rows))
-          if (rows.length) {
-            setPassages(rows.map(normalizeSearchResult))
-          }
-          setSearchStatus(payload.status ?? 'ok')
-        },
-        onError: (msg) => {
-          setError(msg)
-          toast.error(msg)
-        },
-      })
+      const runner = useScope
+        ? scopedGenerateStream(
+            { ...body, scope_node_id: scopeNodeId },
+            {
+              onToken: (token) => setAnswer((prev) => prev + token),
+              onDone: (payload) => {
+                setAnswer(payload.answer ?? '')
+                const rows = payload.results ?? []
+                setResultRows(rows)
+                setSources(resolveAnswerSources(payload.sources, rows))
+                if (rows.length) {
+                  setPassages(rows.map(normalizeSearchResult))
+                }
+                setSearchStatus(payload.status ?? 'ok')
+              },
+              onError: (msg) => {
+                setError(msg)
+                toast.error(msg)
+              },
+            },
+          )
+        : consumeGenerateStream('/api/generate/stream', body, {
+            onToken: (token) => setAnswer((prev) => prev + token),
+            onDone: (payload) => {
+              setAnswer(payload.answer ?? '')
+              const rows = payload.results ?? []
+              setResultRows(rows)
+              setSources(resolveAnswerSources(payload.sources, rows))
+              if (rows.length) {
+                setPassages(rows.map(normalizeSearchResult))
+              }
+              setSearchStatus(payload.status ?? 'ok')
+            },
+            onError: (msg) => {
+              setError(msg)
+              toast.error(msg)
+            },
+          })
+      await runner
     } catch (e) {
       setError(e.message)
       toast.error(e.message)
@@ -123,13 +146,13 @@ export default function QueryPage() {
         </p>
       </div>
       {!kbReady && (
-        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3" role="status">
+        <output className="block text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
           Knowledge base is not ready. Index documents under Libraries before asking questions.
-        </p>
+        </output>
       )}
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
         <label className="block text-sm font-medium text-slate-700">
-          Library
+          <span className="block">Library</span>
           <select
             value={useScope ? '' : projectId}
             disabled={useScope || !kbReady}
@@ -151,7 +174,7 @@ export default function QueryPage() {
             disabled={!kbReady}
             onChange={(e) => setUseScope(e.target.checked)}
           />
-          Search under a structure node (retrieval only)
+          <span>Search under a structure node (retrieval only)</span>
         </label>
         {useScope && (
           <select
@@ -205,7 +228,7 @@ export default function QueryPage() {
           </button>
           <button
             type="button"
-            disabled={!kbReady || generating || useScope || !query.trim() || !projectId}
+            disabled={!kbReady || generating || !query.trim() || (!useScope && !projectId) || (useScope && !scopeNodeId)}
             onClick={handleGenerate}
             className="px-4 py-2 text-sm bg-indigo-600 text-white rounded-lg disabled:opacity-40"
           >
@@ -233,8 +256,11 @@ export default function QueryPage() {
             Passages ({passages.length}) — status {searchStatus || 'ok'}
           </summary>
           <ul className="mt-3 space-y-2 text-sm text-slate-700 max-h-64 overflow-y-auto">
-            {passages.map((r, i) => (
-              <li key={i} className="border-b border-slate-100 pb-2 last:border-0">
+            {passages.map((r) => (
+              <li
+                key={r.chunk_id || `${r.source}-${r.document?.slice(0, 48)}`}
+                className="border-b border-slate-100 pb-2 last:border-0"
+              >
                 <span className="text-xs text-slate-500 block">{r.source}</span>
                 {r.document?.slice(0, 280)}
                 {r.document?.length > 280 ? '…' : ''}

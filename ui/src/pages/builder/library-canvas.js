@@ -3,18 +3,16 @@ import { getCanvasStorageKey, resolveNodePositions } from '../../lib/canvas-pers
 export const LIBRARY_BLOCKS = [
   { id: 'ingest', label: 'Sources', x: 40, y: 40 },
   { id: 'chunk', label: 'Chunking', x: 200, y: 40 },
-  { id: 'index', label: 'Index', x: 360, y: 40 },
-  { id: 'retrieve', label: 'Search', x: 120, y: 180 },
-  { id: 'generator', label: 'Generator', x: 280, y: 180 },
-  { id: 'connect', label: 'Connect', x: 440, y: 180 },
+  { id: 'retrieve', label: 'Search', x: 360, y: 40 },
+  { id: 'generator', label: 'Generator', x: 520, y: 40 },
+  { id: 'connect', label: 'Connect', x: 680, y: 40 },
 ]
 
 export const LIBRARY_EDGES = [
   { id: 'e1', source: 'ingest', target: 'chunk' },
-  { id: 'e2', source: 'chunk', target: 'index' },
-  { id: 'e3', source: 'index', target: 'retrieve' },
-  { id: 'e4', source: 'retrieve', target: 'generator' },
-  { id: 'e5', source: 'generator', target: 'connect' },
+  { id: 'e2', source: 'chunk', target: 'retrieve' },
+  { id: 'e3', source: 'retrieve', target: 'generator' },
+  { id: 'e4', source: 'generator', target: 'connect' },
 ]
 
 export const libraryNodeStyle = (blockId, selected) => ({

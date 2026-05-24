@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -5,7 +6,6 @@ import {
   Controls,
   MiniMap,
   ReactFlow,
-  MarkerType,
   useEdgesState,
   useNodesState,
 } from '@xyflow/react'
@@ -26,6 +26,7 @@ import {
 } from '../../../studio/builder-api'
 import { loadCanvasPositions } from '../../../lib/canvas-persistence'
 import { computeHierarchyLayout, mergePositions } from './layout'
+import { findReparentTarget, isValidHierarchyConnect } from './canvas-reparent'
 import { OrgNode } from './nodes/OrgNode'
 import { DivisionNode } from './nodes/DivisionNode'
 import { TeamNode } from './nodes/TeamNode'
@@ -36,6 +37,7 @@ import { AddStructureNodeDialog } from '../AddStructureNodeDialog'
 import { DeleteNodeDialog } from '../DeleteNodeDialog'
 import { BlockInspector } from '../BlockInspector'
 import { StructureNodePanel } from '../../studio/StructureNodePanel'
+import { CredentialForm, defaultCredentialForm } from '../../../components/CredentialForm'
 
 const CANVAS_STORAGE_KEY = 'rfp-product:canvas:platform-v2'
 
@@ -86,6 +88,7 @@ function buildReactFlowData(flatNodes, tree, callbacks, savedPositions) {
       target: n.id,
       type: 'hierarchy',
       animated: false,
+      reconnectable: true,
     }))
 
   return { rfNodes, rfEdges }
@@ -232,35 +235,12 @@ function InfraAccordion({ design, offlineModels, busy, onBlockChange, onSave, on
                 </li>
               ))}
             </ul>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <input
-                placeholder="Label"
-                className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
-                value={credForm.label}
-                onChange={(e) => setCredForm((f) => ({ ...f, label: e.target.value }))}
-              />
-              <input
-                placeholder="API key"
-                type="password"
-                className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
-                value={credForm.api_key}
-                onChange={(e) => setCredForm((f) => ({ ...f, api_key: e.target.value }))}
-              />
-              <input
-                placeholder="Base URL"
-                className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm sm:col-span-2"
-                value={credForm.base_url}
-                onChange={(e) => setCredForm((f) => ({ ...f, base_url: e.target.value }))}
-              />
-            </div>
-            <button
-              type="button"
+            <CredentialForm
+              credForm={credForm}
+              setCredForm={setCredForm}
               disabled={busy}
-              onClick={onSaveCredential}
-              className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg disabled:opacity-50"
-            >
-              Add credential
-            </button>
+              onSubmit={onSaveCredential}
+            />
           </div>
 
           {/* Save / compile actions */}
@@ -308,7 +288,7 @@ export function PlatformCanvas() {
   const [design, setDesign] = useState(null)
   const [offlineModels, setOfflineModels] = useState({ embedding: [], rerank: [] })
   const [credentials, setCredentials] = useState([])
-  const [credForm, setCredForm] = useState({ label: '', provider: 'openai', api_key: '', base_url: 'https://api.openai.com' })
+  const [credForm, setCredForm] = useState(defaultCredentialForm())
   const [infraBusy, setInfraBusy] = useState(false)
   const [infraError, setInfraError] = useState('')
 
@@ -316,8 +296,9 @@ export function PlatformCanvas() {
   const [nodes, setNodes, onNodesChange] = useNodesState([])
   const [edges, setEdges, onEdgesChange] = useEdgesState([])
   const [selectedNodeId, setSelectedNodeId] = useState(null)
-  const [addDialog, setAddDialog] = useState(null) // { parentId, childType }
+  const [addDialog, setAddDialog] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [dropTargetId, setDropTargetId] = useState(null)
   const savedPositionsRef = useRef(null)
   const structureSnapshotRef = useRef('')
 
@@ -362,6 +343,13 @@ export function PlatformCanvas() {
         if (n && n.type !== 'organization') setDeleteTarget(n)
       },
       onOpenLibrary: (projectId) => navigate(`/libraries/${projectId}`),
+      onReparent: (childId, parentId) => {
+        if (!childId || !parentId) return
+        mutations.moveNode.mutateAsync({
+          nodeId: childId,
+          body: { parent_id: parentId, sort_order: 0 },
+        })
+      },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [navigate],
@@ -372,6 +360,7 @@ export function PlatformCanvas() {
   const flatNodes = structure?.nodes || []
   const tree = structure?.tree || []
   const organization = structure?.organization
+  const structureRules = structure?.rules
 
   const nodesById = useMemo(() => buildNodesById(flatNodes), [flatNodes])
 
@@ -402,8 +391,16 @@ export function PlatformCanvas() {
     )
   }, [callbacks, setNodes])
 
-  // Persist positions on node drag — accumulate all in ref, write all to localStorage
-  const onNodeDragStop = useCallback((_evt, node) => {
+  useEffect(() => {
+    setNodes((nds) =>
+      nds.map((n) => ({
+        ...n,
+        data: { ...n.data, isDropTarget: n.id === dropTargetId },
+      })),
+    )
+  }, [dropTargetId, setNodes])
+
+  const persistNodePosition = useCallback((node) => {
     savedPositionsRef.current = {
       ...(savedPositionsRef.current || {}),
       [node.id]: node.position,
@@ -415,6 +412,89 @@ export function PlatformCanvas() {
     }
   }, [])
 
+  const handleStructureReparent = useCallback(
+    async (childId, parentId) => {
+      if (!childId || !parentId) return
+      try {
+        await mutations.moveNode.mutateAsync({
+          nodeId: childId,
+          body: { parent_id: parentId, sort_order: 0 },
+        })
+      } catch {
+        /* toast from mutation */
+      }
+    },
+    [mutations],
+  )
+
+  const onConnect = useCallback(
+    (connection) => {
+      const { source, target } = connection
+      if (!isValidHierarchyConnect({ sourceId: source, targetId: target, nodesById, structureRules })) {
+        toast.error('Invalid hierarchy connection for this node type.')
+        return
+      }
+      handleStructureReparent(target, source)
+    },
+    [nodesById, structureRules, handleStructureReparent],
+  )
+
+  const onReconnect = useCallback(
+    (oldEdge, newConnection) => {
+      const source = newConnection.source
+      const target = newConnection.target
+      if (!source || !target) return
+      if (!isValidHierarchyConnect({ sourceId: source, targetId: target, nodesById, structureRules })) {
+        toast.error('Invalid hierarchy connection for this node type.')
+        return
+      }
+      handleStructureReparent(target, source)
+    },
+    [nodesById, structureRules, handleStructureReparent],
+  )
+
+  const onNodeDrag = useCallback(
+    (evt, node) => {
+      if (node.type === 'organization' || evt.altKey) {
+        setDropTargetId(null)
+        return
+      }
+      const targetId = findReparentTarget({
+        draggedNode: node,
+        rfNodes: nodes,
+        nodesById,
+        structureRules,
+      })
+      setDropTargetId(targetId)
+    },
+    [nodes, nodesById, structureRules],
+  )
+
+  const onNodeDragStop = useCallback(
+    (evt, node) => {
+      setDropTargetId(null)
+      if (node.type === 'organization') {
+        persistNodePosition(node)
+        return
+      }
+      if (evt.altKey) {
+        persistNodePosition(node)
+        return
+      }
+      const newParentId = findReparentTarget({
+        draggedNode: node,
+        rfNodes: nodes,
+        nodesById,
+        structureRules,
+      })
+      if (newParentId && newParentId !== nodesById[node.id]?.parent_id) {
+        handleStructureReparent(node.id, newParentId)
+      }
+      persistNodePosition(node)
+    },
+    [nodes, nodesById, structureRules, persistNodePosition, handleStructureReparent],
+  )
+
   // Delete key on selected node
   useEffect(() => {
     const handler = (e) => {
@@ -423,8 +503,8 @@ export function PlatformCanvas() {
         if (n && n.type !== 'organization') setDeleteTarget(n)
       }
     }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
+    globalThis.addEventListener('keydown', handler)
+    return () => globalThis.removeEventListener('keydown', handler)
   }, [selectedNodeId, nodesById])
 
   // Create node handler
@@ -490,7 +570,7 @@ export function PlatformCanvas() {
     setInfraBusy(true)
     try {
       await saveCredential(credForm)
-      setCredForm({ label: '', provider: 'openai', api_key: '', base_url: 'https://api.openai.com' })
+      setCredForm(defaultCredentialForm())
       const creds = await listCredentials()
       setCredentials(creds.credentials || [])
       toast.success('Credential saved.')
@@ -515,9 +595,14 @@ export function PlatformCanvas() {
   const dbConfigured = Boolean(design?.blocks?.vector_store?.provider)
   const hasCollections = flatNodes.some((n) => n.type === 'collection')
   const modelsConfigured = Boolean(design?.blocks?.embedding_default?.model_id)
+  const orgGuideState = (() => {
+    if (hasCollections) return 'done'
+    if (flatNodes.some((n) => n.type !== 'organization')) return 'warn'
+    return 'todo'
+  })()
   const guideStates = {
     dbState: dbConfigured ? 'done' : 'todo',
-    orgState: hasCollections ? 'done' : flatNodes.some((n) => n.type !== 'organization') ? 'warn' : 'todo',
+    orgState: orgGuideState,
     modelsState: modelsConfigured ? 'done' : 'todo',
     connectState: 'todo',
   }
@@ -578,7 +663,12 @@ export function PlatformCanvas() {
             edgeTypes={EDGE_TYPES}
             onNodeClick={onNodeClick}
             onPaneClick={onPaneClick}
+            onConnect={onConnect}
+            onReconnect={onReconnect}
+            onNodeDrag={onNodeDrag}
             onNodeDragStop={onNodeDragStop}
+            nodesConnectable
+            edgesReconnectable
             fitView
             fitViewOptions={{ padding: 0.15 }}
             minZoom={0.2}
@@ -637,4 +727,53 @@ export function PlatformCanvas() {
       />
     </div>
   )
+}
+
+const mutationPropType = PropTypes.shape({
+  mutate: PropTypes.func,
+  mutateAsync: PropTypes.func,
+  isPending: PropTypes.bool,
+})
+
+const structureNodePropType = PropTypes.shape({
+  id: PropTypes.string,
+  display_name: PropTypes.string,
+  type: PropTypes.string,
+  project_id: PropTypes.string,
+  parent_id: PropTypes.string,
+})
+
+const structureMutationsPropType = PropTypes.shape({
+  updateNode: mutationPropType,
+  createNode: mutationPropType,
+  deleteNode: mutationPropType,
+  moveNode: mutationPropType,
+})
+
+NodeDetailPanel.propTypes = {
+  selectedNodeId: PropTypes.string,
+  nodesById: PropTypes.objectOf(structureNodePropType).isRequired,
+  organization: PropTypes.object,
+  mutations: structureMutationsPropType.isRequired,
+  onClose: PropTypes.func.isRequired,
+}
+
+const credentialPropType = PropTypes.shape({
+  id: PropTypes.string,
+  label: PropTypes.string,
+  provider: PropTypes.string,
+})
+
+InfraAccordion.propTypes = {
+  design: PropTypes.object,
+  offlineModels: PropTypes.object,
+  busy: PropTypes.bool,
+  onBlockChange: PropTypes.func,
+  onSave: PropTypes.func,
+  onCompile: PropTypes.func,
+  credentials: PropTypes.arrayOf(credentialPropType),
+  credForm: PropTypes.object,
+  setCredForm: PropTypes.func,
+  onSaveCredential: PropTypes.func,
+  onTestCredential: PropTypes.func,
 }
