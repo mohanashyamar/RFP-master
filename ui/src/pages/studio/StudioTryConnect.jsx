@@ -139,7 +139,7 @@ export const StudioTryConnect = ({
             checked={useScopeSearch}
             onChange={(e) => setUseScopeSearch(e.target.checked)}
           />
-          Search all collections under the selected structure node
+          <span>Search all collections under the selected structure node</span>
         </label>
       )}
       <StudioSearchFilters

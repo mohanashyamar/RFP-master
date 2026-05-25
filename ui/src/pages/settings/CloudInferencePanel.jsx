@@ -257,7 +257,7 @@ function GeminiKeyFields({ cfg, set }) {
           onChange={(e) => set('GEMINI_ENABLE_DEMO', e.target.checked ? 'true' : 'false')}
           className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
         />
-        Enable Gemini API
+        <span>Enable Gemini API</span>
       </label>
       <div>
         <Label>Gemini API key</Label>
