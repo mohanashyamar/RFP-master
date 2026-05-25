@@ -7,7 +7,7 @@ RAG Studio project CRUD, validation, apply, and test search.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Annotated, Any
 
 from pathlib import Path
 
@@ -390,7 +390,10 @@ async def connector_folder(project_id: str, req: FolderConnectorRequest) -> dict
 
 
 @router.post("/{project_id}/preview", responses=merge_responses(RESPONSE_400, RESPONSE_404))
-async def preview_upload(project_id: str, file: UploadFile = File(...)) -> dict[str, Any]:
+async def preview_upload(
+    project_id: str,
+    file: Annotated[UploadFile, File(...)],
+) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)

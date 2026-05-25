@@ -24,7 +24,7 @@ from api.openapi_responses import (
 
 import shutil
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Annotated, Any, List, Optional
 
 import chromadb
 from fastapi import APIRouter, File, HTTPException, UploadFile
@@ -101,7 +101,7 @@ async def bench_status() -> dict[str, Any]:
     "/ingest/upload",
     responses=merge_responses(RESPONSE_400, RESPONSE_500),
 )
-async def bench_upload(files: List[UploadFile] = File(...)) -> dict[str, Any]:
+async def bench_upload(files: Annotated[List[UploadFile], File(...)]) -> dict[str, Any]:
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
     with log_context(phase="bench-upload"):
@@ -139,7 +139,7 @@ def bench_list_files() -> dict[str, Any]:
 
 # Legacy paths (early bench UI used /api/bench/* without /ingest prefix).
 @router.post("/upload", include_in_schema=False)
-async def bench_upload_legacy(files: List[UploadFile] = File(...)) -> dict[str, Any]:
+async def bench_upload_legacy(files: Annotated[List[UploadFile], File(...)]) -> dict[str, Any]:
     return await bench_upload(files)
 
 

@@ -26,7 +26,7 @@ def build_embedding_provider(
     return SentenceTransformersEmbedding(cfg.models.embedding_model)
 
 
-def build_reranker(manifest: dict[str, Any] | None, cfg: RAGConfig) -> Reranker:
+def build_reranker(manifest: dict[str, Any] | None, _cfg: RAGConfig) -> Reranker:
     """Select local CrossEncoder or cloud reranker from manifest and config."""
     man = manifest or {}
     if resolve_rerank_provider(man) == "local":

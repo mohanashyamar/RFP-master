@@ -154,7 +154,7 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
       ...d,
       blocks: {
         ...d.blocks,
-        [blockId]: { ...(d.blocks?.[blockId] || {}), ...patch },
+        [blockId]: { ...d.blocks?.[blockId], ...patch },
       },
     }))
   }
@@ -187,7 +187,7 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
       updateBlock('generator', {
         template_id: assigned.template_id,
         prompts: {
-          ...(blocks.generator?.prompts || {}),
+          ...blocks.generator?.prompts,
           answer_system: assigned.answer_system || blocks.generator?.prompts?.answer_system,
           user_template: assigned.user_template || blocks.generator?.prompts?.user_template,
         },

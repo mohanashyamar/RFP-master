@@ -21,7 +21,7 @@ from api.openapi_responses import (
 
 
 import json
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -176,7 +176,7 @@ async def get_platform_design() -> dict[str, Any]:
 @router.put("/platform/design")
 async def put_platform_design(
     body: PlatformDesignBody,
-    compile_after: bool = Query(False, alias="compile"),
+    compile_after: Annotated[bool, Query(alias="compile")] = False,
 ) -> dict[str, Any]:
     design = PlatformDesign.from_dict(body.design)
     save_platform_design(design)
@@ -211,7 +211,7 @@ async def get_library_design(project_id: str) -> dict[str, Any]:
 async def put_library_design(
     project_id: str,
     body: LibraryDesignBody,
-    compile_after: bool = Query(False, alias="compile"),
+    compile_after: Annotated[bool, Query(alias="compile")] = False,
 ) -> dict[str, Any]:
     design = LibraryDesign.from_dict(body.design)
     design.project_id = project_id
@@ -391,9 +391,9 @@ async def post_generate_preview(project_id: str, body: GeneratePreviewBody) -> d
 
 @router.get("/models", responses=merge_responses(RESPONSE_400, RESPONSE_502))
 async def get_models(
-    role: str | None = Query(None),
-    source: str = Query("offline"),
-    credential_id: str | None = Query(None),
+    role: Annotated[str | None, Query()] = None,
+    source: Annotated[str, Query()] = "offline",
+    credential_id: Annotated[str | None, Query()] = None,
 ) -> dict[str, Any]:
     if source == "provider":
         if not credential_id:

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from pathlib import Path
 from typing import Any
 
 from local_rag.core.active_context import clear_active_context, set_active_context
@@ -109,14 +110,20 @@ class RAGApp:
         class _HookedIngestPipeline(IngestPipeline):
             def run(
                 self,
-                files,
+                files: Iterable[str | Path],
                 *,
                 clean_first: bool = False,
                 formats: list[str] | None = None,
+                on_progress: Callable[[str, int, int], None] | None = None,
             ) -> IngestResult:
                 paths = list(files)
                 app._fire("before_ingest", paths, clean_first=clean_first, formats=formats)
-                result = inner.run(paths, clean_first=clean_first, formats=formats)
+                result = inner.run(
+                    paths,
+                    clean_first=clean_first,
+                    formats=formats,
+                    on_progress=on_progress,
+                )
                 app._fire("after_ingest", result)
                 return result
 

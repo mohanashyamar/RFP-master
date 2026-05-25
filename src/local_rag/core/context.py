@@ -23,7 +23,7 @@ class RAGContext:
     manifest: dict[str, Any] | None = None
     formatter: ContextFormatter | None = None
 
-    def copy_with(self, **overrides: Any) -> RAGContext:
+    def copy_with(self, **overrides: Any) -> "RAGContext":
         """Return a shallow copy with selected fields replaced (thread-safe overrides)."""
         return dataclasses.replace(self, **overrides)
 

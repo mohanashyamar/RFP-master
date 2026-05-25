@@ -39,7 +39,7 @@ export const StudioTryConnect = ({
     try {
       const d = await listIngestFiles()
       const names = (d.files || []).map((f) => f.name).filter(Boolean)
-      setSourceOptions([...new Set(names)].sort())
+      setSourceOptions([...new Set(names)].sort((a, b) => a.localeCompare(b)))
     } catch {
       setSourceOptions([])
     }

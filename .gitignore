@@ -34,6 +34,20 @@ scratch/
 tmp_inspect_quant.py
 server_test_out.txt
 server_test_err.txt
+parsed_output.txt
+response_output.txt
+
+# Build / install artifacts
+*.egg-info/
+src/local_rag.egg-info/
+
+# Local samples and one-off test outputs
+knowledge_base/Vendor_RFP_Response.xlsx
+knowledge_base/parent_child_test.md
+
+# Editor / personal config
+RFP- workspace.code-workspace
+claude_desktop_config.backup.json
 
 # OS generated files
 .DS_Store

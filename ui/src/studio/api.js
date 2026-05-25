@@ -1,6 +1,6 @@
-import { requestJson, requestForm } from '../lib/api-client'
+import { requestForm, requestJson } from '../lib/api-client'
 
-export { requestJson as request }
+export { requestJson as request } from '../lib/api-client'
 
 export const fetchStacks = () => requestJson('/api/projects/stacks')
 export const fetchCapabilities = () => requestJson('/api/environment/capabilities')

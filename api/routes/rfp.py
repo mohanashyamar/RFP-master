@@ -9,6 +9,7 @@ Answer synthesis is left to the caller's LLM of choice.
 """
 
 from local_rag.logger import log, log_context
+import asyncio
 import time
 import tempfile
 from pathlib import Path
@@ -26,6 +27,8 @@ from api.openapi_responses import (
     RESPONSE_503,
 )
 
+
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, UploadFile, File
 from markitdown import MarkItDown
@@ -53,6 +56,55 @@ def _results_to_chunks(ranked: list) -> list[ChunkResult]:
     return [ChunkResult.from_search_result(r) for r in ranked]
 
 
+def _question_answer(
+    question: str,
+    *,
+    max_results: int,
+    status_totals: dict[str, int],
+) -> tuple[QuestionAnswer, bool]:
+    """Return QA row and whether the answer needs human review."""
+    try:
+        outcome = execute_retrieval_strict(query=question, max_results=max_results)
+    except KBNotReadyError:
+        raise HTTPException(
+            status_code=503,
+            detail="Knowledge base is not ready. Run ingest first.",
+        ) from None
+    except EmptyKBError:
+        raise HTTPException(
+            status_code=503,
+            detail="Knowledge base is empty. Upload documents first.",
+        ) from None
+    ranked = outcome.results
+    chunks = _results_to_chunks(ranked)
+    top_score = ranked[0].rerank_score if ranked else 0.0
+    top_source = ranked[0].source if ranked else None
+    needs_review = (outcome.status != "ok") or (top_score < _confidence_threshold())
+    if outcome.status in status_totals:
+        status_totals[outcome.status] += 1
+    return (
+        QuestionAnswer(
+            question=question,
+            top_source=top_source,
+            top_confidence=round(top_score, 4),
+            status=outcome.status,
+            compiled_context=compile_xml_context(chunks),
+        ),
+        needs_review,
+    )
+
+
+def _parse_uploaded_file(content: bytes, suffix: str) -> str:
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+        tmp.write(content)
+        tmp_path = tmp.name
+    try:
+        result = _md.convert(tmp_path)
+        return (result.text_content or "").strip()
+    finally:
+        Path(tmp_path).unlink(missing_ok=True)
+
+
 @router.post("/fill", response_model=RFPFillResponse, summary="Fill RFP from question list", responses=RESPONSE_503)
 async def fill_from_questions(req: RFPFillRequest):
     """
@@ -76,39 +128,16 @@ async def fill_from_questions(req: RFPFillRequest):
         review_cnt = 0
         status_totals = {"ok": 0, "no_match": 0, "retrieval_error": 0}
         for question in req.questions:
-            try:
-                outcome = execute_retrieval_strict(
-                    query=question,
-                    max_results=req.max_results_per_question,
-                )
-            except KBNotReadyError:
-                raise HTTPException(
-                    status_code=503,
-                    detail="Knowledge base is not ready. Run ingest first.",
-                ) from None
-            except EmptyKBError:
-                raise HTTPException(
-                    status_code=503,
-                    detail="Knowledge base is empty. Upload documents first.",
-                ) from None
-            ranked = outcome.results
-            chunks = _results_to_chunks(ranked)
-            top_score = ranked[0].rerank_score if ranked else 0.0
-            top_source = ranked[0].source if ranked else None
-            needs_review = (outcome.status != "ok") or (top_score < _confidence_threshold())
-            if outcome.status in status_totals:
-                status_totals[outcome.status] += 1
+            qa, needs_review = _question_answer(
+                question,
+                max_results=req.max_results_per_question,
+                status_totals=status_totals,
+            )
             if needs_review:
                 review_cnt += 1
             else:
                 answered_cnt += 1
-            qa_list.append(QuestionAnswer(
-                question=question,
-                top_source=top_source,
-                top_confidence=round(top_score, 4),
-                status=outcome.status,
-                compiled_context=compile_xml_context(chunks),
-            ))
+            qa_list.append(qa)
         elapsed = time.perf_counter() - t_start
         log.info(
             "RFP: completed %d/%d questions in %.1fs",
@@ -135,7 +164,10 @@ async def fill_from_questions(req: RFPFillRequest):
 
 @router.post("/upload", summary="Upload RFP file and return parsed text", responses=merge_responses(RESPONSE_415, RESPONSE_422, RESPONSE_503))
 async def upload_and_fill(
-    file: UploadFile = File(..., description="RFP document: PDF, DOCX, XLSX, PPTX, TXT"),
+    file: Annotated[
+        UploadFile,
+        File(..., description="RFP document: PDF, DOCX, XLSX, PPTX, TXT"),
+    ],
     max_results_per_question: int = 5,
 ):
     """
@@ -164,18 +196,11 @@ async def upload_and_fill(
 
     log.info(f"RFP UPLOAD | file='{file.filename}'")
 
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(await file.read())
-        tmp_path = tmp.name
-
     try:
-        result = _md.convert(tmp_path)
-        text = (result.text_content or "").strip()
+        text = await asyncio.to_thread(_parse_uploaded_file, await file.read(), suffix)
     except Exception as e:
         log.error(f"RFP UPLOAD parse error: {e}")
-        raise HTTPException(status_code=422, detail=f"Failed to parse file: {e}")
-    finally:
-        Path(tmp_path).unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail=f"Failed to parse file: {e}") from e
 
     if not text:
         raise HTTPException(status_code=422, detail="No text could be extracted from the file.")

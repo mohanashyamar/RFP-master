@@ -23,7 +23,7 @@ const BENCH_RUN_ROW_KEYS = new Set([
 
 export function sanitizeBenchText(value, maxLen = MAX_TEXT_LEN) {
   if (typeof value !== 'string') return ''
-  const cleaned = value.replace(CONTROL_CHARS, '').trim()
+  const cleaned = value.replaceAll(CONTROL_CHARS, '').trim()
   return cleaned.slice(0, maxLen)
 }
 

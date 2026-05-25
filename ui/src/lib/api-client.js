@@ -1,7 +1,7 @@
 import { parseApiDetail } from '../studio/api-errors'
 
 const buildHeaders = (headers = {}, includeJson = true) => {
-  const next = { ...(headers || {}) }
+  const next = { ...headers }
   if (includeJson && !next['Content-Type'] && !(next instanceof Headers && next.has('Content-Type'))) {
     next['Content-Type'] = 'application/json'
   }

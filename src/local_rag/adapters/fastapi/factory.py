@@ -75,13 +75,6 @@ def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -
     from api.middleware.request_log import RequestLoggingMiddleware
 
     application.add_middleware(RequestLoggingMiddleware)
-    application.add_middleware(
-        CORSMiddleware,
-        allow_origins=cors_origins or _cors_allowed_origins(),
-        allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
-        allow_headers=["Content-Type", "Authorization", "X-API-Key"],
-    )
 
     class _ApiDeprecationMiddleware(BaseHTTPMiddleware):
         async def dispatch(self, request: Request, call_next):
@@ -93,6 +86,13 @@ def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -
             return response
 
     application.add_middleware(_ApiDeprecationMiddleware)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins or _cors_allowed_origins(),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
+        allow_headers=["Content-Type", "Authorization", "X-API-Key"],
+    )
 
 
 def create_bench_app(
