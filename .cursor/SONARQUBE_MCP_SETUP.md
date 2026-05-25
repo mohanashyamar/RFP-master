@@ -35,6 +35,23 @@ Press Ctrl+C to stop (stdio MCP waits for JSON-RPC on stdin).
 
 - **SonarCloud:** `mohanashyamar_RFP-master` (see `.vscode/settings.json` / `.sonarlint/connectedMode.json`)
 
+## Local SonarQube CE (this machine)
+
+Full steps: [`docs/SONARQUBE_LOCAL.md`](../docs/SONARQUBE_LOCAL.md).
+
+| Variable | Local value |
+|----------|-------------|
+| `SONARQUBE_URL` | `http://host.docker.internal:9005` |
+| `SONARQUBE_TOKEN` | User token from local UI or `scripts/sonar/bootstrap-local.ps1` |
+| `SONARQUBE_ORG` | Omit for local CE |
+
+```powershell
+.\scripts\sonar\bootstrap-local.ps1
+.\scripts\sonar\configure-cursor-mcp.ps1
+```
+
+Project key: **`rfp-master`**.
+
 ## Security
 
 - Keep the token only in `mcp.json` or OS env — never commit it to git.

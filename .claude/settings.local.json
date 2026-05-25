@@ -25,7 +25,19 @@
       "Bash(python -c \"import sys; print\\(sys.version\\)\")",
       "Bash(python -c ' *)",
       "Bash(npx vite *)",
-      "Bash(xargs grep -l \"logging.getLogger\\\\|getLogger\")"
+      "Bash(xargs grep -l \"logging.getLogger\\\\|getLogger\")",
+      "Bash(Get-ChildItem d:\\\\Workspace\\\\RFP-master\\\\ui\\\\src -Recurse -Include \"*.jsx\",\"*.tsx\",\"*.js\",\"*.ts\")",
+      "Bash(Select-Object -ExpandProperty FullName)",
+      "Bash(Measure-Object)",
+      "Bash(Select-Object -ExpandProperty Count)",
+      "Bash(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\" -Directory)",
+      "Bash(xargs grep -l \"Connector\\\\|connector\")",
+      "Bash(xargs grep -l \"def delete_project\")",
+      "Bash(xargs grep -l \"FastAPI\\\\|APIRouter\\\\|@app\\\\|@router\")",
+      "Bash(main\")",
+      "Bash(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\\\\src\\\\local_rag\\\\\" -Recurse -Include \"*.py\" | Select-Object -ExpandProperty FullName | Sort-Object)",
+      "Bash(cd /d \"d:\\\\Workspace\\\\RFP-master\")",
+      "Bash(Get-ChildItem -File)"
     ]
   }
 }

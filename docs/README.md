@@ -1,4 +1,4 @@
-# Documentation index
+ Documentation index
 
 **Source of truth for behavior:** the codebase (`api/`, `ui/`, `src/local_rag/`).  
 **Source of truth for product intent:** [PRODUCT_VISION.md](PRODUCT_VISION.md) (SmartD).
@@ -64,6 +64,7 @@
 |----------|----------|
 | [ADOPTION.md](ADOPTION.md) | What teams own vs framework |
 | [SECURITY_BASELINE.md](SECURITY_BASELINE.md) | Platform security profile |
+| [SONARQUBE_LOCAL.md](SONARQUBE_LOCAL.md) | Local SonarQube CE + GitHub import + scanner |
 | [DOCKER.md](DOCKER.md) | Container deployment (UI + API, volumes, SaaS path) |
 | [SECURITY_DEPLOYMENT.md](SECURITY_DEPLOYMENT.md) | Deployment hardening |
 | [DATA_DESTRUCTION.md](DATA_DESTRUCTION.md) | Data removal |
