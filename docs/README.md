@@ -19,7 +19,7 @@
 | Role | Read first |
 |------|------------|
 | Product / PM | [PRODUCT_VISION.md](PRODUCT_VISION.md) → [RAG_BUILDER.md](RAG_BUILDER.md) → [RAG_STUDIO.md](RAG_STUDIO.md) |
-| Operators / IT | [RAG_STUDIO_IT.md](RAG_STUDIO_IT.md) → [CONFIGURATION.md](CONFIGURATION.md) |
+| Operators / IT | [RAG_STUDIO_IT.md](RAG_STUDIO_IT.md) → [DOCKER.md](DOCKER.md) → [CONFIGURATION.md](CONFIGURATION.md) |
 | **Product UI engineers** | [UI_BUILD_PLAN.md](UI_BUILD_PLAN.md) → [UI_IMPLEMENTATION.md](UI_IMPLEMENTATION.md) → [UI_AGENTS.md](../UI_AGENTS.md) |
 | Kernel developers | [FRAMEWORK.md](FRAMEWORK.md) → [FRAMEWORK_PRODUCT_ANALYSIS.md](FRAMEWORK_PRODUCT_ANALYSIS.md) → [EXTENDING.md](EXTENDING.md) |
 | API integrators | OpenAPI `http://localhost:8000/docs` + [API_REFERENCE.md](API_REFERENCE.md) |
@@ -64,6 +64,7 @@
 |----------|----------|
 | [ADOPTION.md](ADOPTION.md) | What teams own vs framework |
 | [SECURITY_BASELINE.md](SECURITY_BASELINE.md) | Platform security profile |
+| [DOCKER.md](DOCKER.md) | Container deployment (UI + API, volumes, SaaS path) |
 | [SECURITY_DEPLOYMENT.md](SECURITY_DEPLOYMENT.md) | Deployment hardening |
 | [DATA_DESTRUCTION.md](DATA_DESTRUCTION.md) | Data removal |
 | [DEPENDENCY_AUDIT.md](DEPENDENCY_AUDIT.md) | pip-audit process |

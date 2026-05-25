@@ -22,6 +22,11 @@ vector_db/
 logs/
 *.log
 
+# Local ML model weights and download registry (use models/local/README.md)
+models/local/*
+!models/local/.gitkeep
+!models/local/README.md
+
 # Temp files
 scratch/
 .tempmediaStorage/

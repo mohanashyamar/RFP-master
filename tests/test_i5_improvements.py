@@ -91,4 +91,5 @@ def test_ingest_one_file_batch_size_from_config(monkeypatch: pytest.MonkeyPatch)
     batch_size = max(1, int(config.INGEST_BATCH_SIZE or 10))
     assert batch_size == 17
     text = Path("src/local_rag/ingest/ingest_one_file.py").read_text(encoding="utf-8")
-    assert "config.INGEST_BATCH_SIZE" in text
+    assert "cfg.ingest.batch_size" in text
+    assert "active_rag_config()" in text

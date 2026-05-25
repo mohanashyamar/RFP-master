@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from local_rag import config
+from local_rag.runtime_config.access import runtime_str
 
 RETRIEVAL_QUERY_PREFIX = (
     "Instruct: Given a web search query, retrieve relevant passages that answer the query\n"
@@ -12,7 +12,7 @@ RETRIEVAL_QUERY_PREFIX = (
 
 def embed_gemini(texts: list[str], is_query: bool, gemini_model: str) -> list[list[float]]:
     import httpx
-    if not config.GEMINI_API_KEY:
+    if not runtime_str("GEMINI_API_KEY"):
         raise RuntimeError("GEMINI_API_KEY is required when EMBEDDING_PROVIDER=gemini.")
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -30,7 +30,7 @@ def embed_gemini(texts: list[str], is_query: bool, gemini_model: str) -> list[li
         url,
         headers={
             "Content-Type": "application/json",
-            "x-goog-api-key": config.GEMINI_API_KEY,
+            "x-goog-api-key": runtime_str("GEMINI_API_KEY"),
         },
         json={"requests": requests_payload},
         timeout=120.0,

@@ -55,5 +55,9 @@ def test_enrich_attaches_doc_tags(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_is_enrich_metadata_enabled_reads_config() -> None:
-    with patch("local_rag.ingest.doc_enricher.config.INGEST_ENRICH_METADATA", True):
+    from unittest.mock import MagicMock, patch
+
+    mock_cfg = MagicMock()
+    mock_cfg.return_value.ingest.enrich_metadata = True
+    with patch("local_rag.ingest.doc_enricher.active_rag_config", mock_cfg):
         assert is_enrich_metadata_enabled() is True

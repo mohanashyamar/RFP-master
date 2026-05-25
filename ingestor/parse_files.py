@@ -6,3 +6,4 @@ warnings.warn(
     stacklevel=2,
 )
 from local_rag.ingest.parse_files import *  # noqa: F403,F401
+from local_rag import config  # noqa: F401 — legacy tests patch parse_files.config

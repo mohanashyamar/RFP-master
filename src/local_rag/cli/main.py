@@ -24,10 +24,15 @@ def init_app(name: str) -> None:
         typer.echo(f"Template missing: {TEMPLATES}")
         raise typer.Exit(1)
     shutil.copytree(TEMPLATES, dest)
-    for path in dest.rglob("*"):
-        if path.is_file():
-            text = path.read_text(encoding="utf-8").replace("__APP_NAME__", name)
-            path.write_text(text, encoding="utf-8")
+    from local_rag.project.app_scaffold import (
+        assert_scaffold_fully_substituted,
+        normalize_app_id,
+        substitute_app_placeholders,
+    )
+
+    app_id = normalize_app_id(name)
+    substitute_app_placeholders(dest, app_id)
+    assert_scaffold_fully_substituted(dest)
     typer.echo(f"Created {dest}")
     typer.echo("Next: copy .env.example to .env, add documents under data/, run: local-rag ingest --path ./data")
 
@@ -69,6 +74,22 @@ def connector_folder_cmd(
 
     staged = run_local_folder_connector(source, staging, clean_first=clean)
     typer.echo(f"Connector staged and ingested {len(staged)} file(s)")
+
+
+workspace_app = typer.Typer(help="Workspace structure operations.")
+app.add_typer(workspace_app, name="workspace")
+
+
+@workspace_app.command("sync-projects")
+def workspace_sync_projects_cmd() -> None:
+    """Add collection nodes for projects missing from workspace.yaml."""
+    from local_rag.workspace.sync_projects import sync_projects_into_workspace
+
+    result = sync_projects_into_workspace()
+    typer.echo(
+        f"Workspace sync: added={result['added']} skipped={result['skipped']} "
+        f"total_nodes={result['total_nodes']}"
+    )
 
 
 @app.command("status")

@@ -25,7 +25,7 @@ from typing import Generator
 import pandas as pd
 from markitdown import MarkItDown
 
-from local_rag import config
+from local_rag.runtime_config.access import active_rag_config
 from local_rag.logger import log
 
 _md_converter = MarkItDown()
@@ -203,10 +203,11 @@ def _normalize_tabular_dataframe_for_md(df: pd.DataFrame) -> pd.DataFrame:
 
 def _resolve_anchor_header(headers: list[str]) -> str | None:
     """Pick anchor column by configured name or index fallback."""
-    anchor_name = (getattr(config, "INGEST_ANCHOR_COLUMN", None) or "").strip()
+    ingest_cfg = active_rag_config().ingest
+    anchor_name = (ingest_cfg.anchor_column or "").strip()
     if anchor_name and anchor_name in headers:
         return anchor_name
-    idx = getattr(config, "INGEST_ANCHOR_COLUMN_INDEX", 0)
+    idx = ingest_cfg.anchor_column_index
     if isinstance(idx, int) and 0 <= idx < len(headers):
         return headers[idx]
     return headers[0] if headers else None
@@ -396,7 +397,10 @@ def _read_xlsx_frames_flatten_merges(filepath: str) -> dict[str, pd.DataFrame]:
 
 
 def _load_excel_sheet_frames(filepath: str, ext: str) -> dict[str, pd.DataFrame] | None:
-    flatten = config.INGEST_EXCEL_FLATTEN_MERGES and ext == EXT_XLSX
+    from local_rag.runtime_config.access import active_rag_config
+
+    ingest_cfg = active_rag_config().ingest
+    flatten = ingest_cfg.excel_flatten_merges and ext == EXT_XLSX
     try:
         if ext == EXT_XLSX and flatten:
             return _read_xlsx_frames_flatten_merges(filepath)
@@ -461,7 +465,9 @@ def _parse_excel_pandas_gfm(filepath: str) -> Generator[tuple[str, dict], None, 
 
 
 def _parse_excel_legacy(filepath: str) -> Generator[tuple[str, dict], None, None]:
-    mode = config.INGEST_EXCEL_MARKDOWN_MODE
+    from local_rag.runtime_config.access import active_rag_config
+
+    mode = active_rag_config().ingest.excel_markdown_mode
     if mode == "markitdown":
         _warn_legacy_excel_mode("markitdown")
         yield from _parse_prose(filepath)
@@ -471,10 +477,12 @@ def _parse_excel_legacy(filepath: str) -> Generator[tuple[str, dict], None, None
 
 def _parse_tabular(filepath: str) -> Generator[tuple[str, dict], None, None]:
     """Tabular path: CSV and Excel (default tabular KV)."""
+    from local_rag.runtime_config.access import active_rag_config
+
     name = os.path.basename(filepath)
     ext = Path(filepath).suffix.lower()
     if ext in _EXCEL_EXTENSIONS:
-        mode = config.INGEST_EXCEL_MARKDOWN_MODE
+        mode = active_rag_config().ingest.excel_markdown_mode
         if mode in ("pandas_gfm", "markitdown"):
             yield from _parse_excel_legacy(filepath)
             return
@@ -495,7 +503,7 @@ def _parse_tabular(filepath: str) -> Generator[tuple[str, dict], None, None]:
 # ── PDF (optional table extraction) ───────────────────────────────────────────
 
 def _pdf_table_mode() -> str:
-    return str(getattr(config, "INGEST_PDF_TABLE_MODE", "auto")).strip().lower()
+    return str(active_rag_config().ingest.pdf_table_mode or "auto").strip().lower()
 
 
 def _parse_pdf(filepath: str) -> Generator[tuple[str, dict], None, None]:

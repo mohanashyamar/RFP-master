@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import re
 
-from local_rag import config
 from local_rag.cloud.gate import cloud_provider_error
+from local_rag.runtime_config.access import runtime_str
 
 
 def _extract_json_object(raw_text: str) -> dict | None:
@@ -25,9 +25,9 @@ def _extract_json_object(raw_text: str) -> dict | None:
 
 def gemini_rerank(query: str, results: list, top_n: int, instruction: str) -> list:
     import httpx
-    if not config.GEMINI_API_KEY:
+    if not runtime_str("GEMINI_API_KEY"):
         raise cloud_provider_error("Gemini rerank", "GEMINI_API_KEY is missing")
-    model_name = config.GEMINI_RERANK_MODEL
+    model_name = runtime_str("GEMINI_RERANK_MODEL")
     endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/v1/chat/completions"
     compact_docs = [{"index": index, "document": item.document[:3000]} for index, item in enumerate(results)]
     prompt = (
@@ -44,7 +44,7 @@ def gemini_rerank(query: str, results: list, top_n: int, instruction: str) -> li
         response = httpx.post(
             endpoint,
             headers={
-                "Authorization": f"Bearer {config.GEMINI_API_KEY}",
+                "Authorization": f"Bearer {runtime_str('GEMINI_API_KEY')}",
                 "Content-Type": "application/json",
             },
             json={

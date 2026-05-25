@@ -32,7 +32,8 @@ from markitdown import MarkItDown
 
 from local_rag import vectorstore
 from local_rag.formatters import compile_xml_context
-from local_rag.retrieval import execute_retrieval
+from local_rag.retrieval import execute_retrieval_strict
+from local_rag.retrieval.errors import EmptyKBError, KBNotReadyError
 from api.models import (
     RFPFillRequest, RFPFillResponse, QuestionAnswer, ChunkResult,
 )
@@ -49,18 +50,7 @@ def _confidence_threshold() -> float:
 
 
 def _results_to_chunks(ranked: list) -> list[ChunkResult]:
-    return [
-        ChunkResult(
-            document=r.document,
-            source=r.source,
-            doc_type=r.doc_type,
-            page=r.page,
-            vector_score=r.vector_score,
-            rerank_score=r.rerank_score,
-            chunk_id=r.chunk_id,
-        )
-        for r in ranked
-    ]
+    return [ChunkResult.from_search_result(r) for r in ranked]
 
 
 @router.post("/fill", response_model=RFPFillResponse, summary="Fill RFP from question list", responses=RESPONSE_503)
@@ -79,22 +69,6 @@ async def fill_from_questions(req: RFPFillRequest):
 
     t_start = time.perf_counter()
 
-    # Check if collection has any documents
-    if vectorstore.status().chunk_count == 0:
-        # Return empty results for all questions
-        qa_list = [
-            QuestionAnswer(question=question)
-            for question in req.questions
-        ]
-        return RFPFillResponse(
-            status="empty_kb",
-            message="Knowledge base is ready but empty.",
-            total_questions=len(req.questions),
-            answered=0,
-            needs_review=len(req.questions),
-            results=qa_list,
-            metadata={"question_count": len(req.questions)},
-        )
     with log_context(phase="rfp"):
         log.info("RFP: processing %d questions", len(req.questions))
         qa_list: list[QuestionAnswer] = []
@@ -102,7 +76,21 @@ async def fill_from_questions(req: RFPFillRequest):
         review_cnt = 0
         status_totals = {"ok": 0, "no_match": 0, "retrieval_error": 0}
         for question in req.questions:
-            outcome = execute_retrieval(query=question, max_results=req.max_results_per_question)
+            try:
+                outcome = execute_retrieval_strict(
+                    query=question,
+                    max_results=req.max_results_per_question,
+                )
+            except KBNotReadyError:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Knowledge base is not ready. Run ingest first.",
+                ) from None
+            except EmptyKBError:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Knowledge base is empty. Upload documents first.",
+                ) from None
             ranked = outcome.results
             chunks = _results_to_chunks(ranked)
             top_score = ranked[0].rerank_score if ranked else 0.0

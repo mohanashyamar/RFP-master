@@ -7,17 +7,20 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from local_rag import config
 from local_rag.compatibility.types import SearchStackSpec
+from local_rag.runtime_config.paths import active_project_root
 
-_STACKS_PATH = config.PROJECT_ROOT / "models" / "search_stacks.json"
+
+def _stacks_path() -> Path:
+    return active_project_root() / "models" / "search_stacks.json"
 
 
 @lru_cache(maxsize=1)
 def load_search_stacks() -> dict[str, SearchStackSpec]:
-    if not _STACKS_PATH.is_file():
+    path = _stacks_path()
+    if not path.is_file():
         return {}
-    data = json.loads(_STACKS_PATH.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
     stacks = data.get("stacks") or []
     return {str(s["id"]): SearchStackSpec.from_dict(s) for s in stacks}
 
@@ -36,9 +39,10 @@ def clear_compatibility_caches() -> None:
 
 
 def default_stack_id() -> str:
-    if not _STACKS_PATH.is_file():
+    path = _stacks_path()
+    if not path.is_file():
         return "balanced"
-    data = json.loads(_STACKS_PATH.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
     return str(data.get("default_stack_id", "balanced"))
 
 

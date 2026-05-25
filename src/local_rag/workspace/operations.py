@@ -248,6 +248,8 @@ def delete_node(
             removed_projects.append(n.project_id)
             if hard_project:
                 delete_collection_project(n.project_id, hard=True)
+            elif cascade:
+                delete_collection_project(n.project_id, hard=False)
     manifest.nodes = [n for n in manifest.nodes if n.id not in to_remove]
     save_workspace(manifest)
     return removed_projects

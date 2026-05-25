@@ -31,7 +31,17 @@ class QdrantBackend:
 _BACKENDS["qdrant"] = QdrantBackend
 
 _active_backend: IndexBackend | None = None
-_active_name: str = "chroma"
+_active_fingerprint: str = ""
+
+
+def _backend_fingerprint(index_config: dict[str, Any] | None, name: str) -> str:
+    cfg = index_config or {}
+    return "|".join([
+        name,
+        str(cfg.get("path", "")),
+        str(cfg.get("collection", "")),
+        str(cfg.get("embedding_model", "")),
+    ])
 
 
 def resolve_backend_name(index_config: dict[str, Any] | None) -> str:
@@ -42,19 +52,20 @@ def resolve_backend_name(index_config: dict[str, Any] | None) -> str:
 
 def get_index_backend(index_config: dict[str, Any] | None = None) -> IndexBackend:
     """Return singleton backend for the given manifest index config."""
-    global _active_backend, _active_name
+    global _active_backend, _active_fingerprint
     name = resolve_backend_name(index_config)
-    if _active_backend is not None and name == _active_name:
+    fingerprint = _backend_fingerprint(index_config, name)
+    if _active_backend is not None and fingerprint == _active_fingerprint:
         return _active_backend
     cls = _BACKENDS.get(name)
     if cls is None:
         raise ValueError(f"Unsupported index backend: {name}")
-    _active_name = name
+    _active_fingerprint = fingerprint
     _active_backend = cls()
     return _active_backend
 
 
 def reset_index_backend() -> None:
-    global _active_backend, _active_name
+    global _active_backend, _active_fingerprint
     _active_backend = None
-    _active_name = "chroma"
+    _active_fingerprint = ""

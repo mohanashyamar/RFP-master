@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from pathlib import Path
 
-from local_rag import config
 from local_rag.compatibility.types import CompatibilityIssue
+from local_rag.runtime_config.paths import active_project_root
 from local_rag.project.io import dumps_manifest, loads_manifest
 from local_rag.workspace.migrate import DEFAULT_STRUCTURE_SCHEMA, adopt_legacy_projects
 from local_rag.workspace.schema import (
@@ -16,24 +17,31 @@ from local_rag.workspace.schema import (
 )
 from local_rag.workspace.validator import validate_workspace
 
-WORKSPACE_ROOT = config.PROJECT_ROOT / "projects" / WORKSPACE_DIR_NAME
+def workspace_root() -> Path:
+    return active_project_root() / "projects" / WORKSPACE_DIR_NAME
 
 _workspace_cache: WorkspaceManifest | None = None
-_workspace_cache_mtime: float = 0.0
+_workspace_cache_fingerprint: str = ""
 _workspace_cache_lock = threading.RLock()
+
+
+def _workspace_file_fingerprint(path: Path) -> str:
+    """Content hash for cache invalidation (mtime alone can miss restored files)."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def clear_workspace_cache() -> None:
     """Invalidate in-process workspace cache (e.g. after external file edit)."""
-    global _workspace_cache, _workspace_cache_mtime
+    global _workspace_cache, _workspace_cache_fingerprint
     with _workspace_cache_lock:
         _workspace_cache = None
-        _workspace_cache_mtime = 0.0
+        _workspace_cache_fingerprint = ""
 
 
 def workspace_path() -> Path:
-    WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
-    return WORKSPACE_ROOT / WORKSPACE_FILENAME
+    root = workspace_root()
+    root.mkdir(parents=True, exist_ok=True)
+    return root / WORKSPACE_FILENAME
 
 
 def _ensure_structure_schema(manifest: WorkspaceManifest) -> bool:
@@ -45,7 +53,7 @@ def _ensure_structure_schema(manifest: WorkspaceManifest) -> bool:
 
 
 def load_workspace(*, create_if_missing: bool = True) -> WorkspaceManifest:
-    global _workspace_cache, _workspace_cache_mtime
+    global _workspace_cache, _workspace_cache_fingerprint
     path = workspace_path()
     if not path.is_file():
         if not create_if_missing:
@@ -53,9 +61,9 @@ def load_workspace(*, create_if_missing: bool = True) -> WorkspaceManifest:
         manifest = adopt_legacy_projects()
         save_workspace(manifest)
         return manifest
-    mtime = path.stat().st_mtime
+    fingerprint = _workspace_file_fingerprint(path)
     with _workspace_cache_lock:
-        if _workspace_cache is not None and mtime == _workspace_cache_mtime:
+        if _workspace_cache is not None and fingerprint == _workspace_cache_fingerprint:
             return _workspace_cache
     text = path.read_text(encoding="utf-8")
     import yaml
@@ -64,11 +72,13 @@ def load_workspace(*, create_if_missing: bool = True) -> WorkspaceManifest:
         raise ValueError("workspace.yaml must be a mapping")
     manifest = WorkspaceManifest.from_dict(data)
     if _ensure_structure_schema(manifest):
-        save_workspace(manifest)
-        return manifest
+        blocking = [i for i in validate_workspace(manifest) if i.severity == "block"]
+        if not blocking:
+            save_workspace(manifest)
+            return manifest
     with _workspace_cache_lock:
         _workspace_cache = manifest
-        _workspace_cache_mtime = mtime
+        _workspace_cache_fingerprint = fingerprint
     return manifest
 
 
@@ -80,10 +90,10 @@ def save_workspace(manifest: WorkspaceManifest) -> Path:
     path = workspace_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(dumps_manifest(manifest.to_dict()), encoding="utf-8")
-    global _workspace_cache, _workspace_cache_mtime
+    global _workspace_cache, _workspace_cache_fingerprint
     with _workspace_cache_lock:
         _workspace_cache = manifest
-        _workspace_cache_mtime = path.stat().st_mtime
+        _workspace_cache_fingerprint = _workspace_file_fingerprint(path)
     return path
 
 

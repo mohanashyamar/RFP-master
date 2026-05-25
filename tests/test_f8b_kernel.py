@@ -39,7 +39,7 @@ def test_aggregate_scoped_status_prefers_ok() -> None:
 def test_execute_scoped_search_global_cap_and_summary() -> None:
     hit = SearchResult("doc", "s.pdf", "pdf", 1, 0.9, rerank_score=0.9)
 
-    def fake_search(pid: str, _q: str, _n: int, _w) -> tuple[str, RetrievalOutcome]:
+    def fake_search(_scoped, pid: str, _q: str, _n: int, _w) -> tuple[str, RetrievalOutcome]:
         return pid, _outcome("ok", results=[hit])
 
     with patch("local_rag.workspace.scoped_search._search_one_project", side_effect=fake_search):

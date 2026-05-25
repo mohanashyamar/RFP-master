@@ -12,6 +12,8 @@ from typing import Any
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import Response
 
 from local_rag.core.app import RAGApp
 from local_rag.engine import RetrievalEngine
@@ -32,6 +34,65 @@ def _cors_allowed_origins() -> list[str]:
     if is_dev_mode():
         return ["http://localhost:3000", "http://localhost:3001"]
     return []
+
+
+def _startup_failure_detail() -> str:
+    return (
+        "Embedding/reranker preload failed or vector store is not ready. "
+        "Check logs and configuration."
+    )
+
+
+def _bootstrap_retrieval_engine(
+    app: FastAPI,
+    rag_app: RAGApp | None,
+    retrieval_engine: RetrievalEngine | None,
+) -> None:
+    if retrieval_engine is None:
+        assert rag_app is not None
+        if not rag_app.startup(apply_active_project=True):
+            detail = _startup_failure_detail()
+            log.error(detail)
+            raise RuntimeError(detail)
+        app.state.rag_app = rag_app
+        app.state.retrieval_engine = rag_app.retrieval_engine()
+        return
+    from local_rag.runtime.bootstrap import bootstrap_runtime
+    bootstrap_runtime(apply_active_project=True)
+    if not retrieval_engine.bootstrap():
+        detail = _startup_failure_detail()
+        log.error(detail)
+        raise RuntimeError(detail)
+    app.state.retrieval_engine = retrieval_engine
+
+
+def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -> None:
+    middleware_path = os.environ.get(
+        "API_KEY_MIDDLEWARE_CLASS",
+        "api.middleware.api_key.ApiKeyMiddleware",
+    )
+    application.add_middleware(_load_middleware_class(middleware_path))
+    from api.middleware.request_log import RequestLoggingMiddleware
+
+    application.add_middleware(RequestLoggingMiddleware)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins or _cors_allowed_origins(),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
+        allow_headers=["Content-Type", "Authorization", "X-API-Key"],
+    )
+
+    class _ApiDeprecationMiddleware(BaseHTTPMiddleware):
+        async def dispatch(self, request: Request, call_next):
+            response: Response = await call_next(request)
+            path = request.url.path
+            if path.startswith("/api/") and not path.startswith("/api/v1"):
+                response.headers["Deprecation"] = "true"
+                response.headers["Sunset"] = "2027-01-01"
+            return response
+
+    application.add_middleware(_ApiDeprecationMiddleware)
 
 
 def create_bench_app(
@@ -58,33 +119,16 @@ def create_bench_app(
         log.info("=" * 55)
         log.info(f"  {title} — starting up")
         log.info("=" * 55)
-        if retrieval_engine is None:
-            if not rag_app.startup(apply_active_project=True):
-                detail = (
-                    "Embedding/reranker preload failed or vector store is not ready. "
-                    "Check logs and configuration."
-                )
-                log.error(detail)
-                raise RuntimeError(detail)
-            app.state.rag_app = rag_app
-            app.state.retrieval_engine = rag_app.retrieval_engine()
-        else:
-            from local_rag.runtime.bootstrap import bootstrap_runtime
-            bootstrap_runtime(apply_active_project=True)
-            if not retrieval_engine.bootstrap():
-                detail = (
-                    "Embedding/reranker preload failed or vector store is not ready. "
-                    "Check logs and configuration."
-                )
-                log.error(detail)
-                raise RuntimeError(detail)
-            app.state.retrieval_engine = retrieval_engine
+        _bootstrap_retrieval_engine(app, rag_app, retrieval_engine)
         if on_startup is not None:
             on_startup()
         log.info("All models loaded. API is ready.")
         yield
         if on_shutdown is not None:
             on_shutdown()
+        from api.ingest_threads import join_active_ingest_threads
+
+        join_active_ingest_threads()
         if retrieval_engine is None:
             rag_app.shutdown()
         log.info(f"{title} shutting down.")
@@ -101,21 +145,7 @@ def create_bench_app(
     )
     if retrieval_engine is not None:
         application.state.retrieval_engine = retrieval_engine
-    middleware_path = os.environ.get(
-        "API_KEY_MIDDLEWARE_CLASS",
-        "api.middleware.api_key.ApiKeyMiddleware",
-    )
-    application.add_middleware(_load_middleware_class(middleware_path))
-    from api.middleware.request_log import RequestLoggingMiddleware
-
-    application.add_middleware(RequestLoggingMiddleware)
-    application.add_middleware(
-        CORSMiddleware,
-        allow_origins=cors_origins or _cors_allowed_origins(),
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    _register_middleware(application, cors_origins)
 
     @application.exception_handler(Exception)
     async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

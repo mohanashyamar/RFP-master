@@ -17,7 +17,8 @@ def existing_chunks_for_source(collection, source_name: str) -> tuple[list[str],
             where={"source": {"$eq": source_name}},
             include=["metadatas"],
         )
-    except Exception:
+    except Exception as exc:
+        log.warning("existing_chunks_for_source failed for %s: %s", source_name, exc)
         return [], []
     ids = list(row.get("ids") or [])
     metas = list(row.get("metadatas") or [])

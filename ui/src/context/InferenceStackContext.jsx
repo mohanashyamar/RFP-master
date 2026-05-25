@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react'
 import {
   isCloudStack,
@@ -55,6 +56,10 @@ export function InferenceStackProvider({ children }) {
       {children}
     </InferenceStackContext.Provider>
   )
+}
+
+InferenceStackProvider.propTypes = {
+  children: PropTypes.node.isRequired,
 }
 
 export function useInferenceStack() {

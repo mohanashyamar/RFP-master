@@ -6,17 +6,20 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from local_rag import config
 from local_rag.compatibility.types import ModelSpec
+from local_rag.runtime_config.paths import active_project_root
 
-_CATALOG_PATH = config.PROJECT_ROOT / "models" / "catalog.json"
+
+def _catalog_path() -> Path:
+    return active_project_root() / "models" / "catalog.json"
 
 
 @lru_cache(maxsize=1)
 def load_catalog() -> dict[str, ModelSpec]:
-    if not _CATALOG_PATH.is_file():
+    path = _catalog_path()
+    if not path.is_file():
         return {}
-    data = json.loads(_CATALOG_PATH.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
     models = data.get("models") or []
     return {str(m["id"]): ModelSpec.from_dict(m) for m in models}
 

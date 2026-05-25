@@ -11,6 +11,7 @@ from local_rag.project.manifest import new_project_manifest
 from local_rag.workspace.loader import load_workspace, workspace_path
 from local_rag.workspace.migrate import adopt_legacy_projects
 from local_rag.workspace.operations import add_node, delete_node, move_node
+from local_rag.workspace.project_factory import project_dir
 from local_rag.workspace.schema import NODE_COLLECTION, NODE_DIVISION, NODE_TEAM, allowed_child_types
 from local_rag.workspace.validator import validate_workspace
 
@@ -19,8 +20,8 @@ from local_rag.workspace.validator import validate_workspace
 def isolated_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     projects = tmp_path / "projects"
     projects.mkdir()
-    monkeypatch.setattr("local_rag.project.loader.PROJECTS_ROOT", projects)
-    monkeypatch.setattr("local_rag.workspace.loader.WORKSPACE_ROOT", projects / "_workspace")
+    monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
+    monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: projects / "_workspace")
     monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
     if workspace_path().is_file():
         workspace_path().unlink()
@@ -182,4 +183,23 @@ def test_delete_collection_hard(isolated_workspace: Path) -> None:
     pid = coll.project_id
     assert pid
     delete_node(coll.id, cascade=True, hard_project=True)
+    assert load_manifest(pid) is None
+
+
+def test_delete_collection_archives_when_cascade_soft(isolated_workspace: Path) -> None:
+    ws = load_workspace()
+    teams = [n for n in ws.nodes if n.type == NODE_TEAM]
+    assert teams
+    coll = add_node(
+        node_type=NODE_COLLECTION,
+        display_name="ArchiveMe",
+        parent_id=teams[0].id,
+    )[1]
+    pid = coll.project_id
+    assert pid
+    live_dir = project_dir(pid)
+    assert live_dir.is_dir()
+    delete_node(coll.id, cascade=True, hard_project=False)
+    assert not live_dir.is_dir()
+    assert (live_dir.parent / f"{pid}.archived").is_dir()
     assert load_manifest(pid) is None

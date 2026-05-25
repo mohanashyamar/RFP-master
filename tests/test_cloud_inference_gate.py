@@ -87,7 +87,11 @@ class CloudGateArchivedTestCase(unittest.TestCase):
                 self.rerank_score = 0.0
 
         results = [DummyResult("a")]
-        with patch.object(gemini_reranker.config, "GEMINI_API_KEY", "", create=True):
+        with patch.object(
+            __import__("local_rag.runtime_config.access", fromlist=["runtime_str"]),
+            "runtime_str",
+            lambda key, default="": "" if key == "GEMINI_API_KEY" else default,
+        ):
             with self.assertRaises(InferenceStackError):
                 gemini_reranker.gemini_rerank("q", results, top_n=1, instruction="")
 

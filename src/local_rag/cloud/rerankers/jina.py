@@ -2,23 +2,23 @@
 
 from __future__ import annotations
 
-from local_rag import config
 from local_rag.cloud.gate import cloud_provider_error
+from local_rag.runtime_config.access import runtime_str
 
 
 def jina_rerank(query: str, results: list, top_n: int, instruction: str) -> list:
     import httpx
-    if not config.JINA_API_KEY:
+    if not runtime_str("JINA_API_KEY"):
         raise cloud_provider_error("Jina rerank", "JINA_API_KEY is missing")
     try:
         response = httpx.post(
             "https://api.jina.ai/v1/rerank",
             headers={
-                "Authorization": f"Bearer {config.JINA_API_KEY}",
+                "Authorization": f"Bearer {runtime_str('JINA_API_KEY')}",
                 "Content-Type": "application/json",
             },
             json={
-                "model": config.JINA_RERANK_MODEL,
+                "model": runtime_str("JINA_RERANK_MODEL"),
                 "query": f"{instruction} {query}",
                 "documents": [item.document for item in results],
                 "top_n": min(top_n, len(results)),

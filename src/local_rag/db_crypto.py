@@ -22,6 +22,7 @@ _NONCE_BYTES = 12
 _KEY_BYTES = 32
 _cached_key: bytes | None = None
 _key_load_attempted = False
+_cached_key_source: str = ""
 
 
 class DbEncryptionError(RuntimeError):
@@ -32,12 +33,38 @@ def is_db_encryption_enabled() -> bool:
     return bool((getattr(config, "RFP_DB_ENCRYPTION_KEY", "") or "").strip())
 
 
+def reset_key_cache_for_tests() -> None:
+    global _cached_key, _key_load_attempted, _cached_key_source
+    _cached_key = None
+    _key_load_attempted = False
+    _cached_key_source = ""
+
+
+def invalidate_key_cache_if_changed(raw_key: str) -> None:
+    """Clear module cache when runtime config reloads a different encryption key."""
+    global _cached_key, _key_load_attempted, _cached_key_source
+    normalized = (raw_key or "").strip()
+    if normalized == _cached_key_source:
+        return
+    _cached_key = None
+    _key_load_attempted = False
+    _cached_key_source = normalized
+
+
+def validate_encryption_key_at_startup() -> None:
+    """Fail fast when encryption is enabled but the key is missing or malformed."""
+    if not is_db_encryption_enabled():
+        return
+    _load_key()
+
+
 def _load_key() -> bytes | None:
-    global _cached_key, _key_load_attempted
+    global _cached_key, _key_load_attempted, _cached_key_source
     if _key_load_attempted:
         return _cached_key
     _key_load_attempted = True
     raw = (getattr(config, "RFP_DB_ENCRYPTION_KEY", "") or "").strip()
+    _cached_key_source = raw
     if not raw:
         _cached_key = None
         return None
@@ -53,12 +80,6 @@ def _load_key() -> bytes | None:
         )
     _cached_key = key
     return _cached_key
-
-
-def reset_key_cache_for_tests() -> None:
-    global _cached_key, _key_load_attempted
-    _cached_key = None
-    _key_load_attempted = False
 
 
 def is_encrypted_payload(text: str) -> bool:

@@ -32,3 +32,18 @@ RFP_SYNONYM_VARIANTS: dict[str, tuple[str, ...]] = {
     "offshore": ("offshore delivery model governance security",),
     "remote": ("remote work security VPN access controls",),
 }
+
+RFP_TEMPLATE_TRIGGERS = frozenset({
+    "compliance", "certification", "security", "soc", "iso", "gdpr",
+    "hipaa", "pci", "audit", "sla", "policy", "rfp", "requirement",
+})
+
+
+def rfp_template_variants(query: str) -> list[str]:
+    """Domain templates for RFP-style knowledge bases."""
+    return [
+        f"company policy on {query}",
+        f"previous RFP answer about {query}",
+        f"compliance certification requirement {query}",
+        f"technical specification {query}",
+    ]

@@ -12,10 +12,13 @@ def test_embed_gemini_uses_header_not_query_key() -> None:
     mock_resp.raise_for_status = MagicMock()
     mock_resp.json.return_value = {"embeddings": [{"values": [1.0, 0.0]}]}
     with (
-        patch.object(gemini_mod, "config") as config_mock,
+        patch.object(
+            gemini_mod,
+            "runtime_str",
+            lambda key, default="": "secret-key" if key == "GEMINI_API_KEY" else default,
+        ),
         patch("httpx.post", return_value=mock_resp) as post_mock,
     ):
-        config_mock.GEMINI_API_KEY = "secret-key"
         vectors = gemini_mod.embed_gemini(["hello"], is_query=False, gemini_model="text-embedding-004")
     assert len(vectors) == 1
     post_mock.assert_called_once()

@@ -26,26 +26,26 @@ class SystemHealth:
         }
 
 
-def probe_health(ctx: RAGContext | None = None) -> SystemHealth:
+def probe_health(ctx: RAGContext | None = None, *, use_active_context: bool = True) -> SystemHealth:
     """Probe vector store, reranker, LLM, and local model readiness from context."""
     from local_rag.core.active_context import get_active_context
     from local_rag.generation.config import generation_from_manifest
     from local_rag.models.startup import local_model_status
 
-    if ctx is None:
+    if ctx is None and use_active_context:
         try:
             ctx = get_active_context()
-            started = True
         except RuntimeError:
-            return SystemHealth(
-                started=False,
-                vector_store=False,
-                reranker=False,
-                llm=False,
-                models={},
-            )
-    else:
-        started = True
+            ctx = None
+    if ctx is None:
+        return SystemHealth(
+            started=False,
+            vector_store=False,
+            reranker=False,
+            llm=False,
+            models={},
+        )
+    started = True
     cfg = ctx.config
     model_status = local_model_status(
         cfg.models.embedding_model,

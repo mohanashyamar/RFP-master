@@ -18,8 +18,8 @@ import json
 
 import httpx
 
-from local_rag import config
 from local_rag.logger import log
+from local_rag.runtime_config.access import active_rag_config
 
 
 @dataclass(frozen=True)
@@ -60,17 +60,18 @@ def llm_generation_context(
 
 
 def _resolve_llm_connection() -> tuple[str, str, str, str]:
+    models = active_rag_config().models
     overrides = _llm_overrides.get()
     if overrides is not None:
-        provider = overrides.provider or os.getenv("LLM_PROVIDER", config.LLM_PROVIDER or "")
-        api_key = overrides.api_key or os.getenv("LLM_API_KEY", config.LLM_API_KEY or "")
-        model = overrides.model or os.getenv("LLM_MODEL", config.LLM_MODEL or "")
-        base_url = overrides.base_url or os.getenv("LLM_BASE_URL", config.LLM_BASE_URL or "")
+        provider = overrides.provider or os.getenv("LLM_PROVIDER", models.llm_provider or "")
+        api_key = overrides.api_key or os.getenv("LLM_API_KEY", models.llm_api_key or "")
+        model = overrides.model or os.getenv("LLM_MODEL", models.llm_model or "")
+        base_url = overrides.base_url or os.getenv("LLM_BASE_URL", models.llm_base_url or "")
     else:
-        provider = os.getenv("LLM_PROVIDER", config.LLM_PROVIDER or "")
-        api_key = os.getenv("LLM_API_KEY", config.LLM_API_KEY or "")
-        model = os.getenv("LLM_MODEL", config.LLM_MODEL or "")
-        base_url = os.getenv("LLM_BASE_URL", config.LLM_BASE_URL or "")
+        provider = os.getenv("LLM_PROVIDER", models.llm_provider or "")
+        api_key = os.getenv("LLM_API_KEY", models.llm_api_key or "")
+        model = os.getenv("LLM_MODEL", models.llm_model or "")
+        base_url = os.getenv("LLM_BASE_URL", models.llm_base_url or "")
     return (
         str(provider).lower().strip(),
         str(api_key).strip(),
@@ -95,7 +96,7 @@ ERR_ANTHROPIC_API_KEY_REQUIRED = "LLM_API_KEY is required for Anthropic."
 
 
 def _effective_max_output_tokens() -> int:
-    raw = int(getattr(config, "LLM_MAX_OUTPUT_TOKENS", 8192))
+    raw = int(active_rag_config().models.llm_max_output_tokens or 8192)
     return max(256, min(raw, 200_000))
 
 _PROVIDER_BASE_URLS: dict[str, str] = {
@@ -121,6 +122,60 @@ def generate_hyde_passage(question: str) -> str:
     )
 
 
+def _gemini_model_if_needed(provider: str, model: str) -> str:
+    if provider == "gemini" and not model:
+        return os.getenv("GEMINI_CHAT_MODEL", "").strip()
+    return model
+
+
+def _openai_compatible_base_url(provider: str, base_url: str) -> str:
+    effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, OPENAI_DEFAULT_BASE_URL)
+    effective_base = effective_base.rstrip("/")
+    if not effective_base.endswith("/v1"):
+        effective_base += "/v1"
+    return effective_base
+
+
+def _stream_chat_body(
+    model: str,
+    max_out: int,
+    effective_system: str,
+    effective_user: str,
+    temperature: float | None,
+) -> dict:
+    body: dict = {
+        "model": model,
+        "max_tokens": max_out,
+        "stream": True,
+        "messages": [
+            {"role": "system", "content": effective_system},
+            {"role": "user", "content": effective_user},
+        ],
+    }
+    if temperature is not None:
+        body["temperature"] = temperature
+    return body
+
+
+async def _iter_openai_sse_deltas(resp: httpx.Response) -> AsyncIterator[str]:
+    async for line in resp.aiter_lines():
+        if not line.startswith("data:"):
+            continue
+        payload = line[6:].strip()
+        if payload == "[DONE]":
+            break
+        try:
+            chunk = json.loads(payload)
+        except json.JSONDecodeError:
+            continue
+        choices = chunk.get("choices") or []
+        if not choices:
+            continue
+        delta = (choices[0].get("delta") or {}).get("content")
+        if delta:
+            yield str(delta)
+
+
 async def generate_stream_async(
     question: str,
     context: str,
@@ -132,8 +187,7 @@ async def generate_stream_async(
 ) -> AsyncIterator[str]:
     """Stream LLM answer tokens (OpenAI-compatible SSE; Anthropic yields one block)."""
     provider, api_key, model, base_url = _resolve_llm_connection()
-    if provider == "gemini" and not model:
-        model = os.getenv("GEMINI_CHAT_MODEL", "").strip()
+    model = _gemini_model_if_needed(provider, model)
     if not provider or not model:
         raise ValueError(ERR_LLM_NOT_CONFIGURED)
     effective_user = user_message if user_message is not None else f"{context}\n\nQuestion: {question}"
@@ -150,24 +204,11 @@ async def generate_stream_async(
         if text:
             yield text
         return
-    effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, OPENAI_DEFAULT_BASE_URL)
-    effective_base = effective_base.rstrip("/")
-    if not effective_base.endswith("/v1"):
-        effective_base += "/v1"
+    effective_base = _openai_compatible_base_url(provider, base_url)
     headers: dict[str, str] = {"Content-Type": CONTENT_TYPE_JSON}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    body: dict = {
-        "model": model,
-        "max_tokens": max_out,
-        "stream": True,
-        "messages": [
-            {"role": "system", "content": effective_system},
-            {"role": "user", "content": effective_user},
-        ],
-    }
-    if temperature is not None:
-        body["temperature"] = temperature
+    body = _stream_chat_body(model, max_out, effective_system, effective_user, temperature)
     async with httpx.AsyncClient(timeout=120.0) as client:
         async with client.stream(
             "POST",
@@ -176,22 +217,8 @@ async def generate_stream_async(
             json=body,
         ) as resp:
             resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                payload = line[6:].strip()
-                if payload == "[DONE]":
-                    break
-                try:
-                    chunk = json.loads(payload)
-                except json.JSONDecodeError:
-                    continue
-                choices = chunk.get("choices") or []
-                if not choices:
-                    continue
-                delta = (choices[0].get("delta") or {}).get("content")
-                if delta:
-                    yield str(delta)
+            async for delta in _iter_openai_sse_deltas(resp):
+                yield delta
 
 
 async def generate_async(
@@ -261,10 +288,11 @@ def generate(question: str, context: str) -> str:
 
 def complete_task(*, system: str, user: str, max_tokens: int = 512) -> str:
     """Short LLM completion with a custom system prompt (ingest enrichment, tools)."""
-    provider = os.getenv("LLM_PROVIDER", config.LLM_PROVIDER or "").lower().strip()
-    api_key = os.getenv("LLM_API_KEY", config.LLM_API_KEY or "").strip()
-    model = os.getenv("LLM_MODEL", config.LLM_MODEL or "").strip()
-    base_url = os.getenv("LLM_BASE_URL", config.LLM_BASE_URL or "").strip()
+    models = active_rag_config().models
+    provider = os.getenv("LLM_PROVIDER", models.llm_provider or "").lower().strip()
+    api_key = os.getenv("LLM_API_KEY", models.llm_api_key or "").strip()
+    model = os.getenv("LLM_MODEL", models.llm_model or "").strip()
+    base_url = os.getenv("LLM_BASE_URL", models.llm_base_url or "").strip()
     if provider == "gemini" and not model:
         model = os.getenv("GEMINI_CHAT_MODEL", "").strip()
     if not provider or not model:

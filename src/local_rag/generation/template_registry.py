@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from local_rag import config
+from local_rag.runtime_config.paths import active_project_root
 
 _BUILTIN_DIR = Path(__file__).resolve().parent / "templates"
 _USER_DIR_NAME = "templates"
@@ -25,7 +25,7 @@ class PromptTemplate:
 
 
 def _user_templates_dir() -> Path:
-    return config.PROJECT_ROOT / "projects" / "_workspace" / _USER_DIR_NAME
+    return active_project_root() / "projects" / "_workspace" / _USER_DIR_NAME
 
 
 def _load_yaml_file(path: Path) -> PromptTemplate | None:
@@ -140,6 +140,40 @@ def get_template_registry() -> TemplateRegistry:
     return _default_registry
 
 
+def _generation_prompts_dict(generation: dict) -> dict:
+    prompts = generation.get("prompts") or {}
+    return prompts if isinstance(prompts, dict) else {}
+
+
+def _merge_registry_template(
+    registry: TemplateRegistry,
+    template_id: str,
+    answer: str,
+    user: str,
+    default_user: str,
+) -> tuple[str, str]:
+    if not template_id:
+        return answer, user
+    found = registry.get(template_id)
+    if found is None:
+        return answer, user
+    if not answer:
+        answer = found.answer_system
+    if user == default_user and found.user_template:
+        user = found.user_template
+    return answer, user
+
+
+def _default_answer_system(registry: TemplateRegistry) -> str:
+    general = registry.get("general-qa")
+    if general is None:
+        raise RuntimeError(
+            "Required template 'general-qa' not found in templates directory. "
+            "Ensure templates/general-qa.yaml is present."
+        )
+    return general.answer_system
+
+
 def resolve_generation_prompts(
     generation: dict,
 ) -> tuple[str, str]:
@@ -147,25 +181,13 @@ def resolve_generation_prompts(
     from local_rag.generation.config import DEFAULT_USER_TEMPLATE
 
     registry = get_template_registry()
+    prompts = _generation_prompts_dict(generation)
     template_id = str(generation.get("template_id", "") or "").strip()
-    prompts = generation.get("prompts") or {}
-    if not isinstance(prompts, dict):
-        prompts = {}
     answer = str(prompts.get("answer_system", "") or "").strip()
     user = str(prompts.get("user_template", "") or "").strip() or DEFAULT_USER_TEMPLATE
-    if template_id:
-        found = registry.get(template_id)
-        if found is not None:
-            if not answer:
-                answer = found.answer_system
-            if user == DEFAULT_USER_TEMPLATE and found.user_template:
-                user = found.user_template
+    answer, user = _merge_registry_template(
+        registry, template_id, answer, user, DEFAULT_USER_TEMPLATE,
+    )
     if not answer:
-        general = registry.get("general-qa")
-        if general is None:
-            raise RuntimeError(
-                "Required template 'general-qa' not found in templates directory. "
-                "Ensure templates/general-qa.yaml is present."
-            )
-        answer = general.answer_system
+        answer = _default_answer_system(registry)
     return answer, user

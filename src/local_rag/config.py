@@ -147,6 +147,13 @@ def __setattr__(name: str, value: object) -> None:
     import warnings
     from local_rag.core.config_builder import RUNTIME_CONFIG_KEYS
     if name in RUNTIME_CONFIG_KEYS:
+        import os
+
+        if os.environ.get("RFP_STRICT_CONFIG", "").strip().lower() in ("1", "true", "yes"):
+            raise AttributeError(
+                f"Direct mutation of config.{name} is disabled. "
+                "Update env/manifest and call reload_runtime_config()."
+            )
         warnings.warn(
             f"Mutating config.{name} directly is deprecated. "
             "Update env/manifest and call reload_runtime_config() or RAGApp.startup().",

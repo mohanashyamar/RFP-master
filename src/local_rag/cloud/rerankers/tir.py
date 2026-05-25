@@ -2,21 +2,22 @@
 
 from __future__ import annotations
 
-from local_rag import config
 from local_rag.cloud.gate import cloud_provider_error
+from local_rag.runtime_config.access import active_rag_config, runtime_str
 from local_rag.logger import log
 
 
 def tir_rerank(query: str, results: list, top_n: int, instruction: str) -> list:
     import httpx
     try:
-        base_url = config.TIR_RERANKER_URL.replace("/v1", "").rstrip("/")
-        target_url = f"{base_url}/v1/models/{config.RERANKER_MODEL}:predict"
+        cfg = active_rag_config()
+        base_url = runtime_str("TIR_RERANKER_URL").replace("/v1", "").rstrip("/")
+        target_url = f"{base_url}/v1/models/{cfg.models.reranker_model}:predict"
         full_query = instruction + query
         resp = httpx.post(
             target_url,
             headers={
-                "Authorization": f"Bearer {config.TIR_API_KEY}",
+                "Authorization": f"Bearer {runtime_str('TIR_API_KEY')}",
                 "Content-Type": "application/json",
             },
             json={

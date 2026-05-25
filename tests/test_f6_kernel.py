@@ -26,8 +26,8 @@ from local_rag.workspace import loader as ws_loader
 def cred_store_path(tmp_path, monkeypatch):
     ws = tmp_path / "projects" / "_workspace"
     ws.mkdir(parents=True)
-    monkeypatch.setattr(cred_mod, "_WORKSPACE_ROOT", ws)
-    monkeypatch.setattr(cred_mod.config, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: ws)
+    monkeypatch.setattr(cred_mod, "workspace_root", lambda: ws)
     return ws / "credentials.json"
 
 
@@ -36,8 +36,13 @@ def _test_key_b64() -> str:
 
 
 def test_delete_credential_removes_entry(cred_store_path) -> None:
-    with patch.object(cred_mod.config, "RFP_DB_ENCRYPTION_KEY", _test_key_b64()):
+    import os
+
+    with patch.dict(os.environ, {"RFP_DB_ENCRYPTION_KEY": _test_key_b64()}):
+        from local_rag.config import reload_runtime_config
         from local_rag.db_crypto import reset_key_cache_for_tests
+
+        reload_runtime_config()
         reset_key_cache_for_tests()
         created = cred_mod.upsert_credential(
             label="OpenAI",
@@ -56,10 +61,14 @@ def test_workspace_loader_uses_mtime_cache(tmp_path, monkeypatch) -> None:
     ws_dir.mkdir(parents=True)
     ws_path = ws_dir / "workspace.yaml"
     ws_path.write_text(
-        "version: 1\nnodes:\n  - id: root\n    type: folder\n    children: []\n",
+        "schema_version: 2\norganization:\n  display_name: Test\nstructure:\n  nodes:\n"
+        "    - id: org-root\n      type: organization\n      display_name: Org\n      children: []\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(ws_loader.config, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setenv("PROJECT_ROOT", str(tmp_path))
+    from local_rag.config import reload_runtime_config
+
+    reload_runtime_config()
     ws_loader.clear_workspace_cache()
     parse_count = 0
     original_safe_load = yaml.safe_load

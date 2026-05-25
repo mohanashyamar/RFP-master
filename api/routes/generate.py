@@ -35,7 +35,8 @@ from local_rag.generation.runtime import generation_llm_env
 from local_rag import llm
 from local_rag.logger import log, log_context
 from local_rag.index.chroma_filters import build_chroma_where
-from local_rag.retrieval import execute_retrieval
+from local_rag.retrieval import execute_retrieval_strict
+from local_rag.retrieval.errors import EmptyKBError, KBNotReadyError
 from local_rag.tool_output_sanitize import sanitize_generation_answer
 from api.models import ChunkResult
 
@@ -110,18 +111,7 @@ def _results_payload(
 ) -> dict:
     ranked = outcome.results
     sources = list({r.source for r in ranked})
-    results = [
-        ChunkResult(
-            document=r.document,
-            source=r.source,
-            doc_type=r.doc_type,
-            page=r.page,
-            vector_score=r.vector_score,
-            rerank_score=r.rerank_score,
-            chunk_id=r.chunk_id,
-        ).model_dump()
-        for r in ranked
-    ]
+    results = [ChunkResult.from_search_result(r).model_dump() for r in ranked]
     payload = {
         "question": req.question,
         "answer": sanitize_generation_answer(answer),
@@ -192,11 +182,36 @@ async def generate_answer_stream(req: GenerateRequest):
 
     async def event_stream():
         try:
-            outcome = execute_retrieval(
-                query=req.question,
-                max_results=req.max_results,
-                where=where,
-            )
+            try:
+                outcome = execute_retrieval_strict(
+                    query=req.question,
+                    max_results=req.max_results,
+                    where=where,
+                )
+            except KBNotReadyError:
+                yield (
+                    "data: "
+                    + json.dumps(
+                        {
+                            "type": "error",
+                            "detail": "Knowledge base is not ready. Run ingest first.",
+                        }
+                    )
+                    + "\n\n"
+                )
+                return
+            except EmptyKBError:
+                yield (
+                    "data: "
+                    + json.dumps(
+                        {
+                            "type": "error",
+                            "detail": "Knowledge base is empty. Upload documents first.",
+                        }
+                    )
+                    + "\n\n"
+                )
+                return
             if outcome.status in {"empty_kb", "no_match", "retrieval_error"}:
                 yield f"data: {json.dumps({'type': 'done', **_no_match_payload(req, outcome)})}\n\n"
                 return
@@ -229,7 +244,8 @@ async def generate_answer_stream(req: GenerateRequest):
             payload = _results_payload(req, outcome, answer, generation_ms=generation_ms)
             yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
         except Exception as exc:
-            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
+            log.exception("Generate stream failed")
+            yield f"data: {json.dumps({'type': 'error', 'error': 'Generation failed. Check server logs.'})}\n\n"
 
     return StreamingResponse(
         event_stream(),

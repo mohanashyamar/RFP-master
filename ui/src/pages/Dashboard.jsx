@@ -1,8 +1,16 @@
-import { useState, useEffect, useCallback } from 'react'
+import PropTypes from 'prop-types'
+import { useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { BENCH_INGEST_DONE_EVENT } from '../bench/events'
 import { useInferenceStack } from '../context/InferenceStackContext'
+import { requestJson } from '../lib/api-client'
 import { benchHealth, benchStatus } from '../studio/bench-api'
 import { InferenceStackBanner } from './settings/InferenceStackBanner'
+
+function formatChunkCount(chunkCount) {
+  if (chunkCount == null) return '—'
+  return chunkCount.toLocaleString()
+}
 
 function StatusPill({ ok }) {
   return (
@@ -13,6 +21,10 @@ function StatusPill({ ok }) {
       {ok ? 'Ready' : 'Not ready'}
     </span>
   )
+}
+
+StatusPill.propTypes = {
+  ok: PropTypes.bool.isRequired,
 }
 
 function StatCard({ label, value, sub, ok }) {
@@ -28,44 +40,45 @@ function StatCard({ label, value, sub, ok }) {
   )
 }
 
-export default function Dashboard({ playgroundMode = false }) {
+StatCard.propTypes = {
+  label: PropTypes.string.isRequired,
+  value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  sub: PropTypes.string,
+  ok: PropTypes.bool,
+}
+
+function Dashboard({ playgroundMode = false }) {
   const { cfg: config } = useInferenceStack()
-  const [health,  setHealth]  = useState(null)
-  const [status,  setStatus]  = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error,   setError]   = useState(null)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const [h, s] = playgroundMode
-        ? await Promise.all([benchHealth(), benchStatus().catch(() => null)])
-        : await Promise.all([
-            fetch('/api/health').then((r) => r.json()),
-            fetch('/api/status').then((r) => r.json()).catch(() => null),
-          ])
-      setHealth(h)
-      setStatus(s)
-    } catch {
-      setError('Cannot reach API. Make sure the server is running: python app.py start')
-    }
-    setLoading(false)
-  }, [playgroundMode])
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['dashboard-status', playgroundMode],
+    queryFn: async () => {
+      if (playgroundMode) {
+        const [h, s] = await Promise.all([benchHealth(), benchStatus().catch(() => null)])
+        return { health: h, status: s }
+      }
+      const [h, s] = await Promise.all([
+        requestJson('/api/health'),
+        requestJson('/api/status').catch(() => null),
+      ])
+      return { health: h, status: s }
+    },
+    refetchInterval: 30_000,
+  })
 
-  useEffect(() => { load() }, [load])
+  const health = data?.health ?? null
+  const status = data?.status ?? null
+  const loading = isLoading
+  const loadError = error
+    ? 'Cannot reach API. Make sure the server is running: python app.py start'
+    : null
 
   useEffect(() => {
     if (!playgroundMode) return undefined
-    const onIngestDone = () => load()
-    window.addEventListener(BENCH_INGEST_DONE_EVENT, onIngestDone)
-    return () => window.removeEventListener(BENCH_INGEST_DONE_EVENT, onIngestDone)
-  }, [playgroundMode, load])
-
-  useEffect(() => {
-    const id = setInterval(load, 30_000)
-    return () => clearInterval(id)
-  }, [load])
+    const onIngestDone = () => refetch()
+    globalThis.addEventListener(BENCH_INGEST_DONE_EVENT, onIngestDone)
+    return () => globalThis.removeEventListener(BENCH_INGEST_DONE_EVENT, onIngestDone)
+  }, [playgroundMode, refetch])
 
   const apiOk  = health?.status === 'ok' || health?.status === 'degraded'
   const dbOk   = Boolean(health?.db_ready)
@@ -79,7 +92,7 @@ export default function Dashboard({ playgroundMode = false }) {
           {playgroundMode ? 'Playground status' : 'System Status'}
         </h2>
         <button
-          onClick={load}
+          onClick={() => refetch()}
           disabled={loading}
           className="text-xs text-indigo-500 hover:text-indigo-700 disabled:opacity-40 flex items-center gap-1"
         >
@@ -90,9 +103,9 @@ export default function Dashboard({ playgroundMode = false }) {
         </button>
       </div>
 
-      {error && (
+      {loadError && (
         <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">
-          {error}
+          {loadError}
         </div>
       )}
 
@@ -106,7 +119,7 @@ export default function Dashboard({ playgroundMode = false }) {
         />
         <StatCard
           label={playgroundMode ? 'Playground chunks' : 'Knowledge Base'}
-          value={status?.chunk_count != null ? status.chunk_count.toLocaleString() : '—'}
+          value={formatChunkCount(status?.chunk_count)}
           sub={playgroundMode ? 'vector_db/_bench' : 'chunks indexed'}
           ok={dbOk && (status?.chunk_count ?? 0) > 0}
         />
@@ -163,3 +176,9 @@ export default function Dashboard({ playgroundMode = false }) {
     </div>
   )
 }
+
+Dashboard.propTypes = {
+  playgroundMode: PropTypes.bool,
+}
+
+export default Dashboard

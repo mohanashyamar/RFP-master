@@ -233,12 +233,14 @@ export const StructureEditorPanel = ({
           )}
         </div>
       </div>
-      <AddStructureNodeDialog
-        open={Boolean(addDialog)}
-        nodeType={addDialog?.type}
-        onConfirm={handleAddConfirm}
-        onClose={() => setAddDialog(null)}
-      />
+      {addDialog && (
+        <AddStructureNodeDialog
+          open
+          nodeType={addDialog.type}
+          onConfirm={handleAddConfirm}
+          onClose={() => setAddDialog(null)}
+        />
+      )}
       <DeleteNodeDialog
         open={Boolean(deleteTarget)}
         node={deleteTarget}

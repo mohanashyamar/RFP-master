@@ -70,9 +70,9 @@ def content_hash(text: str) -> str:
 
 
 def _safety_audit_path() -> Path:
-    from local_rag import config
+    from local_rag.logger import resolve_log_dir
 
-    log_dir = getattr(config, "LOG_DIR", Path("logs"))
+    log_dir = resolve_log_dir()
     return Path(log_dir) / "content_safety_audit.jsonl"
 
 

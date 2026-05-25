@@ -21,12 +21,15 @@ from local_rag.workspace.schema import (
 def project_roots(tmp_path, monkeypatch):
     projects = tmp_path / "projects"
     projects.mkdir()
-    monkeypatch.setattr("local_rag.project.loader.PROJECTS_ROOT", projects)
-    monkeypatch.setattr("local_rag.project.context._ACTIVE_FILE", projects / ".active_project")
-    monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
+    monkeypatch.setattr(
+        "local_rag.project.context._active_file",
+        lambda: projects / ".active_project",
+    )
+    monkeypatch.setenv("PROJECT_ROOT", str(tmp_path))
     ws_dir = projects / "_workspace"
     ws_dir.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr("local_rag.workspace.loader.WORKSPACE_ROOT", ws_dir)
+    monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: ws_dir)
     (ws_dir / "workspace.yaml").write_text(
         "schema_version: 2\norganization:\n  display_name: Test\nstructure:\n  nodes: []\n",
         encoding="utf-8",

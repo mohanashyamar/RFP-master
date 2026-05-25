@@ -1,10 +1,38 @@
+import PropTypes from 'prop-types'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AnswerSources, resolveAnswerSources } from '../../components/AnswerSources'
 import { CopyButton } from '../../components/CopyButton'
 import { consumeGenerateStream } from '../../studio/stream-generate'
 
-export const OperateGeneratePreview = ({ projectId, generationEnabled, llmConfigured }) => {
+function getGenerationStatusBadgeClass(generationEnabled, llmConfigured) {
+  if (generationEnabled && llmConfigured) {
+    return 'bg-emerald-100 text-emerald-800'
+  }
+  return 'bg-slate-100 text-slate-600'
+}
+
+function getGenerationStatusLabel(generationEnabled, llmConfigured) {
+  if (generationEnabled && llmConfigured) {
+    return 'Generation configured'
+  }
+  if (generationEnabled) {
+    return 'LLM not configured'
+  }
+  return 'Generation disabled in pipeline'
+}
+
+function chunkListKey(chunk) {
+  if (chunk.chunk_id) {
+    return chunk.chunk_id
+  }
+  const source = chunk.source ?? 'unknown'
+  const page = chunk.page ?? ''
+  const score = chunk.rerank_score ?? ''
+  return `${source}-${page}-${score}`
+}
+
+export function OperateGeneratePreview({ projectId, generationEnabled, llmConfigured }) {
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState('')
   const [chunks, setChunks] = useState([])
@@ -53,22 +81,15 @@ export const OperateGeneratePreview = ({ projectId, generationEnabled, llmConfig
     }
   }
 
+  const statusBadgeClass = getGenerationStatusBadgeClass(generationEnabled, llmConfigured)
+  const statusLabel = getGenerationStatusLabel(generationEnabled, llmConfigured)
+
   return (
     <section className="border rounded-xl p-4 bg-white space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-medium text-slate-900">Test answer generation</h3>
-        <span
-          className={`text-xs px-2 py-0.5 rounded-full ${
-            generationEnabled && llmConfigured
-              ? 'bg-emerald-100 text-emerald-800'
-              : 'bg-slate-100 text-slate-600'
-          }`}
-        >
-          {generationEnabled && llmConfigured
-            ? 'Generation configured'
-            : generationEnabled
-              ? 'LLM not configured'
-              : 'Generation disabled in pipeline'}
+        <span className={`text-xs px-2 py-0.5 rounded-full ${statusBadgeClass}`}>
+          {statusLabel}
         </span>
       </div>
       <input
@@ -104,8 +125,8 @@ export const OperateGeneratePreview = ({ projectId, generationEnabled, llmConfig
             <details className="text-xs text-slate-600">
               <summary className="cursor-pointer">{chunks.length} retrieved chunks</summary>
               <ul className="mt-2 space-y-1 list-disc pl-4">
-                {chunks.map((c, i) => (
-                  <li key={i}>
+                {chunks.map((c) => (
+                  <li key={chunkListKey(c)}>
                     {c.source} p.{c.page ?? '—'} (score {c.rerank_score?.toFixed?.(3) ?? '—'})
                   </li>
                 ))}
@@ -116,4 +137,10 @@ export const OperateGeneratePreview = ({ projectId, generationEnabled, llmConfig
       )}
     </section>
   )
+}
+
+OperateGeneratePreview.propTypes = {
+  projectId: PropTypes.string,
+  generationEnabled: PropTypes.bool,
+  llmConfigured: PropTypes.bool,
 }

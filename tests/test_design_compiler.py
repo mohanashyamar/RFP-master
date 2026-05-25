@@ -20,10 +20,9 @@ def isolated_builder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     projects.mkdir()
     ws_dir = projects / "_workspace"
     ws_dir.mkdir()
-    monkeypatch.setattr("local_rag.project.loader.PROJECTS_ROOT", projects)
-    monkeypatch.setattr("local_rag.design.loader.WORKSPACE_ROOT", ws_dir)
-    monkeypatch.setattr("local_rag.workspace.loader.WORKSPACE_ROOT", ws_dir)
-    monkeypatch.setattr("local_rag.design.credentials._WORKSPACE_ROOT", ws_dir)
+    monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
+    monkeypatch.setattr("local_rag.design.loader.workspace_root", lambda: ws_dir)
+    monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: ws_dir)
     monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
     if platform_design_path().is_file():
         platform_design_path().unlink()

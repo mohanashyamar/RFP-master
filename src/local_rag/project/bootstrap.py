@@ -25,6 +25,13 @@ def apply_active_project_to_runtime() -> str | None:
     if manifest is None:
         _log.warning("Active project %r has no manifest; using root .env paths", project_id)
         return None
+    from local_rag.compatibility.validator import validate_project
+
+    issues = validate_project(manifest.to_dict())
+    blocking = [issue for issue in issues if issue.severity == "block"]
+    if blocking:
+        summary = "; ".join(issue.message for issue in blocking[:5])
+        raise ValueError(f"Active project {project_id!r} manifest invalid: {summary}")
     set_active_manifest(manifest)
     reload_runtime_config()
     _log.info(

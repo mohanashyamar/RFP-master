@@ -33,6 +33,7 @@ from api.routes import (
     rfp,
     search,
     templates,
+    v1,
 )
 
 app = create_bench_app(
@@ -44,6 +45,7 @@ app = create_bench_app(
     ),
     version="1.0.0",
     routers=[
+        v1.router,
         health.router,
         bench.router,
         search.router,

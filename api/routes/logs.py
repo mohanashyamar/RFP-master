@@ -145,7 +145,7 @@ async def stream_logs(request: Request):
                 yield f"data: {json.dumps(entry)}\n\n"
 
             # ── Live stream ────────────────────────────────────────────────
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             while True:
                 if await request.is_disconnected():
                     break

@@ -11,7 +11,8 @@ answer synthesis with their own LLM of choice.
 from local_rag.logger import log, log_context
 from fastapi import APIRouter, HTTPException
 from local_rag import vectorstore
-from local_rag.retrieval import execute_retrieval
+from local_rag.retrieval import execute_retrieval_strict
+from local_rag.retrieval.errors import EmptyKBError, KBNotReadyError
 from api.models import SearchRequest, SearchResponse, ChunkResult
 from api.openapi_responses import (
     merge_responses,
@@ -56,16 +57,6 @@ async def search(req: SearchRequest):
             ),
         )
 
-    # Check if collection has any documents
-    if vectorstore.status().chunk_count == 0:
-        return SearchResponse(
-            query=req.query,
-            status="empty_kb",
-            message="Knowledge base is empty. Run ingest first.",
-            results=[],
-            total_found=0,
-        )
-
     from local_rag.index.chroma_filters import build_chroma_where
 
     filter_info = ""
@@ -93,12 +84,22 @@ async def search(req: SearchRequest):
             filter_business_unit=req.filter_business_unit,
         )
         try:
-            outcome = execute_retrieval(
+            outcome = execute_retrieval_strict(
                 query=req.query,
                 max_results=req.max_results,
                 where=where,
                 query_variants=req.query_variants or None,
             )
+        except KBNotReadyError:
+            raise HTTPException(
+                status_code=503,
+                detail="Knowledge base is not ready. Run ingest first.",
+            ) from None
+        except EmptyKBError:
+            raise HTTPException(
+                status_code=503,
+                detail="Knowledge base is empty. Upload documents first.",
+            ) from None
         except Exception:
             log.exception("Search failed (q=%d chars)", len(req.query))
             raise
@@ -111,30 +112,8 @@ async def search(req: SearchRequest):
         )
         display_results = outcome.results if outcome.status == "ok" else []
         debug_results = outcome.results if outcome.status != "ok" else []
-        chunks = [
-            ChunkResult(
-                document=r.document,
-                source=r.source,
-                doc_type=r.doc_type,
-                page=r.page,
-                vector_score=r.vector_score,
-                rerank_score=r.rerank_score,
-                chunk_id=r.chunk_id,
-            )
-            for r in display_results
-        ]
-        debug_chunks = [
-            ChunkResult(
-                document=r.document,
-                source=r.source,
-                doc_type=r.doc_type,
-                page=r.page,
-                vector_score=r.vector_score,
-                rerank_score=r.rerank_score,
-                chunk_id=r.chunk_id,
-            )
-            for r in debug_results
-        ]
+        chunks = [ChunkResult.from_search_result(r) for r in display_results]
+        debug_chunks = [ChunkResult.from_search_result(r) for r in debug_results]
         return SearchResponse(
             query=req.query,
             status=outcome.status,

@@ -279,17 +279,19 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
 
 
 def from_env() -> RAGConfig:
-    from local_rag.runtime_config.resolver import build_effective_values
-    from local_rag.config import PROJECT_ROOT
-    return from_values(build_effective_values(), PROJECT_ROOT)
+    from local_rag.runtime_config.resolver import build_effective_values, resolved_project_root
+
+    values = build_effective_values()
+    return from_values(values, resolved_project_root(values))
 
 
 def from_snapshot(snapshot: Any) -> RAGConfig:
+    from local_rag.runtime_config.resolver import resolved_project_root
     from local_rag.runtime_config.snapshot import RuntimeSnapshot
-    from local_rag.config import PROJECT_ROOT
     if not isinstance(snapshot, RuntimeSnapshot):
         raise TypeError("snapshot must be RuntimeSnapshot")
-    return from_values(snapshot.values, PROJECT_ROOT)
+    values = dict(snapshot.values)
+    return from_values(values, resolved_project_root(values))
 
 
 def from_manifest(manifest: dict[str, Any]) -> RAGConfig:
@@ -315,9 +317,10 @@ def get_active_rag_config() -> RAGConfig:
 
 
 def refresh_active_rag_config() -> RAGConfig:
-    from local_rag.runtime_config.resolver import get_runtime_config
-    from local_rag.config import PROJECT_ROOT
-    cfg = from_values(get_runtime_config(), PROJECT_ROOT)
+    from local_rag.runtime_config.resolver import get_runtime_config, resolved_project_root
+
+    values = get_runtime_config()
+    cfg = from_values(values, resolved_project_root(values))
     set_active_rag_config(cfg)
     apply_config_to_module(cfg)
     return cfg

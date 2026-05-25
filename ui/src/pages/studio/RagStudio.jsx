@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import PropTypes from 'prop-types'
 import { StatusStrip } from './StatusStrip'
 import { ProjectPicker } from './ProjectPicker'
 import { StudioFilesStep } from './StudioFilesStep'
@@ -68,9 +69,10 @@ export default function RagStudio({ initialStep = 1 }) {
     setProjects(data.projects || [])
   }, [])
 
-  const refreshProject = useCallback(async (id) => {
+  const refreshProject = useCallback(async (id, signal) => {
     if (!id) return
-    const data = await getProject(id)
+    const data = await getProject(id, signal ? { signal } : {})
+    if (signal?.aborted) return
     setStatus(data.status || 'ready')
     setIssues(data.issues || [])
     setIndexed(Boolean(data.project?.index_fingerprint?.ingested_at))
@@ -84,11 +86,12 @@ export default function RagStudio({ initialStep = 1 }) {
     setPdfTableMode(data.project?.ingest?.pdf_table_mode || 'auto')
   }, [])
 
-  const loadWorkspaceMeta = useCallback(async () => {
+  const loadWorkspaceMeta = useCallback(async (signal) => {
     const [structData, profileData] = await Promise.all([
       getStructure(),
       getStorageProfiles(),
     ])
+    if (signal?.aborted) return
     const org = structData.structure?.organization || {}
     setOrgDisplayName(org.display_name || '')
     setStorageProfile(org.storage_profile || profileData.default || 'local')
@@ -118,8 +121,17 @@ export default function RagStudio({ initialStep = 1 }) {
       })
       .catch(() => {})
     refreshProjectList().catch(() => {})
-    loadWorkspaceMeta().catch(() => {})
+    const controller = new AbortController()
+    loadWorkspaceMeta(controller.signal).catch(() => {})
+    return () => controller.abort()
   }, [loadWorkspaceMeta, refreshProjectList])
+
+  useEffect(() => {
+    if (!projectId) return undefined
+    const controller = new AbortController()
+    refreshProject(projectId, controller.signal).catch(() => {})
+    return () => controller.abort()
+  }, [projectId, refreshProject])
 
   const handleSaveOrganization = async () => {
     if (!orgDisplayName.trim()) throw new Error('Enter an organization name.')
@@ -232,9 +244,12 @@ export default function RagStudio({ initialStep = 1 }) {
           <h2 className="text-lg font-semibold text-slate-900">{COPY.step2Title}</h2>
           <p className="text-sm text-slate-600">{COPY.step2Hint}</p>
           <div className="space-y-2">
-            {storageProfiles.map((profile) => (
+            {storageProfiles.map((profile) => {
+              const inputId = `storage-profile-${profile.id}`
+              return (
               <label
                 key={profile.id}
+                htmlFor={inputId}
                 className={`flex items-start gap-3 border rounded-xl p-4 cursor-pointer ${
                   storageProfile === profile.id
                     ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-200'
@@ -242,19 +257,21 @@ export default function RagStudio({ initialStep = 1 }) {
                 }`}
               >
                 <input
+                  id={inputId}
                   type="radio"
                   name="storage-profile"
                   value={profile.id}
                   checked={storageProfile === profile.id}
                   onChange={() => setStorageProfile(profile.id)}
                   className="mt-1"
+                  aria-label={profile.label}
                 />
                 <span>
                   <span className="font-medium text-slate-900">{profile.label}</span>
                   <span className="block text-sm text-slate-600 mt-0.5">{profile.description}</span>
                 </span>
               </label>
-            ))}
+            )})}
           </div>
           {projectId && (
             <p className="text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-lg p-3">
@@ -453,4 +470,8 @@ export default function RagStudio({ initialStep = 1 }) {
       </footer>
     </div>
   )
+}
+
+RagStudio.propTypes = {
+  initialStep: PropTypes.number,
 }

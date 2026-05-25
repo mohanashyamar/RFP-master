@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from local_rag import config
+from local_rag.runtime_config.access import active_rag_config
 from local_rag.ingest.content_safety import content_hash
 from local_rag.index.types import SearchResult
 
@@ -15,7 +15,7 @@ def make_section_id(source: str, parent_text: str) -> str:
 
 def cap_parent_text(parent_text: str) -> str:
     """Limit parent payload stored in Chroma metadata."""
-    limit = int(getattr(config, "INGEST_PARENT_TEXT_MAX_CHARS", 8000))
+    limit = int(active_rag_config().ingest.parent_text_max_chars)
     text = parent_text.strip()
     if len(text) <= limit:
         return text

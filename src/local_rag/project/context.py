@@ -4,16 +4,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from local_rag import config
 from local_rag.project.manifest import validate_project_id
+from local_rag.project.loader import projects_root
+from local_rag.runtime_config.paths import active_project_root
 
-_ACTIVE_FILE = config.PROJECT_ROOT / "projects" / ".active_project"
+def _active_file() -> Path:
+    return projects_root() / ".active_project"
 
 
 def get_active_project_id() -> str | None:
-    if not _ACTIVE_FILE.is_file():
+    active_path = _active_file()
+    if not active_path.is_file():
         return None
-    raw = _ACTIVE_FILE.read_text(encoding="utf-8").strip()
+    raw = active_path.read_text(encoding="utf-8").strip()
     if not raw:
         return None
     try:
@@ -24,13 +27,14 @@ def get_active_project_id() -> str | None:
 
 
 def set_active_project_id(project_id: str | None) -> None:
-    _ACTIVE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    active_path = _active_file()
+    active_path.parent.mkdir(parents=True, exist_ok=True)
     if project_id is None:
-        if _ACTIVE_FILE.exists():
-            _ACTIVE_FILE.unlink()
+        if active_path.exists():
+            active_path.unlink()
         return
     validate_project_id(project_id)
-    _ACTIVE_FILE.write_text(project_id, encoding="utf-8")
+    active_path.write_text(project_id, encoding="utf-8")
 
 
 def project_uploads_dir(project_id: str) -> Path:
@@ -45,4 +49,4 @@ def resolve_uploads_dir() -> Path:
     pid = get_active_project_id()
     if pid:
         return project_uploads_dir(pid)
-    return config.PROJECT_ROOT / "vector_db" / "uploads"
+    return active_project_root() / "vector_db" / "uploads"

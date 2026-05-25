@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
-from local_rag import config
+from local_rag.runtime_config.access import runtime_str
 
 LOCAL_LLM_PROVIDERS: frozenset[str] = frozenset({"", "ollama"})
 CLOUD_LLM_PROVIDERS: frozenset[str] = frozenset({"openai", "anthropic", "groq", "gemini"})
@@ -21,7 +21,7 @@ class InferenceStackError(RuntimeError):
 
 def is_cloud_inference_enabled() -> bool:
     """True when cloud retrieval paths may run."""
-    return bool(getattr(config, "CLOUD_INFERENCE_ENABLED", False))
+    return runtime_str("CLOUD_INFERENCE_ENABLED", "").strip().lower() in ("1", "true", "yes")
 
 
 def _parse_bool(value: str | None) -> bool:
@@ -92,11 +92,16 @@ def assert_cloud_retrieval_configured() -> None:
     """Require a configured cloud embed + rerank path when cloud inference is on."""
     if not is_cloud_inference_enabled():
         return
+    tir_on = _parse_bool(runtime_str("TIR_ENABLED"))
     embed_ok = (
-        (config.TIR_ENABLED and config.TIR_EMBED_URL and config.TIR_API_KEY)
+        (
+            tir_on
+            and runtime_str("TIR_EMBED_URL")
+            and runtime_str("TIR_API_KEY")
+        )
         or (
-            _normalize_provider(config.EMBEDDING_PROVIDER) == "gemini"
-            and config.GEMINI_API_KEY
+            _normalize_provider(runtime_str("EMBEDDING_PROVIDER")) == "gemini"
+            and runtime_str("GEMINI_API_KEY")
         )
     )
     if not embed_ok:
@@ -104,10 +109,14 @@ def assert_cloud_retrieval_configured() -> None:
             "Cloud inference is enabled but no embedding provider is configured. "
             "Enable TIR (URL + API key) or set EMBEDDING_PROVIDER=gemini with GEMINI_API_KEY."
         )
-    rerank_provider = _normalize_provider(config.RERANK_PROVIDER)
+    rerank_provider = _normalize_provider(runtime_str("RERANK_PROVIDER"))
     rerank_ok = (
         rerank_provider in ("gemini", "jina")
-        or (config.TIR_ENABLED and config.TIR_RERANKER_URL and config.TIR_API_KEY)
+        or (
+            tir_on
+            and runtime_str("TIR_RERANKER_URL")
+            and runtime_str("TIR_API_KEY")
+        )
     )
     if not rerank_ok:
         raise InferenceStackError(

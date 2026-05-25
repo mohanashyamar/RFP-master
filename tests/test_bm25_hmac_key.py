@@ -10,12 +10,11 @@ import pytest
 from local_rag.index import bm25_store
 
 
-def test_hmac_key_requires_key_or_dev_mode() -> None:
+def test_hmac_key_requires_key_or_dev_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LOCAL_RAG_DEV_MODE", raising=False)
     with (
         patch.object(bm25_store.config, "RFP_DB_ENCRYPTION_KEY", ""),
-        patch.dict(os.environ, {}, clear=False),
     ):
-        os.environ.pop("LOCAL_RAG_DEV_MODE", None)
         with pytest.raises(RuntimeError, match="RFP_DB_ENCRYPTION_KEY"):
             bm25_store._hmac_key()
 

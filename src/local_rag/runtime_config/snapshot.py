@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextvars
+import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,7 @@ _snapshot_var: contextvars.ContextVar[RuntimeSnapshot | None] = contextvars.Cont
     default=None,
 )
 _global_snapshot: RuntimeSnapshot | None = None
+_global_snapshot_lock = threading.RLock()
 
 
 @dataclass(frozen=True)
@@ -63,7 +65,8 @@ class RuntimeSnapshot:
 
 def set_global_snapshot(snapshot: RuntimeSnapshot) -> None:
     global _global_snapshot
-    _global_snapshot = snapshot
+    with _global_snapshot_lock:
+        _global_snapshot = snapshot
 
 
 def get_scoped_request_snapshot() -> RuntimeSnapshot | None:
@@ -75,7 +78,8 @@ def get_request_snapshot() -> RuntimeSnapshot | None:
     snap = get_scoped_request_snapshot()
     if snap is not None:
         return snap
-    return _global_snapshot
+    with _global_snapshot_lock:
+        return _global_snapshot
 
 
 def push_request_snapshot(snapshot: RuntimeSnapshot) -> contextvars.Token[RuntimeSnapshot | None]:

@@ -2,10 +2,7 @@ schema_version: 1
 project_id: demo
 display_name: Demo
 search_stack: balanced
-index:
-  backend: chroma
-  path: projects/demo/vector_db
-  collection: demo_kb
+index: {}
 corpus:
   allowed_extensions:
   - pdf

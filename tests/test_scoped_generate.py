@@ -20,8 +20,11 @@ from local_rag.workspace.schema import NODE_COLLECTION, NODE_DIVISION
 def isolated_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     projects = tmp_path / "projects"
     projects.mkdir()
-    monkeypatch.setattr("local_rag.project.loader.PROJECTS_ROOT", projects)
-    monkeypatch.setattr("local_rag.workspace.loader.WORKSPACE_ROOT", projects / "_workspace")
+    monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
+    monkeypatch.setattr(
+        "local_rag.workspace.loader.workspace_root",
+        lambda: projects / "_workspace",
+    )
     monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
     if workspace_path().is_file():
         workspace_path().unlink()

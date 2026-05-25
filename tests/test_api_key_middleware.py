@@ -27,7 +27,11 @@ def _client() -> TestClient:
 
 
 def test_no_key_required_when_unset() -> None:
-    with patch.dict(os.environ, {}, clear=False):
+    with patch.dict(
+        os.environ,
+        {"LOCAL_RAG_DEV_MODE": "1"},
+        clear=False,
+    ):
         os.environ.pop("RFP_API_KEY", None)
         client = _client()
         assert client.get("/api/search").status_code == 200

@@ -107,6 +107,15 @@ class GeminiModelsRequest(BaseModel):
 
 # ── Response schemas ───────────────────────────────────────────────────────────
 
+class SearchMetadata(BaseModel):
+    """Shared retrieval timing and scoring fields for search-style endpoints."""
+
+    total_found: int = 0
+    total_results: int = 0
+    rerank_ms: float = 0.0
+    used_rescue: bool = False
+
+
 class ChunkResult(BaseModel):
     """A single retrieved and ranked passage from the knowledge base."""
 
@@ -119,6 +128,18 @@ class ChunkResult(BaseModel):
         description="Calibrated rerank score (sigmoid of cross-encoder logit minus bias); compare to RETRIEVAL_CONFIDENCE_THRESHOLD",
     )
     chunk_id     : str   = Field(default="", description="Stable chunk id from the vector index (e.g. chunk_0)")
+
+    @classmethod
+    def from_search_result(cls, result: Any) -> ChunkResult:
+        return cls(
+            document=result.document,
+            source=result.source,
+            doc_type=result.doc_type,
+            page=result.page,
+            vector_score=result.vector_score,
+            rerank_score=result.rerank_score,
+            chunk_id=result.chunk_id,
+        )
 
 
 class SearchResponse(BaseModel):

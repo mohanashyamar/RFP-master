@@ -9,28 +9,6 @@ structure:
     display_name: Company 1
     parent_id: null
     sort_order: 0
-  - id: node-485aee4bc364
-    type: collection
-    display_name: Collection
-    parent_id: org-root
-    sort_order: 0
-    project_id: collection_1
-  - id: node-1b83ad1f56c0
-    type: division
-    display_name: Division 1
-    parent_id: org-root
-    sort_order: 1
-  - id: node-f772efe9193d
-    type: team
-    display_name: Team 2
-    parent_id: node-1b83ad1f56c0
-    sort_order: 0
-  - id: node-78e0fe0a96ba
-    type: collection
-    display_name: Collection 3
-    parent_id: node-f772efe9193d
-    sort_order: 0
-    project_id: collection_3
   schema:
     node_types:
     - organization

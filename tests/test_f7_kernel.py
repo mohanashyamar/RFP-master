@@ -83,16 +83,17 @@ def test_incremental_unchanged_count_excludes_new_hashes() -> None:
 
 def test_manager_cache_evicts_oldest() -> None:
     import local_rag.vectorstore as vs_mod
+    from local_rag.vectorstore import cache as cache_mod
 
-    vs_mod._manager_cache.clear()
+    cache_mod._manager_cache.clear()
     managers = [MagicMock() for _ in range(4)]
-    with patch.object(vs_mod, "VectorStoreManager", side_effect=managers):
-        with patch.object(vs_mod, "_snapshot_cache_key", side_effect=["k1", "k2", "k3", "k4"]):
+    with patch.object(cache_mod, "VectorStoreManager", side_effect=managers):
+        with patch.object(cache_mod, "_snapshot_cache_key", side_effect=["k1", "k2", "k3", "k4"]):
             vs_mod.get_db()
             vs_mod.get_db()
             vs_mod.get_db()
             vs_mod.get_db()
-    assert len(vs_mod._manager_cache) == vs_mod._MANAGER_CACHE_MAX
+    assert len(cache_mod._manager_cache) == cache_mod._MANAGER_CACHE_MAX
     assert managers[0].reset_binding.called
 
 
@@ -146,8 +147,8 @@ async def _run_stream_test() -> None:
                 yield line
 
     class FakeClient:
-        def __init__(self, *args, **kwargs):
-            pass
+        def __init__(self, *_args, **_kwargs):
+            """Test double; accepts httpx.AsyncClient constructor args."""
 
         async def __aenter__(self):
             return self
@@ -188,7 +189,7 @@ def test_generation_llm_env_does_not_mutate_os_environ() -> None:
     cfg = GenerationConfig(enabled=True, provider="openai", model="gpt-4")
     with patch("local_rag.generation.runtime.get_credential_secret", return_value=None):
         with generation_llm_env(cfg):
-            pass
+            ...  # Context entry/exit must not mutate os.environ when credentials are absent.
     assert os.environ == before
 
 

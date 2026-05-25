@@ -11,8 +11,9 @@ from typing import Any
 
 from dotenv import set_key
 
-from local_rag import config
 from local_rag.compatibility import apply_stack_to_manifest_slice, validate_project
+from local_rag.runtime_config.access import active_rag_config
+from local_rag.runtime_config.paths import active_project_root
 from local_rag.compatibility.types import CompatibilityIssue
 from local_rag.inference.presets import TUNING_BALANCED, TUNING_PERMISSIVE, TUNING_STRICT
 from local_rag.settings_schema import BUILTIN_DEFAULTS
@@ -23,7 +24,10 @@ from local_rag.project.manifest import (
     validate_project_id,
 )
 
-PROJECTS_ROOT = config.PROJECT_ROOT / "projects"
+def projects_root() -> Path:
+    return active_project_root() / "projects"
+
+
 MANIFEST_FILENAME = "kb.project.yaml"
 ENV_FILENAME = ".env"
 
@@ -40,7 +44,7 @@ _manifest_cache_lock = threading.Lock()
 
 def project_dir(project_id: str) -> Path:
     validate_project_id(project_id)
-    return PROJECTS_ROOT / project_id
+    return projects_root() / project_id
 
 
 def manifest_path(project_id: str) -> Path:
@@ -91,10 +95,10 @@ def clear_manifest_cache(project_id: str | None = None) -> None:
 
 
 def list_projects() -> list[str]:
-    if not PROJECTS_ROOT.is_dir():
+    if not projects_root().is_dir():
         return []
     return sorted(
-        p.name for p in PROJECTS_ROOT.iterdir()
+        p.name for p in projects_root().iterdir()
         if p.is_dir()
         and p.name not in {"_workspace"}
         and (p / MANIFEST_FILENAME).is_file()
@@ -233,7 +237,7 @@ def apply_project(
         write_project_env(manifest)
         data_dir = project_dir(manifest.project_id) / "data"
         data_dir.mkdir(parents=True, exist_ok=True)
-        vector_dir = config.PROJECT_ROOT / str(manifest.index.get("path", ""))
+        vector_dir = active_project_root() / str(manifest.index.get("path", ""))
         vector_dir.mkdir(parents=True, exist_ok=True)
         if activate_bench:
             from local_rag import config as _cfg
@@ -246,7 +250,7 @@ def apply_project(
             os.environ.update(updates)
             _cfg.set_active_manifest(manifest)
             _cfg.reload_runtime_config()
-            root_env = config.PROJECT_ROOT / ".env"
+            root_env = active_project_root() / ".env"
             if not root_env.is_file():
                 root_env.write_text(
                     "# Root .env — IT secrets/infra only; per-KB behavior in kb.project.yaml\n",
@@ -266,24 +270,22 @@ def set_search_stack(manifest: ProjectManifest, stack_id: str) -> ProjectManifes
 
 def export_to_app(manifest: ProjectManifest, app_name: str | None = None) -> Path:
     """Scaffold apps/<name>/ from templates/app."""
+    from local_rag.project.app_scaffold import (
+        assert_scaffold_fully_substituted,
+        normalize_app_id,
+        substitute_app_placeholders,
+    )
+
     name = app_name or manifest.project_id
     validate_project_id(name.replace("_", "-") if "_" in name else name)
-    safe_name = name.replace("-", "_")
-    dest = config.PROJECT_ROOT / "apps" / safe_name
-    template = config.PROJECT_ROOT / "templates" / "app"
+    safe_name = normalize_app_id(name)
+    dest = active_project_root() / "apps" / safe_name
+    template = active_project_root() / "templates" / "app"
     if dest.exists():
         raise FileExistsError(f"App directory already exists: {dest}")
     shutil.copytree(template, dest)
-    for path in dest.rglob("*"):
-        if not path.is_file():
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
-        if "__APP_NAME__" not in text:
-            continue
-        path.write_text(text.replace("__APP_NAME__", safe_name), encoding="utf-8")
+    substitute_app_placeholders(dest, safe_name)
+    assert_scaffold_fully_substituted(dest)
     apply_project(manifest, activate_bench=False)
     project_env = write_project_env(manifest)
     target_env = dest / ".env"
@@ -324,6 +326,8 @@ def duplicate_project(source_id: str, new_id: str, *, display_name: str | None =
     from local_rag.workspace.loader import load_workspace
     from local_rag.workspace.operations import register_existing_collection_node
 
+    from local_rag.workspace.schema import NODE_ORGANIZATION
+
     ws = load_workspace()
     source_parent: str | None = None
     source_type = "collection"
@@ -332,6 +336,10 @@ def duplicate_project(source_id: str, new_id: str, *, display_name: str | None =
             source_parent = node.parent_id
             source_type = node.type
             break
+    if source_parent is None:
+        org_roots = [n for n in ws.nodes if n.parent_id is None and n.type == NODE_ORGANIZATION]
+        if org_roots:
+            source_parent = org_roots[0].id
     register_existing_collection_node(
         project_id=new_id,
         display_name=manifest.display_name,

@@ -84,9 +84,6 @@ export function CollectionNode({ data, selected }) {
           </p>
         )}
 
-        {data.project_id && (
-          <p className="text-xs text-slate-400 font-mono mt-0.5 truncate">{data.project_id}</p>
-        )}
 
         {data.childCount > 0 && (
           <p className="text-xs text-slate-400 mt-0.5">

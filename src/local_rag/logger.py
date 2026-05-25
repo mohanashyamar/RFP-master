@@ -27,9 +27,42 @@ from typing import Iterator
 from rich.console import Console
 from rich.logging import RichHandler
 
-from local_rag import config
+_cached_log_dir: Path | None = None
 
-LOG_DIR = config.LOG_DIR
+
+def resolve_log_dir() -> Path:
+    """Resolve log directory from env or active RAGConfig (reload-safe)."""
+    global _cached_log_dir
+    if _cached_log_dir is not None:
+        return _cached_log_dir
+    raw = os.getenv("LOG_DIR", "").strip()
+    if raw:
+        path = Path(raw)
+        _cached_log_dir = path if path.is_absolute() else Path.cwd() / path
+    else:
+        try:
+            from local_rag.runtime_config.paths import active_log_dir
+
+            _cached_log_dir = active_log_dir()
+        except Exception:
+            _cached_log_dir = Path("logs")
+    return _cached_log_dir
+
+
+def configure_log_dir(log_dir: Path | str | None = None) -> None:
+    """Update log paths after settings reload (optional explicit directory)."""
+    global _cached_log_dir, LOG_DIR, LOG_FILE
+    if log_dir is not None:
+        _cached_log_dir = Path(log_dir)
+    else:
+        _cached_log_dir = None
+        _cached_log_dir = resolve_log_dir()
+    LOG_DIR = _cached_log_dir
+    LOG_FILE = LOG_DIR / "app.log"
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+
+LOG_DIR = resolve_log_dir()
 LOG_DIR.mkdir(exist_ok=True)
 LOG_FILE = LOG_DIR / "app.log"
 

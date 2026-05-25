@@ -16,6 +16,7 @@ export const defaultCredentialForm = () => ({
 })
 
 export const CredentialForm = ({ credForm, setCredForm, disabled, onSubmit, submitLabel = 'Add credential' }) => {
+  const canSubmit = Boolean(credForm.label?.trim() && credForm.api_key?.trim())
   const handleProviderChange = (provider) => {
     const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.openai_compatible
     setCredForm((f) => ({
@@ -64,8 +65,9 @@ export const CredentialForm = ({ credForm, setCredForm, disabled, onSubmit, subm
       </div>
       <button
         type="button"
-        disabled={disabled}
+        disabled={disabled || !canSubmit}
         onClick={onSubmit}
+        aria-disabled={disabled || !canSubmit}
         className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg disabled:opacity-50"
       >
         {submitLabel}

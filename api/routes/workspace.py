@@ -28,6 +28,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from api.models import ChunkResult
 from local_rag.logger import log, log_context
 from local_rag.tool_output_sanitize import sanitize_generation_answer
 from local_rag.workspace import (
@@ -119,13 +120,7 @@ def _scoped_generate_payload(
         "sources": sources,
         "results": [
             {
-                "document": hit.result.document,
-                "source": hit.result.source,
-                "doc_type": hit.result.doc_type,
-                "page": hit.result.page,
-                "vector_score": hit.result.vector_score,
-                "rerank_score": hit.result.rerank_score,
-                "chunk_id": hit.result.chunk_id,
+                **ChunkResult.from_search_result(hit.result).model_dump(),
                 "project_id": hit.project_id,
             }
             for hit in hits
@@ -150,6 +145,20 @@ def _scoped_generate_payload(
             "generation_ms": generation_ms,
         },
     }
+
+
+@router.post("/structure/sync")
+async def sync_structure_projects() -> dict[str, Any]:
+    """Add workspace collection nodes for disk projects not yet linked."""
+    from local_rag.workspace.sync_projects import sync_projects_into_workspace
+
+    with log_context(phase="studio"):
+        result = sync_projects_into_workspace()
+        manifest = load_workspace()
+        return {
+            **result,
+            "structure": build_structure_response(manifest),
+        }
 
 
 @router.get("/structure")
@@ -346,8 +355,8 @@ async def scoped_generate_stream(req: ScopedGenerateRequest):
         except HTTPException as exc:
             yield f"data: {json.dumps({'type': 'error', 'error': str(exc.detail)})}\n\n"
         except Exception as exc:
-            log.error(f"Scoped generate error scope={req.scope_node_id}: {exc}")
-            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
+            log.exception("Scoped generate error scope=%s", req.scope_node_id)
+            yield f"data: {json.dumps({'type': 'error', 'error': 'Generation failed. Check server logs.'})}\n\n"
 
     return StreamingResponse(
         event_stream(),

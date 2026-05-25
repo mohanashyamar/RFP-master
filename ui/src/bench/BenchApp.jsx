@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { BenchTabBar } from './BenchTabBar'
 import { InferenceStackProvider, useInferenceStack } from '../context/InferenceStackContext'
 import { SETTINGS_NAV_EVENT } from '../pages/settings/settings-navigation'
 import { TestingModeShell } from '../pages/layout/TestingModeShell'
@@ -16,28 +17,6 @@ import LogPanel from '../components/LogPanel'
 const PRODUCT_UI_PORT = import.meta.env.VITE_PRODUCT_UI_PORT ?? '3000'
 const PRODUCT_UI_URL = `http://127.0.0.1:${PRODUCT_UI_PORT}`
 
-function TabBar({ tabs, tab, onTabClick, cloudActive }) {
-  const activeClass = cloudActive
-    ? 'border-sky-600 text-sky-700'
-    : 'border-indigo-600 text-indigo-600'
-  return (
-    <div className="max-w-4xl mx-auto px-6 flex gap-1 flex-wrap">
-      {tabs.map(t => (
-        <button
-          key={t.id}
-          type="button"
-          onClick={() => onTabClick(t.id)}
-          className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
-            tab === t.id ? activeClass : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          {t.label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
 function BenchAppContent() {
   const { isCloudStack, loading, cfg } = useInferenceStack()
   const [tab, setTab] = useState('settings')
@@ -48,8 +27,8 @@ function BenchAppContent() {
       userPickedTab.current = true
       setTab('settings')
     }
-    window.addEventListener(SETTINGS_NAV_EVENT, onNav)
-    return () => window.removeEventListener(SETTINGS_NAV_EVENT, onNav)
+    globalThis.addEventListener(SETTINGS_NAV_EVENT, onNav)
+    return () => globalThis.removeEventListener(SETTINGS_NAV_EVENT, onNav)
   }, [])
 
   useEffect(() => {
@@ -75,7 +54,7 @@ function BenchAppContent() {
     : 'bg-white border-b border-slate-200 sticky top-0 z-20'
 
   const tabBar = (
-    <TabBar tabs={tabs} tab={tab} onTabClick={handleTabChange} cloudActive={isCloudStack} />
+    <BenchTabBar tabs={tabs} tab={tab} onTabClick={handleTabChange} cloudActive={isCloudStack} />
   )
 
   return (

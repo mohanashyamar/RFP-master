@@ -13,12 +13,15 @@ from local_rag.runtime.dev_mode import is_dev_mode
 
 _API_KEY_HEADER = "X-API-Key"
 
-# Computed once at module load — dev_mode and RFP_API_KEY are process-wide constants.
-_EXEMPT_PATHS: frozenset[str] = frozenset(
-    {"/api/health", "/api/status"}
-    | ({"/docs", "/redoc", "/openapi.json"} if is_dev_mode() else set())
-)
-_EXPECTED_API_KEY: str = os.getenv("RFP_API_KEY", "").strip()
+def _exempt_paths() -> frozenset[str]:
+    return frozenset(
+        {"/api/health", "/api/status"}
+        | ({"/docs", "/redoc", "/openapi.json"} if is_dev_mode() else set())
+    )
+
+
+def _expected_api_key() -> str:
+    return os.getenv("RFP_API_KEY", "").strip()
 
 
 def _api_keys_match(provided: str, expected: str) -> bool:
@@ -28,13 +31,24 @@ def _api_keys_match(provided: str, expected: str) -> bool:
 
 class ApiKeyMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        if not _EXPECTED_API_KEY:
+        expected = _expected_api_key()
+        if not expected:
+            if (
+                not is_dev_mode()
+                and os.getenv("RFP_ALLOW_INSECURE_API", "").strip().lower() not in ("1", "true", "yes")
+            ):
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "detail": "RFP_API_KEY is required in production. Set RFP_ALLOW_INSECURE_API=true for dev only.",
+                    },
+                )
             return await call_next(request)
         path = request.url.path
-        if path in _EXEMPT_PATHS or not path.startswith("/api"):
+        if path in _exempt_paths() or not path.startswith("/api"):
             return await call_next(request)
         provided = request.headers.get(_API_KEY_HEADER, "").strip()
-        if not _api_keys_match(provided, _EXPECTED_API_KEY):
+        if not _api_keys_match(provided, expected):
             return JSONResponse(
                 status_code=401,
                 content={"detail": "Invalid or missing API key."},

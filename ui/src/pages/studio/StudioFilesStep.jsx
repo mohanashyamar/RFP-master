@@ -55,6 +55,8 @@ export const StudioFilesStep = ({
     return () => clearInterval(pollRef.current)
   }, [loadFiles, projectId])
 
+  useEffect(() => () => clearInterval(pollRef.current), [])
+
   const pollJob = () => {
     if (pollRef.current) return
     pollRef.current = setInterval(async () => {

@@ -1,127 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  parseBenchPrefsFromStorage,
   saveBenchPrefsToSession,
   saveBenchRunToLocal,
-  sanitizeBenchRunPayload,
 } from '../lib/bench-storage'
-import { benchGenerate, benchSearch, benchStatus } from '../studio/bench-api'
-
-const BENCH_STORAGE_KEY = 'bench-benchmark-prefs'
-const BENCH_RUNS_KEY = 'bench-benchmark-last-run'
-
-const PROFILE_PRESETS = {
-  fast: {
-    label: 'Fast',
-    description: 'Lowest latency, minimal expansion',
-    maxResults: 3,
-    queryVariants: [],
-  },
-  balanced: {
-    label: 'Balanced',
-    description: 'Moderate expansion and result depth',
-    maxResults: 5,
-    queryVariants: ['policy details', 'compliance requirements'],
-  },
-  quality: {
-    label: 'Quality',
-    description: 'Highest recall oriented expansion',
-    maxResults: 8,
-    queryVariants: [
-      'company policy details',
-      'compliance certification requirement',
-      'technical specification details',
-      'previous rfp answer context',
-    ],
-  },
-  custom: {
-    label: 'Custom',
-    description: 'Use manual settings below',
-    maxResults: 5,
-    queryVariants: [],
-  },
-}
-
-function formatMs(value) {
-  if (value == null || Number.isNaN(value)) return '—'
-  return `${Number(value).toFixed(2)} ms`
-}
-
-function percentile(values, p) {
-  if (!values.length) return 0
-  const sorted = [...values].sort((a, b) => a - b)
-  const idx = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)
-  return sorted[Math.max(0, idx)]
-}
-
-function statusBadgeClass(status) {
-  if (status === 'ok') return 'bg-green-50 text-green-700'
-  if (status === 'no_match') return 'bg-amber-50 text-amber-700'
-  if (status === 'empty_kb') return 'bg-slate-50 text-slate-500'
-  return 'bg-red-50 text-red-700'
-}
-
-function loadBenchRun() {
-  try {
-    const raw = localStorage.getItem(BENCH_RUNS_KEY)
-    if (!raw) return null
-    return sanitizeBenchRunPayload(JSON.parse(raw))
-  } catch {
-    return null
-  }
-}
-
-function loadBenchPrefs() {
-  return parseBenchPrefsFromStorage(sessionStorage.getItem(BENCH_STORAGE_KEY))
-}
-
-function toCsv(rows) {
-  const header = [
-    'profile',
-    'query',
-    'run_index',
-    'status',
-    'total_ms',
-    'retrieval_ms',
-    'rerank_ms',
-    'top_score',
-    'used_rescue',
-    'generate_enabled',
-    'generate_elapsed_ms',
-    'error',
-  ]
-  const lines = [header.join(',')]
-  for (const row of rows) {
-    const values = [
-      row.profile,
-      row.query,
-      row.runIndex,
-      row.status,
-      row.totalMs,
-      row.retrievalMs,
-      row.rerankMs,
-      row.topScore,
-      row.usedRescue,
-      row.generateEnabled,
-      row.generateElapsedMs,
-      row.error || '',
-    ].map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`)
-    lines.push(values.join(','))
-  }
-  return lines.join('\n')
-}
-
-function downloadFile(filename, content, contentType) {
-  const blob = new Blob([content], { type: contentType })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  URL.revokeObjectURL(url)
-}
+import {
+  BENCH_RUNS_KEY,
+  BENCH_STORAGE_KEY,
+  PROFILE_PRESETS,
+  collectBenchmarkRows,
+  downloadFile,
+  fetchConfigSnapshot,
+  formatMs,
+  getBenchmarkStatusText,
+  loadBenchPrefs,
+  loadBenchRun,
+  percentile,
+  statusBadgeClass,
+  toCsv,
+} from '../lib/bench-benchmark-helpers'
+import { benchStatus } from '../studio/bench-api'
 
 export default function Benchmark() {
   const [profile, setProfile] = useState(() => loadBenchPrefs()?.profile ?? 'balanced')
@@ -248,70 +145,20 @@ export default function Benchmark() {
     const totalRuns = parsedQueries.length * runCount
     setProgress({ current: 0, total: totalRuns })
     try {
-      let configSnapshot = {}
-      try {
-        const configResp = await fetch('/api/config', { signal })
-        if (configResp.ok) {
-          configSnapshot = await configResp.json()
-        }
-      } catch (err) {
-        if (err.name === 'AbortError') throw err
-      }
-      const allRows = []
-      let completed = 0
-      for (let runIndex = 1; runIndex <= runCount; runIndex += 1) {
-        for (const query of parsedQueries) {
-          if (signal.aborted) break
-          const row = {
-            profile,
-            query,
-            runIndex,
-            status: 'error',
-            totalMs: 0,
-            retrievalMs: 0,
-            rerankMs: 0,
-            topScore: 0,
-            usedRescue: false,
-            generateEnabled: includeGenerate,
-            generateElapsedMs: 0,
-            error: '',
-          }
-          try {
-            const searchBody = await benchSearch(
-              {
-                query,
-                max_results: effectiveMaxResults,
-                query_variants: effectiveVariants,
-              },
-              { signal }
-            )
-            row.status = searchBody.status || 'unknown'
-            row.totalMs = Number(searchBody?.metadata?.total_ms || 0)
-            row.retrievalMs = Number(searchBody?.metadata?.retrieval_ms || 0)
-            row.rerankMs = Number(searchBody?.metadata?.rerank_ms || 0)
-            row.topScore = Number(searchBody?.metadata?.top_score || 0)
-            row.usedRescue = Boolean(searchBody?.metadata?.used_rescue)
-            if (includeGenerate) {
-              const generateBody = await benchGenerate(
-                {
-                  question: query,
-                  max_results: effectiveMaxResults,
-                },
-                { signal }
-              )
-              row.generateElapsedMs = Number(generateBody.generation_ms || 0)
-            }
-          } catch (err) {
-            if (err.name === 'AbortError') throw err
-            row.error = String(err.message || err)
-          }
-          allRows.push(row)
-          completed += 1
-          setProgress({ current: completed, total: totalRuns })
-          setRows([...allRows])
-        }
-        if (signal.aborted) break
-      }
+      const configSnapshot = await fetchConfigSnapshot(signal)
+      const allRows = await collectBenchmarkRows({
+        profile,
+        parsedQueries,
+        runCount,
+        includeGenerate,
+        effectiveMaxResults,
+        effectiveVariants,
+        signal,
+        onProgress: ({ current, total, rows: nextRows }) => {
+          setProgress({ current, total })
+          setRows(nextRows)
+        },
+      })
       if (!signal.aborted) {
         const nextMeta = {
           startedAt,
@@ -357,20 +204,23 @@ export default function Benchmark() {
   return (
     <div className="space-y-5">
       {benchReady === false && (
-        <div
-          role="status"
-          className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-800"
+        <output
+          aria-live="polite"
+          className="block bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-800"
         >
           Playground index is empty or not loaded. Go to <strong>Playground corpus</strong>, upload
           files, and run Ingest before benchmarking.
-        </div>
+        </output>
       )}
 
       <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="text-xs font-medium text-slate-700 block mb-1">Profile</label>
+            <label htmlFor="bench-profile" className="text-xs font-medium text-slate-700 block mb-1">
+              Profile
+            </label>
             <select
+              id="bench-profile"
               value={profile}
               onChange={(event) => setProfile(event.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -384,8 +234,11 @@ export default function Benchmark() {
             <p className="text-xs text-slate-400 mt-1">{activePreset.description}</p>
           </div>
           <div>
-            <label className="text-xs font-medium text-slate-700 block mb-1">Run Count</label>
+            <label htmlFor="bench-run-count" className="text-xs font-medium text-slate-700 block mb-1">
+              Run Count
+            </label>
             <input
+              id="bench-run-count"
               type="number"
               min="1"
               max="10"
@@ -400,8 +253,11 @@ export default function Benchmark() {
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="text-xs font-medium text-slate-700 block mb-1">Max Results</label>
+            <label htmlFor="bench-max-results" className="text-xs font-medium text-slate-700 block mb-1">
+              Max Results
+            </label>
             <input
+              id="bench-max-results"
               type="number"
               min="1"
               max="20"
@@ -415,24 +271,26 @@ export default function Benchmark() {
             )}
           </div>
           <div className="flex items-end">
-            <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+            <label htmlFor="bench-include-generate" className="inline-flex items-center gap-2 text-sm text-slate-700">
               <input
+                id="bench-include-generate"
                 type="checkbox"
                 checked={includeGenerate}
                 onChange={(event) => setIncludeGenerate(event.target.checked)}
                 className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
               />
-              Include generate timing
+              <span>Include generate timing</span>
             </label>
           </div>
         </div>
 
         {profile === 'custom' && (
           <div>
-            <label className="text-xs font-medium text-slate-700 block mb-1">
+            <label htmlFor="bench-query-variants" className="text-xs font-medium text-slate-700 block mb-1">
               Query variants (one per line, optional)
             </label>
             <textarea
+              id="bench-query-variants"
               rows={3}
               value={customVariantsText}
               onChange={(event) => setCustomVariantsText(event.target.value)}
@@ -445,10 +303,11 @@ export default function Benchmark() {
         )}
 
         <div>
-          <label className="text-xs font-medium text-slate-700 block mb-1">
+          <label htmlFor="bench-queries" className="text-xs font-medium text-slate-700 block mb-1">
             Queries (one per line)
           </label>
           <textarea
+            id="bench-queries"
             rows={5}
             value={queriesText}
             onChange={(event) => setQueriesText(event.target.value)}
@@ -459,11 +318,7 @@ export default function Benchmark() {
 
         <div className="flex items-center justify-between">
           <div className="text-xs text-slate-500">
-            {running
-              ? `Running ${progress.current}/${progress.total}...`
-              : cancelled
-                ? `Cancelled after ${progress.current}/${progress.total} runs`
-                : 'Ready'}
+            {getBenchmarkStatusText(running, cancelled, progress)}
           </div>
           <div className="flex items-center gap-2">
             <button

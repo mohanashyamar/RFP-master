@@ -6,7 +6,6 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +26,6 @@ from local_rag.security.paths import write_text_under_root
 _log = logging.getLogger(__name__)
 
 _DEFAULT_DEV_KEY = "rfp-bm25-index-dev-key"
-_DEV_MODE_VALUES = frozenset({"1", "true", "yes"})
 
 BM25_JSON_NAME = "bm25_corpus.json"
 BM25_HMAC_NAME = "bm25_index.hmac"
@@ -46,14 +44,15 @@ def _hmac_key() -> bytes:
     raw = (config.RFP_DB_ENCRYPTION_KEY or "").strip()
     if raw:
         return raw.encode("utf-8")
-    dev_mode = os.environ.get("LOCAL_RAG_DEV_MODE", "").strip().lower() in _DEV_MODE_VALUES
-    if dev_mode:
-        _log.warning("BM25 index: using dev encryption key — DO NOT use in production")
-        return _DEFAULT_DEV_KEY.encode("utf-8")
-    raise RuntimeError(
-        "RFP_DB_ENCRYPTION_KEY is not set. "
-        "Set it to a 32-byte base64 key, or set LOCAL_RAG_DEV_MODE=1 for local dev."
-    )
+    from local_rag.runtime.dev_mode import is_dev_mode
+
+    if not is_dev_mode():
+        raise RuntimeError(
+            "RFP_DB_ENCRYPTION_KEY is required for BM25 index signing "
+            "(or set LOCAL_RAG_DEV_MODE=1 for development only)."
+        )
+    _log.warning("RFP_DB_ENCRYPTION_KEY not set — using dev HMAC key, not safe for production")
+    return _DEFAULT_DEV_KEY.encode("utf-8")
 
 
 def _sign_bytes(data: bytes) -> str:

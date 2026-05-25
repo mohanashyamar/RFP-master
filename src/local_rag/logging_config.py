@@ -7,10 +7,18 @@ import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from local_rag import config
+def _log_root() -> Path:
+    from local_rag.logger import resolve_log_dir
 
-_PROJECT_LOG_DIR = config.LOG_DIR / "projects"
-_BENCH_LOG_PATH = config.LOG_DIR / "bench.log"
+    return resolve_log_dir()
+
+
+def _project_log_dir() -> Path:
+    return _log_root() / "projects"
+
+
+def _bench_log_path() -> Path:
+    return _log_root() / "bench.log"
 _PROJECT_HANDLERS: dict[str, RotatingFileHandler] = {}
 _BENCH_HANDLER: RotatingFileHandler | None = None
 _HANDLERS_LOCK = threading.Lock()
@@ -30,14 +38,14 @@ class BenchPhaseFilter(logging.Filter):
 
 def _project_log_path(project_id: str) -> Path:
     safe = project_id.replace("/", "_").replace("\\", "_")
-    return _PROJECT_LOG_DIR / f"{safe}.log"
+    return _project_log_dir() / f"{safe}.log"
 
 
 def attach_project_file_handler(project_id: str) -> None:
     """Add or reuse a rotating file handler for a KB project."""
     from local_rag.logger import log
 
-    _PROJECT_LOG_DIR.mkdir(parents=True, exist_ok=True)
+    _project_log_dir().mkdir(parents=True, exist_ok=True)
     path = _project_log_path(project_id)
     with _HANDLERS_LOCK:
         if project_id in _PROJECT_HANDLERS:
@@ -61,13 +69,13 @@ def attach_bench_file_handler() -> None:
     """Add rotating handler for optimization bench (phase=bench* lines only)."""
     from local_rag.logger import ContextInjectingFilter, ProjectPhaseFormatter, log
 
-    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+    _log_root().mkdir(parents=True, exist_ok=True)
     global _BENCH_HANDLER
     with _HANDLERS_LOCK:
         if _BENCH_HANDLER is not None:
             return
         handler = RotatingFileHandler(
-            _BENCH_LOG_PATH,
+            _bench_log_path(),
             maxBytes=_PROJECT_LOG_MAX_BYTES,
             backupCount=_PROJECT_LOG_BACKUP_COUNT,
             encoding="utf-8",

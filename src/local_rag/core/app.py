@@ -88,7 +88,7 @@ class RAGApp:
         from local_rag.health import probe_health
 
         if not self._started or self._context is None:
-            return probe_health(None).to_dict()
+            return probe_health(None, use_active_context=False).to_dict()
         return probe_health(self._context).to_dict()
 
     @property

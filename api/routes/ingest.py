@@ -9,12 +9,9 @@ Lifecycle:
 
 from __future__ import annotations
 
-import shutil
-import threading
 from pathlib import Path
 from typing import List, Optional
 
-import chromadb
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
@@ -26,11 +23,13 @@ from api.openapi_responses import (
     RESPONSE_500,
     RESPONSE_503,
 )
+from api.ingest_threads import start_ingest_thread
 from api.upload_limits import MAX_UPLOAD_BYTES
+from api.ingest_jobs import job_store
+from api.services.upload import assert_safe_filename, resolve_unique_dest, resolve_upload_name
 from api.ingest_runtime import (
     list_ingest_files,
     merge_product_ingest_env,
-    new_job_state,
     run_ingest_job,
     run_ingest_job_inprocess,
 )
@@ -40,8 +39,7 @@ router = APIRouter(prefix="/api/ingest", tags=["ingest"])
 
 ROOT = Path(__file__).parent.parent.parent
 
-_lock = threading.Lock()
-_job = new_job_state()
+_job, _lock = job_store.namespace("product")
 
 
 def _uploads_dir(project_id: str | None = None) -> Path:
@@ -130,18 +128,11 @@ async def upload_files(
     saved = []
     rejected = []
     for upload in files:
-        ext = Path(upload.filename).suffix.lower()
-        if ext not in SUPPORTED_EXTENSIONS:
-            rejected.append(upload.filename)
+        safe_name, reject_reason = resolve_upload_name(upload.filename, SUPPORTED_EXTENSIONS)
+        if reject_reason:
+            rejected.append(reject_reason)
             continue
-        safe_name = Path(upload.filename).name
-        dest = uploads / safe_name
-        if dest.exists():
-            stem, suffix = dest.stem, dest.suffix
-            i = 1
-            while dest.exists():
-                dest = uploads / f"{stem}_{i}{suffix}"
-                i += 1
+        dest = resolve_unique_dest(uploads, safe_name)
         content = await upload.read()
         too_large = _upload_too_large_detail(len(content))
         if too_large:
@@ -201,11 +192,11 @@ def start_ingest(req: StartRequest):
             req.clean_first,
         )
     target = _run_job_inprocess if req.use_inprocess else _run_job
-    threading.Thread(
-        target=target,
-        args=(req.clean_first, req.formats, staged),
-        daemon=True,
-    ).start()
+    start_ingest_thread(
+        target,
+        (req.clean_first, req.formats, staged),
+        name="product-ingest",
+    )
     return {
         "status": "started",
         "flow": "product_library",
@@ -227,16 +218,17 @@ def job_status():
     responses=merge_responses(RESPONSE_409, RESPONSE_503, RESPONSE_500),
 )
 def delete_file(filename: str):
+    safe_name = assert_safe_filename(filename)
     with _lock:
         if _job["running"]:
             raise HTTPException(
                 status_code=409,
                 detail="Ingestion is running — wait for it to finish first.",
             )
-    staged_file = _uploads_dir() / filename
+    staged_file = _uploads_dir() / safe_name
     if staged_file.exists():
         staged_file.unlink()
-        log.info(f"INGEST delete staged: {filename}")
+        log.info("INGEST delete staged: %s", safe_name)
         return {"status": "deleted", "from": "staging"}
     from local_rag import vectorstore
     from local_rag.index import operations as index_ops
@@ -244,10 +236,10 @@ def delete_file(filename: str):
     if not vectorstore.is_ready():
         raise HTTPException(status_code=503, detail="Vector store not ready.")
     try:
-        index_ops.delete_chunks_by_source(filename)
+        index_ops.delete_chunks_by_source(safe_name)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Index delete failed: {exc}") from exc
-    log.info(f"INGEST delete indexed: {filename}")
+    log.info("INGEST delete indexed: %s", safe_name)
     return {"status": "deleted", "from": "index"}
 
 
@@ -259,22 +251,13 @@ def clean_database():
                 status_code=409,
                 detail="Ingestion is running — wait for it to finish first.",
             )
-    import chromadb
-    from local_rag import config, vectorstore
+    from local_rag import vectorstore
     from local_rag.index import operations as index_ops
+    from local_rag.index.wipe import wipe_vector_index
     from local_rag.vectorstore import bump_kb_revision_marker
 
-    client = chromadb.PersistentClient(path=str(config.active_vector_db_path()))
-    try:
-        client.delete_collection(config.active_collection_name())
-    except Exception:
-        pass
-    bm25_path = config.active_vector_db_path() / "bm25_index.pkl"
-    if bm25_path.exists():
-        bm25_path.unlink()
     uploads = _uploads_dir()
-    if uploads.exists():
-        shutil.rmtree(uploads, ignore_errors=True)
+    wipe_vector_index(uploads_dir=uploads)
     bump_kb_revision_marker()
     index_ops.reset_store_binding()
     index_ops.reload_store()

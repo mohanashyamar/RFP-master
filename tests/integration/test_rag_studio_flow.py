@@ -16,8 +16,13 @@ from local_rag.project.loader import (
 
 @pytest.fixture
 def studio_project(tmp_path, monkeypatch):
-    monkeypatch.setattr("local_rag.project.loader.PROJECTS_ROOT", tmp_path / "projects")
-    monkeypatch.setattr("local_rag.project.context._ACTIVE_FILE", tmp_path / "projects" / ".active_project")
+    projects_root = tmp_path / "projects"
+    monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects_root)
+    monkeypatch.setattr(
+        "local_rag.project.context._active_file",
+        lambda: projects_root / ".active_project",
+    )
+    monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: projects_root / "_workspace")
     pid = "test-studio-kb"
     manifest = new_project_manifest(pid, display_name="Test Studio KB")
     save_manifest(manifest)

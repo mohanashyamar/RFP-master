@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+APP_ID = "__APP_NAME__"
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -19,19 +21,19 @@ _INSTRUCTIONS = _PROMPTS.read_text(encoding="utf-8") if _PROMPTS.exists() else "
 
 
 def search_knowledge(query: str, max_results: int = 8) -> str:
-  """Search the local knowledge base."""
-  if not _engine.is_ready() and not _engine.bootstrap():
-    return "[ERROR] Engine not ready."
-  outcome = _engine.search(query=query, max_results=min(max_results, 8))
-  if not outcome.results:
-    return "[NOT_FOUND] No relevant passages."
-  return _engine.format_context(outcome.results)
+    """Search the local knowledge base."""
+    if not _engine.is_ready() and not _engine.bootstrap():
+        return "[ERROR] Engine not ready."
+    outcome = _engine.search(query=query, max_results=min(max_results, 8))
+    if not outcome.results:
+        return "[NOT_FOUND] No relevant passages."
+    return _engine.format_context(outcome.results)
 
 
-mcp = create_mcp_server("__APP_NAME__", instructions=_INSTRUCTIONS, tools=[search_knowledge])
+mcp = create_mcp_server(APP_ID, instructions=_INSTRUCTIONS, tools=[search_knowledge])
 
 
 if __name__ == "__main__":
-  if not _engine.is_ready() and not _engine.bootstrap():
-    sys.exit(1)
-  mcp.run()
+    if not _engine.is_ready() and not _engine.bootstrap():
+        sys.exit(1)
+    mcp.run()

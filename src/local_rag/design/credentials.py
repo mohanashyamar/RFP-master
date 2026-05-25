@@ -8,19 +8,19 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from local_rag import config
 from local_rag.db_crypto import decrypt_text, encrypt_text, is_encrypted_payload
+from local_rag.runtime_config.access import runtime_str
 from local_rag.security.paths import write_text_under_root
-from local_rag.workspace.schema import WORKSPACE_DIR_NAME
+from local_rag.workspace.loader import workspace_root
 
 CREDENTIALS_FILENAME = "credentials.json"
 DEFAULT_SCOPE = "default"
-_WORKSPACE_ROOT = config.PROJECT_ROOT / "projects" / WORKSPACE_DIR_NAME
 
 
 def _credentials_path() -> Path:
-    _WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
-    return _WORKSPACE_ROOT / CREDENTIALS_FILENAME
+    root = workspace_root()
+    root.mkdir(parents=True, exist_ok=True)
+    return root / CREDENTIALS_FILENAME
 
 
 def _encryption_required() -> bool:
@@ -28,7 +28,7 @@ def _encryption_required() -> bool:
     key = (os.getenv("SMARTD_CREDENTIAL_KEY") or "").strip()
     if key:
         return True
-    return bool((getattr(config, "RFP_DB_ENCRYPTION_KEY", "") or "").strip())
+    return bool(runtime_str("RFP_DB_ENCRYPTION_KEY", "").strip())
 
 
 def _load_store() -> dict[str, Any]:
@@ -43,9 +43,10 @@ def _load_store() -> dict[str, Any]:
 
 
 def _save_store(data: dict[str, Any]) -> None:
-    _WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
+    root = workspace_root()
+    root.mkdir(parents=True, exist_ok=True)
     write_text_under_root(
-        _WORKSPACE_ROOT,
+        root,
         CREDENTIALS_FILENAME,
         json.dumps(data, indent=2),
     )

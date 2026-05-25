@@ -89,7 +89,8 @@ def _finalize_ingest_job(
         _cleanup_staged_files(staged_paths)
         _run_post_success_hook(job, lock, on_success)
     with lock:
-        job.update(running=False, status=final_status, finished_at=time.time())
+        if job.get("finished_at") is None:
+            job.update(running=False, status=final_status, finished_at=time.time())
 
 
 def merge_bench_ingest_env(env: dict) -> None:
@@ -284,7 +285,9 @@ def run_ingest_job_inprocess(
             with lock:
                 job["logs"].append(f"ERROR: {exc}")
             log.error(f"INGEST in-process failed: {exc}")
-
+        finally:
+            with lock:
+                job.update(running=False, status=final_status, finished_at=time.time())
         _finalize_ingest_job(job, lock, final_status, staged_paths, on_success)
 
 

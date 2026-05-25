@@ -23,7 +23,6 @@ from api.openapi_responses import (
 
 
 import shutil
-import threading
 from pathlib import Path
 from typing import Any, List, Optional
 
@@ -31,13 +30,16 @@ import chromadb
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+from api.ingest_jobs import job_store
+from api.ingest_threads import start_ingest_thread
 from api.ingest_runtime import (
     list_ingest_files,
     merge_bench_ingest_env,
-    new_job_state,
     run_ingest_job,
 )
 from api.models import ChunkResult, SearchRequest, SearchResponse
+from api.routes.bench_upload import stage_upload_file
+from api.services.upload import assert_safe_filename
 from local_rag.bench.context import (
     bench_runtime_context,
     bench_vectorstore_context,
@@ -46,12 +48,9 @@ from local_rag.bench.context import (
 from local_rag.bench.paths import bench_uploads_path, bench_vector_db_path
 from local_rag.logger import log, log_context
 
-_MAX_BENCH_UPLOAD_BYTES = 100 * 1024 * 1024
-
 router = APIRouter(prefix="/api/bench", tags=["bench-playground"])
 
-_lock = threading.Lock()
-_job = new_job_state()
+_job, _lock = job_store.namespace("bench")
 
 
 def _on_bench_ingest_success() -> None:
@@ -110,48 +109,11 @@ async def bench_upload(files: List[UploadFile] = File(...)) -> dict[str, Any]:
         saved: list[dict[str, str]] = []
         rejected: list[str] = []
         for upload in files:
-            raw_name = upload.filename
-            if not raw_name or not str(raw_name).strip():
-                rejected.append("(missing filename)")
+            entry, reject_reason = await stage_upload_file(upload, uploads, SUPPORTED_EXTENSIONS)
+            if reject_reason:
+                rejected.append(reject_reason)
                 continue
-            safe_name = Path(raw_name).name
-            if not safe_name or safe_name in {".", ".."}:
-                rejected.append(raw_name)
-                continue
-            ext = Path(safe_name).suffix.lower()
-            if ext not in SUPPORTED_EXTENSIONS:
-                rejected.append(raw_name)
-                continue
-            dest = uploads / safe_name
-            if dest.exists():
-                stem, suffix = dest.stem, dest.suffix
-                i = 1
-                while dest.exists():
-                    dest = uploads / f"{stem}_{i}{suffix}"
-                    i += 1
-            try:
-                content = await upload.read()
-            except Exception as exc:
-                log.exception("BENCH upload read failed for %s", safe_name)
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Failed to read upload {safe_name}: {exc}",
-                ) from exc
-            if len(content) > _MAX_BENCH_UPLOAD_BYTES:
-                rejected.append(
-                    f"{raw_name} (exceeds {_MAX_BENCH_UPLOAD_BYTES // (1024 * 1024)} MB playground limit)"
-                )
-                continue
-            try:
-                dest.write_bytes(content)
-            except OSError as exc:
-                log.exception("BENCH upload write failed for %s", safe_name)
-                raise HTTPException(
-                    status_code=500,
-                    detail=f"Failed to save {safe_name}: {exc}",
-                ) from exc
-            log.info("BENCH upload staged: %s (%d bytes)", dest.name, len(content))
-            saved.append({"original_filename": raw_name, "saved_as": dest.name})
+            saved.append(entry)
         if not saved and not rejected:
             raise HTTPException(status_code=400, detail="No files provided.")
         if not saved and rejected:
@@ -227,7 +189,7 @@ def bench_start_ingest(req: BenchStartRequest) -> dict[str, Any]:
             phase="bench-ingest",
         )
 
-    threading.Thread(target=_run, daemon=True).start()
+    start_ingest_thread(_run, name="bench-ingest")
     return {
         "status": "started",
         "flow": "bench_playground",
@@ -271,10 +233,11 @@ def bench_reload_legacy() -> dict[str, Any]:
 
 @router.delete("/ingest/files/{filename}", responses=merge_responses(RESPONSE_409, RESPONSE_500))
 def bench_delete_file(filename: str) -> dict[str, str]:
+    safe_name = assert_safe_filename(filename)
     with _lock:
         if _job["running"]:
             raise HTTPException(status_code=409, detail="Wait for playground ingest to finish.")
-    staged_file = bench_uploads_path() / filename
+    staged_file = bench_uploads_path() / safe_name
     if staged_file.exists():
         staged_file.unlink()
         return {"status": "deleted", "from": "staging"}
@@ -283,9 +246,9 @@ def bench_delete_file(filename: str) -> dict[str, str]:
     with bench_runtime_context():
         with log_context(phase="bench-ingest"):
             try:
-                delete_bench_indexed_source(filename)
+                delete_bench_indexed_source(safe_name)
             except Exception as exc:
-                log.exception("BENCH delete indexed failed for %s", filename)
+                log.exception("BENCH delete indexed failed for %s", safe_name)
                 raise HTTPException(
                     status_code=500,
                     detail=f"Playground delete failed: {exc}",
@@ -305,20 +268,12 @@ def bench_clean() -> dict[str, str]:
             raise HTTPException(status_code=409, detail="Wait for playground ingest to finish.")
     reset_bench_load_cache()
     with bench_runtime_context():
-        from local_rag import config, vectorstore
         from local_rag.bench.catalog import wipe_bench_bm25_files
         from local_rag.vectorstore import bump_kb_revision_marker
+        from local_rag.index.wipe import wipe_vector_index
 
-        client = chromadb.PersistentClient(path=str(config.active_vector_db_path()))
-        try:
-            client.delete_collection(config.active_collection_name())
-        except Exception:
-            pass
+        wipe_vector_index(uploads_dir=bench_uploads_path())
         wipe_bench_bm25_files()
-        uploads = bench_uploads_path()
-        if uploads.exists():
-            shutil.rmtree(uploads, ignore_errors=True)
-        uploads.mkdir(parents=True, exist_ok=True)
         bump_kb_revision_marker()
         from local_rag.index import operations as index_ops
 
@@ -338,7 +293,8 @@ def bench_clean_legacy() -> dict[str, str]:
 @router.post("/search", responses=RESPONSE_503)
 async def bench_search(req: SearchRequest) -> SearchResponse:
     from local_rag.index.chroma_filters import build_chroma_where
-    from local_rag.retrieval import execute_retrieval
+    from local_rag.retrieval import execute_retrieval_strict
+    from local_rag.retrieval.errors import EmptyKBError, KBNotReadyError
 
     with bench_vectorstore_context(phase="bench-search"):
         from local_rag import vectorstore
@@ -349,14 +305,6 @@ async def bench_search(req: SearchRequest) -> SearchResponse:
                 status_code=503,
                 detail=f"Playground is not ready. Upload files and run Ingest on the Playground corpus tab. ({msg})",
             )
-        if vectorstore.status().chunk_count == 0:
-            return SearchResponse(
-                query=req.query,
-                status="empty_kb",
-                message="Playground index is ready but empty.",
-                results=[],
-                total_found=0,
-            )
         where = build_chroma_where(
             filter_source=req.filter_source,
             filter_doc_type=req.filter_doc_type,
@@ -365,38 +313,27 @@ async def bench_search(req: SearchRequest) -> SearchResponse:
             filter_corpus_type=req.filter_corpus_type,
             filter_business_unit=req.filter_business_unit,
         )
-        outcome = execute_retrieval(
-            query=req.query,
-            max_results=req.max_results,
-            where=where,
-            query_variants=req.query_variants or None,
-        )
+        try:
+            outcome = execute_retrieval_strict(
+                query=req.query,
+                max_results=req.max_results,
+                where=where,
+                query_variants=req.query_variants or None,
+            )
+        except KBNotReadyError:
+            raise HTTPException(
+                status_code=503,
+                detail="Knowledge base is not ready. Run ingest first.",
+            ) from None
+        except EmptyKBError:
+            raise HTTPException(
+                status_code=503,
+                detail="Knowledge base is empty. Upload documents first.",
+            ) from None
     display = outcome.results if outcome.status == "ok" else []
     debug = outcome.results if outcome.status != "ok" else []
-    chunks = [
-        ChunkResult(
-            document=r.document,
-            source=r.source,
-            doc_type=r.doc_type,
-            page=r.page,
-            vector_score=r.vector_score,
-            rerank_score=r.rerank_score,
-            chunk_id=r.chunk_id,
-        )
-        for r in display
-    ]
-    debug_chunks = [
-        ChunkResult(
-            document=r.document,
-            source=r.source,
-            doc_type=r.doc_type,
-            page=r.page,
-            vector_score=r.vector_score,
-            rerank_score=r.rerank_score,
-            chunk_id=r.chunk_id,
-        )
-        for r in debug
-    ]
+    chunks = [ChunkResult.from_search_result(r) for r in display]
+    debug_chunks = [ChunkResult.from_search_result(r) for r in debug]
     return SearchResponse(
         query=req.query,
         status=outcome.status,

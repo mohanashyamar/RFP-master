@@ -1,0 +1,146 @@
+"""Chunk payload builders used during file parsing."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from langchain_text_splitters import SentenceTransformersTokenTextSplitter
+
+from local_rag.ingest.content_safety import content_hash
+from local_rag.runtime_config.access import active_rag_config
+from local_rag.index.parent_child import cap_parent_text, make_section_id
+from local_rag.inference.hf_offline import hf_model_kwargs
+
+
+def build_heading(chunk_meta: dict) -> str:
+    parts = [chunk_meta.get("H1", ""), chunk_meta.get("H2", ""), chunk_meta.get("H3", "")]
+    return " > ".join(part for part in parts if part).strip()
+
+
+def build_embed_text(chunk_text: str, source: str, heading: str) -> str:
+    if heading:
+        return f"[Source: {source} | Section: {heading}]\n{chunk_text}"
+    return f"[Source: {source}]\n{chunk_text}"
+
+
+def make_token_splitter() -> SentenceTransformersTokenTextSplitter:
+    cfg = active_rag_config()
+    fallback_tokenizer = "sentence-transformers/all-MiniLM-L6-v2"
+    splitter_kw = {"model_kwargs": hf_model_kwargs()}
+    try:
+        return SentenceTransformersTokenTextSplitter(
+            model_name=cfg.models.embedding_model,
+            chunk_size=cfg.ingest.chunk_size_tokens,
+            chunk_overlap=cfg.ingest.chunk_overlap_tokens,
+            **splitter_kw,
+        )
+    except Exception:
+        return SentenceTransformersTokenTextSplitter(
+            model_name=fallback_tokenizer,
+            chunk_size=cfg.ingest.chunk_size_tokens,
+            chunk_overlap=cfg.ingest.chunk_overlap_tokens,
+            **splitter_kw,
+        )
+
+
+def append_tabular_chunk(
+    output: list[dict],
+    *,
+    raw_text: str,
+    section_meta: dict,
+    ingest_source: str,
+) -> None:
+    candidate = raw_text.strip()
+    if len(candidate) < active_rag_config().ingest.min_chunk_chars:
+        return
+    rerank_text = (section_meta.get("rerank_text") or "").strip() or candidate
+    output.append({
+        "embed_text": candidate,
+        "rerank_text": rerank_text[:1500],
+        "heading": "",
+        "page": section_meta.get("page", 1),
+        "total": section_meta.get("total", 1),
+        "content_hash": content_hash(candidate),
+        "ingest_source": ingest_source,
+    })
+
+
+def _split_prose_section(
+    *,
+    use_parent_child: bool,
+    parent_doc,
+    header_docs: list,
+    filepath: Path,
+    token_splitter: SentenceTransformersTokenTextSplitter,
+) -> tuple[list, str | None, str | None]:
+    if not use_parent_child:
+        return token_splitter.split_documents(header_docs), None, None
+    parent_text = parent_doc.page_content.strip()
+    if not parent_text:
+        return [], None, None
+    section_id = make_section_id(filepath.name, parent_text)
+    safe_parent = cap_parent_text(parent_text)
+    return token_splitter.split_documents([parent_doc]), section_id, safe_parent
+
+
+def _prose_chunk_payload(
+    *,
+    chunk_doc,
+    filepath: Path,
+    section_meta: dict,
+    ingest_source: str,
+    use_parent_child: bool,
+    section_id: str | None,
+    safe_parent: str | None,
+) -> dict | None:
+    chunk_text = chunk_doc.page_content.strip()
+    if not chunk_text or len(chunk_text) < active_rag_config().ingest.min_chunk_chars:
+        return None
+    heading = build_heading(chunk_doc.metadata)
+    embed_text = build_embed_text(chunk_text, filepath.name, heading)
+    payload: dict = {
+        "embed_text": embed_text,
+        "rerank_text": chunk_text[:1500],
+        "heading": heading,
+        "page": section_meta.get("page", 1),
+        "total": section_meta.get("total", 1),
+        "content_hash": content_hash(embed_text),
+        "ingest_source": ingest_source,
+    }
+    if use_parent_child:
+        payload["section_id"] = section_id
+        payload["parent_text"] = safe_parent
+    return payload
+
+
+def append_prose_chunks(
+    output: list[dict],
+    *,
+    filepath: Path,
+    section_meta: dict,
+    header_docs: list,
+    token_splitter: SentenceTransformersTokenTextSplitter,
+    ingest_source: str,
+) -> None:
+    use_parent_child = bool(active_rag_config().ingest.parent_child_rollup)
+    parent_iter = header_docs if use_parent_child else [None]
+    for parent_doc in parent_iter:
+        token_chunks, section_id, safe_parent = _split_prose_section(
+            use_parent_child=use_parent_child,
+            parent_doc=parent_doc,
+            header_docs=header_docs,
+            filepath=filepath,
+            token_splitter=token_splitter,
+        )
+        for chunk_doc in token_chunks:
+            payload = _prose_chunk_payload(
+                chunk_doc=chunk_doc,
+                filepath=filepath,
+                section_meta=section_meta,
+                ingest_source=ingest_source,
+                use_parent_child=use_parent_child,
+                section_id=section_id,
+                safe_parent=safe_parent,
+            )
+            if payload is not None:
+                output.append(payload)

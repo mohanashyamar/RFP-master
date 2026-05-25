@@ -7,8 +7,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from local_rag import vectorstore
+from local_rag.core.context import RAGContext
 from local_rag.index.types import SearchResult
 from local_rag.project.loader import load_manifest
+from local_rag.project.manifest import ProjectManifest
 from local_rag.retrieval import RetrievalMetadata, RetrievalOutcome, execute_retrieval
 from local_rag.runtime_config.snapshot import RuntimeSnapshot, runtime_snapshot_context
 from local_rag.runtime_config.state import request_manifest_context
@@ -37,40 +39,66 @@ class ScopedSearchOutcome:
     summary: ScopedSearchSummary | None = None
 
 
+@dataclass(frozen=True)
+class _ScopedProjectContext:
+    project_id: str
+    manifest: ProjectManifest
+    snapshot: RuntimeSnapshot
+    rag_ctx: RAGContext
+    vs_ready: bool
+
+
+def _preload_scoped_contexts(
+    project_ids: list[str],
+) -> dict[str, _ScopedProjectContext | None]:
+    """Load manifests and RAG contexts once before parallel workers run."""
+    contexts: dict[str, _ScopedProjectContext | None] = {}
+    for project_id in project_ids:
+        manifest = load_manifest(project_id)
+        if manifest is None:
+            contexts[project_id] = None
+            continue
+        snapshot = RuntimeSnapshot.from_manifest(manifest)
+        manifest_dict = manifest.to_dict() if hasattr(manifest, "to_dict") else manifest
+        with request_manifest_context(manifest), runtime_snapshot_context(snapshot):
+            vectorstore.load()
+            ready = vectorstore.is_ready()
+        contexts[project_id] = _ScopedProjectContext(
+            project_id=project_id,
+            manifest=manifest,
+            snapshot=snapshot,
+            rag_ctx=RAGContext.for_snapshot(snapshot, manifest_dict),
+            vs_ready=ready,
+        )
+    return contexts
+
+
 def _search_one_project(
+    scoped: _ScopedProjectContext | None,
     project_id: str,
     query: str,
     max_results: int,
     where: dict[str, Any] | None,
 ) -> tuple[str, RetrievalOutcome]:
-    manifest = load_manifest(project_id)
-    if manifest is None:
+    if scoped is None or not scoped.vs_ready:
         empty_meta = RetrievalMetadata(0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, False)
+        message = (
+            f"Missing manifest for {project_id}"
+            if scoped is None
+            else f"Vector store not ready for {project_id}"
+        )
         return project_id, RetrievalOutcome(
             status="retrieval_error",
-            message=f"Missing manifest for {project_id}",
+            message=message,
             results=[],
             metadata=empty_meta,
         )
-    snap = RuntimeSnapshot.from_manifest(manifest)
-    with request_manifest_context(manifest), runtime_snapshot_context(snap):
-        vectorstore.load()
-        if not vectorstore.is_ready():
-            empty_meta = RetrievalMetadata(0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, False)
-            return project_id, RetrievalOutcome(
-                status="empty_kb",
-                message="Vector store not ready",
-                results=[],
-                metadata=empty_meta,
-            )
-        from local_rag.core.context import RAGContext
-        man_dict = manifest.to_dict() if hasattr(manifest, "to_dict") else manifest
-        scoped_ctx = RAGContext.for_snapshot(snap, man_dict)
+    with request_manifest_context(scoped.manifest), runtime_snapshot_context(scoped.snapshot):
         outcome = execute_retrieval(
             query=query,
             max_results=max_results,
             where=where,
-            ctx=scoped_ctx,
+            ctx=scoped.rag_ctx,
         )
         return project_id, outcome
 
@@ -91,6 +119,7 @@ def _aggregate_scoped_status(outcomes: list[tuple[str, RetrievalOutcome]]) -> tu
 
 def _collect_project_outcomes(
     project_ids: list[str],
+    contexts: dict[str, _ScopedProjectContext | None],
     query: str,
     per_cap: int,
     where: dict[str, Any] | None,
@@ -98,13 +127,20 @@ def _collect_project_outcomes(
 ) -> list[tuple[str, RetrievalOutcome]]:
     if workers == 1:
         return [
-            _search_one_project(pid, query, per_cap, where)
+            _search_one_project(contexts[pid], pid, query, per_cap, where)
             for pid in project_ids
         ]
     outcomes: list[tuple[str, RetrievalOutcome]] = []
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
-            pool.submit(_search_one_project, pid, query, per_cap, where): pid
+            pool.submit(
+                _search_one_project,
+                contexts[pid],
+                pid,
+                query,
+                per_cap,
+                where,
+            ): pid
             for pid in project_ids
         }
         for future in as_completed(futures):
@@ -148,7 +184,15 @@ def execute_scoped_search(
         )
     per_cap = per_project_max if per_project_max is not None else max_results
     workers = min(max(1, max_workers), len(project_ids))
-    outcomes = _collect_project_outcomes(project_ids, query, per_cap, where, workers)
+    contexts = _preload_scoped_contexts(project_ids)
+    outcomes = _collect_project_outcomes(
+        project_ids,
+        contexts,
+        query,
+        per_cap,
+        where,
+        workers,
+    )
     merged, ok_count, empty_count = _merge_search_hits(outcomes)
     merged.sort(
         key=lambda item: item.result.rerank_score or item.result.vector_score or 0.0,

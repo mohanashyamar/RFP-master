@@ -209,6 +209,7 @@ export default function Settings() {
   }
 
   const handleRestart = async (scope = 'api') => {
+    if (saving) return
     setRestarting(true)
     const restartEndpoint = scope === 'all' ? '/api/config/restart-all' : '/api/config/restart'
     await fetch(restartEndpoint, { method: 'POST' }).catch(() => {})
@@ -287,13 +288,15 @@ export default function Settings() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => handleRestart('api')}
-              className="px-4 py-2 bg-amber-600 text-white text-sm font-medium rounded-lg hover:bg-amber-700 transition-colors whitespace-nowrap"
+              disabled={saving || restarting}
+              className="px-4 py-2 bg-amber-600 text-white text-sm font-medium rounded-lg hover:bg-amber-700 transition-colors whitespace-nowrap disabled:opacity-50"
             >
               Restart API
             </button>
             <button
               onClick={() => handleRestart('all')}
-              className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors whitespace-nowrap"
+              disabled={saving || restarting}
+              className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors whitespace-nowrap disabled:opacity-50"
             >
               Restart API + MCP
             </button>

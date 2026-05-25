@@ -17,8 +17,13 @@ from local_rag.design import credentials as cred_mod
 def cred_store_path(tmp_path, monkeypatch):
     ws = tmp_path / "projects" / "_workspace"
     ws.mkdir(parents=True)
-    monkeypatch.setattr(cred_mod, "_WORKSPACE_ROOT", tmp_path / "projects" / "_workspace")
-    monkeypatch.setattr(cred_mod.config, "PROJECT_ROOT", tmp_path)
+    root = tmp_path / "projects" / "_workspace"
+    monkeypatch.setattr(
+        "local_rag.workspace.loader.workspace_root",
+        lambda: root,
+    )
+    monkeypatch.setattr(cred_mod, "workspace_root", lambda: root)
+    monkeypatch.setenv("PROJECT_ROOT", str(tmp_path))
     return ws / "credentials.json"
 
 
@@ -27,7 +32,10 @@ def _test_key_b64() -> str:
 
 
 def test_list_never_returns_api_key(cred_store_path) -> None:
-    with patch.object(cred_mod.config, "RFP_DB_ENCRYPTION_KEY", _test_key_b64()):
+    with patch.dict(os.environ, {"RFP_DB_ENCRYPTION_KEY": _test_key_b64()}):
+        from local_rag.config import reload_runtime_config
+
+        reload_runtime_config()
         reset_key_cache_for_tests()
         cred_mod.upsert_credential(
             label="OpenAI",
@@ -44,7 +52,10 @@ def test_list_never_returns_api_key(cred_store_path) -> None:
 
 
 def test_round_trip_decrypt(cred_store_path) -> None:
-    with patch.object(cred_mod.config, "RFP_DB_ENCRYPTION_KEY", _test_key_b64()):
+    with patch.dict(os.environ, {"RFP_DB_ENCRYPTION_KEY": _test_key_b64()}):
+        from local_rag.config import reload_runtime_config
+
+        reload_runtime_config()
         reset_key_cache_for_tests()
         created = cred_mod.upsert_credential(
             label="TIR",

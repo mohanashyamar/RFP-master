@@ -9,8 +9,9 @@ import sys
 import tempfile
 import unittest
 import warnings
+from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
 from openpyxl import Workbook
@@ -22,6 +23,24 @@ if str(_ROOT / "ingestor") not in sys.path:
     sys.path.insert(0, str(_ROOT / "ingestor"))
 
 import parse_files  # noqa: E402
+
+
+@contextmanager
+def _patch_excel_ingest(
+    *,
+    mode: str = "tabular",
+    flatten_merges: bool = True,
+    anchor_column: str | None = None,
+):
+    mock = MagicMock()
+    ingest = MagicMock()
+    ingest.excel_markdown_mode = mode
+    ingest.excel_flatten_merges = flatten_merges
+    ingest.anchor_column = anchor_column
+    ingest.anchor_column_index = 0
+    mock.return_value.ingest = ingest
+    with patch("local_rag.runtime_config.access.active_rag_config", mock):
+        yield
 
 
 def _row_only_chunks(chunks: list[tuple[str, dict]]) -> list[str]:
@@ -36,7 +55,7 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             pd.DataFrame({"ColA": ["a1"], "ColB": ["b1"]}).to_excel(
                 path, sheet_name="S1", index=False,
             )
-            with patch.object(parse_files.config, "INGEST_EXCEL_MARKDOWN_MODE", "tabular"):
+            with _patch_excel_ingest(mode="tabular"):
                 chunks = list(parse_files.parse_file(path))
             self.assertGreaterEqual(len(chunks), 2)
             row_chunks = [t for t in _row_only_chunks(chunks) if "[Anchor: a1]" in t]
@@ -55,7 +74,7 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             pd.DataFrame({"Vendor": ["Firefly"], "Cost": ["200k"]}).to_excel(
                 path, sheet_name="Pricing", index=False,
             )
-            with patch.object(parse_files.config, "INGEST_EXCEL_MARKDOWN_MODE", "tabular"):
+            with _patch_excel_ingest(mode="tabular"):
                 chunks = list(parse_files.parse_file(path))
             row_text = next(t for t in _row_only_chunks(chunks) if "Firefly" in t)
             self.assertIn("Context:", row_text)
@@ -79,7 +98,7 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
                 ],
             })
             df.to_excel(path, sheet_name="D. Security", index=False)
-            with patch.object(parse_files.config, "INGEST_EXCEL_MARKDOWN_MODE", "tabular"):
+            with _patch_excel_ingest(mode="tabular"):
                 chunks = list(parse_files.parse_file(path))
             row_pairs = [(t, m) for t, m in chunks if m.get("chunk_kind") == "row"]
             self.assertGreaterEqual(len(row_pairs), 1)
@@ -100,9 +119,7 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
                 "Req ID": ["REQ-001"],
                 "Cost": ["200k"],
             }).to_excel(path, sheet_name="S1", index=False)
-            with patch.object(parse_files.config, "INGEST_EXCEL_MARKDOWN_MODE", "tabular"), patch.object(
-                parse_files.config, "INGEST_ANCHOR_COLUMN", "Req ID",
-            ):
+            with _patch_excel_ingest(mode="tabular", anchor_column="Req ID"):
                 chunks = list(parse_files.parse_file(path))
             row_text = next(t for t in _row_only_chunks(chunks) if "Cost: 200k" in t)
             row_line = row_text.strip().split("\n")[-1]
@@ -126,9 +143,7 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
         ws["B3"] = "v2"
         wb.save(path)
         try:
-            with patch.object(parse_files.config, "INGEST_EXCEL_MARKDOWN_MODE", "tabular"), patch.object(
-                parse_files.config, "INGEST_EXCEL_FLATTEN_MERGES", True,
-            ):
+            with _patch_excel_ingest(mode="tabular", flatten_merges=True):
                 chunks = list(parse_files.parse_file(path))
             row_bodies = [t for t in _row_only_chunks(chunks) if "H2:" in t]
             cat_rows = [t for t in row_bodies if "Cat" in t or "[Anchor: Cat]" in t]
@@ -149,7 +164,7 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
         ws["B2"] = "Closed"
         wb.save(path)
         try:
-            with patch.object(parse_files.config, "INGEST_EXCEL_MARKDOWN_MODE", "tabular"):
+            with _patch_excel_ingest(mode="tabular"):
                 chunks = list(parse_files.parse_file(path))
             summaries = [t for t, m in chunks if m.get("chunk_kind") == "summary"]
             self.assertEqual(len(summaries), 1)
@@ -166,7 +181,7 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             )
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
-                with patch.object(parse_files.config, "INGEST_EXCEL_MARKDOWN_MODE", "pandas_gfm"):
+                with _patch_excel_ingest(mode="pandas_gfm"):
                     chunks = list(parse_files.parse_file(path))
             self.assertTrue(any(isinstance(w.message, DeprecationWarning) for w in caught))
             text, meta = chunks[0]

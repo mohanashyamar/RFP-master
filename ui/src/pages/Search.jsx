@@ -1,4 +1,7 @@
+import PropTypes from 'prop-types'
 import { useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { requestJson } from '../lib/api-client'
 import { benchGenerate, benchSearch, benchStatus } from '../studio/bench-api'
 import { consumeGenerateStream } from '../studio/stream-generate'
 import { AnswerSources, resolveAnswerSources } from '../components/AnswerSources'
@@ -27,15 +30,55 @@ const buildFilterBody = (filters) => {
   return body
 }
 
+function getScoreBadgeClass(pct) {
+  if (pct >= 70) return 'bg-green-50 text-green-700'
+  if (pct >= 40) return 'bg-amber-50 text-amber-700'
+  return 'bg-slate-50 text-slate-500'
+}
+
+function formatResultsHeading(resultsLength, searchStatus) {
+  if (resultsLength > 0) {
+    const suffix = resultsLength === 1 ? '' : 's'
+    return `${resultsLength} result${suffix} retrieved`
+  }
+  if (searchStatus === 'no_match') {
+    return 'No results above confidence threshold.'
+  }
+  return 'No results found.'
+}
+
+function formatCandidateLabel(count) {
+  const suffix = count === 1 ? '' : 's'
+  return `${count} low-confidence candidate${suffix} (below threshold)`
+}
+
+function resultCardKey(result, index) {
+  return result.chunk_id || `${result.source}-${result.page}-${index}`
+}
+
+const searchResultShape = PropTypes.shape({
+  document: PropTypes.string,
+  source: PropTypes.string,
+  page: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  rerank_score: PropTypes.number,
+  doc_type: PropTypes.string,
+  chunk_id: PropTypes.string,
+})
+
 function ScoreBadge({ score, label }) {
   if (score == null) return null
   const pct = Math.round(score * 1000) / 10
-  const color = pct >= 70 ? 'bg-green-50 text-green-700' : pct >= 40 ? 'bg-amber-50 text-amber-700' : 'bg-slate-50 text-slate-500'
+  const color = getScoreBadgeClass(pct)
   return (
     <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${color}`}>
       {label} {pct}%
     </span>
   )
+}
+
+ScoreBadge.propTypes = {
+  score: PropTypes.number,
+  label: PropTypes.string.isRequired,
 }
 
 function ResultCard({ result, index }) {
@@ -76,6 +119,11 @@ function ResultCard({ result, index }) {
   )
 }
 
+ResultCard.propTypes = {
+  result: searchResultShape.isRequired,
+  index: PropTypes.number.isRequired,
+}
+
 export default function Search({ playgroundMode = false }) {
   const [query,        setQuery]        = useState('')
   const [maxResults,   setMaxResults]   = useState(5)
@@ -95,6 +143,12 @@ export default function Search({ playgroundMode = false }) {
   const historyKey = playgroundMode ? 'bench-search-queries' : `product-search-${activeProjectId || 'none'}`
   const { history, pushQuery, clearHistory } = useQueryHistory(historyKey)
 
+  const { data: projectsData } = useQuery({
+    queryKey: ['active-project'],
+    queryFn: () => requestJson('/api/projects'),
+    enabled: !playgroundMode,
+  })
+
   useEffect(() => {
     if (playgroundMode) {
       benchStatus()
@@ -104,11 +158,8 @@ export default function Search({ playgroundMode = false }) {
         .catch(() => setActiveProjectId(null))
       return
     }
-    fetch('/api/projects')
-      .then((r) => r.json())
-      .then((d) => setActiveProjectId(d.active_project_id || null))
-      .catch(() => setActiveProjectId(null))
-  }, [playgroundMode])
+    setActiveProjectId(projectsData?.active_project_id || null)
+  }, [playgroundMode, projectsData])
 
   const handleSearch = async () => {
     if (!query.trim()) return
@@ -123,18 +174,7 @@ export default function Search({ playgroundMode = false }) {
       const body = { query: query.trim(), max_results: maxResults, ...buildFilterBody(filters) }
       const data = playgroundMode
         ? await benchSearch(body)
-        : await (async () => {
-            const r = await fetch('/api/search', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(body),
-            })
-            const parsed = await r.json().catch(() => ({}))
-            if (!r.ok) {
-              throw new Error(parsed.detail || `Search failed (${r.status})`)
-            }
-            return parsed
-          })()
+        : await requestJson('/api/search', { method: 'POST', body: JSON.stringify(body) })
       setResults(data.results ?? [])
       setDebugResults(data.debug_results ?? [])
       setSearchStatus(data.status ?? null)
@@ -294,8 +334,11 @@ export default function Search({ playgroundMode = false }) {
       </div>
       <QueryHistoryList history={history} onSelect={setQuery} onClear={clearHistory} />
       <div className="bg-white border border-slate-200 rounded-xl p-5">
-        <label className="text-xs font-medium text-slate-700 block mb-2">Query</label>
+        <label htmlFor="search-query" className="text-xs font-medium text-slate-700 block mb-2">
+          Query
+        </label>
         <textarea
+          id="search-query"
           value={query}
           onChange={e => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -305,8 +348,11 @@ export default function Search({ playgroundMode = false }) {
         />
         <div className="flex items-center justify-between mt-3">
           <div className="flex items-center gap-2">
-            <label className="text-xs text-slate-500">Results:</label>
+            <label htmlFor="search-max-results" className="text-xs text-slate-500">
+              Results:
+            </label>
             <select
+              id="search-max-results"
               value={maxResults}
               onChange={e => setMaxResults(Number(e.target.value))}
               className="text-xs border border-slate-200 rounded px-2 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-400"
@@ -324,9 +370,11 @@ export default function Search({ playgroundMode = false }) {
               {searching ? (
                 <span className="flex items-center gap-1.5">
                   <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  Searching…
+                  <span>Searching…</span>
                 </span>
-              ) : 'Search'}
+              ) : (
+                <span>Search</span>
+              )}
             </button>
             <button
               onClick={handleGenerate}
@@ -336,9 +384,11 @@ export default function Search({ playgroundMode = false }) {
               {generating ? (
                 <span className="flex items-center gap-1.5">
                   <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  Generating…
+                  <span>Generating…</span>
                 </span>
-              ) : 'Generate Answer'}
+              ) : (
+                <span>Generate Answer</span>
+              )}
             </button>
           </div>
         </div>
@@ -375,11 +425,7 @@ export default function Search({ playgroundMode = false }) {
           {/* Confident results */}
           <div>
             <p className="text-xs font-medium text-slate-500 mb-3">
-              {results.length === 0
-                ? searchStatus === 'no_match'
-                  ? 'No results above confidence threshold.'
-                  : 'No results found.'
-                : `${results.length} result${results.length !== 1 ? 's' : ''} retrieved`}
+              {formatResultsHeading(results.length, searchStatus)}
             </p>
             {results.length === 0 && searchStatus === 'no_match' && (
               <p className="text-xs text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-lg px-3 py-2 mb-3">
@@ -395,7 +441,9 @@ export default function Search({ playgroundMode = false }) {
             )}
             {results.length > 0 && (
               <div className="space-y-3">
-                {results.map((r, i) => <ResultCard key={i} result={r} index={i} />)}
+                {results.map((r, i) => (
+                  <ResultCard key={resultCardKey(r, i)} result={r} index={i} />
+                ))}
               </div>
             )}
           </div>
@@ -406,22 +454,23 @@ export default function Search({ playgroundMode = false }) {
               <summary className="cursor-pointer list-none">
                 <div className="flex items-center gap-2 py-2">
                   <span className="text-xs font-medium text-amber-600 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
-                    {debugResults.length} low-confidence candidate{debugResults.length !== 1 ? 's' : ''} (below threshold)
+                    {formatCandidateLabel(debugResults.length)}
                   </span>
                   <span className="text-xs text-slate-400 group-open:hidden">▸ expand to inspect</span>
                   <span className="text-xs text-slate-400 hidden group-open:inline">▾ collapse</span>
                 </div>
               </summary>
               <div className="space-y-3 mt-2 opacity-60">
-                {debugResults.map((r, i) => <ResultCard key={i} result={r} index={i} />)}
+                {debugResults.map((r, i) => (
+                  <ResultCard key={resultCardKey(r, i)} result={r} index={i} />
+                ))}
               </div>
               <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2 mt-2">
                 These chunks were retrieved but scored below the confidence threshold — they were NOT used for generation.
                 If relevant content appears here, try the Permissive preset in{' '}
                 <button type="button" onClick={openSettingsRetrieval} className="font-medium underline">
-                  Retrieval Settings
+                  <span>Retrieval Settings.</span>
                 </button>
-                .
               </p>
             </details>
           )}
@@ -429,4 +478,8 @@ export default function Search({ playgroundMode = false }) {
       )}
     </div>
   )
+}
+
+Search.propTypes = {
+  playgroundMode: PropTypes.bool,
 }

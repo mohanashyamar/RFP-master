@@ -18,11 +18,11 @@ def export_root(tmp_path, monkeypatch):
     templates = root / "templates" / "app"
     templates.mkdir(parents=True)
     (templates / "config.py").write_text(
-        'COLLECTION_NAME = "__APP_NAME___kb"\n',
+        'APP_ID = "__APP_NAME__"\nCOLLECTION_NAME = f"{APP_ID}_kb"\n',
         encoding="utf-8",
     )
     (templates / "mcp_server.py").write_text(
-        'mcp = create_mcp_server("__APP_NAME__")\n',
+        'APP_ID = "__APP_NAME__"\nmcp = create_mcp_server(APP_ID)\n',
         encoding="utf-8",
     )
     (templates / ".env.example").write_text("APP=__APP_NAME__\n", encoding="utf-8")
@@ -31,8 +31,8 @@ def export_root(tmp_path, monkeypatch):
     (prompts / "instructions.md").write_text("# __APP_NAME__ knowledge base\n", encoding="utf-8")
     projects = root / "projects"
     projects.mkdir()
-    monkeypatch.setattr("local_rag.config.PROJECT_ROOT", root)
-    monkeypatch.setattr("local_rag.project.loader.PROJECTS_ROOT", projects)
+    monkeypatch.setattr("local_rag.project.loader.active_project_root", lambda: root)
+    monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
 
     def _write_env(manifest: ProjectManifest) -> Path:
         env_path = projects / manifest.project_id / ".env"
@@ -51,8 +51,12 @@ def test_export_to_app_substitutes_app_name_in_python_and_markdown(export_root) 
     with patch("local_rag.project.loader.validate_project", return_value=[]):
         dest = export_to_app(manifest, app_name="my-app")
     assert dest == export_root / "apps" / "my_app"
-    assert (dest / "config.py").read_text(encoding="utf-8") == 'COLLECTION_NAME = "my_app_kb"\n'
-    assert (dest / "mcp_server.py").read_text(encoding="utf-8") == 'mcp = create_mcp_server("my_app")\n'
+    assert (dest / "config.py").read_text(encoding="utf-8") == (
+        'APP_ID = "my_app"\nCOLLECTION_NAME = f"{APP_ID}_kb"\n'
+    )
+    assert (dest / "mcp_server.py").read_text(encoding="utf-8") == (
+        'APP_ID = "my_app"\nmcp = create_mcp_server(APP_ID)\n'
+    )
     assert (dest / ".env.example").read_text(encoding="utf-8") == "APP=my_app\n"
     assert (dest / "prompts" / "instructions.md").read_text(encoding="utf-8") == (
         "# my_app knowledge base\n"

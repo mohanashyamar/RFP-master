@@ -7,7 +7,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from pathlib import Path
 
-from local_rag import config
+from local_rag.runtime_config.access import active_rag_config
 from local_rag.ingest.corpus_tags import ALLOWED_CORPUS_TAG_KEYS
 from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 from local_rag.logger import log
@@ -33,7 +33,7 @@ _PREVIEW_MAX_CHARS = 2000
 
 
 def is_enrich_metadata_enabled() -> bool:
-    return bool(getattr(config, "INGEST_ENRICH_METADATA", False))
+    return bool(active_rag_config().ingest.enrich_metadata)
 
 
 def read_document_preview(filepath: Path, max_chars: int = _PREVIEW_MAX_CHARS) -> str:

@@ -7,6 +7,7 @@ Sanitize retrieval XML before it is returned to Claude via MCP (OWASP MCP §12).
 from __future__ import annotations
 
 import re
+from dataclasses import is_dataclass, replace
 
 _INSTRUCTION_LINE_RE = re.compile(
     r"(?im)^\s*(system\s*:|assistant\s*:|user\s*:|"
@@ -19,12 +20,15 @@ _DANGEROUS_TAG_RE = re.compile(
 
 
 def sanitize_retrieval_documents(results: list) -> list:
-    """Sanitize ``document`` text on search hits before MCP/API export."""
+    """Return a new list with sanitized ``document`` text (does not mutate inputs)."""
+    out: list = []
     for hit in results:
         doc = getattr(hit, "document", None)
-        if isinstance(doc, str) and doc:
-            hit.document = sanitize_tool_output(doc)
-    return results
+        if isinstance(doc, str) and doc and is_dataclass(hit):
+            out.append(replace(hit, document=sanitize_tool_output(doc)))
+        else:
+            out.append(hit)
+    return out
 
 
 def sanitize_generation_answer(answer: str | None) -> str | None:

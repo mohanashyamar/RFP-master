@@ -1,4 +1,3 @@
-import PropTypes from 'prop-types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -13,7 +12,7 @@ import '@xyflow/react/dist/style.css'
 import { toast } from 'sonner'
 import { useWorkspaceStructure } from '../../../hooks/useApiQuery'
 import { useStructureMutations } from '../../../hooks/useStructureMutations'
-import { buildNodesById, collectInheritedTags } from '../../studio/structure-utils'
+import { buildNodesById } from '../../studio/structure-utils'
 import { patchOrganization } from '../../../studio/workspace-api'
 import {
   compilePlatformDesign,
@@ -23,9 +22,11 @@ import {
   savePlatformDesign,
   saveCredential,
   testCredential,
+  deleteCredential,
 } from '../../../studio/builder-api'
-import { loadCanvasPositions } from '../../../lib/canvas-persistence'
-import { computeHierarchyLayout, mergePositions } from './layout'
+import { getCanvasStorageKey, loadCanvasPositions, saveCanvasPositions } from '../../../lib/canvas-persistence'
+import { buildReactFlowData } from './platformCanvasLayout'
+import { InfraAccordion, NodeDetailPanel } from './PlatformSidePanels'
 import { findReparentTarget, isValidHierarchyConnect } from './canvas-reparent'
 import { OrgNode } from './nodes/OrgNode'
 import { DivisionNode } from './nodes/DivisionNode'
@@ -35,11 +36,10 @@ import { HierarchyEdge } from './edges/HierarchyEdge'
 import { SetupGuideStrip } from './SetupGuideStrip'
 import { AddStructureNodeDialog } from '../AddStructureNodeDialog'
 import { DeleteNodeDialog } from '../DeleteNodeDialog'
-import { BlockInspector } from '../BlockInspector'
-import { StructureNodePanel } from '../../studio/StructureNodePanel'
-import { CredentialForm, defaultCredentialForm } from '../../../components/CredentialForm'
+import { defaultCredentialForm } from '../../../components/CredentialForm'
 
-const CANVAS_STORAGE_KEY = 'rfp-product:canvas:platform-v2'
+const LEGACY_CANVAS_KEY = 'rfp-product:canvas:platform-v2'
+const CANVAS_STORAGE_KEY = getCanvasStorageKey('platform', 2)
 
 const NODE_TYPES = {
   organization: OrgNode,
@@ -50,230 +50,6 @@ const NODE_TYPES = {
 
 const EDGE_TYPES = {
   hierarchy: HierarchyEdge,
-}
-
-// --- Build ReactFlow arrays from workspace tree ---
-function buildReactFlowData(flatNodes, tree, callbacks, savedPositions) {
-  if (!flatNodes?.length) return { rfNodes: [], rfEdges: [] }
-
-  const computed = computeHierarchyLayout(tree)
-  const positions = mergePositions(computed, savedPositions)
-
-  const childCountMap = {}
-  flatNodes.forEach((n) => {
-    if (n.parent_id) childCountMap[n.parent_id] = (childCountMap[n.parent_id] || 0) + 1
-  })
-
-  const rfNodes = flatNodes.map((node) => ({
-    id: node.id,
-    type: node.type,
-    position: positions[node.id] || { x: 400, y: 200 },
-    data: {
-      id: node.id,
-      display_name: node.display_name,
-      project_id: node.project_id,
-      nodeType: node.type,
-      childCount: childCountMap[node.id] || 0,
-      status: node.summary?.status ?? 'default',
-      callbacks,
-    },
-    deletable: node.type !== 'organization',
-  }))
-
-  const rfEdges = flatNodes
-    .filter((n) => n.parent_id)
-    .map((n) => ({
-      id: `h-${n.parent_id}-${n.id}`,
-      source: n.parent_id,
-      target: n.id,
-      type: 'hierarchy',
-      animated: false,
-      reconnectable: true,
-    }))
-
-  return { rfNodes, rfEdges }
-}
-
-// --- Right panel for selected node ---
-function NodeDetailPanel({ selectedNodeId, nodesById, organization, mutations, onClose }) {
-  const node = nodesById[selectedNodeId]
-  const [renameValue, setRenameValue] = useState('')
-
-  useEffect(() => {
-    if (node) setRenameValue(node.display_name || '')
-  }, [node?.id, node?.display_name])
-
-  const inheritedTags = useMemo(
-    () => (node ? collectInheritedTags(node, nodesById) : []),
-    [node, nodesById],
-  )
-
-  const handleRenameCommit = () => {
-    if (!node || renameValue.trim() === node.display_name) return
-    mutations.updateNode.mutate({
-      nodeId: node.id,
-      body: { display_name: renameValue.trim() },
-    })
-  }
-
-  if (!node) return null
-
-  return (
-    <div className="w-80 border-l border-slate-200 bg-white flex flex-col">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
-        <span className="text-sm font-semibold text-slate-700">Node details</span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-slate-400 hover:text-slate-600 text-lg leading-none"
-        >
-          ×
-        </button>
-      </div>
-      <div className="flex-1 overflow-y-auto p-4">
-        <StructureNodePanel
-          node={node}
-          organization={organization}
-          renameValue={renameValue}
-          onRenameChange={setRenameValue}
-          onRenameCommit={handleRenameCommit}
-          busy={mutations.updateNode.isPending}
-          inheritedTags={inheritedTags}
-        />
-        {node.type === 'collection' && node.project_id && (
-          <div className="mt-4 space-y-2">
-            <a
-              href={`#/libraries/${node.project_id}`}
-              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-indigo-700 bg-indigo-50 rounded-lg hover:bg-indigo-100 font-medium"
-            >
-              Open Library ↗
-            </a>
-            <a
-              href={`#/libraries/${node.project_id}/pipeline`}
-              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-slate-700 bg-slate-50 rounded-lg hover:bg-slate-100 font-medium"
-            >
-              Open Pipeline ↗
-            </a>
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-// --- Infrastructure config panel (kept for zero regressions in Phase 1) ---
-function InfraAccordion({ design, offlineModels, busy, onBlockChange, onSave, onCompile, credentials, credForm, setCredForm, onSaveCredential, onTestCredential }) {
-  const [open, setOpen] = useState(false)
-  const [selectedBlock, setSelectedBlock] = useState(null)
-  const blocks = design?.blocks || {}
-
-  const INFRA_BLOCKS = [
-    { id: 'vector_store', label: '🗄 Vector DB' },
-    { id: 'embedding_default', label: '🧮 Embedding' },
-    { id: 'rerank_default', label: '🔀 Reranker' },
-  ]
-
-  return (
-    <div className="border-t border-slate-200 bg-white">
-      <button
-        type="button"
-        className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span>Platform configuration — DB, models, credentials</span>
-        <span className="text-slate-400 text-xs">{open ? '▲ hide' : '▼ show'}</span>
-      </button>
-      {open && (
-        <div className="px-4 pb-4 space-y-4">
-          {/* Block selector + inspector */}
-          <div className="grid gap-4 lg:grid-cols-3">
-            <div className="space-y-2">
-              <p className="text-xs text-slate-500 font-medium">Infrastructure blocks</p>
-              <div className="flex flex-col gap-1.5">
-                {INFRA_BLOCKS.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setSelectedBlock(b.id === selectedBlock ? null : b.id)}
-                    className={`px-3 py-2 text-sm rounded-lg border text-left transition-colors ${
-                      selectedBlock === b.id
-                        ? 'border-indigo-400 bg-indigo-50 text-indigo-800'
-                        : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                    }`}
-                  >
-                    {b.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="lg:col-span-2 border border-slate-200 rounded-xl bg-white min-h-[100px]">
-              <BlockInspector
-                blockId={selectedBlock}
-                blockData={selectedBlock ? blocks[selectedBlock] : null}
-                onChange={(data) => onBlockChange(selectedBlock, data)}
-                offlineModels={offlineModels}
-                disabled={busy}
-              />
-            </div>
-          </div>
-
-          {/* Credentials */}
-          <div className="border border-slate-200 rounded-xl p-4 space-y-3">
-            <h3 className="text-sm font-semibold text-slate-900">🔑 API credentials</h3>
-            <p className="text-xs text-slate-500">Keys are stored server-side; designs reference credentials by ID only.</p>
-            <ul className="text-sm text-slate-700 space-y-1">
-              {credentials.map((c) => (
-                <li key={c.id} className="flex justify-between gap-2 py-0.5">
-                  <span>{c.label} ({c.provider})</span>
-                  <button
-                    type="button"
-                    className="text-indigo-600 text-xs hover:underline"
-                    onClick={() => onTestCredential(c.id)}
-                  >
-                    Test
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <CredentialForm
-              credForm={credForm}
-              setCredForm={setCredForm}
-              disabled={busy}
-              onSubmit={onSaveCredential}
-            />
-          </div>
-
-          {/* Save / compile actions */}
-          <div className="flex gap-2 flex-wrap">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onSave(false)}
-              className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50"
-            >
-              Save design
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onSave(true)}
-              className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
-            >
-              Save & compile
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onCompile}
-              className="px-3 py-1.5 text-sm bg-slate-800 text-white rounded-lg hover:bg-slate-900 disabled:opacity-50"
-            >
-              Compile
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  )
 }
 
 // --- Main canvas ---
@@ -304,7 +80,14 @@ export function PlatformCanvas() {
 
   // Load saved canvas positions from localStorage once
   useEffect(() => {
-    savedPositionsRef.current = loadCanvasPositions(CANVAS_STORAGE_KEY) || {}
+    let saved = loadCanvasPositions(CANVAS_STORAGE_KEY)
+    if (!saved) {
+      saved = loadCanvasPositions(LEGACY_CANVAS_KEY)
+      if (saved) {
+        saveCanvasPositions(CANVAS_STORAGE_KEY, Object.entries(saved).map(([id, position]) => ({ id, position })))
+      }
+    }
+    savedPositionsRef.current = saved || {}
   }, [])
 
   // Load infrastructure design
@@ -323,7 +106,14 @@ export function PlatformCanvas() {
       .catch((e) => setInfraError(e.message))
   }, [])
 
-  // Callbacks (stable reference via useMemo)
+  // Derive nodesById from structure (must be before canvas callbacks)
+  const structure = structureData?.structure
+  const flatNodes = structure?.nodes || []
+  const tree = structure?.tree || []
+  const organization = structure?.organization
+  const structureRules = structure?.rules
+  const nodesById = useMemo(() => buildNodesById(flatNodes), [flatNodes])
+
   const callbacks = useMemo(
     () => ({
       onRenameOrg: async (newName) => {
@@ -351,18 +141,8 @@ export function PlatformCanvas() {
         })
       },
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [navigate],
+    [navigate, nodesById],
   )
-
-  // Derive nodesById from structure
-  const structure = structureData?.structure
-  const flatNodes = structure?.nodes || []
-  const tree = structure?.tree || []
-  const organization = structure?.organization
-  const structureRules = structure?.rules
-
-  const nodesById = useMemo(() => buildNodesById(flatNodes), [flatNodes])
 
   // Sync structure → ReactFlow nodes/edges
   useEffect(() => {
@@ -405,11 +185,10 @@ export function PlatformCanvas() {
       ...(savedPositionsRef.current || {}),
       [node.id]: node.position,
     }
-    try {
-      localStorage.setItem(CANVAS_STORAGE_KEY, JSON.stringify(savedPositionsRef.current))
-    } catch {
-      /* quota or private mode */
-    }
+    saveCanvasPositions(
+      CANVAS_STORAGE_KEY,
+      Object.entries(savedPositionsRef.current).map(([id, position]) => ({ id, position })),
+    )
   }, [])
 
   const handleStructureReparent = useCallback(
@@ -440,7 +219,7 @@ export function PlatformCanvas() {
   )
 
   const onReconnect = useCallback(
-    (oldEdge, newConnection) => {
+    (_oldEdge, newConnection) => {
       const source = newConnection.source
       const target = newConnection.target
       if (!source || !target) return
@@ -495,17 +274,19 @@ export function PlatformCanvas() {
     [nodes, nodesById, structureRules, persistNodePosition, handleStructureReparent],
   )
 
+  const mutationBusy = mutations.createNode.isPending || mutations.deleteNode.isPending
+
   // Delete key on selected node
   useEffect(() => {
     const handler = (e) => {
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId) {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId && !mutationBusy) {
         const n = nodesById[selectedNodeId]
         if (n && n.type !== 'organization') setDeleteTarget(n)
       }
     }
     globalThis.addEventListener('keydown', handler)
     return () => globalThis.removeEventListener('keydown', handler)
-  }, [selectedNodeId, nodesById])
+  }, [selectedNodeId, nodesById, mutationBusy])
 
   // Create node handler
   const handleAddConfirm = async (fields) => {
@@ -591,6 +372,23 @@ export function PlatformCanvas() {
     }
   }
 
+  const handleDeleteCredential = async (credId) => {
+    if (!globalThis.confirm('Delete this credential? Designs referencing it will need a new key.')) return
+    setInfraBusy(true)
+    setInfraError('')
+    try {
+      await deleteCredential(credId)
+      const creds = await listCredentials()
+      setCredentials(creds.credentials || [])
+      toast.success('Credential deleted.')
+    } catch (e) {
+      setInfraError(e.message)
+      toast.error(e.message)
+    } finally {
+      setInfraBusy(false)
+    }
+  }
+
   // Setup guide state
   const dbConfigured = Boolean(design?.blocks?.vector_store?.provider)
   const hasCollections = flatNodes.some((n) => n.type === 'collection')
@@ -606,8 +404,6 @@ export function PlatformCanvas() {
     modelsState: modelsConfigured ? 'done' : 'todo',
     connectState: 'todo',
   }
-
-  const mutationBusy = mutations.createNode.isPending || mutations.deleteNode.isPending
 
   const onNodeClick = useCallback((_evt, node) => setSelectedNodeId(node.id), [])
   const onPaneClick = useCallback(() => setSelectedNodeId(null), [])
@@ -709,15 +505,18 @@ export function PlatformCanvas() {
         setCredForm={setCredForm}
         onSaveCredential={handleSaveCredential}
         onTestCredential={handleTestCredential}
+        onDeleteCredential={handleDeleteCredential}
       />
 
       {/* Dialogs */}
-      <AddStructureNodeDialog
-        open={Boolean(addDialog)}
-        nodeType={addDialog?.childType}
-        onConfirm={handleAddConfirm}
-        onClose={() => setAddDialog(null)}
-      />
+      {addDialog && (
+        <AddStructureNodeDialog
+          open
+          nodeType={addDialog.childType}
+          onConfirm={handleAddConfirm}
+          onClose={() => setAddDialog(null)}
+        />
+      )}
       <DeleteNodeDialog
         open={Boolean(deleteTarget)}
         node={deleteTarget}
@@ -727,53 +526,4 @@ export function PlatformCanvas() {
       />
     </div>
   )
-}
-
-const mutationPropType = PropTypes.shape({
-  mutate: PropTypes.func,
-  mutateAsync: PropTypes.func,
-  isPending: PropTypes.bool,
-})
-
-const structureNodePropType = PropTypes.shape({
-  id: PropTypes.string,
-  display_name: PropTypes.string,
-  type: PropTypes.string,
-  project_id: PropTypes.string,
-  parent_id: PropTypes.string,
-})
-
-const structureMutationsPropType = PropTypes.shape({
-  updateNode: mutationPropType,
-  createNode: mutationPropType,
-  deleteNode: mutationPropType,
-  moveNode: mutationPropType,
-})
-
-NodeDetailPanel.propTypes = {
-  selectedNodeId: PropTypes.string,
-  nodesById: PropTypes.objectOf(structureNodePropType).isRequired,
-  organization: PropTypes.object,
-  mutations: structureMutationsPropType.isRequired,
-  onClose: PropTypes.func.isRequired,
-}
-
-const credentialPropType = PropTypes.shape({
-  id: PropTypes.string,
-  label: PropTypes.string,
-  provider: PropTypes.string,
-})
-
-InfraAccordion.propTypes = {
-  design: PropTypes.object,
-  offlineModels: PropTypes.object,
-  busy: PropTypes.bool,
-  onBlockChange: PropTypes.func,
-  onSave: PropTypes.func,
-  onCompile: PropTypes.func,
-  credentials: PropTypes.arrayOf(credentialPropType),
-  credForm: PropTypes.object,
-  setCredForm: PropTypes.func,
-  onSaveCredential: PropTypes.func,
-  onTestCredential: PropTypes.func,
 }

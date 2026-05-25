@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+APP_ID = "collection_1"
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -28,7 +30,7 @@ def search_knowledge(query: str, max_results: int = 8) -> str:
   return _engine.format_context(outcome.results)
 
 
-mcp = create_mcp_server("collection_1", instructions=_INSTRUCTIONS, tools=[search_knowledge])
+mcp = create_mcp_server(APP_ID, instructions=_INSTRUCTIONS, tools=[search_knowledge])
 
 
 if __name__ == "__main__":

@@ -7,9 +7,8 @@ No network, no LLM, no cloud imports. Synonym map + length-aware focus phrases.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
-
-from local_rag import config
 
 _STOPWORDS = frozenset({
     "a", "an", "the", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with",
@@ -25,11 +24,23 @@ _STOPWORDS = frozenset({
 
 # Domain teams register extra variants via register_synonym_variants() at app startup.
 _EXTRA_SYNONYM_VARIANTS: dict[str, tuple[str, ...]] = {}
+_RFP_TEMPLATE_TRIGGERS: frozenset[str] = frozenset()
+_RFP_TEMPLATE_FN: Callable[[str], list[str]] | None = None
 
 
 def register_synonym_variants(mapping: dict[str, tuple[str, ...]]) -> None:
     """Register domain-specific synonym expansions (e.g. from apps/rfp/synonyms.py)."""
     _EXTRA_SYNONYM_VARIANTS.update(mapping)
+
+
+def register_rfp_templates(
+    triggers: frozenset[str],
+    template_fn: Callable[[str], list[str]],
+) -> None:
+    """Register RFP template variants from a product app (e.g. apps.rfp)."""
+    global _RFP_TEMPLATE_TRIGGERS, _RFP_TEMPLATE_FN
+    _RFP_TEMPLATE_TRIGGERS = triggers
+    _RFP_TEMPLATE_FN = template_fn
 
 
 @dataclass(frozen=True)
@@ -109,19 +120,22 @@ def expand_query(query: str) -> QueryExpansionResult:
     if not original:
         return QueryExpansionResult(original="", rerank_query="", search_variants=[])
 
-    max_variants = config.QUERY_VARIANT_MAX
-    long_threshold = config.QUERY_LONG_WORD_THRESHOLD
+    from local_rag.runtime_config.access import active_rag_config
+
+    retrieval = active_rag_config().retrieval
+    max_variants = retrieval.query_variant_max
+    long_threshold = retrieval.query_long_word_threshold
     query_lower = original.lower()
     variants: list[str] = [original]
 
-    mode = config.QUERY_VARIANT_MODE.strip().lower()
+    mode = retrieval.query_variant_mode.strip().lower()
     if _word_count(original) < long_threshold:
         variants.extend(_synonym_variants(query_lower))
     else:
         variants.extend(_focus_phrases(original, max_phrases=4))
         variants.extend(_synonym_variants(query_lower))
-    if _should_add_rfp_templates(query_lower, mode):
-        variants.extend(rfp_template_variants(original))
+    if _should_add_rfp_templates(query_lower, mode) and _RFP_TEMPLATE_FN is not None:
+        variants.extend(_RFP_TEMPLATE_FN(original))
 
     search_variants = _dedupe_variants(variants, max_variants)
     if not search_variants:
@@ -140,28 +154,15 @@ def expand_query(query: str) -> QueryExpansionResult:
     )
 
 
-_RFP_TEMPLATE_TRIGGERS = frozenset({
-    "compliance", "certification", "security", "soc", "iso", "gdpr",
-    "hipaa", "pci", "audit", "sla", "policy", "rfp", "requirement",
-})
-
-
-def rfp_template_variants(query: str) -> list[str]:
-    """Domain templates for RFP-style knowledge bases."""
-    return [
-        f"company policy on {query}",
-        f"previous RFP answer about {query}",
-        f"compliance certification requirement {query}",
-        f"technical specification {query}",
-    ]
-
-
 def legacy_full_variants(query: str) -> list[str]:
     """Legacy alias: original query plus RFP templates (QUERY_VARIANT_MODE=full)."""
-    return [query, *rfp_template_variants(query)]
+    templates = _RFP_TEMPLATE_FN(query) if _RFP_TEMPLATE_FN is not None else []
+    return [query, *templates]
 
 
 def _should_add_rfp_templates(query_lower: str, mode: str) -> bool:
+    if _RFP_TEMPLATE_FN is None:
+        return False
     if mode in ("full", "rfp", "rfp_templates"):
         return True
     return any(trigger in query_lower for trigger in _RFP_TEMPLATE_TRIGGERS)

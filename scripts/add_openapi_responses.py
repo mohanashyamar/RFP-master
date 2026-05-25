@@ -36,60 +36,78 @@ IMPORT_LINES = [
     ")",
 ]
 
+ROUTER_METHODS = {"get", "post", "put", "delete", "patch", "head", "options"}
+ROUTER_TARGETS = {"router", "app"}
+
 
 def _is_router_decorator(node: ast.AST) -> bool:
     if not isinstance(node, ast.Call):
         return False
     func = node.func
-    if isinstance(func, ast.Attribute) and func.attr in {
-        "get",
-        "post",
-        "put",
-        "delete",
-        "patch",
-        "head",
-        "options",
-    }:
-        if isinstance(func.value, ast.Name) and func.value.id in {"router", "app"}:
-            return True
-    return False
+    if not isinstance(func, ast.Attribute):
+        return False
+    if func.attr not in ROUTER_METHODS:
+        return False
+    return isinstance(func.value, ast.Name) and func.value.id in ROUTER_TARGETS
+
+
+def _raise_exception_name(exc_call: ast.Call) -> str | None:
+    fn = exc_call.func
+    if isinstance(fn, ast.Name):
+        return fn.id
+    if isinstance(fn, ast.Attribute):
+        return fn.attr
+    return None
+
+
+def _status_from_keyword(call: ast.Call) -> int | None:
+    for kw in call.keywords:
+        if kw.arg == "status_code" and isinstance(kw.value, ast.Constant):
+            return int(kw.value.value)
+    return None
+
+
+def _status_from_positional(call: ast.Call) -> int | None:
+    if not call.args or not isinstance(call.args[0], ast.Constant):
+        return None
+    return int(call.args[0].value)
 
 
 def _status_from_raise(node: ast.Raise) -> int | None:
     if not isinstance(node.exc, ast.Call):
         return None
-    fn = node.exc.func
-    name: str | None = None
-    if isinstance(fn, ast.Name):
-        name = fn.id
-    elif isinstance(fn, ast.Attribute):
-        name = fn.attr
-    if name != "HTTPException":
+    if _raise_exception_name(node.exc) != "HTTPException":
         return None
-    for kw in node.exc.keywords:
-        if kw.arg == "status_code" and isinstance(kw.value, ast.Constant):
-            return int(kw.value.value)
-    if node.exc.args and isinstance(node.exc.args[0], ast.Constant):
-        return int(node.exc.args[0].value)
-    return None
+    return _status_from_keyword(node.exc) or _status_from_positional(node.exc)
+
+
+def _child_nodes_for_raise_scan(node: ast.AST) -> list[ast.AST]:
+    return [
+        child
+        for child in ast.iter_child_nodes(node)
+        if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+
+
+def _collect_raise_nodes(root: ast.AST) -> list[ast.Raise]:
+    nodes: list[ast.Raise] = []
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.Raise):
+            nodes.append(node)
+            continue
+        stack.extend(_child_nodes_for_raise_scan(node))
+    return nodes
 
 
 def _collect_status_codes(func: ast.AST) -> set[int]:
     codes: set[int] = set()
-
-    def walk_node(node: ast.AST) -> None:
-        if isinstance(node, ast.Raise):
-            code = _status_from_raise(node)
+    for stmt in func.body:
+        for raise_node in _collect_raise_nodes(stmt):
+            code = _status_from_raise(raise_node)
             if code is not None:
                 codes.add(code)
-            return
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            walk_node(child)
-
-    for stmt in func.body:
-        walk_node(stmt)
     return codes
 
 
@@ -121,6 +139,15 @@ def _find_import_insert_index(lines: list[str]) -> int:
     return insert_at
 
 
+def _ensure_openapi_import(source: str) -> str:
+    if "from api.openapi_responses import" in source:
+        return source
+    lines = source.splitlines(keepends=True)
+    insert_at = _find_import_insert_index(lines)
+    lines[insert_at:insert_at] = [ln + "\n" for ln in IMPORT_LINES] + ["\n"]
+    return "".join(lines)
+
+
 def _router_decorator(node: ast.AST) -> ast.AST | None:
     if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
         return None
@@ -147,18 +174,18 @@ def _apply_responses_to_route(lines: list[str], node: ast.AST) -> bool:
     return True
 
 
-def patch_file(path: Path) -> bool:
-    source = path.read_text(encoding="utf-8")
-    if "from api.openapi_responses import" not in source:
-        lines = source.splitlines(keepends=True)
-        insert_at = _find_import_insert_index(lines)
-        lines[insert_at:insert_at] = [ln + "\n" for ln in IMPORT_LINES] + ["\n"]
-        source = "".join(lines)
+def _resolve_target_path(root: Path, rel: str) -> Path:
+    path = Path(rel)
+    if path.is_file():
+        return path
+    return root / rel
 
+
+def patch_file(path: Path) -> bool:
+    source = _ensure_openapi_import(path.read_text(encoding="utf-8"))
     tree = ast.parse(source)
     lines = source.splitlines(keepends=True)
     changed = any(_apply_responses_to_route(lines, node) for node in tree.body)
-
     if changed:
         path.write_text("".join(lines), encoding="utf-8")
     return changed
@@ -169,9 +196,7 @@ def main(argv: list[str]) -> int:
     targets = argv[1:] or [str(p) for p in (root / "api" / "routes").glob("*.py")]
     any_changed = False
     for rel in targets:
-        path = Path(rel)
-        if not path.is_file():
-            path = root / rel
+        path = _resolve_target_path(root, rel)
         if patch_file(path):
             print(f"patched {path}")
             any_changed = True

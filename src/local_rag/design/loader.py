@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from local_rag import config
 from local_rag.design.schema import (
     LIBRARY_DESIGN_FILENAME,
     PLATFORM_DESIGN_FILENAME,
@@ -13,18 +12,17 @@ from local_rag.design.schema import (
     default_platform_design,
 )
 from local_rag.project.io import dumps_manifest, loads_manifest
-from local_rag.workspace.schema import WORKSPACE_DIR_NAME
-
-WORKSPACE_ROOT = config.PROJECT_ROOT / "projects" / WORKSPACE_DIR_NAME
-
+from local_rag.runtime_config.paths import active_project_root
+from local_rag.workspace.loader import workspace_root
 
 def platform_design_path() -> Path:
-    WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
-    return WORKSPACE_ROOT / PLATFORM_DESIGN_FILENAME
+    root = workspace_root()
+    root.mkdir(parents=True, exist_ok=True)
+    return root / PLATFORM_DESIGN_FILENAME
 
 
 def library_design_path(project_id: str) -> Path:
-    return config.PROJECT_ROOT / "projects" / project_id / LIBRARY_DESIGN_FILENAME
+    return active_project_root() / "projects" / project_id / LIBRARY_DESIGN_FILENAME
 
 
 def load_platform_design(*, create_if_missing: bool = True) -> PlatformDesign:

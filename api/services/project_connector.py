@@ -1,0 +1,84 @@
+"""Folder connector staging + ingest kickoff."""
+
+from __future__ import annotations
+
+import os
+import threading
+from pathlib import Path
+from typing import Any, Callable
+
+from fastapi import HTTPException
+
+from local_rag.ingest.connectors.local_folder import stage_folder_to_staging
+from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
+from local_rag.logger import log
+from local_rag.project import apply_project, load_manifest
+from local_rag.project.context import resolve_uploads_dir
+
+
+def connector_allowed_roots() -> list[Path]:
+    raw = os.getenv("CONNECTOR_ALLOWED_ROOTS", "").strip()
+    if not raw:
+        return []
+    return [Path(p.strip()).resolve() for p in raw.split(os.pathsep) if p.strip()]
+
+
+def path_under_connector_root(path: Path) -> bool:
+    resolved = path.resolve()
+    for root in connector_allowed_roots():
+        try:
+            resolved.relative_to(root)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def run_folder_connector(
+    project_id: str,
+    *,
+    source_path: str,
+    clean_first: bool,
+    run_ingest: Callable[[bool, list[str], list[str]], None],
+    job_lock,
+    job_state: dict,
+    project_not_found_detail: str,
+) -> dict[str, Any]:
+    manifest = load_manifest(project_id)
+    if manifest is None:
+        raise HTTPException(status_code=404, detail=project_not_found_detail)
+    roots = connector_allowed_roots()
+    if not roots:
+        raise HTTPException(
+            status_code=503,
+            detail="Folder sync is not enabled. Set CONNECTOR_ALLOWED_ROOTS on the server.",
+        )
+    source = Path(source_path).expanduser()
+    if not source.is_dir():
+        raise HTTPException(status_code=400, detail="Source path is not a directory.")
+    if not path_under_connector_root(source):
+        raise HTTPException(status_code=403, detail="Source path is outside allowed connector roots.")
+    apply_project(manifest, activate_bench=True)
+    exts_raw = (manifest.corpus or {}).get("allowed_extensions") or []
+    extensions = (
+        frozenset(f".{str(e).lower().lstrip('.')}" for e in exts_raw)
+        if exts_raw
+        else None
+    )
+    staging = resolve_uploads_dir()
+    staged = stage_folder_to_staging(source, staging, extensions=extensions)
+    staged_paths = [str(p) for p in staged]
+    if not staged_paths and not clean_first:
+        raise HTTPException(status_code=400, detail="No supported files found in source folder.")
+    with job_lock:
+        if job_state["running"]:
+            raise HTTPException(status_code=409, detail="Ingestion already running.")
+    fmts = [e.lstrip(".") for e in (extensions or SUPPORTED_EXTENSIONS)]
+    thread = threading.Thread(
+        target=run_ingest,
+        args=(clean_first, fmts, staged_paths),
+        daemon=True,
+    )
+    thread.start()
+    log.info(f"Folder connector staged {len(staged_paths)} file(s) from {source}")
+    return {"ok": True, "staged_count": len(staged_paths), "status": "ingest_started"}

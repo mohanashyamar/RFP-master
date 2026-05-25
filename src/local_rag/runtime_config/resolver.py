@@ -13,6 +13,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 
 # Keys beyond bench ALLOWED_CONFIG_KEYS that the kernel reads from env/manifest.
 _EXTRA_RUNTIME_KEYS: frozenset[str] = frozenset({
+    "PROJECT_ROOT",
     "HF_OFFLINE",
     "LOG_DIR",
     "VECTOR_DB_PATH",
@@ -53,6 +54,18 @@ _runtime_cache: dict[str, str] = {}
 
 def project_root() -> Path:
     return _PROJECT_ROOT
+
+
+def resolved_project_root(values: dict[str, str] | None = None) -> Path:
+    """Repo root from merged config (env ``PROJECT_ROOT`` overrides install path)."""
+    merged = values if values is not None else build_effective_values()
+    raw = str(merged.get("PROJECT_ROOT", "")).strip()
+    if not raw:
+        return _PROJECT_ROOT
+    path = Path(raw)
+    if path.is_absolute():
+        return path.resolve()
+    return (_PROJECT_ROOT / path).resolve()
 
 
 def build_effective_values() -> dict[str, str]:
@@ -98,6 +111,12 @@ def get_runtime_config() -> dict[str, str]:
     return dict(_runtime_cache)
 
 
+def get_runtime_settings():
+    """Immutable snapshot of merged runtime config (prefer over mutating ``local_rag.config``)."""
+    from local_rag.runtime_config.runtime_settings import runtime_settings_from_dict
+    return runtime_settings_from_dict(get_runtime_config())
+
+
 def reload_runtime_config() -> dict[str, str]:
     """Rebuild merge layers and sync ``local_rag.config`` module."""
     global _runtime_cache
@@ -116,6 +135,25 @@ def reload_runtime_config() -> dict[str, str]:
     try:
         from local_rag.core.config_builder import refresh_active_rag_config
         refresh_active_rag_config()
+    except ImportError:
+        pass
+    from local_rag.db_crypto import invalidate_key_cache_if_changed
+
+    invalidate_key_cache_if_changed(values.get("RFP_DB_ENCRYPTION_KEY", ""))
+    try:
+        from local_rag.logger import configure_log_dir
+
+        log_raw = values.get("LOG_DIR", "").strip()
+        if log_raw:
+            from pathlib import Path
+
+            from local_rag.core.config_builder import get_active_rag_config
+
+            root = get_active_rag_config().storage.project_root
+            path = Path(log_raw)
+            configure_log_dir(path if path.is_absolute() else root / path)
+        else:
+            configure_log_dir()
     except ImportError:
         pass
     return values

@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.ingest_runtime import new_job_state
+from local_rag.retrieval.errors import EmptyKBError
 
 
 def _app_with_router(router) -> TestClient:
@@ -18,7 +19,7 @@ def _app_with_router(router) -> TestClient:
     return TestClient(app)
 
 
-def test_search_empty_kb_returns_status_and_message() -> None:
+def test_search_empty_kb_returns_503() -> None:
     from api.routes import search
 
     client = _app_with_router(search.router)
@@ -26,14 +27,13 @@ def test_search_empty_kb_returns_status_and_message() -> None:
     with (
         patch("api.routes.search.vectorstore.is_ready", return_value=True),
         patch("api.routes.search.vectorstore.status", return_value=ready_status),
+        patch(
+            "api.routes.search.execute_retrieval_strict",
+            side_effect=EmptyKBError("empty"),
+        ),
     ):
         response = client.post("/api/search", json={"query": "test query"})
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "empty_kb"
-    assert body["message"]
-    assert body["results"] == []
-    assert body["total_found"] == 0
+    assert response.status_code == 503
 
 
 def test_projects_apply_blocking_detail_is_json_string() -> None:
@@ -205,7 +205,7 @@ def test_generate_stream_emits_token_and_done_events() -> None:
     with (
         patch("api.routes.generate.vectorstore.is_ready", return_value=True),
         patch("api.routes.generate.config.get_active_manifest", return_value=None),
-        patch("api.routes.generate.execute_retrieval", return_value=FakeOutcome()),
+        patch("api.routes.generate.execute_retrieval_strict", return_value=FakeOutcome()),
         patch("api.routes.generate.GenerationPipeline", return_value=pipeline),
         patch("api.routes.generate.generation_from_manifest", return_value=gen_cfg),
         patch("api.routes.generate.generation_llm_env"),

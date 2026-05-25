@@ -6,6 +6,7 @@ RAG Studio project CRUD, validation, apply, and test search.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from pathlib import Path
@@ -35,15 +36,16 @@ from local_rag.project import (
 )
 from local_rag.project.io import dumps_manifest
 from local_rag.project.mcp_snippet import build_mcp_snippet, mcp_snippet_text
-from local_rag.project.preview import preview_file_chunks
-from local_rag.project.troubleshoot import diagnose_empty_search
+from api.services.project_connector import run_folder_connector
+from api.services.project_preview import preview_upload_file
+from api.services.project_search import run_test_search
+from api.services.project_troubleshoot import troubleshoot_search
 from local_rag.project.manifest import validate_project_id
 from local_rag.workspace.project_factory import (
     list_archived_projects,
     restore_collection_project,
 )
 from local_rag import vectorstore
-from local_rag.retrieval import execute_retrieval
 from local_rag.logger import log, log_context
 from api.models import SearchRequest
 from api.openapi_responses import (
@@ -289,10 +291,12 @@ async def apply_project_route(project_id: str) -> dict[str, Any]:
             log.warning(f"Apply blocked codes={codes}")
             raise HTTPException(
                 status_code=400,
-                detail={
-                    "status": resolve_user_status(issues),
-                    "issues": [_issue_to_response(i).model_dump() for i in blocking],
-                },
+                detail=json.dumps(
+                    {
+                        "status": resolve_user_status(issues),
+                        "issues": [_issue_to_response(i).model_dump() for i in blocking],
+                    }
+                ),
             )
         log.info(f"Project applied status={resolve_user_status(issues)}")
         from local_rag import vectorstore
@@ -312,54 +316,10 @@ async def apply_project_route(project_id: str) -> dict[str, Any]:
 @router.post("/{project_id}/test-search", responses=merge_responses(RESPONSE_404, RESPONSE_503))
 async def test_search(project_id: str, req: SearchRequest) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
-        from local_rag import config as core_config
-        from local_rag.runtime_config.state import request_manifest_context
-
-        manifest = load_manifest(project_id)
-        if manifest is None:
-            raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
         log.info(f"Test search query_len={len(req.query)}")
-        with request_manifest_context(manifest):
-            core_config.reload_runtime_config()
-            vectorstore.load()
-            if not vectorstore.is_ready():
-                raise HTTPException(
-                    status_code=503,
-                    detail="Knowledge base is not ready. Add files and run indexing first.",
-                )
-            if vectorstore.status().chunk_count == 0:
-                return {"query": req.query, "results": [], "total_found": 0}
-            from local_rag.index.chroma_filters import build_chroma_where
-
-            where = build_chroma_where(
-                filter_source=req.filter_source,
-                filter_doc_type=req.filter_doc_type,
-                filter_team=req.filter_team,
-                filter_doc_year=req.filter_doc_year,
-                filter_corpus_type=req.filter_corpus_type,
-                filter_business_unit=req.filter_business_unit,
-            )
-            outcome = execute_retrieval(
-                query=req.query,
-                max_results=req.max_results,
-                where=where,
-            )
-            display = outcome.results if outcome.status == "ok" else []
-            log.info(f"Test search done status={outcome.status} hits={len(display)}")
-            return {
-                "query": req.query,
-                "status": outcome.status,
-                "message": outcome.message,
-                "total_found": len(display),
-                "results": [
-                    {
-                        "document": r.document,
-                        "source": r.source,
-                        "score": r.rerank_score,
-                    }
-                    for r in display
-                ],
-            }
+        result = run_test_search(project_id, req)
+        log.info(f"Test search done hits={result.get('total_found', 0)}")
+        return result
 
 
 @router.post("/{project_id}/export", responses=merge_responses(RESPONSE_404, RESPONSE_409))
@@ -410,76 +370,23 @@ class FolderConnectorRequest(BaseModel):
     clean_first: bool = False
 
 
-def _connector_allowed_roots() -> list[Path]:
-    import os
-
-    raw = os.getenv("CONNECTOR_ALLOWED_ROOTS", "").strip()
-    if not raw:
-        return []
-    return [Path(p.strip()).resolve() for p in raw.split(os.pathsep) if p.strip()]
-
-
-def _path_under_connector_root(path: Path) -> bool:
-    resolved = path.resolve()
-    for root in _connector_allowed_roots():
-        try:
-            resolved.relative_to(root)
-            return True
-        except ValueError:
-            continue
-    return False
-
-
 @router.post("/{project_id}/connector/folder", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409, RESPONSE_503))
 async def connector_folder(project_id: str, req: FolderConnectorRequest) -> dict[str, Any]:
     """Stage files from an allowlisted folder, then start ingest (same as upload + index)."""
-    import os
-    import threading
-
-    from local_rag.ingest.connectors.local_folder import stage_folder_to_staging
-    from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
-    from local_rag.project.context import resolve_uploads_dir
-    from api.routes.ingest import _job, _lock, _run_job
+    from api.ingest_jobs import job_store
+    from api.routes.ingest import _run_job
 
     with log_context(project_id=project_id, phase="studio"):
-        manifest = load_manifest(project_id)
-        if manifest is None:
-            raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
-        roots = _connector_allowed_roots()
-        if not roots:
-            raise HTTPException(
-                status_code=503,
-                detail="Folder sync is not enabled. Set CONNECTOR_ALLOWED_ROOTS on the server.",
-            )
-        source = Path(req.source_path).expanduser()
-        if not source.is_dir():
-            raise HTTPException(status_code=400, detail="Source path is not a directory.")
-        if not _path_under_connector_root(source):
-            raise HTTPException(status_code=403, detail="Source path is outside allowed connector roots.")
-        apply_project(manifest, activate_bench=True)
-        exts_raw = (manifest.corpus or {}).get("allowed_extensions") or []
-        extensions = (
-            frozenset(f".{str(e).lower().lstrip('.')}" for e in exts_raw)
-            if exts_raw
-            else None
+        job, lock = job_store.namespace("product")
+        return run_folder_connector(
+            project_id,
+            source_path=req.source_path,
+            clean_first=req.clean_first,
+            run_ingest=_run_job,
+            job_lock=lock,
+            job_state=job,
+            project_not_found_detail=PROJECT_NOT_FOUND_DETAIL,
         )
-        staging = resolve_uploads_dir()
-        staged = stage_folder_to_staging(source, staging, extensions=extensions)
-        staged_paths = [str(p) for p in staged]
-        if not staged_paths and not req.clean_first:
-            raise HTTPException(status_code=400, detail="No supported files found in source folder.")
-        with _lock:
-            if _job["running"]:
-                raise HTTPException(status_code=409, detail="Ingestion already running.")
-        fmts = [e.lstrip(".") for e in (extensions or SUPPORTED_EXTENSIONS)]
-        thread = threading.Thread(
-            target=_run_job,
-            args=(req.clean_first, fmts, staged_paths),
-            daemon=True,
-        )
-        thread.start()
-        log.info(f"Folder connector staged {len(staged_paths)} file(s) from {source}")
-        return {"ok": True, "staged_count": len(staged_paths), "status": "ingest_started"}
 
 
 @router.post("/{project_id}/preview", responses=merge_responses(RESPONSE_400, RESPONSE_404))
@@ -487,30 +394,23 @@ async def preview_upload(project_id: str, file: UploadFile = File(...)) -> dict[
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
-    import tempfile
-    suffix = Path(file.filename or "sample").suffix
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(await file.read())
-        tmp_path = Path(tmp.name)
     try:
-        previews = preview_file_chunks(tmp_path, max_chunks=3)
+        return await preview_upload_file(project_id, file)
+    except HTTPException:
+        raise
     except ValueError as exc:
         log.warning(f"Preview upload failed {project_id} file={file.filename!r}: {exc}")
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    finally:
-        tmp_path.unlink(missing_ok=True)
-    return {"previews": previews}
 
 
 @router.get("/{project_id}/troubleshoot", responses=RESPONSE_404)
-async def troubleshoot_search(project_id: str, q: str = "") -> dict[str, Any]:
+async def troubleshoot_search_route(project_id: str, q: str = "") -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
             raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
-        apply_project(manifest, activate_bench=True)
         log.info(f"Troubleshoot query_len={len(q)}")
-        return diagnose_empty_search(project_id, q)
+        return troubleshoot_search(project_id, q)
 
 
 @router.get("/{project_id}/mcp-snippet", responses=RESPONSE_404)

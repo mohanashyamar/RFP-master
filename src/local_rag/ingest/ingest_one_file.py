@@ -14,7 +14,6 @@ from pathlib import Path
 
 import chromadb
 
-from local_rag import config
 from local_rag.index.bm25_store import rebuild_bm25_from_collection
 from local_rag.index.embedding_functions import ChromaEmbeddingFunction
 from local_rag.ingest.build_db import _file_hash, _process_file_chunks
@@ -33,18 +32,21 @@ def main() -> int:
         raise FileNotFoundError(filepath)
 
     print(f"Ingesting file: {filepath}")
-    client = chromadb.PersistentClient(path=str(config.active_vector_db_path()))
-    embed_fn = ChromaEmbeddingFunction(config.EMBEDDING_MODEL, is_query=False)
+    from local_rag.runtime_config.access import active_rag_config
+
+    cfg = active_rag_config()
+    client = chromadb.PersistentClient(path=str(cfg.active_vector_db_path()))
+    embed_fn = ChromaEmbeddingFunction(cfg.models.embedding_model, is_query=False)
 
     try:
         collection = client.get_collection(
-            name=config.active_collection_name(),
+            name=cfg.active_collection_name(),
             embedding_function=embed_fn,
         )
         print(f"Found existing collection with {collection.count()} chunks.")
     except (chromadb.errors.NotFoundError, ValueError):
         collection = client.create_collection(
-            name=config.active_collection_name(),
+            name=cfg.active_collection_name(),
             embedding_function=embed_fn,
             metadata={"hnsw:space": "cosine"},
         )
@@ -58,7 +60,7 @@ def main() -> int:
 
     from local_rag.db_crypto import collection_add_batch
 
-    batch_size = max(1, int(config.INGEST_BATCH_SIZE or 10))
+    batch_size = max(1, int(cfg.ingest.batch_size or 10))
 
     def _batch_add(coll, embed, ids, docs, metas):
         collection_add_batch(coll, embed, ids, docs, metas, batch_size=batch_size)

@@ -12,8 +12,6 @@ Keep `_BUILTIN_DEFAULTS` in sync with `os.getenv(..., default)` literals in
 """
 
 import os
-import sys
-import threading
 import time
 from pathlib import Path
 from fastapi import APIRouter, HTTPException
@@ -22,6 +20,7 @@ from dotenv import dotenv_values, set_key
 from local_rag.logger import log
 from local_rag import config as core_config
 from local_rag import vectorstore, reranker
+from local_rag.runtime.restart_signals import RestartKind, request_restart
 from local_rag.settings_schema import ALLOWED_CONFIG_KEYS, BUILTIN_DEFAULTS
 from api.openapi_responses import (
     merge_responses,
@@ -115,12 +114,6 @@ def _merged_config_from_disk() -> dict[str, str]:
     return {key: runtime.get(key, BUILTIN_DEFAULTS[key]) for key in sorted(_ALLOWED_KEYS)}
 
 
-def _merged_after_updates(disk: dict[str, str], updates: dict[str, str]) -> dict[str, str]:
-    base = _merged_config_from_disk()
-    for key, value in updates.items():
-        base[key] = value
-    return base
-
 
 @router.get("")
 def get_config() -> dict[str, str]:
@@ -194,7 +187,7 @@ def restart_api():
     new .env values are picked up from disk.
     """
     log.info("API restart triggered via UI — exiting with restart sentinel")
-    threading.Thread(target=lambda: (time.sleep(0.4), sys.exit(3)), daemon=True).start()
+    request_restart(RestartKind.API)
     return {"status": "restarting"}
 
 
@@ -205,5 +198,5 @@ def restart_all_services():
     app.py can detect this code and relaunch API + MCP (when managed by the same app.py session).
     """
     log.info("Full restart triggered via UI — exiting with restart-all sentinel")
-    threading.Thread(target=lambda: (time.sleep(0.4), sys.exit(4)), daemon=True).start()
+    request_restart(RestartKind.API_AND_MCP)
     return {"status": "restarting_all"}

@@ -25,8 +25,11 @@ def test_bootstrap_loads_active_project_paths(
     manifest.index["path"] = f"projects/{pid}/vector_db"
     manifest.index["collection"] = "demo_kb"
     from local_rag.project.loader import save_manifest
-    monkeypatch.setattr("local_rag.project.context._ACTIVE_FILE", projects / ".active_project")
-    monkeypatch.setattr("local_rag.project.loader.PROJECTS_ROOT", projects)
+    monkeypatch.setattr(
+        "local_rag.project.context._active_file",
+        lambda: projects / ".active_project",
+    )
+    monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
     save_manifest(manifest)
     with monkeypatch.context() as m:
         m.delenv("COLLECTION_NAME", raising=False)

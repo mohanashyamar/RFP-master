@@ -42,15 +42,15 @@ def compute_mrr_at_k(ranked_sources: list[list[str]], gold_indices: list[int], k
 class RerankScoringTestCase(unittest.TestCase):
     def test_passes_confidence_gate_at_threshold(self) -> None:
         ranked = [_hit(0.5), _hit(0.4)]
-        self.assertTrue(_passes_confidence_gate(ranked, 0.45))
+        self.assertTrue(_passes_confidence_gate(ranked, 0.45, confidence_margin=0.05))
 
     def test_passes_confidence_gate_by_margin(self) -> None:
         ranked = [_hit(0.44), _hit(0.38)]
-        self.assertTrue(_passes_confidence_gate(ranked, 0.55))
+        self.assertTrue(_passes_confidence_gate(ranked, 0.55, confidence_margin=0.05))
 
     def test_fails_confidence_gate_when_clustered_low(self) -> None:
         ranked = [_hit(0.44), _hit(0.43)]
-        self.assertFalse(_passes_confidence_gate(ranked, 0.55))
+        self.assertFalse(_passes_confidence_gate(ranked, 0.55, confidence_margin=0.05))
 
     def test_mrr_at_k_perfect_rank_one(self) -> None:
         mrr = compute_mrr_at_k([["a", "b", "c"]], [0], k=5)

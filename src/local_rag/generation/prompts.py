@@ -46,7 +46,9 @@ def _safe_project_id(project_id: str) -> str:
 
 
 def project_prompts_dir(project_id: str) -> Path:
-    return config.PROJECT_ROOT / "projects" / _safe_project_id(project_id) / "prompts"
+    from local_rag.runtime_config.paths import active_project_root
+
+    return active_project_root() / "projects" / _safe_project_id(project_id) / "prompts"
 
 
 def load_prompt_file(project_id: str, filename: str) -> str | None:
