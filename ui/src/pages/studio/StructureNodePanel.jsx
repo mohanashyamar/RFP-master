@@ -15,7 +15,8 @@ const formatSummary = (summary) => {
     const when = summary.last_indexed
       ? new Date(summary.last_indexed).toLocaleString()
       : ''
-    return `${chunks} passages indexed${when ? ` · ${when}` : ''}`
+    const suffix = when ? ' · ' + when : ''
+    return String(chunks) + ' passages indexed' + suffix
   }
   return 'No documents indexed yet'
 }
@@ -70,9 +71,9 @@ export const StructureNodePanel = ({
         </p>
       )}
       {summaryText && (
-        <p className="text-sm text-slate-600" role="status">
+        <output className="block text-sm text-slate-600">
           {summaryText}
-        </p>
+        </output>
       )}
       {node.type === 'organization' && organization && (
         <p className="text-sm text-slate-600">

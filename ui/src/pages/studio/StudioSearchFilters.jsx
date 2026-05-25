@@ -73,10 +73,11 @@ export const StudioSearchFilters = ({ filters, onChange, sourceOptions = [], pro
 }
 
 StudioSearchFilters.propTypes = {
-  filters: PropTypes.any,
-  filters.filter_doc_type: PropTypes.any,
-  filters.filter_source: PropTypes.any,
-  onChange: PropTypes.func,
+  filters: PropTypes.shape({
+    filter_doc_type: PropTypes.string,
+    filter_source: PropTypes.string,
+  }).isRequired,
+  onChange: PropTypes.func.isRequired,
   projectId: PropTypes.string,
-  sourceOptions: PropTypes.array,
+  sourceOptions: PropTypes.arrayOf(PropTypes.string),
 }

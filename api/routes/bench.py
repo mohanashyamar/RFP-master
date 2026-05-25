@@ -99,7 +99,10 @@ async def bench_status() -> dict[str, Any]:
 
 @router.post(
     "/ingest/upload",
-    responses={**RESPONSE_400, **RESPONSE_500},
+    responses={
+        400: {"description": "Invalid request or validation failed"},
+        500: {"description": "Internal server error"},
+    },
 )
 async def bench_upload(files: Annotated[list[UploadFile], File()]) -> dict[str, Any]:
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
@@ -153,7 +156,13 @@ class BenchStartRequest(BaseModel):
     clean_first: bool = False
 
 
-@router.post("/ingest/start", responses={**RESPONSE_400, **RESPONSE_409})
+@router.post(
+    "/ingest/start",
+    responses={
+        400: {"description": "Invalid request or validation failed"},
+        409: {"description": "Conflict with current state"},
+    },
+)
 def bench_start_ingest(req: BenchStartRequest) -> dict[str, Any]:
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
@@ -231,7 +240,13 @@ def bench_reload_legacy() -> dict[str, Any]:
     return bench_reload()
 
 
-@router.delete("/ingest/files/{filename}", responses={**RESPONSE_409, **RESPONSE_500})
+@router.delete(
+    "/ingest/files/{filename}",
+    responses={
+        409: {"description": "Conflict with current state"},
+        500: {"description": "Internal server error"},
+    },
+)
 def bench_delete_file(filename: str) -> dict[str, str]:
     safe_name = assert_safe_filename(filename)
     with _lock:
@@ -261,7 +276,10 @@ def bench_delete_file_legacy(filename: str) -> dict[str, str]:
     return bench_delete_file(filename)
 
 
-@router.post("/ingest/clean", responses={**RESPONSE_409})
+@router.post(
+    "/ingest/clean",
+    responses={409: {"description": "Conflict with current state"}},
+)
 def bench_clean() -> dict[str, str]:
     with _lock:
         if _job["running"]:

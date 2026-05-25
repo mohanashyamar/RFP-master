@@ -39,9 +39,8 @@ export const ProjectPicker = ({
 
 ProjectPicker.propTypes = {
   busy: PropTypes.bool,
-  onSelect: PropTypes.func,
+  onSelect: PropTypes.func.isRequired,
   projectId: PropTypes.string,
-  projects: PropTypes.any,
-  projects.map: PropTypes.any,
+  projects: PropTypes.arrayOf(PropTypes.object).isRequired,
   structureLabel: PropTypes.string,
 }

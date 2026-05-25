@@ -402,13 +402,14 @@ export default function LogPanel() {
 }
 
 LogLine.propTypes = {
-  entry: PropTypes.any,
-  entry.level: PropTypes.any,
-  entry.message: PropTypes.any,
-  entry.module: PropTypes.any,
-  entry.phase: PropTypes.any,
-  entry.project_id: PropTypes.string,
-  entry.request_id: PropTypes.string,
-  entry.source: PropTypes.any,
-  entry.time: PropTypes.any,
+  entry: PropTypes.shape({
+    level: PropTypes.string,
+    message: PropTypes.string,
+    module: PropTypes.string,
+    phase: PropTypes.string,
+    project_id: PropTypes.string,
+    request_id: PropTypes.string,
+    source: PropTypes.string,
+    time: PropTypes.string,
+  }).isRequired,
 }

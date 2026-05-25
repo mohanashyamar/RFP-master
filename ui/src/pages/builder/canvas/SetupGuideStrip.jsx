@@ -36,15 +36,15 @@ export function SetupGuideStrip({ dbState = 'todo', orgState = 'todo', modelsSta
 }
 
 SetupGuideStrip.propTypes = {
-  connectState: PropTypes.object,
-  dbState: PropTypes.object,
-  modelsState: PropTypes.object,
+  connectState: PropTypes.string,
+  dbState: PropTypes.string,
+  modelsState: PropTypes.string,
   onStepClick: PropTypes.func,
-  orgState: PropTypes.object,
+  orgState: PropTypes.string,
 }
 Step.propTypes = {
-  label: PropTypes.string,
-  num: PropTypes.any,
-  onClick: PropTypes.func,
-  state: PropTypes.object,
+  label: PropTypes.string.isRequired,
+  num: PropTypes.number.isRequired,
+  onClick: PropTypes.func.isRequired,
+  state: PropTypes.string.isRequired,
 }

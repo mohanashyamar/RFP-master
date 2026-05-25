@@ -69,13 +69,13 @@ export const StatusStrip = ({
 StatusStrip.propTypes = {
   hasCollections: PropTypes.bool,
   hasFiles: PropTypes.bool,
-  indexed: PropTypes.any,
-  lastIndexedAt: PropTypes.any,
+  indexed: PropTypes.bool,
+  lastIndexedAt: PropTypes.string,
   status: PropTypes.string,
   structureLabel: PropTypes.string,
 }
 StepDot.propTypes = {
-  active: PropTypes.any,
-  done: PropTypes.any,
-  label: PropTypes.string,
+  active: PropTypes.bool,
+  done: PropTypes.bool,
+  label: PropTypes.string.isRequired,
 }

@@ -83,17 +83,16 @@ function StackModeButton({ label, sublabel, selected, variant, onClick }) {
 }
 
 InferenceBackendCard.propTypes = {
-  cfg: PropTypes.object,
-  cfg.CLOUD_INFERENCE_ENABLED: PropTypes.bool,
+  cfg: PropTypes.object.isRequired,
   geminiState: PropTypes.object,
-  set: PropTypes.func,
-  setCfg: PropTypes.func,
-  stackRef: PropTypes.any,
+  set: PropTypes.func.isRequired,
+  setCfg: PropTypes.func.isRequired,
+  stackRef: PropTypes.shape({ current: PropTypes.any }),
 }
 StackModeButton.propTypes = {
-  label: PropTypes.string,
-  onClick: PropTypes.func,
-  selected: PropTypes.bool,
+  label: PropTypes.string.isRequired,
+  onClick: PropTypes.func.isRequired,
+  selected: PropTypes.bool.isRequired,
   sublabel: PropTypes.string,
-  variant: PropTypes.any,
+  variant: PropTypes.string,
 }

@@ -144,11 +144,10 @@ export default function CloudTestingDashboard({ onNavigate }) {
 }
 
 StatCard.propTypes = {
-  label: PropTypes.string,
+  label: PropTypes.string.isRequired,
   ok: PropTypes.bool,
-  onNavigate: PropTypes.func,
-  sub: PropTypes.any,
-  value: PropTypes.any,
+  sub: PropTypes.string,
+  value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
 }
 StatusPill.propTypes = {
   ok: PropTypes.bool,

@@ -1,4 +1,5 @@
 /** Highlight ingest log lines surfaced in Studio and bench. */
+import PropTypes from 'prop-types'
 
 export const classifyIngestLogLine = (line) => {
   if (!line) return null
@@ -16,4 +17,8 @@ export const IngestLogLine = ({ line }) => {
     return <span className="text-amber-300 font-medium">{line}</span>
   }
   return <span>{line}</span>
+}
+
+IngestLogLine.propTypes = {
+  line: PropTypes.string,
 }

@@ -33,7 +33,7 @@ export default function Settings() {
   const [loadError, setLoadError]       = useState(null)
   const [saving, setSaving]             = useState(false)
   const [expandRetrieval, setExpandRetrieval] = useState(false)
-  const [restartRequired, setNeedRestart] = useState(false)
+  const [restartRequired, setRestartRequired] = useState(false)
   const [restarting, setRestarting]     = useState(false)
   const [geminiEmbeddingModels, setGeminiEmbeddingModels] = useState([])
   const [geminiRerankModels, setGeminiRerankModels] = useState([])
@@ -185,7 +185,7 @@ export default function Settings() {
         setBaselineCfg(prev => ({ ...prev, ...cfg }))
         await refreshConfig()
         if (data.restart_required) {
-          setNeedRestart(true)
+          setRestartRequired(true)
           toast.success( `Settings saved — restart required (${(data.restart_required_keys || []).join(', ') || 'model settings'}).`)
         } else if (data.reingest_recommended) {
           toast.success( data.applied_live
@@ -227,7 +227,7 @@ export default function Settings() {
         if (r.ok) {
           clearInterval(poll)
           setRestarting(false)
-          setNeedRestart(false)
+          setRestartRequired(false)
           await refreshConfig()
           toast.success( scope === 'all' ? 'API + MCP restart requested and API is back.' : 'API restarted with new settings.')
         }

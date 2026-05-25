@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import PropTypes from 'prop-types'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { StudioFilesStep } from '../studio/StudioFilesStep'
 import { StudioTryConnect } from '../studio/StudioTryConnect'
@@ -123,4 +124,9 @@ export default function LibraryOperate({ projectId, displayName }) {
       />
     </div>
   )
+}
+
+LibraryOperate.propTypes = {
+  displayName: PropTypes.string,
+  projectId: PropTypes.string,
 }

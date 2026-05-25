@@ -99,18 +99,14 @@ function PresetButton({ title, subtitle, primary, selected, onClick }) {
 }
 
 LocalInferencePanel.propTypes = {
-  cfg: PropTypes.object,
-  cfg.RERANKER_DEVICE_MAP: PropTypes.any,
-  cfg.RERANKER_LOAD_IN_4BIT: PropTypes.any,
-  cfg.RERANKER_LOAD_IN_8BIT: PropTypes.any,
-  cfg.RETRIEVAL_PRESET: PropTypes.any,
-  set: PropTypes.func,
-  setCfg: PropTypes.func,
+  cfg: PropTypes.object.isRequired,
+  set: PropTypes.func.isRequired,
+  setCfg: PropTypes.func.isRequired,
 }
 PresetButton.propTypes = {
-  onClick: PropTypes.func,
-  primary: PropTypes.any,
-  selected: PropTypes.bool,
-  subtitle: PropTypes.any,
-  title: PropTypes.any,
+  onClick: PropTypes.func.isRequired,
+  primary: PropTypes.bool,
+  selected: PropTypes.bool.isRequired,
+  subtitle: PropTypes.string,
+  title: PropTypes.string.isRequired,
 }

@@ -154,9 +154,9 @@ export const StudioTryConnect = ({
         onClear={clearHistory}
       />
       {tagsMissing && (
-        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3" role="status">
+        <output className="block text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
           {COPY.narrowSearchEmptyTags}
-        </p>
+        </output>
       )}
       <div className="flex gap-2">
         <input
@@ -178,17 +178,18 @@ export const StudioTryConnect = ({
         </button>
       </div>
       {searchResults && (
-        <p className="text-xs text-slate-500" role="status">
+        <output className="block text-xs text-slate-500">
           Status: {searchResults.status || 'unknown'}
           {searchResults.total_found === 0 ? ' — no matches' : ` — ${searchResults.total_found} result(s)`}
-        </p>
+        </output>
       )}
       {searchResults?.results?.length > 0 && (
         <ul className="space-y-2 text-sm text-slate-700 border border-slate-200 rounded-lg p-3 max-h-48 overflow-y-auto">
-          {searchResults.results.map((r, i) => {
+          {searchResults.results.map((r) => {
             const row = normalizeSearchResult(r)
+            const rowKey = `${row.project_id || ''}-${row.source || ''}-${row.document?.slice(0, 40) || ''}`
             return (
-            <li key={i} className="border-b border-slate-100 pb-2 last:border-0">
+            <li key={rowKey} className="border-b border-slate-100 pb-2 last:border-0">
               {row.project_id && (
                 <span className="text-xs text-slate-400 block mb-0.5">{row.project_id}</span>
               )}
@@ -206,8 +207,8 @@ export const StudioTryConnect = ({
       {hints?.length > 0 && (
         <div className="border border-sky-200 bg-sky-50 rounded-lg p-3 space-y-2">
           <p className="text-sm font-medium text-sky-900">Why is search empty?</p>
-          {hints.map((h, i) => (
-            <p key={i} className="text-sm text-sky-800">
+          {hints.map((h) => (
+            <p key={h.title || h.body} className="text-sm text-sky-800">
               <strong>{h.title}</strong> — {h.body}
             </p>
           ))}
@@ -245,6 +246,11 @@ export const StudioTryConnect = ({
 }
 
 StudioTryConnect.propTypes = {
+  busy: PropTypes.bool,
+  corpusTags: PropTypes.object,
   projectId: PropTypes.string,
   scopeNodeId: PropTypes.string,
+  setBusy: PropTypes.func.isRequired,
+  setError: PropTypes.func.isRequired,
+  status: PropTypes.string,
 }

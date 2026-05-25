@@ -75,8 +75,12 @@ Label.propTypes = {
   hint: PropTypes.string,
 }
 Select.propTypes = {
-  onChange: PropTypes.func,
-  options: PropTypes.array,
-  options.map: PropTypes.any,
-  value: PropTypes.any,
+  onChange: PropTypes.func.isRequired,
+  options: PropTypes.arrayOf(
+    PropTypes.oneOfType([PropTypes.string, PropTypes.shape({
+      value: PropTypes.string.isRequired,
+      label: PropTypes.string.isRequired,
+    })]),
+  ).isRequired,
+  value: PropTypes.string,
 }

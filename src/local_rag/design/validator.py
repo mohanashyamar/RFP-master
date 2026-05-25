@@ -86,43 +86,62 @@ def _validate_structure_nodes(
     for raw in nodes:
         if not isinstance(raw, dict):
             continue
-        ntype = str(raw.get("type", ""))
-        pid = raw.get("project_id")
-        if ntype in library_types:
-            if not pid:
-                issues.append(CompatibilityIssue(
-                    code="DESIGN_LIBRARY_NO_PROJECT",
-                    severity="block",
-                    message=f"Library node {raw.get('display_name')} needs a project binding.",
-                    remediation="Assign a unique library id.",
-                ))
-            else:
-                pid_str = str(pid)
-                if pid_str in seen_pids:
-                    issues.append(CompatibilityIssue(
-                        code="DESIGN_DUPLICATE_PROJECT",
-                        severity="block",
-                        message=f"Duplicate library project_id: {pid_str}",
-                        remediation="Each library must have a unique id.",
-                    ))
-                seen_pids.add(pid_str)
-                try:
-                    validate_project_id(pid_str)
-                except ValueError as exc:
-                    issues.append(CompatibilityIssue(
-                        code="DESIGN_INVALID_PROJECT_ID",
-                        severity="block",
-                        message=str(exc),
-                        remediation="Use lowercase alphanumeric ids.",
-                    ))
-        parent_id = raw.get("parent_id")
-        if parent_id and str(parent_id) not in by_id:
-            issues.append(CompatibilityIssue(
-                code="DESIGN_ORPHAN_NODE",
-                severity="block",
-                message=f"Node {raw.get('id')} has missing parent.",
-                remediation="Fix parent links in the structure block.",
-            ))
+        _validate_library_binding(raw, library_types, seen_pids, issues)
+        _validate_parent_link(raw, by_id, issues)
+
+
+def _validate_library_binding(
+    raw: dict,
+    library_types: set[str],
+    seen_pids: set[str],
+    issues: list[CompatibilityIssue],
+) -> None:
+    ntype = str(raw.get("type", ""))
+    if ntype not in library_types:
+        return
+    pid = raw.get("project_id")
+    if not pid:
+        issues.append(CompatibilityIssue(
+            code="DESIGN_LIBRARY_NO_PROJECT",
+            severity="block",
+            message=f"Library node {raw.get('display_name')} needs a project binding.",
+            remediation="Assign a unique library id.",
+        ))
+        return
+    pid_str = str(pid)
+    if pid_str in seen_pids:
+        issues.append(CompatibilityIssue(
+            code="DESIGN_DUPLICATE_PROJECT",
+            severity="block",
+            message=f"Duplicate library project_id: {pid_str}",
+            remediation="Each library must have a unique id.",
+        ))
+        return
+    seen_pids.add(pid_str)
+    try:
+        validate_project_id(pid_str)
+    except ValueError as exc:
+        issues.append(CompatibilityIssue(
+            code="DESIGN_INVALID_PROJECT_ID",
+            severity="block",
+            message=str(exc),
+            remediation="Use lowercase alphanumeric ids.",
+        ))
+
+
+def _validate_parent_link(
+    raw: dict,
+    by_id: dict[str, dict],
+    issues: list[CompatibilityIssue],
+) -> None:
+    parent_id = raw.get("parent_id")
+    if parent_id and str(parent_id) not in by_id:
+        issues.append(CompatibilityIssue(
+            code="DESIGN_ORPHAN_NODE",
+            severity="block",
+            message=f"Node {raw.get('id')} has missing parent.",
+            remediation="Fix parent links in the structure block.",
+        ))
 
 
 def validate_library_design(
