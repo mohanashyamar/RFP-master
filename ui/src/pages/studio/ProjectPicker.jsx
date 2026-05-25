@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 export const ProjectPicker = ({
   projects,
   projectId,
@@ -35,3 +36,12 @@ export const ProjectPicker = ({
     )}
   </div>
 )
+
+ProjectPicker.propTypes = {
+  busy: PropTypes.bool,
+  onSelect: PropTypes.func,
+  projectId: PropTypes.string,
+  projects: PropTypes.any,
+  projects.map: PropTypes.any,
+  structureLabel: PropTypes.string,
+}

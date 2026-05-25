@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useInferenceStack } from '../context/InferenceStackContext'
 import { benchHealth, benchStatus } from '../studio/bench-api'
 import { cloudStackLabel, activeIndexHint } from './settings/inference-stack'
+import PropTypes from 'prop-types'
 
 function StatusPill({ ok }) {
   return (
@@ -140,4 +141,15 @@ export default function CloudTestingDashboard({ onNavigate }) {
       )}
     </div>
   )
+}
+
+StatCard.propTypes = {
+  label: PropTypes.string,
+  ok: PropTypes.bool,
+  onNavigate: PropTypes.func,
+  sub: PropTypes.any,
+  value: PropTypes.any,
+}
+StatusPill.propTypes = {
+  ok: PropTypes.bool,
 }

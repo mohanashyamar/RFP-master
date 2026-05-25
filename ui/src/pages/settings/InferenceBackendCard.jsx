@@ -2,6 +2,7 @@ import { Card } from './settings-ui'
 import { applyCloudTestingPreset, applyLocalStackPreset } from './inference-presets'
 import { LocalInferencePanel } from './LocalInferencePanel'
 import { CloudInferencePanel } from './CloudInferencePanel'
+import PropTypes from 'prop-types'
 
 export function InferenceBackendCard({ cfg, setCfg, set, geminiState, stackRef }) {
   const cloudOn = (cfg.CLOUD_INFERENCE_ENABLED || 'false').toLowerCase() === 'true'
@@ -79,4 +80,20 @@ function StackModeButton({ label, sublabel, selected, variant, onClick }) {
       <span className="block text-[11px] text-slate-500 mt-0.5">{sublabel}</span>
     </button>
   )
+}
+
+InferenceBackendCard.propTypes = {
+  cfg: PropTypes.object,
+  cfg.CLOUD_INFERENCE_ENABLED: PropTypes.bool,
+  geminiState: PropTypes.object,
+  set: PropTypes.func,
+  setCfg: PropTypes.func,
+  stackRef: PropTypes.any,
+}
+StackModeButton.propTypes = {
+  label: PropTypes.string,
+  onClick: PropTypes.func,
+  selected: PropTypes.bool,
+  sublabel: PropTypes.string,
+  variant: PropTypes.any,
 }

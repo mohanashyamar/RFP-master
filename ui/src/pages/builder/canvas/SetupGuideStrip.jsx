@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 const STATES = {
   done:     { icon: '✅', cls: 'text-emerald-700' },
   warn:     { icon: '⚠️', cls: 'text-amber-600' },
@@ -32,4 +33,18 @@ export function SetupGuideStrip({ dbState = 'todo', orgState = 'todo', modelsSta
       <Step num={4} label="Connect" state={connectState} onClick={() => onStepClick?.('connect')} />
     </div>
   )
+}
+
+SetupGuideStrip.propTypes = {
+  connectState: PropTypes.object,
+  dbState: PropTypes.object,
+  modelsState: PropTypes.object,
+  onStepClick: PropTypes.func,
+  orgState: PropTypes.object,
+}
+Step.propTypes = {
+  label: PropTypes.string,
+  num: PropTypes.any,
+  onClick: PropTypes.func,
+  state: PropTypes.object,
 }

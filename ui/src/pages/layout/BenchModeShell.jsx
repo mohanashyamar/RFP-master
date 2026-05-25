@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 /** Banner for internal optimization / bench tabs (backend and framework teams). */
 
 export function BenchModeShell({ children, isCloudStack = false }) {
@@ -21,4 +22,9 @@ export function BenchModeShell({ children, isCloudStack = false }) {
       )}
     </>
   )
+}
+
+BenchModeShell.propTypes = {
+  children: PropTypes.node,
+  isCloudStack: PropTypes.bool,
 }

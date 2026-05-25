@@ -1,5 +1,6 @@
 import { COPY } from '../../studio/copy'
 import { STATUS_LABELS } from '../../studio/messages'
+import PropTypes from 'prop-types'
 
 const StepDot = ({ label, active, done }) => (
   <div
@@ -63,4 +64,18 @@ export const StatusStrip = ({
       )}
     </div>
   )
+}
+
+StatusStrip.propTypes = {
+  hasCollections: PropTypes.bool,
+  hasFiles: PropTypes.bool,
+  indexed: PropTypes.any,
+  lastIndexedAt: PropTypes.any,
+  status: PropTypes.string,
+  structureLabel: PropTypes.string,
+}
+StepDot.propTypes = {
+  active: PropTypes.any,
+  done: PropTypes.any,
+  label: PropTypes.string,
 }

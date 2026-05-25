@@ -1,4 +1,5 @@
 import { StructureEditorPanel } from '../builder/StructureEditorPanel'
+import PropTypes from 'prop-types'
 
 export const StudioStructureStep = ({
   busy,
@@ -22,3 +23,14 @@ export const StudioStructureStep = ({
     showHeader
   />
 )
+
+StudioStructureStep.propTypes = {
+  busy: PropTypes.bool,
+  onCollectionSelect: PropTypes.func,
+  onSelectNode: PropTypes.func,
+  onStructurePath: PropTypes.func,
+  selectedNodeId: PropTypes.string,
+  setBusy: PropTypes.func,
+  setError: PropTypes.func,
+  storageProfileLabel: PropTypes.string,
+}

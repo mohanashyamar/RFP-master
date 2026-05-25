@@ -10,14 +10,14 @@ export function consumePendingSwitchToLocal() {
 }
 
 export function openSettingsRetrieval() {
-  window.dispatchEvent(new CustomEvent(SETTINGS_NAV_EVENT, {
+  globalThis.dispatchEvent(new CustomEvent(SETTINGS_NAV_EVENT, {
     detail: { expandRetrieval: true },
   }))
 }
 
 export function openSettingsInferenceStack({ switchToLocal = false } = {}) {
   if (switchToLocal) pendingSwitchToLocal = true
-  window.dispatchEvent(new CustomEvent(SETTINGS_NAV_EVENT, {
+  globalThis.dispatchEvent(new CustomEvent(SETTINGS_NAV_EVENT, {
     detail: { openInferenceStack: true, switchToLocal },
   }))
 }

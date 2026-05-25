@@ -46,7 +46,7 @@ export const ModelsPanel = () => {
   }
 
   const handleUninstall = async (model) => {
-    if (!window.confirm(`Remove "${model.id}" from local storage?`)) return
+    if (!globalThis.confirm(`Remove "${model.id}" from local storage?`)) return
     setActiveId(model.id)
     try {
       await uninstall.mutateAsync(model.id)

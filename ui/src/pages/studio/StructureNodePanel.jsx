@@ -1,3 +1,5 @@
+import PropTypes from 'prop-types'
+
 const TYPE_LABELS = {
   organization: 'Organization',
   division: 'Division',
@@ -112,4 +114,15 @@ export const StructureNodePanel = ({
       )}
     </div>
   )
+}
+
+StructureNodePanel.propTypes = {
+  busy: PropTypes.bool,
+  inheritedTags: PropTypes.arrayOf(PropTypes.object),
+  node: PropTypes.object,
+  onRenameChange: PropTypes.func,
+  onRenameCommit: PropTypes.func,
+  organization: PropTypes.object,
+  renameValue: PropTypes.string,
+  storageProfileLabel: PropTypes.string,
 }

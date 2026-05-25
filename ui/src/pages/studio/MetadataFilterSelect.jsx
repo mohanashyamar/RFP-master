@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchMetadataValues } from '../../studio/api'
+import PropTypes from 'prop-types'
 
 export const MetadataFilterSelect = ({
   projectId,
@@ -64,4 +65,13 @@ export const MetadataFilterSelect = ({
       )}
     </label>
   )
+}
+
+MetadataFilterSelect.propTypes = {
+  allowCustom: PropTypes.any,
+  field: PropTypes.any,
+  label: PropTypes.string,
+  onChange: PropTypes.func,
+  projectId: PropTypes.string,
+  value: PropTypes.any,
 }

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Label, Input, Select } from './settings-ui'
 import {
+import PropTypes from 'prop-types'
   TUNING_PRESET_OPTIONS,
   applyTuningPreset,
   TUNING_BALANCED,
@@ -298,4 +299,49 @@ export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = fals
       )}
     </div>
   )
+}
+
+RetrievalSettingsCard.propTypes = {
+  cfg: PropTypes.object,
+  cfg.CROSS_ENCODER_LOGIT_BIAS: PropTypes.any,
+  cfg.INGEST_CHUNK_OVERLAP_TOKENS: PropTypes.any,
+  cfg.INGEST_CHUNK_SIZE_TOKENS: PropTypes.any,
+  cfg.INGEST_CORPUS_TAGS: PropTypes.array,
+  cfg.INGEST_ENRICH_METADATA: PropTypes.any,
+  cfg.INGEST_EXCEL_MARKDOWN_MODE: PropTypes.any,
+  cfg.INGEST_MIN_CHUNK_CHARS: PropTypes.any,
+  cfg.INGEST_PDF_TABLE_MODE: PropTypes.any,
+  cfg.QUERY_VARIANT_MODE: PropTypes.any,
+  cfg.RERANK_INSTRUCTION: PropTypes.any,
+  cfg.RERANK_POOL_MULTIPLIER: PropTypes.any,
+  cfg.RETRIEVAL_CONFIDENCE_THRESHOLD: PropTypes.any,
+  cfg.RETRIEVAL_ENABLE_RESCUE: PropTypes.any,
+  cfg.RETRIEVAL_LOG_NO_MATCH_CANDIDATES: PropTypes.any,
+  cfg.RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS: PropTypes.any,
+  cfg.RETRIEVAL_LOG_NO_MATCH_TOP_K: PropTypes.any,
+  cfg.RETRIEVAL_RESCUE_TOPN_MULTIPLIER: PropTypes.any,
+  cfg.RETRIEVAL_RESCUE_VARIANT_MODE: PropTypes.any,
+  cfg.RRF_K: PropTypes.any,
+  cfg.RRF_WEIGHT_DENSE: PropTypes.any,
+  cfg.RRF_WEIGHT_SPARSE: PropTypes.any,
+  cfg.VECTOR_FETCH_PER_QUERY: PropTypes.any,
+  cloudMode: PropTypes.any,
+  defaultExpanded: PropTypes.any,
+  set: PropTypes.func,
+  setCfg: PropTypes.func,
+}
+SectionToggle.propTypes = {
+  children: PropTypes.node,
+  onToggle: PropTypes.func,
+  open: PropTypes.bool,
+  subtitle: PropTypes.any,
+  title: PropTypes.any,
+}
+TuningPresetButton.propTypes = {
+  onClick: PropTypes.func,
+  preset: PropTypes.any,
+  preset.description: PropTypes.any,
+  preset.id: PropTypes.string,
+  preset.label: PropTypes.string,
+  selected: PropTypes.bool,
 }

@@ -9,6 +9,7 @@ import {
   PRESET_HIGHER_ACCURACY,
 } from './inference-presets'
 import { LOCAL_INDEX_NOTE } from './inference-stack'
+import PropTypes from 'prop-types'
 
 export function LocalInferencePanel({ cfg, setCfg, set }) {
   const [showHardware, setShowHardware] = useState(false)
@@ -95,4 +96,21 @@ function PresetButton({ title, subtitle, primary, selected, onClick }) {
       <span className={`text-[11px] font-normal leading-snug ${primary ? 'opacity-95' : ''}`}>{subtitle}</span>
     </button>
   )
+}
+
+LocalInferencePanel.propTypes = {
+  cfg: PropTypes.object,
+  cfg.RERANKER_DEVICE_MAP: PropTypes.any,
+  cfg.RERANKER_LOAD_IN_4BIT: PropTypes.any,
+  cfg.RERANKER_LOAD_IN_8BIT: PropTypes.any,
+  cfg.RETRIEVAL_PRESET: PropTypes.any,
+  set: PropTypes.func,
+  setCfg: PropTypes.func,
+}
+PresetButton.propTypes = {
+  onClick: PropTypes.func,
+  primary: PropTypes.any,
+  selected: PropTypes.bool,
+  subtitle: PropTypes.any,
+  title: PropTypes.any,
 }

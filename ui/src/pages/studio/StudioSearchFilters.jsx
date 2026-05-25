@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { COPY, CORPUS_TAG_FIELDS } from '../../studio/copy'
 import { MetadataFilterSelect } from './MetadataFilterSelect'
+import PropTypes from 'prop-types'
 
 const EMPTY_FILTERS = {
   filter_source: '',
@@ -69,4 +70,13 @@ export const StudioSearchFilters = ({ filters, onChange, sourceOptions = [], pro
       )}
     </div>
   )
+}
+
+StudioSearchFilters.propTypes = {
+  filters: PropTypes.any,
+  filters.filter_doc_type: PropTypes.any,
+  filters.filter_source: PropTypes.any,
+  onChange: PropTypes.func,
+  projectId: PropTypes.string,
+  sourceOptions: PropTypes.array,
 }

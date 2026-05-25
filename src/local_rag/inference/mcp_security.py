@@ -15,4 +15,3 @@ def mcp_require_local_inference_enabled() -> bool:
 
 def assert_mcp_local_inference_stack() -> None:
     """No-op: retrieval is always local (SentenceTransformer + CrossEncoder)."""
-    return

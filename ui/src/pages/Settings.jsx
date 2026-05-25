@@ -58,8 +58,8 @@ export default function Settings() {
         stackRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       }
     }
-    window.addEventListener(SETTINGS_NAV_EVENT, onSettingsNav)
-    return () => window.removeEventListener(SETTINGS_NAV_EVENT, onSettingsNav)
+    globalThis.addEventListener(SETTINGS_NAV_EVENT, onSettingsNav)
+    return () => globalThis.removeEventListener(SETTINGS_NAV_EVENT, onSettingsNav)
   }, [])
 
   useEffect(() => {

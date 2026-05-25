@@ -6,6 +6,7 @@ import { scopedSearch } from '../../studio/workspace-api'
 import { useQueryHistory } from '../../hooks/useQueryHistory'
 import { QueryHistoryList } from '../../components/QueryHistoryList'
 import { StudioSearchFilters, emptySearchFilters } from './StudioSearchFilters'
+import PropTypes from 'prop-types'
 
 const hasActiveFilters = (filters) =>
   Object.values(filters).some((v) => String(v || '').trim())
@@ -241,4 +242,9 @@ export const StudioTryConnect = ({
       {exportPath && <p className="text-xs text-slate-500">Exported to: {exportPath}</p>}
     </section>
   )
+}
+
+StudioTryConnect.propTypes = {
+  projectId: PropTypes.string,
+  scopeNodeId: PropTypes.string,
 }

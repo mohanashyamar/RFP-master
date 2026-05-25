@@ -243,7 +243,7 @@ async def generate_answer_stream(req: GenerateRequest):
             generation_ms = (time.perf_counter() - t0) * 1000
             payload = _results_payload(req, outcome, answer, generation_ms=generation_ms)
             yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
-        except Exception as exc:
+        except Exception:
             log.exception("Generate stream failed")
             yield f"data: {json.dumps({'type': 'error', 'error': 'Generation failed. Check server logs.'})}\n\n"
 

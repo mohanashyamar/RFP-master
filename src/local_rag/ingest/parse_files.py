@@ -189,10 +189,11 @@ def _normalize_tabular_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     df = df.dropna(how="all")
     df = df.dropna(axis=1, how="all")
     df = df.fillna("")
-    df = df[~df.apply(
-        lambda r: len(set(str(v).strip() for v in r if str(v).strip())) <= 1,
-        axis=1,
-    )]
+    def _row_has_single_distinct_value(row: pd.Series) -> bool:
+        distinct = {str(v).strip() for v in row if str(v).strip()}
+        return len(distinct) <= 1
+
+    df = df[~df.apply(_row_has_single_distinct_value, axis=1)]
     return df
 
 
@@ -377,7 +378,7 @@ def _read_xlsx_frames_flatten_merges(filepath: str) -> dict[str, pd.DataFrame]:
     from openpyxl import load_workbook
     wb = load_workbook(filepath, data_only=True)
     for ws in wb.worksheets:
-        for mr in list(ws.merged_cells.ranges):
+        for mr in ws.merged_cells.ranges:
             val = ws.cell(row=mr.min_row, column=mr.min_col).value
             rng = str(mr)
             ws.unmerge_cells(rng)

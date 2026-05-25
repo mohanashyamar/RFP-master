@@ -392,7 +392,7 @@ async def connector_folder(project_id: str, req: FolderConnectorRequest) -> dict
 @router.post("/{project_id}/preview", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def preview_upload(
     project_id: str,
-    file: Annotated[UploadFile, File(...)],
+    file: Annotated[UploadFile, File()],
 ) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:

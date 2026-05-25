@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 export function Label({ children, hint }) {
   return (
     <div className="mb-1">
@@ -53,3 +54,29 @@ export function Card({ title, description, children, right }) {
   )
 }
 
+Card.propTypes = {
+  children: PropTypes.node,
+  description: PropTypes.any,
+  right: PropTypes.any,
+  title: PropTypes.any,
+}
+Input.propTypes = {
+  max: PropTypes.any,
+  min: PropTypes.any,
+  monospace: PropTypes.any,
+  onChange: PropTypes.func,
+  placeholder: PropTypes.any,
+  step: PropTypes.any,
+  type: PropTypes.any,
+  value: PropTypes.any,
+}
+Label.propTypes = {
+  children: PropTypes.node,
+  hint: PropTypes.string,
+}
+Select.propTypes = {
+  onChange: PropTypes.func,
+  options: PropTypes.array,
+  options.map: PropTypes.any,
+  value: PropTypes.any,
+}

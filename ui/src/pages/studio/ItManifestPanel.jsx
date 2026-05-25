@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { getManifestIt } from '../../studio/api'
+import PropTypes from 'prop-types'
 
 export const ItManifestPanel = ({ projectId }) => {
   const [open, setOpen] = useState(false)
@@ -41,4 +42,8 @@ export const ItManifestPanel = ({ projectId }) => {
       )}
     </div>
   )
+}
+
+ItManifestPanel.propTypes = {
+  projectId: PropTypes.string,
 }

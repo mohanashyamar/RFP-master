@@ -1,5 +1,6 @@
 import { Label, Input, Select } from './settings-ui'
 import { CLOUD_INDEX_NOTE } from './inference-stack'
+import PropTypes from 'prop-types'
 
 const CLOUD_PATH_TIR = 'tir'
 const CLOUD_PATH_GEMINI = 'gemini'
@@ -265,4 +266,60 @@ function GeminiKeyFields({ cfg, set }) {
       </div>
     </div>
   )
+}
+
+CloudInferencePanel.propTypes = {
+  cfg: PropTypes.object,
+  cfg.RERANK_PROVIDER: PropTypes.any,
+  geminiState: PropTypes.object,
+  geminiState.geminiDemoEnabled: PropTypes.bool,
+  geminiState.geminiEmbeddingModels: PropTypes.object,
+  geminiState.geminiModelError: PropTypes.string,
+  geminiState.geminiRerankModels: PropTypes.object,
+  geminiState.loadingGeminiModels: PropTypes.object,
+  set: PropTypes.func,
+  setCfg: PropTypes.func,
+}
+GeminiJinaSection.propTypes = {
+  cfg: PropTypes.object,
+  cfg.EMBEDDING_MODEL: PropTypes.any,
+  cfg.GEMINI_EMBEDDING_MODEL: PropTypes.any,
+  cfg.GEMINI_RERANK_MODEL: PropTypes.any,
+  cfg.JINA_API_KEY: PropTypes.any,
+  cfg.JINA_RERANK_MODEL: PropTypes.any,
+  cfg.RERANKER_MODEL: PropTypes.any,
+  cfg.RERANK_PROVIDER: PropTypes.any,
+  geminiDemoEnabled: PropTypes.bool,
+  geminiEmbeddingModels: PropTypes.object,
+  geminiEmbeddingModels.length: PropTypes.any,
+  geminiModelError: PropTypes.string,
+  geminiRerankModels: PropTypes.object,
+  geminiRerankModels.length: PropTypes.any,
+  loadingGeminiModels: PropTypes.object,
+  set: PropTypes.func,
+  setCfg: PropTypes.func,
+}
+GeminiKeyFields.propTypes = {
+  cfg: PropTypes.object,
+  cfg.GEMINI_API_KEY: PropTypes.any,
+  cfg.GEMINI_ENABLE_DEMO: PropTypes.any,
+  set: PropTypes.func,
+}
+PathButton.propTypes = {
+  label: PropTypes.string,
+  onClick: PropTypes.func,
+  selected: PropTypes.bool,
+}
+TirSection.propTypes = {
+  cfg: PropTypes.object,
+  cfg.EMBEDDING_MODEL: PropTypes.any,
+  cfg.GEMINI_API_KEY: PropTypes.any,
+  cfg.JINA_API_KEY: PropTypes.any,
+  cfg.RERANKER_MODEL: PropTypes.any,
+  cfg.RERANK_PROVIDER: PropTypes.any,
+  cfg.TIR_API_KEY: PropTypes.any,
+  cfg.TIR_EMBED_URL: PropTypes.any,
+  cfg.TIR_RERANKER_URL: PropTypes.any,
+  set: PropTypes.func,
+  useTirRerank: PropTypes.any,
 }

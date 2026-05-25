@@ -112,8 +112,8 @@ def _run_job_inprocess(clean_first: bool, formats: list[str] | None, staged_path
     responses=merge_responses(RESPONSE_400, RESPONSE_413),
 )
 async def upload_files(
-    files: Annotated[List[UploadFile], File(...)],
-    project_id: Annotated[str | None, Query()] = None,
+    files: Annotated[list[UploadFile], File()],
+    project_id: Annotated[str | None, Query(default=None)],
 ):
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
@@ -150,7 +150,7 @@ async def upload_files(
 
 
 @router.get("/files")
-def list_files(project_id: Annotated[str | None, Query()] = None):
+def list_files(project_id: Annotated[str | None, Query(default=None)]):
     return list_ingest_files(_uploads_dir(project_id))
 
 

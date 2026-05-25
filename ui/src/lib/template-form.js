@@ -4,8 +4,8 @@ export const slugFromLabel = (label) => {
   const slug = label
     .trim()
     .toLowerCase()
-    .replace(/\s+/g, '_')
-    .replace(/[^a-z0-9_-]/g, '')
+    .replaceAll(/\s+/g, '_')
+    .replaceAll(/[^a-z0-9_-]/g, '')
     .slice(0, 64)
   return slug || 'template'
 }

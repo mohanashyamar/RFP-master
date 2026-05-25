@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import PropTypes from 'prop-types'
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const MAX_ENTRIES  = 500
@@ -398,4 +399,16 @@ export default function LogPanel() {
       </div>
     </div>
   )
+}
+
+LogLine.propTypes = {
+  entry: PropTypes.any,
+  entry.level: PropTypes.any,
+  entry.message: PropTypes.any,
+  entry.module: PropTypes.any,
+  entry.phase: PropTypes.any,
+  entry.project_id: PropTypes.string,
+  entry.request_id: PropTypes.string,
+  entry.source: PropTypes.any,
+  entry.time: PropTypes.any,
 }

@@ -57,3 +57,6 @@ Thumbs.db
 node_modules/
 ui/node_modules/
 out.txt
+
+# Local Sonar issue exports (fetch via Sonar MCP / SonarCloud instead)
+scripts/sonar_open_issues.json

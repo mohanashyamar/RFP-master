@@ -123,7 +123,7 @@ export default function TemplatesPage() {
 
   const handleDelete = async () => {
     if (!selectedId || draft.is_builtin) return
-    if (!window.confirm(`Delete template "${draft.label}"?`)) return
+    if (!globalThis.confirm(`Delete template "${draft.label}"?`)) return
     await removeTemplate.mutateAsync(selectedId)
     handleNew()
   }

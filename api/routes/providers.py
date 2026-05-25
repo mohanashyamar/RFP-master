@@ -126,9 +126,8 @@ async def _fetch_gemini_models_by_kind(api_key: str, kind: str) -> list[str]:
             if kind == "embedding":
                 if "embedContent" in methods or "batchEmbedContents" in methods:
                     models.append(name)
-            elif kind in {"chat", "reranking"}:
-                if "generateContent" in methods:
-                    models.append(name)
+            elif kind in {"chat", "reranking"} and "generateContent" in methods:
+                models.append(name)
         models = sorted(set(models))
         if kind == "reranking":
             prioritized = [m for m in models if "flash" in m.lower() or "pro" in m.lower()]

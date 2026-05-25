@@ -1,5 +1,6 @@
 import { CLOUD_INDEX_NOTE, activeIndexHint } from '../settings/inference-stack'
 import { openSettingsInferenceStack } from '../settings/settings-navigation'
+import PropTypes from 'prop-types'
 
 export function TestingModeShell({ cfg, onExitToLocal, children }) {
   const indexHint = activeIndexHint(cfg)
@@ -42,4 +43,10 @@ export function TestingModeShell({ cfg, onExitToLocal, children }) {
       {children}
     </>
   )
+}
+
+TestingModeShell.propTypes = {
+  cfg: PropTypes.object,
+  children: PropTypes.node,
+  onExitToLocal: PropTypes.func,
 }

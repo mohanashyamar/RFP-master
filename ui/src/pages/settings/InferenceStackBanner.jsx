@@ -1,4 +1,5 @@
 import { isCloudStack, localStackLabel, cloudStackLabel, activeIndexHint } from './inference-stack'
+import PropTypes from 'prop-types'
 
 export function InferenceStackBanner({ cfg, className = '' }) {
   if (!cfg || Object.keys(cfg).length === 0) return null
@@ -20,4 +21,9 @@ export function InferenceStackBanner({ cfg, className = '' }) {
       </div>
     </div>
   )
+}
+
+InferenceStackBanner.propTypes = {
+  cfg: PropTypes.object,
+  className: PropTypes.string,
 }
