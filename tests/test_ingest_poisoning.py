@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from ingestor.content_safety import content_hash, sanitize_chunk_text
+from local_rag.ingest.content_safety import content_hash, sanitize_chunk_text
 
 
 class TestIngestPoisoning(unittest.TestCase):

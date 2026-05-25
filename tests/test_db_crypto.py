@@ -30,7 +30,7 @@ class TestDbCrypto(unittest.TestCase):
 
     @patch.dict(os.environ, {"RFP_DB_ENCRYPTION_KEY": ""}, clear=False)
     def test_plaintext_roundtrip_when_disabled(self) -> None:
-        from core import config
+        from local_rag import config
 
         with patch.object(config, "RFP_DB_ENCRYPTION_KEY", ""):
             reset_key_cache_for_tests()
@@ -40,7 +40,7 @@ class TestDbCrypto(unittest.TestCase):
 
     @patch.dict(os.environ, {}, clear=False)
     def test_encrypt_decrypt_roundtrip(self) -> None:
-        from core import config
+        from local_rag import config
 
         key = _test_key_b64()
         with patch.object(config, "RFP_DB_ENCRYPTION_KEY", key):
@@ -53,7 +53,7 @@ class TestDbCrypto(unittest.TestCase):
 
     @patch.dict(os.environ, {}, clear=False)
     def test_prepare_storage_batch_sets_metadata_flag(self) -> None:
-        from core import config
+        from local_rag import config
 
         key = _test_key_b64()
         with patch.object(config, "RFP_DB_ENCRYPTION_KEY", key):
@@ -67,7 +67,7 @@ class TestDbCrypto(unittest.TestCase):
 
     @patch.dict(os.environ, {}, clear=False)
     def test_wrong_key_raises(self) -> None:
-        from core import config
+        from local_rag import config
 
         key = _test_key_b64()
         with patch.object(config, "RFP_DB_ENCRYPTION_KEY", key):
@@ -81,7 +81,7 @@ class TestDbCrypto(unittest.TestCase):
 
     @patch.dict(os.environ, {}, clear=False)
     def test_invalid_key_length_raises(self) -> None:
-        from core import config
+        from local_rag import config
 
         bad = base64.b64encode(b"short").decode("ascii")
         with patch.object(config, "RFP_DB_ENCRYPTION_KEY", bad):

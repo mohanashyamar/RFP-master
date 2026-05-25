@@ -5,7 +5,6 @@ Regression tests for Excel tabular (row KV) ingestion.
 from __future__ import annotations
 
 import os
-import sys
 import tempfile
 import unittest
 import warnings
@@ -16,13 +15,7 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 from openpyxl import Workbook
 
-_ROOT = Path(__file__).resolve().parent.parent
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
-if str(_ROOT / "ingestor") not in sys.path:
-    sys.path.insert(0, str(_ROOT / "ingestor"))
-
-import parse_files  # noqa: E402
+from local_rag.ingest import parse_files
 
 
 @contextmanager

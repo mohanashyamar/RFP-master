@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
 from pathlib import Path
 from unittest.mock import patch
 
@@ -60,27 +59,3 @@ def test_providers_vector_store_chroma_alias() -> None:
     from local_rag.providers.vector_store import ChromaVectorStoreProvider
 
     assert issubclass(ChromaVectorStoreProvider, ChromaBm25Backend)
-
-
-def test_legacy_core_shim_warns() -> None:
-    import importlib
-    import sys
-
-    name = "core"
-    sys.modules.pop(name, None)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        importlib.import_module("core")
-    assert any(issubclass(w.category, DeprecationWarning) for w in caught)
-
-
-def test_legacy_ingestor_shim_warns() -> None:
-    import importlib
-    import sys
-
-    name = "ingestor"
-    sys.modules.pop(name, None)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        importlib.import_module("ingestor")
-    assert any(issubclass(w.category, DeprecationWarning) for w in caught)

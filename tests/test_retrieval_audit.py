@@ -13,7 +13,7 @@ from local_rag.retrieval_audit import log_retrieval_event
 
 class TestRetrievalAudit(unittest.TestCase):
     def test_writes_jsonl_when_enabled(self) -> None:
-        from core import config
+        from local_rag import config
 
         with tempfile.TemporaryDirectory() as tmp:
             log_path = Path(tmp) / "retrieval_audit.jsonl"
@@ -36,7 +36,7 @@ class TestRetrievalAudit(unittest.TestCase):
             self.assertNotIn("security policy", entry.get("query", ""))
 
     def test_skips_when_disabled(self) -> None:
-        from core import config
+        from local_rag import config
 
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(config, "RETRIEVAL_AUDIT_ENABLED", False):
