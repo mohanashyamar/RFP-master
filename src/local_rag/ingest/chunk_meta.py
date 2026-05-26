@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from local_rag.ingest.corpus_tags import merge_corpus_tags_into_meta
+from local_rag.ingest.corpus_tags import load_corpus_tags, merge_corpus_tags_into_meta
 
 _OPTIONAL_META_KEYS = (
     "rerank_text",
@@ -13,6 +13,29 @@ _OPTIONAL_META_KEYS = (
 )
 
 
+def scope_fields_for_active_project() -> dict[str, str]:
+    """Org/collection scope metadata for the active ingest manifest."""
+    try:
+        from local_rag.runtime_config.state import get_active_manifest
+        from local_rag.org.storage import resolve_project_org_context
+
+        active = get_active_manifest()
+        if active is None:
+            return {}
+        project_id = str(getattr(active, "project_id", "") or "")
+        if not project_id:
+            return {}
+        org_id, node_id = resolve_project_org_context(project_id)
+        fields: dict[str, str] = {"project_id": project_id}
+        if org_id:
+            fields["org_id"] = org_id
+        if node_id:
+            fields["structure_node_id"] = node_id
+        return fields
+    except Exception:
+        return {}
+
+
 def chunk_item_to_chroma_meta(
     item: dict,
     *,
@@ -21,8 +44,13 @@ def chunk_item_to_chroma_meta(
     doc_hash: str,
     ingested_at: str,
     chunk_index: int,
+    scope_fields: dict[str, str] | None = None,
 ) -> dict:
-    """Build a Chroma metadata dict from a ``_process_file_chunks`` payload item."""
+    """
+    Build a Chroma metadata dict from a chunk payload.
+
+    Tag precedence: global corpus_tags (env) first, then doc_tags (LLM) override on collision.
+    """
     meta_row: dict = {
         "source": source,
         "type": file_type,
@@ -37,7 +65,14 @@ def chunk_item_to_chroma_meta(
         value = item.get(key)
         if value:
             meta_row[key] = value
+    global_tags = load_corpus_tags()
+    if global_tags:
+        merge_corpus_tags_into_meta(meta_row, global_tags)
     doc_tags = item.get("doc_tags")
     if isinstance(doc_tags, dict):
         merge_corpus_tags_into_meta(meta_row, doc_tags)
+    extra = scope_fields if scope_fields is not None else scope_fields_for_active_project()
+    for key, value in extra.items():
+        if value:
+            meta_row[key] = str(value)
     return meta_row

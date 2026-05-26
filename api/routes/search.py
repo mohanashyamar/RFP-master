@@ -131,6 +131,7 @@ async def search(req: SearchRequest):
                 "total_ms": outcome.metadata.total_ms,
                 "top_score": outcome.metadata.top_score,
                 "used_rescue": outcome.metadata.used_rescue,
+                "bm25_stale": outcome.metadata.bm25_stale,
             },
             debug_results=[c.model_dump() for c in debug_chunks],
         )

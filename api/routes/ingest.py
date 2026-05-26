@@ -80,7 +80,12 @@ def _on_product_ingest_success() -> None:
         _job["logs"].append("Project index status updated.")
 
 
-def _run_job(clean_first: bool, formats: list[str] | None, staged_paths: list[str]) -> None:
+def _run_job(
+    clean_first: bool,
+    formats: list[str] | None,
+    staged_paths: list[str],
+    sweep_removed_sources: bool,
+) -> None:
     run_ingest_job(
         job=_job,
         lock=_lock,
@@ -91,10 +96,16 @@ def _run_job(clean_first: bool, formats: list[str] | None, staged_paths: list[st
         on_success=_on_product_ingest_success,
         project_id=_active_project_id(),
         phase="ingest",
+        sweep_removed_sources=sweep_removed_sources,
     )
 
 
-def _run_job_inprocess(clean_first: bool, formats: list[str] | None, staged_paths: list[str]) -> None:
+def _run_job_inprocess(
+    clean_first: bool,
+    formats: list[str] | None,
+    staged_paths: list[str],
+    sweep_removed_sources: bool,
+) -> None:
     run_ingest_job_inprocess(
         job=_job,
         lock=_lock,
@@ -104,6 +115,8 @@ def _run_job_inprocess(clean_first: bool, formats: list[str] | None, staged_path
         on_success=_on_product_ingest_success,
         project_id=_active_project_id(),
         phase="ingest",
+        job_namespace="product",
+        sweep_removed_sources=sweep_removed_sources,
     )
 
 
@@ -113,7 +126,7 @@ def _run_job_inprocess(clean_first: bool, formats: list[str] | None, staged_path
 )
 async def upload_files(
     files: Annotated[list[UploadFile], File()],
-    project_id: Annotated[str | None, Query(default=None)],
+    project_id: Annotated[str | None, Query()] = None,
 ):
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
@@ -150,7 +163,7 @@ async def upload_files(
 
 
 @router.get("/files")
-def list_files(project_id: Annotated[str | None, Query(default=None)]):
+def list_files(project_id: Annotated[str | None, Query()] = None):
     return list_ingest_files(_uploads_dir(project_id))
 
 
@@ -158,6 +171,8 @@ class StartRequest(BaseModel):
     formats: Optional[list[str]] = None
     clean_first: bool = False
     use_inprocess: bool = True
+    sweep_removed_sources: bool = False
+    dry_run: bool = False
 
 
 @router.post("/start", responses=merge_responses(RESPONSE_400, RESPONSE_409))
@@ -186,15 +201,16 @@ def start_ingest(req: StartRequest):
     project_id = _active_project_id()
     with log_context(phase="ingest", project_id=project_id):
         log.info(
-            "Ingest: job started, project=%s, staged=%d files, clean_first=%s",
+            "Ingest: job started, project=%s, staged=%d files, clean_first=%s sweep=%s",
             project_id,
             len(staged),
             req.clean_first,
+            req.sweep_removed_sources,
         )
     target = _run_job_inprocess if req.use_inprocess else _run_job
     start_ingest_thread(
         target,
-        (req.clean_first, req.formats, staged),
+        (req.clean_first, req.formats, staged, req.sweep_removed_sources),
         name="product-ingest",
     )
     return {
@@ -202,6 +218,7 @@ def start_ingest(req: StartRequest):
         "flow": "product_library",
         "inprocess": req.use_inprocess,
         "file_count": len(staged),
+        "sweep_removed_sources": req.sweep_removed_sources,
         "cleanup_on_success": True,
         "keep_on_failure": True,
     }
@@ -211,6 +228,57 @@ def start_ingest(req: StartRequest):
 def job_status():
     with _lock:
         return dict(_job)
+
+
+@router.post("/dry-run")
+def dry_run_ingest(req: StartRequest):
+    """Parse and diff staged files without writing to Chroma or BM25."""
+    from local_rag.ingest.build_db import build_database
+    from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
+
+    if not _active_project_id():
+        raise HTTPException(
+            status_code=400,
+            detail="No active library. Apply a project in Libraries → Operate before indexing.",
+        )
+    uploads = _uploads_dir()
+    staged = [
+        str(f) for f in sorted(uploads.rglob("*"))
+        if f.is_file() and f.suffix.lower() in SUPPORTED_EXTENSIONS
+    ]
+    if not staged and not req.clean_first:
+        raise HTTPException(status_code=400, detail="No files are staged for ingestion.")
+    from local_rag.core.active_context import get_active_context
+
+    ctx = get_active_context()
+    result = build_database(
+        staged,
+        clean_first=req.clean_first,
+        formats=req.formats,
+        ctx=ctx,
+        sweep_removed_sources_flag=req.sweep_removed_sources,
+        staging_roots=[uploads.resolve()],
+        dry_run=True,
+    )
+    return {
+        "dry_run": True,
+        "added": result.added,
+        "deleted": result.deleted,
+        "unchanged": result.unchanged,
+        "quarantined": result.quarantined,
+        "errors": result.errors,
+        "elapsed_ms": result.elapsed_ms,
+    }
+
+
+@router.post("/cancel", responses=merge_responses(RESPONSE_409))
+def cancel_ingest():
+    if not job_store.request_cancel("product"):
+        raise HTTPException(
+            status_code=409,
+            detail="No ingest job is running for the product namespace.",
+        )
+    return {"status": "cancelling"}
 
 
 @router.delete(

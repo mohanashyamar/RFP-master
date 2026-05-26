@@ -8,20 +8,50 @@ from collections import OrderedDict
 
 from local_rag.vectorstore.chroma_binding import VectorStoreManager
 
-_MANAGER_CACHE_MAX = 3
+import os
+
+_DEFAULT_CACHE_MAX = 3
+_env_max = os.environ.get("LOCAL_RAG_MANAGER_CACHE_MAX", "").strip()
+MANAGER_CACHE_MAX = int(_env_max) if _env_max.isdigit() and int(_env_max) > 0 else _DEFAULT_CACHE_MAX
+_MANAGER_CACHE_MAX = MANAGER_CACHE_MAX
 _manager_cache: OrderedDict[str, VectorStoreManager] = OrderedDict()
 _manager_cache_lock = threading.RLock()
+
+
+def snapshot_cache_key_from_snapshot(snap: object) -> str:
+    """Cache key for a runtime snapshot (path | collection | embedding model)."""
+    get = getattr(snap, "get", None)
+    if get is None:
+        return ""
+    return "|".join([
+        get("VECTOR_DB_PATH", ""),
+        get("COLLECTION_NAME", ""),
+        get("EMBEDDING_MODEL", ""),
+    ])
 
 
 def _snapshot_cache_key() -> str:
     from local_rag.runtime_config.snapshot import RuntimeSnapshot
 
-    snap = RuntimeSnapshot.current()
-    return "|".join([
-        snap.get("VECTOR_DB_PATH", ""),
-        snap.get("COLLECTION_NAME", ""),
-        snap.get("EMBEDDING_MODEL", ""),
-    ])
+    return snapshot_cache_key_from_snapshot(RuntimeSnapshot.current())
+
+
+def evict_snapshot_key(snap: object) -> bool:
+    """Remove a cached VectorStoreManager for the given snapshot, if present."""
+    key = snapshot_cache_key_from_snapshot(snap)
+    if not key:
+        return False
+    with _manager_cache_lock:
+        manager = _manager_cache.pop(key, None)
+    if manager is not None:
+        manager.reset_binding()
+        return True
+    return False
+
+
+def manager_cache_key_count() -> int:
+    with _manager_cache_lock:
+        return len(_manager_cache)
 
 
 def get_db() -> VectorStoreManager:

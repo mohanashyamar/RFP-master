@@ -56,4 +56,5 @@ def search_result_from_stored_hit(
         rerank_text=rerank_passage,
         chunk_id=chunk_id,
         section_id=section_id,
+        project_id=str(meta.get("project_id") or ""),
     )

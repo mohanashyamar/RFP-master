@@ -8,10 +8,12 @@ import {
   ConfirmModal,
   FORMAT_META,
   IngestActions,
+  IngestBm25Notice,
   IngestJobLog,
   StagedFilesPanel,
   UploadSection,
 } from './knowledge-base-parts'
+import { ingestBm25WarningFromJob } from '../lib/retrieval-status'
 import {
   buildUploadedFileEntry,
   getToastClasses,
@@ -37,6 +39,8 @@ export default function KnowledgeBase({ playgroundMode = false }) {
   const [toast, setToast] = useState(null)
   const [uploadBusy, setUploadBusy] = useState(false)
   const [dragOver, setDragOver] = useState(false)
+  const [sweepRemovedSources, setSweepRemovedSources] = useState(false)
+  const [bm25Warning, setBm25Warning] = useState(false)
   const { isCloudStack } = useInferenceStack()
   const logRef = useRef(null)
   const pollRef = useRef(null)
@@ -62,10 +66,15 @@ export default function KnowledgeBase({ playgroundMode = false }) {
           pollRef.current = null
           refetchFiles()
           if (data.status === 'done') {
+            setBm25Warning(ingestBm25WarningFromJob(data))
             showToast('success', 'Ingestion complete — knowledge base updated.')
             if (playgroundMode) emitBenchIngestDone()
           }
           if (data.status === 'error') showToast('error', 'Ingestion failed. See log for details.')
+          if (data.status === 'cancelled') {
+            showToast('success', 'Ingestion cancelled.')
+            setBm25Warning(false)
+          }
         }
       } catch {
         clearInterval(pollRef.current)
@@ -136,7 +145,17 @@ export default function KnowledgeBase({ playgroundMode = false }) {
     if (event.dataTransfer?.files?.length) uploadFilesList(Array.from(event.dataTransfer.files))
   }
 
+  const handleCancelIngest = async () => {
+    try {
+      await requestJson(`${ingestBase}/cancel`, { method: 'POST' })
+      showToast('success', 'Cancel requested — stopping after the current file…')
+    } catch (err) {
+      showToast('error', err.message || 'Could not cancel ingest.')
+    }
+  }
+
   const handleIngest = async () => {
+    setBm25Warning(false)
     setJob({ running: true, status: 'running', logs: [], started_at: Date.now() / 1000 })
     try {
       await requestJson(`${ingestBase}/start`, {
@@ -144,6 +163,7 @@ export default function KnowledgeBase({ playgroundMode = false }) {
         body: JSON.stringify({
           clean_first: false,
           formats: selectedFmts.size > 0 ? [...selectedFmts] : null,
+          sweep_removed_sources: sweepRemovedSources,
         }),
       })
     } catch (err) {
@@ -254,14 +274,20 @@ export default function KnowledgeBase({ playgroundMode = false }) {
         onDeleteRequest={setConfirmDelete}
       />
 
+      <IngestBm25Notice show={bm25Warning && !isRunning} />
+
       <IngestActions
         isRunning={isRunning}
         pendingCount={pendingCount}
+        sweepRemovedSources={sweepRemovedSources}
+        onSweepRemovedSourcesChange={setSweepRemovedSources}
+        showSweepOption={!playgroundMode}
         onIngest={handleIngest}
+        onCancel={playgroundMode ? undefined : handleCancelIngest}
         onWipe={() => setConfirmClean(true)}
       />
 
-      <IngestJobLog job={job} logRef={logRef} onClose={() => setJob(null)} />
+      <IngestJobLog job={job} logRef={logRef} onClose={() => { setJob(null); setBm25Warning(false) }} />
     </div>
   )
 }

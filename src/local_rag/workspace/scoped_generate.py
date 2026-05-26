@@ -9,13 +9,19 @@ from local_rag.generation.config import generation_from_manifest
 from local_rag.generation.pipeline import GenerationPipeline
 from local_rag.generation.prompts import build_user_message
 from local_rag.generation.runtime import generation_llm_env
+from local_rag.generation.status import GENERATION_FAILED_PREFIX, RETRIEVAL_NO_LLM_STATUSES
 from local_rag import llm
 from local_rag.project.loader import load_manifest
 from local_rag.retrieval import RetrievalMetadata, RetrievalOutcome
 from local_rag.tool_output_sanitize import sanitize_generation_answer
 from local_rag.workspace.loader import load_workspace
 from local_rag.workspace.operations import collection_project_ids_for_scope
-from local_rag.workspace.scoped_search import ScopedSearchHit, ScopedSearchOutcome, execute_scoped_search
+from local_rag.workspace.scoped_search import (
+    ScopedSearchHit,
+    ScopedSearchOutcome,
+    ScopedSearchSummary,
+    execute_scoped_search,
+)
 
 
 @dataclass
@@ -100,11 +106,11 @@ def prepare_scoped_generate(
     node = manifest.node_by_id(scope_node_id)
     if node is None:
         empty = ScopedSearchOutcome(
-            status="no_match",
-            message="Scope node not found",
+            status="scope_not_found",
+            message=f"Scope node not found: {scope_node_id}",
             hits=[],
             project_ids=[],
-            summary=None,
+            summary=ScopedSearchSummary(0, 0, 0, 0),
         )
         retrieval = _retrieval_outcome_from_hits(empty, [])
         plan = ScopedGeneratePlan(scope_node_id, "", None, None, [])
@@ -116,6 +122,7 @@ def prepare_scoped_generate(
         query=query,
         max_results=max_results,
         where=where,
+        scope_node_id=scope_node_id,
     )
     hits = search_outcome.hits
     generator_project_id = resolve_generator_project_id(scope_node_id, hits)
@@ -151,7 +158,7 @@ async def stream_scoped_answer(
     question: str,
 ):
     """Async iterator of LLM tokens; empty if generation disabled or no hits."""
-    if ctx.search_outcome.status in {"no_match", "retrieval_error"} or not ctx.ranked_results:
+    if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES or not ctx.ranked_results:
         yield "Information not found in knowledge base."
         return
     if ctx.manifest is None:
@@ -167,16 +174,22 @@ async def stream_scoped_answer(
         question=question,
         context=context,
     )
-    with generation_llm_env(gen_cfg):
-        async for token in llm.generate_stream_async(
-            question,
-            context,
-            system=gen_cfg.effective_system_prompt(),
-            user_message=user_message,
-            max_tokens=gen_cfg.max_output_tokens,
-            temperature=gen_cfg.temperature,
-        ):
-            yield token
+    try:
+        with generation_llm_env(gen_cfg):
+            async for token in llm.generate_stream_async(
+                question,
+                context,
+                system=gen_cfg.effective_system_prompt(),
+                user_message=user_message,
+                max_tokens=gen_cfg.max_output_tokens,
+                temperature=gen_cfg.temperature,
+            ):
+                yield token
+    except Exception as exc:
+        from local_rag.logger import log
+
+        log.warning("[scoped_generate] Stream LLM call failed: %s", exc)
+        yield f"{GENERATION_FAILED_PREFIX} {exc}"
 
 
 def finalize_scoped_answer(token_parts: list[str]) -> str:

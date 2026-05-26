@@ -16,12 +16,13 @@ def test_pipeline_calls_build_database_with_paths(tmp_path: Path) -> None:
     file_b.write_text("world", encoding="utf-8")
     expected = IngestResult(added=1, deleted=0, unchanged=0, errors=[], elapsed_ms=1.0)
 
-    with patch("local_rag.ingest.build_db.build_database", return_value=expected) as mocked:
-        result = IngestPipeline().run(
-            [file_a, file_b],
-            clean_first=True,
-            formats=["txt"],
-        )
+    with patch("local_rag.org.isolation.require_org_id"):
+        with patch("local_rag.ingest.build_db.build_database", return_value=expected) as mocked:
+            result = IngestPipeline().run(
+                [file_a, file_b],
+                clean_first=True,
+                formats=["txt"],
+            )
     assert result == expected
     mocked.assert_called_once()
     args, kwargs = mocked.call_args

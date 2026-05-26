@@ -26,6 +26,11 @@ from api.routes import (
     ingest,
     logs,
     models,
+    organizations,
+    org_query,
+    project_ingest,
+    project_query,
+    project_runtime,
     projects,
     workspace,
     builder,
@@ -35,6 +40,13 @@ from api.routes import (
     templates,
     v1,
 )
+from api.services.org_runtime import shutdown_org_registry
+from api.services.project_runtime import shutdown_project_registry
+
+
+def _shutdown_runtimes() -> None:
+    shutdown_org_registry()
+    shutdown_project_registry()
 
 app = create_bench_app(
     title="RFP Knowledge Base API",
@@ -61,5 +73,11 @@ app = create_bench_app(
         providers.router,
         templates.router,
         models.router,
+        project_runtime.router,
+        project_query.router,
+        project_ingest.router,
+        organizations.router,
+        org_query.router,
     ],
+    on_shutdown=_shutdown_runtimes,
 )

@@ -199,12 +199,20 @@ def _wait_api_models_loaded(
     raise typer.Exit(1)
 
 
+def _dev_child_env() -> dict[str, str]:
+    """Environment for local API/MCP children started via ``app.py``."""
+    env = os.environ.copy()
+    env.setdefault("LOCAL_RAG_DEV_MODE", "1")
+    return env
+
+
 def _launch_api_proc(api_port: int) -> subprocess.Popen:
     """Start the uvicorn API subprocess and return the Popen handle."""
     return subprocess.Popen(
         [_python(), "-m", "uvicorn", "api.main:app",
          "--host", "0.0.0.0", "--port", str(api_port)],
         cwd=str(ROOT),
+        env=_dev_child_env(),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -227,6 +235,7 @@ def _launch_mcp_proc() -> subprocess.Popen:
     proc = subprocess.Popen(
         [_python(), "mcp_server/server.py"],
         cwd=str(ROOT),
+        env=_dev_child_env(),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

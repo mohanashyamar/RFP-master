@@ -15,11 +15,13 @@ from api.models import HealthResponse
 router = APIRouter(prefix="/api", tags=["health"])
 
 
-def _kernel_health(request: Request) -> dict | None:
+def _kernel_health(request: Request) -> dict:
+    from local_rag.health import probe_health
+
     rag_app = getattr(request.app.state, "rag_app", None)
     if isinstance(rag_app, RAGApp):
         return rag_app.health()
-    return None
+    return probe_health(use_active_context=True).to_dict()
 
 
 @router.get("/health", response_model=HealthResponse, summary="Health check")
@@ -31,20 +33,18 @@ async def health(request: Request):
     """
     kb = vectorstore.status()
     kernel = _kernel_health(request)
-    llm_ready = None
-    reranker_ready = None
-    models = None
-    if kernel is not None:
-        llm_ready = bool(kernel.get("llm", False))
-        reranker_ready = bool(kernel.get("reranker", False))
-        raw_models = kernel.get("models")
-        if isinstance(raw_models, dict):
-            models = {str(k): bool(v) for k, v in raw_models.items()}
-    degraded = not kb.ready
-    if kernel is not None:
-        degraded = degraded or not kernel.get("started", False)
-        if reranker_ready is not None and not reranker_ready:
-            degraded = True
+    llm_ready = bool(kernel.get("llm", False))
+    reranker_ready = bool(kernel.get("reranker", False))
+    kernel_started = bool(kernel.get("started", False))
+    raw_models = kernel.get("models")
+    models = (
+        {str(k): bool(v) for k, v in raw_models.items()}
+        if isinstance(raw_models, dict)
+        else None
+    )
+    degraded = not kb.ready or not kernel_started
+    if not reranker_ready:
+        degraded = True
     return HealthResponse(
         status="ok" if not degraded else "degraded",
         db_ready=kb.ready,
@@ -54,6 +54,7 @@ async def health(request: Request):
         llm_ready=llm_ready,
         reranker_ready=reranker_ready,
         models=models,
+        kernel_started=kernel_started,
     )
 
 
@@ -74,4 +75,5 @@ async def status(request: Request):
         "db_path": kb.db_path,
         "message": kb.message or "Knowledge base is ready.",
         "kernel": kernel,
+        "kernel_started": bool(kernel.get("started", False)),
     }

@@ -6,8 +6,13 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 from typing import Callable
 
-from local_rag.ingest.chunking import parse_file_chunks_with_quarantine
+from local_rag.ingest.chunking import file_hash
 from local_rag.ingest.chroma_persist import ingest_parsed_file
+from local_rag.ingest.file_state import FileHashTracker
+from local_rag.ingest.cancel import IngestCancelToken
+from local_rag.ingest.limits import check_file_size_limit
+from local_rag.ingest.source_key import ingest_source_key
+from local_rag.ingest.worker import init_worker_config, parse_file_in_worker
 from local_rag.logger import log
 
 
@@ -20,6 +25,8 @@ class IngestRunStats:
         self.unchanged = 0
         self.quarantined = 0
         self.errors: list[str] = []
+        self.added_chunk_ids: list[str] = []
+        self.deleted_chunk_ids: list[str] = []
 
 
 def _ingest_parsed(
@@ -30,17 +37,34 @@ def _ingest_parsed(
     parsed_chunks: list[dict],
     *,
     ingested_at: str,
+    staging_roots: list[Path] | None,
+    hash_tracker: FileHashTracker,
+    cancel_token: IngestCancelToken | None,
+    dry_run: bool,
 ) -> None:
-    added, deleted, unchanged = ingest_parsed_file(
+    cancel_check = cancel_token.as_check() if cancel_token is not None else None
+    added, deleted, unchanged, new_ids, removed_ids, file_errors = ingest_parsed_file(
         collection,
         embedding_fn,
         filepath,
         parsed_chunks,
         ingested_at=ingested_at,
+        staging_roots=staging_roots,
+        cancel_check=cancel_check,
+        dry_run=dry_run,
     )
     stats.added += added
     stats.deleted += deleted
     stats.unchanged += unchanged
+    stats.added_chunk_ids.extend(new_ids)
+    stats.deleted_chunk_ids.extend(removed_ids)
+    stats.errors.extend(file_errors)
+    if file_errors:
+        return
+    if dry_run:
+        return
+    source_key = ingest_source_key(filepath, staging_roots=staging_roots)
+    hash_tracker.record(source_key, file_hash(filepath))
 
 
 def _ingest_single_file(
@@ -50,8 +74,24 @@ def _ingest_single_file(
     filepath: Path,
     *,
     ingested_at: str,
+    hash_tracker: FileHashTracker,
+    clean_first: bool,
+    staging_roots: list[Path] | None,
+    cancel_token: IngestCancelToken | None,
+    dry_run: bool,
 ) -> None:
+    size_err = check_file_size_limit(filepath)
+    if size_err:
+        stats.errors.append(size_err)
+        return
+    source_key = ingest_source_key(filepath, staging_roots=staging_roots)
+    digest = file_hash(filepath)
+    if hash_tracker.should_skip(source_key, digest, clean_first=clean_first):
+        stats.unchanged += 1
+        log.info(f"      {source_key}: unchanged file (skipped parse)")
+        return
     try:
+        from local_rag.ingest.chunking import parse_file_chunks_with_quarantine
         parsed, q_count = parse_file_chunks_with_quarantine(str(filepath))
         stats.quarantined += q_count
         _ingest_parsed(
@@ -61,9 +101,13 @@ def _ingest_single_file(
             filepath,
             parsed,
             ingested_at=ingested_at,
+            staging_roots=staging_roots,
+            hash_tracker=hash_tracker,
+            cancel_token=cancel_token,
+            dry_run=dry_run,
         )
     except Exception as exc:
-        message = f"{filepath.name}: {exc}"
+        message = f"{source_key}: {exc}"
         log.error(f"  Failed for {message}")
         stats.errors.append(message)
 
@@ -77,8 +121,13 @@ def _ingest_worker_result(
     q_count: int,
     *,
     ingested_at: str,
+    staging_roots: list[Path] | None,
+    hash_tracker: FileHashTracker,
+    cancel_token: IngestCancelToken | None,
+    dry_run: bool,
 ) -> None:
     stats.quarantined += q_count
+    source_key = ingest_source_key(filepath, staging_roots=staging_roots)
     try:
         _ingest_parsed(
             stats,
@@ -87,9 +136,13 @@ def _ingest_worker_result(
             filepath,
             parsed_chunks,
             ingested_at=ingested_at,
+            staging_roots=staging_roots,
+            hash_tracker=hash_tracker,
+            cancel_token=cancel_token,
+            dry_run=dry_run,
         )
     except Exception as exc:
-        message = f"{filepath.name}: {exc}"
+        message = f"{source_key}: {exc}"
         log.error(f"  Ingest failed for {message}")
         stats.errors.append(message)
 
@@ -101,53 +154,106 @@ def run_staged_file_ingest(
     *,
     ingested_at: str,
     on_progress: Callable[[str, int, int], None] | None = None,
+    project_id: str | None = None,
+    clean_first: bool = False,
+    staging_roots: list[Path] | None = None,
+    cancel_token: IngestCancelToken | None = None,
+    dry_run: bool = False,
 ) -> IngestRunStats:
     stats = IngestRunStats()
     total_files = len(all_files)
     from local_rag.runtime_config.access import active_rag_config
 
+    hash_tracker = FileHashTracker(project_id)
     worker_count = min(total_files, active_rag_config().ingest.parse_workers)
     file_by_path = {str(path): path for path in all_files}
 
-    if worker_count <= 1:
-        for file_idx, filepath in enumerate(all_files, start=1):
-            if on_progress is not None:
-                on_progress("ingest_file", file_idx, total_files)
-            _ingest_single_file(
-                stats,
-                collection,
-                embedding_fn,
-                filepath,
-                ingested_at=ingested_at,
-            )
-        return stats
+    try:
+        if worker_count <= 1:
+            for file_idx, filepath in enumerate(all_files, start=1):
+                if cancel_token is not None:
+                    cancel_token.check_between_files()
+                if on_progress is not None:
+                    on_progress("ingest_file", file_idx, total_files)
+                _ingest_single_file(
+                    stats,
+                    collection,
+                    embedding_fn,
+                    filepath,
+                    ingested_at=ingested_at,
+                    hash_tracker=hash_tracker,
+                    clean_first=clean_first,
+                    staging_roots=staging_roots,
+                    cancel_token=cancel_token,
+                    dry_run=dry_run,
+                )
+            return stats
 
-    with ProcessPoolExecutor(max_workers=worker_count) as executor:
-        futures = {
-            executor.submit(parse_file_chunks_with_quarantine, str(path)): str(path)
-            for path in all_files
-        }
-        completed_files = 0
-        for future in as_completed(futures):
-            file_path = futures[future]
-            filepath = file_by_path[file_path]
-            completed_files += 1
-            if on_progress is not None:
-                on_progress("ingest_file", completed_files, total_files)
-            try:
-                parsed_chunks, q_count = future.result()
-            except Exception as worker_error:
-                message = f"{filepath.name}: {worker_error}"
-                log.error(f"  Worker failed for {message}")
-                stats.errors.append(message)
+        to_parse: list[Path] = []
+        for filepath in all_files:
+            size_err = check_file_size_limit(filepath)
+            if size_err:
+                stats.errors.append(size_err)
                 continue
-            _ingest_worker_result(
-                stats,
-                collection,
-                embedding_fn,
-                filepath,
-                parsed_chunks,
-                q_count,
-                ingested_at=ingested_at,
-            )
-    return stats
+            source_key = ingest_source_key(filepath, staging_roots=staging_roots)
+            digest = file_hash(filepath)
+            if hash_tracker.should_skip(source_key, digest, clean_first=clean_first):
+                stats.unchanged += 1
+                log.info(f"      {source_key}: unchanged file (skipped parse)")
+                continue
+            to_parse.append(filepath)
+
+        from local_rag.core.config_builder import config_to_worker_dict
+        from local_rag.ingest.parsers.dispatch import ensure_parsers_loaded
+
+        ensure_parsers_loaded()
+        worker_config = config_to_worker_dict()
+        executor = ProcessPoolExecutor(
+            max_workers=worker_count,
+            initializer=init_worker_config,
+            initargs=(worker_config,),
+        )
+        try:
+            futures = {
+                executor.submit(parse_file_in_worker, str(path)): str(path)
+                for path in to_parse
+            }
+            completed_files = 0
+            for future in as_completed(futures):
+                if cancel_token is not None:
+                    cancel_token.check_between_files()
+                file_path = futures[future]
+                filepath = file_by_path[file_path]
+                completed_files += 1
+                if on_progress is not None:
+                    on_progress("ingest_file", completed_files, total_files)
+                try:
+                    parsed_chunks, q_count = future.result()
+                except Exception as worker_error:
+                    source_key = ingest_source_key(filepath, staging_roots=staging_roots)
+                    message = f"{source_key}: {worker_error}"
+                    log.error(f"  Worker failed for {message}")
+                    stats.errors.append(message)
+                    continue
+                _ingest_worker_result(
+                    stats,
+                    collection,
+                    embedding_fn,
+                    filepath,
+                    parsed_chunks,
+                    q_count,
+                    ingested_at=ingested_at,
+                    staging_roots=staging_roots,
+                    hash_tracker=hash_tracker,
+                    cancel_token=cancel_token,
+                    dry_run=dry_run,
+                )
+        except Exception:
+            executor.shutdown(wait=False, cancel_futures=True)
+            raise
+        else:
+            executor.shutdown(wait=True, cancel_futures=False)
+        return stats
+    finally:
+        if not dry_run:
+            hash_tracker.flush()

@@ -1,14 +1,31 @@
-schema_version: 2
-organization:
-  display_name: Company 1
-  storage_profile: local
+schema_version: 3
 structure:
   nodes:
-  - id: org-root
+  - id: org-company-1-root
     type: organization
     display_name: Company 1
     parent_id: null
     sort_order: 0
+    org_id: company-1
+  - id: node-3e049ac4f470
+    type: division
+    display_name: Test
+    parent_id: org-company-1-root
+    sort_order: 0
+    org_id: company-1
+  - id: node-03d742c921fd
+    type: team
+    display_name: Test
+    parent_id: node-3e049ac4f470
+    sort_order: 0
+    org_id: company-1
+  - id: node-5f15691499fa
+    type: collection
+    display_name: Proposals
+    parent_id: node-03d742c921fd
+    sort_order: 0
+    org_id: company-1
+    project_id: proposals
   schema:
     node_types:
     - organization
@@ -20,3 +37,10 @@ structure:
     - collection
     - library
     root_type: organization
+organizations:
+- id: company-1
+  display_name: Company 1
+  storage_profile: local
+organization:
+  display_name: Company 1
+  storage_profile: local

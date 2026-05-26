@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 from typing import Any, Mapping
@@ -258,9 +259,34 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
         ),
         anchor_column=anchor or None,
         anchor_column_index=anchor_idx,
-        quarantine_suspicious=parse_bool_env(values.get("INGEST_QUARANTINE_SUSPICIOUS")),
+        quarantine_suspicious=parse_bool_env(
+            values.get("INGEST_QUARANTINE_SUSPICIOUS"), default=True,
+        ),
         enrich_metadata=parse_bool_env(values.get("INGEST_ENRICH_METADATA"), default=False),
         corpus_tags=parse_corpus_tags_json(_s(values, "INGEST_CORPUS_TAGS")),
+        full_bm25_rebuild=parse_bool_env(values.get("INGEST_FULL_BM25_REBUILD"), default=False),
+        bm25_incremental_max_delta=parse_positive_int_env(
+            "INGEST_BM25_INCREMENTAL_MAX_DELTA",
+            values.get("INGEST_BM25_INCREMENTAL_MAX_DELTA"),
+            2000,
+        ),
+        legacy_basename_source_keys=parse_bool_env(
+            values.get("INGEST_LEGACY_BASENAME_SOURCE_KEYS"), default=False,
+        ),
+        reject_chunks_without_hash=parse_bool_env(
+            values.get("INGEST_REJECT_CHUNKS_WITHOUT_HASH"), default=True,
+        ),
+        max_chunk_embed_tokens=parse_positive_int_env(
+            "INGEST_MAX_CHUNK_EMBED_TOKENS",
+            values.get("INGEST_MAX_CHUNK_EMBED_TOKENS"),
+            chunk_size,
+        ),
+        backfill_collection_embedding_model=parse_bool_env(
+            values.get("INGEST_BACKFILL_COLLECTION_EMBEDDING_MODEL"), default=True,
+        ),
+        content_hash_excludes_source_prefix=parse_bool_env(
+            values.get("INGEST_CONTENT_HASH_EXCLUDES_SOURCE_PREFIX"), default=False,
+        ),
     )
     security = SecurityConfig(
         mcp_require_local_inference=parse_bool_env(
@@ -415,6 +441,56 @@ def activate_context_config(ctx: object) -> RAGConfig:
     set_active_rag_config(ctx.config)
     apply_config_to_module(ctx.config)
     return ctx.config
+
+
+def _config_to_plain(cfg: RAGConfig) -> dict[str, Any]:
+    """Serialize RAGConfig to a picklable dict for worker processes."""
+    storage = cfg.storage
+    return {
+        "retrieval": dataclasses.asdict(cfg.retrieval),
+        "ingest": dataclasses.asdict(cfg.ingest),
+        "models": dataclasses.asdict(cfg.models),
+        "storage": {
+            "project_root": str(storage.project_root),
+            "log_dir": str(storage.log_dir),
+            "vector_db_path": str(storage.vector_db_path),
+            "knowledge_base_path": str(storage.knowledge_base_path),
+            "collection_name": storage.collection_name,
+            "db_encryption_key": storage.db_encryption_key,
+            "hf_offline": storage.hf_offline,
+        },
+        "security": dataclasses.asdict(cfg.security),
+    }
+
+
+def config_to_worker_dict(cfg: RAGConfig | None = None) -> dict[str, Any]:
+    """Export active config for ProcessPoolExecutor initializer."""
+    active = cfg or get_active_rag_config()
+    return _config_to_plain(active)
+
+
+def config_from_worker_dict(data: dict[str, Any]) -> RAGConfig:
+    """Restore RAGConfig in a worker process."""
+    storage_raw = data["storage"]
+    storage = StorageConfig(
+        project_root=Path(storage_raw["project_root"]),
+        log_dir=Path(storage_raw["log_dir"]),
+        vector_db_path=Path(storage_raw["vector_db_path"]),
+        knowledge_base_path=Path(storage_raw["knowledge_base_path"]),
+        collection_name=storage_raw.get("collection_name", "kb_default"),
+        db_encryption_key=storage_raw.get("db_encryption_key", ""),
+        hf_offline=bool(storage_raw.get("hf_offline", False)),
+    )
+    cfg = RAGConfig(
+        retrieval=RetrievalConfig(**data["retrieval"]),
+        ingest=IngestConfig(**data["ingest"]),
+        models=ModelConfig(**data["models"]),
+        storage=storage,
+        security=SecurityConfig(**data["security"]),
+    )
+    set_active_rag_config(cfg)
+    apply_config_to_module(cfg)
+    return cfg
 
 
 class RAGConfigBuilder:

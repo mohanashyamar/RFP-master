@@ -137,7 +137,7 @@ def default_platform_design(org_name: str = "My Organization") -> PlatformDesign
         blocks={
             "vector_store": {
                 "provider": "chroma",
-                "path_template": "projects/{project_id}/vector_db",
+                "path_template": "projects/_workspace/orgs/{org_id}/vector_db",
             },
             "structure": {
                 "node_types": ["organization", "division", "team", "collection", "library"],

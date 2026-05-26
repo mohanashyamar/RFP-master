@@ -13,9 +13,19 @@ def build_chroma_where(
     filter_doc_year: str | None = None,
     filter_corpus_type: str | None = None,
     filter_business_unit: str | None = None,
+    project_id: str | None = None,
+    project_ids: list[str] | None = None,
 ) -> dict | None:
     """Combine metadata filters; returns None when unrestricted."""
     conditions: list[dict] = []
+    if project_id:
+        conditions.append({"project_id": {"$eq": project_id}})
+    elif project_ids:
+        ids = [pid for pid in project_ids if pid]
+        if len(ids) == 1:
+            conditions.append({"project_id": {"$eq": ids[0]}})
+        elif len(ids) > 1:
+            conditions.append({"project_id": {"$in": ids}})
     if filter_source:
         conditions.append({"source": {"$eq": filter_source}})
     if filter_doc_type:

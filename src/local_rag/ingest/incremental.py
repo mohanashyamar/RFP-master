@@ -3,26 +3,118 @@
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from pathlib import Path
+from typing import Callable
 
 from local_rag.ingest.chunk_meta import chunk_item_to_chroma_meta
-from local_rag.ingest.corpus_tags import load_corpus_tags, merge_corpus_tags_into_meta
+from local_rag.ingest.incremental_transaction import commit_incremental_writes
+from local_rag.ingest.source_key import ingest_source_key, source_lookup_keys
 from local_rag.logger import log
+from local_rag.runtime_config.access import active_rag_config
 
 
-def existing_chunks_for_source(collection, source_name: str) -> tuple[list[str], list[dict]]:
-    """Return (ids, metadatas) for all chunks with ``metadata.source == source_name``."""
-    try:
-        row = collection.get(
-            where={"source": {"$eq": source_name}},
-            include=["metadatas"],
-        )
-    except Exception as exc:
-        log.warning("existing_chunks_for_source failed for %s: %s", source_name, exc)
-        return [], []
-    ids = list(row.get("ids") or [])
-    metas = list(row.get("metadatas") or [])
-    return ids, metas
+def existing_chunks_for_source(collection, source_key: str) -> tuple[list[str], list[dict]]:
+    """Return (ids, metadatas) for chunks matching ``source_key`` (and legacy basename if enabled)."""
+    all_ids: list[str] = []
+    all_metas: list[dict] = []
+    seen: set[str] = set()
+    for lookup in source_lookup_keys(source_key):
+        try:
+            row = collection.get(
+                where={"source": {"$eq": lookup}},
+                include=["metadatas"],
+            )
+        except Exception as exc:
+            log.warning("existing_chunks_for_source failed for %s: %s", lookup, exc)
+            continue
+        for chunk_id, meta in zip(row.get("ids") or [], row.get("metadatas") or []):
+            if chunk_id and chunk_id not in seen:
+                seen.add(chunk_id)
+                all_ids.append(chunk_id)
+                all_metas.append(meta or {})
+    return all_ids, all_metas
+
+
+def _count_missing_content_hash(parsed_chunks: list[dict]) -> int:
+    return sum(1 for item in parsed_chunks if not item.get("content_hash"))
+
+
+def _filter_valid_chunks(
+    parsed_chunks: list[dict],
+    source_name: str,
+) -> tuple[list[dict], str | None]:
+    ingest_cfg = active_rag_config().ingest
+    missing = _count_missing_content_hash(parsed_chunks)
+    if missing <= 0:
+        valid = [item for item in parsed_chunks if (item.get("embed_text") or "").strip()]
+        empty_skipped = len(parsed_chunks) - len(valid) - missing
+        if empty_skipped > 0:
+            log.warning(
+                "%s: skipped %s chunk(s) with empty embed_text",
+                source_name,
+                empty_skipped,
+            )
+        return valid, None
+    message = f"{source_name}: {missing} chunk(s) missing content_hash"
+    log.warning(message)
+    if ingest_cfg.reject_chunks_without_hash:
+        return [], message
+    valid = [
+        item for item in parsed_chunks
+        if item.get("content_hash") and (item.get("embed_text") or "").strip()
+    ]
+    return valid, None
+
+
+def _enforce_chunk_token_cap(items: list[dict], source_name: str) -> list[dict]:
+    ingest_cfg = active_rag_config().ingest
+    max_tokens = ingest_cfg.max_chunk_embed_tokens or ingest_cfg.chunk_size_tokens
+    if max_tokens <= 0:
+        return items
+    from local_rag.ingest.chunking_helpers import make_token_splitter
+    splitter = make_token_splitter()
+    kept: list[dict] = []
+    for item in items:
+        text = (item.get("embed_text") or "").strip()
+        if not text:
+            continue
+        try:
+            token_count = len(splitter.split_text(text))
+        except Exception:
+            kept.append(item)
+            continue
+        if token_count <= max_tokens:
+            kept.append(item)
+        else:
+            log.warning(
+                "%s: skipped chunk exceeding %s embed tokens (%s tokens)",
+                source_name,
+                max_tokens,
+                token_count,
+            )
+    return kept
+
+
+def _build_hash_to_ids(existing_ids: list[str], existing_metas: list[dict]) -> dict[str, list[str]]:
+    mapping: dict[str, list[str]] = {}
+    for chunk_id, meta in zip(existing_ids, existing_metas):
+        digest = (meta or {}).get("content_hash")
+        if digest and chunk_id:
+            mapping.setdefault(str(digest), []).append(chunk_id)
+    return mapping
+
+
+def _dedupe_to_add(items: list[dict]) -> list[dict]:
+    seen_hashes: set[str] = set()
+    deduped: list[dict] = []
+    for item in items:
+        digest = item.get("content_hash")
+        if not digest or digest in seen_hashes:
+            continue
+        seen_hashes.add(digest)
+        deduped.append(item)
+    return deduped
 
 
 def apply_incremental_ingest(
@@ -34,45 +126,65 @@ def apply_incremental_ingest(
     doc_hash: str,
     ingested_at: str,
     batch_add,
-) -> tuple[int, int, int]:
+    staging_roots: list[Path] | None = None,
+    cancel_check: Callable[[], None] | None = None,
+    dry_run: bool = False,
+) -> tuple[int, int, int, list[str], list[str], list[str]]:
     """
     Diff chunks by ``content_hash`` for one source file.
 
     Returns:
-        (added_count, deleted_count, unchanged_count)
+        (added_count, deleted_count, unchanged_count, new_ids, removed_ids, errors)
     """
-    source_name = filepath.name
+    source_name = ingest_source_key(filepath, staging_roots=staging_roots)
     file_type = filepath.suffix.lstrip(".")
-    corpus_tags = load_corpus_tags()
+    from local_rag.ingest.chunk_meta import scope_fields_for_active_project
+
+    scope_fields = scope_fields_for_active_project()
+    errors: list[str] = []
+
+    filtered, hash_error = _filter_valid_chunks(parsed_chunks, source_name)
+    if hash_error:
+        errors.append(hash_error)
+        if not filtered:
+            return 0, 0, 0, [], [], errors
+    filtered = _enforce_chunk_token_cap(filtered, source_name)
 
     existing_ids, existing_metas = existing_chunks_for_source(collection, source_name)
-    old_hash_to_id: dict[str, str] = {}
-    for chunk_id, meta in zip(existing_ids, existing_metas):
-        digest = (meta or {}).get("content_hash")
-        if digest and chunk_id:
-            old_hash_to_id[str(digest)] = chunk_id
+    old_hash_to_ids = _build_hash_to_ids(existing_ids, existing_metas)
 
-    new_hashes: set[str] = set()
-    to_add: list[dict] = []
-    for item in parsed_chunks:
+    new_hash_counts: Counter[str] = Counter()
+    candidate_add: list[dict] = []
+    for item in filtered:
         digest = item.get("content_hash")
         if not digest:
             continue
-        new_hashes.add(digest)
-        if digest not in old_hash_to_id:
-            to_add.append(item)
+        new_hash_counts[digest] += 1
+        if digest not in old_hash_to_ids:
+            candidate_add.append(item)
+        elif new_hash_counts[digest] > len(old_hash_to_ids.get(digest, [])):
+            candidate_add.append(item)
+    to_add = _dedupe_to_add(candidate_add)
 
-    ids_to_delete = [
-        chunk_id
-        for digest, chunk_id in old_hash_to_id.items()
-        if digest not in new_hashes
-    ]
-    unchanged = len(old_hash_to_id) - len(ids_to_delete)
+    ids_to_delete: list[str] = []
+    for digest, chunk_ids in old_hash_to_ids.items():
+        if digest not in new_hash_counts:
+            ids_to_delete.extend(chunk_ids)
+            continue
+        keep_count = new_hash_counts[digest]
+        if len(chunk_ids) > keep_count:
+            ids_to_delete.extend(chunk_ids[keep_count:])
+
+    unchanged = sum(
+        min(len(chunk_ids), new_hash_counts.get(digest, 0))
+        for digest, chunk_ids in old_hash_to_ids.items()
+        if digest in new_hash_counts
+    )
 
     if not to_add and not ids_to_delete:
         if parsed_chunks:
             log.info(f"      {source_name}: {len(parsed_chunks)} chunk(s) unchanged (incremental)")
-        return 0, 0, max(0, unchanged)
+        return 0, 0, max(0, unchanged), [], [], errors
 
     embed_texts: list[str] = []
     metas: list[dict] = []
@@ -86,21 +198,23 @@ def apply_incremental_ingest(
             doc_hash=doc_hash,
             ingested_at=ingested_at,
             chunk_index=chunk_index,
+            scope_fields=scope_fields,
         )
-        merge_corpus_tags_into_meta(meta_row, corpus_tags)
         metas.append(meta_row)
         ids.append(f"chunk_{uuid.uuid4().hex}")
 
-    if embed_texts:
-        try:
-            batch_add(collection, embedding_fn, ids, embed_texts, metas)
-        except Exception:
-            log.error(f"      {source_name}: add failed — stale chunks not deleted")
-            raise
-        log.info(f"      {source_name}: added {len(embed_texts)} new chunk(s)")
+    if dry_run:
+        return len(embed_texts), len(ids_to_delete), max(0, unchanged), ids, ids_to_delete, errors
 
-    if ids_to_delete:
-        collection.delete(ids=ids_to_delete)
-        log.info(f"      {source_name}: removed {len(ids_to_delete)} stale chunk(s)")
-
-    return len(embed_texts), len(ids_to_delete), max(0, unchanged)
+    commit_incremental_writes(
+        collection,
+        embedding_fn,
+        source_name=source_name,
+        ids_to_delete=ids_to_delete,
+        new_ids=ids,
+        embed_texts=embed_texts,
+        metas=metas,
+        batch_add=batch_add,
+        cancel_check=cancel_check,
+    )
+    return len(embed_texts), len(ids_to_delete), max(0, unchanged), ids, ids_to_delete, errors

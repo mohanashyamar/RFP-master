@@ -294,9 +294,20 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
                   onChange={(e) => updateBlock('chunk', { pdf_table_mode: e.target.value })}
                 >
                   <option value="auto">auto</option>
-                  <option value="off">off</option>
-                  <option value="strict">strict</option>
+                  <option value="markitdown_only">markitdown only</option>
                 </select>
+              </label>
+              <label className="block">
+                <span className="block">Tabular anchor column</span>
+                <input
+                  type="text"
+                  className="mt-1 w-full border rounded px-2 py-1"
+                  placeholder="e.g. Question ID (blank = first column)"
+                  value={blocks.chunk?.anchor_column ?? ''}
+                  onChange={(e) => updateBlock('chunk', {
+                    anchor_column: e.target.value.trim() || null,
+                  })}
+                />
               </label>
             </div>
           )}

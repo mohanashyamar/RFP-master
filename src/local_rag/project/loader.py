@@ -139,15 +139,34 @@ def _corpus_tags_json(manifest: ProjectManifest) -> str:
     return json.dumps(filtered, separators=(",", ":"))
 
 
+def _tabular_anchor_env_updates(tabular: dict) -> dict[str, str]:
+    """Map ``chunking.tabular`` anchor settings to ingest env keys."""
+    updates: dict[str, str] = {}
+    anchor = tabular.get("anchor_column")
+    if anchor is not None:
+        name = str(anchor).strip()
+        if name:
+            updates["INGEST_ANCHOR_COLUMN"] = name
+    idx = tabular.get("anchor_column_index")
+    if idx is not None:
+        try:
+            updates["INGEST_ANCHOR_COLUMN_INDEX"] = str(int(idx))
+        except (TypeError, ValueError):
+            pass
+    return updates
+
+
 def _core_manifest_env_updates(manifest: ProjectManifest) -> dict[str, str]:
-    index = manifest.index
+    from local_rag.org.storage import resolve_vector_index_for_project
+
+    index = resolve_vector_index_for_project(manifest.project_id, manifest.index)
     embedding = manifest.embedding
     retrieval = manifest.retrieval
     rerank = retrieval.get("rerank") or {}
     prose = manifest.chunking.get("prose") or {}
     tabular = manifest.chunking.get("tabular") or {}
     ingest_cfg = manifest.ingest if isinstance(manifest.ingest, dict) else {}
-    return {
+    updates = {
         "COLLECTION_NAME": str(index.get("collection", "kb")),
         "VECTOR_DB_PATH": str(index.get("path", f"projects/{manifest.project_id}/vector_db")),
         "KNOWLEDGE_BASE_PATH": str(
@@ -167,6 +186,8 @@ def _core_manifest_env_updates(manifest: ProjectManifest) -> dict[str, str]:
         "INGEST_ENRICH_METADATA": "true" if ingest_cfg.get("enrich_metadata") else "false",
         "INGEST_PDF_TABLE_MODE": str(ingest_cfg.get("pdf_table_mode", "auto")),
     }
+    updates.update(_tabular_anchor_env_updates(tabular))
+    return updates
 
 
 def _generation_env_updates(generation: dict[str, Any]) -> dict[str, str]:
@@ -349,15 +370,25 @@ def duplicate_project(source_id: str, new_id: str, *, display_name: str | None =
     return manifest
 
 
+def finalize_ingest_for_project(project_id: str) -> None:
+    """Update project fingerprint after ingest under that project's runtime scope."""
+    manifest = load_manifest(project_id)
+    if manifest is None:
+        return
+    from local_rag import vectorstore
+    from local_rag.project_scope import project_runtime_scope
+    from local_rag.runtime_config.snapshot import RuntimeSnapshot
+
+    snapshot = RuntimeSnapshot.from_manifest(manifest)
+    with project_runtime_scope(manifest, snapshot):
+        count = vectorstore.status().chunk_count if vectorstore.is_ready() else 0
+    record_ingest_complete(manifest, chunk_count=count)
+
+
 def finalize_ingest_for_active_project() -> None:
     """Update active project fingerprint after successful ingest."""
     from local_rag.project.context import get_active_project_id
     pid = get_active_project_id()
     if not pid:
         return
-    manifest = load_manifest(pid)
-    if manifest is None:
-        return
-    from local_rag import vectorstore
-    count = vectorstore.status().chunk_count if vectorstore.is_ready() else 0
-    record_ingest_complete(manifest, chunk_count=count)
+    finalize_ingest_for_project(pid)

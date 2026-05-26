@@ -18,7 +18,9 @@ export const buildReactFlowData = (flatNodes, tree, callbacks, savedPositions) =
       project_id: node.project_id,
       nodeType: node.type,
       childCount: childCountMap[node.id] || 0,
-      status: node.summary?.status ?? 'default',
+      status: node.summary?.metadata_stale
+        ? 'stale'
+        : (node.summary?.status ?? 'default'),
       callbacks,
     },
     deletable: node.type !== 'organization',

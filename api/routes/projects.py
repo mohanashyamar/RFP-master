@@ -11,7 +11,7 @@ from typing import Annotated, Any
 
 from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from local_rag.compatibility import (
@@ -47,6 +47,7 @@ from local_rag.workspace.project_factory import (
 )
 from local_rag import vectorstore
 from local_rag.logger import log, log_context
+from api.deps.org_scope import require_project_in_org
 from api.models import SearchRequest
 from api.openapi_responses import (
     merge_responses,
@@ -61,6 +62,7 @@ from api.openapi_responses import (
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 PROJECT_NOT_FOUND_DETAIL = "Project not found."
+ScopedProjectId = Annotated[str, Depends(require_project_in_org)]
 
 
 class CreateProjectRequest(BaseModel):
@@ -126,7 +128,7 @@ async def get_archived_projects() -> dict[str, Any]:
 
 
 @router.post("/{project_id}/restore", responses=merge_responses(RESPONSE_404, RESPONSE_409, RESPONSE_500))
-async def restore_project(project_id: str) -> dict[str, Any]:
+async def restore_project(project_id: ScopedProjectId) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         try:
             restore_collection_project(project_id)
@@ -143,7 +145,7 @@ async def restore_project(project_id: str) -> dict[str, Any]:
 
 
 @router.get("/{project_id}/metadata-values", responses=merge_responses(RESPONSE_400, RESPONSE_404))
-async def get_metadata_values(project_id: str, field: str) -> dict[str, Any]:
+async def get_metadata_values(project_id: ScopedProjectId, field: str) -> dict[str, Any]:
     from local_rag.index import operations as index_ops
     from local_rag.project.loader import apply_project
 
@@ -162,15 +164,31 @@ async def get_metadata_values(project_id: str, field: str) -> dict[str, Any]:
 
 
 @router.get("")
-async def get_projects() -> dict[str, Any]:
+async def get_projects(
+    org_id: str | None = None,
+) -> dict[str, Any]:
     from local_rag.project.context import get_active_project_id
+    from api.services.project_runtime import get_registry
+    from local_rag.org.context import get_active_org_id
+    from local_rag.workspace.org import project_ids_for_org
 
+    filter_org = org_id or get_active_org_id()
+    allowed: set[str] | None = None
+    if filter_org:
+        allowed = set(project_ids_for_org(filter_org))
     items = []
     for pid in list_projects():
+        if allowed is not None and pid not in allowed:
+            continue
         manifest = load_manifest(pid)
         if manifest:
             items.append(_manifest_summary(manifest))
-    return {"projects": items, "active_project_id": get_active_project_id()}
+    return {
+        "projects": items,
+        "active_project_id": get_active_project_id(),
+        "running_project_ids": get_registry().list_running(),
+        "org_id": filter_org,
+    }
 
 
 @router.post("", responses=merge_responses(RESPONSE_400, RESPONSE_409))
@@ -194,7 +212,7 @@ async def create_project(req: CreateProjectRequest) -> dict[str, Any]:
 
 
 @router.get("/{project_id}", responses=RESPONSE_404)
-async def get_project(project_id: str) -> dict[str, Any]:
+async def get_project(project_id: ScopedProjectId) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
@@ -209,7 +227,7 @@ async def get_project(project_id: str) -> dict[str, Any]:
 
 
 @router.delete("/{project_id}", responses=merge_responses(RESPONSE_400, RESPONSE_404))
-async def remove_project(project_id: str, hard: bool = True) -> dict[str, Any]:
+async def remove_project(project_id: ScopedProjectId, hard: bool = True) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         if load_manifest(project_id) is None:
             raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
@@ -223,7 +241,7 @@ async def remove_project(project_id: str, hard: bool = True) -> dict[str, Any]:
 
 
 @router.patch("/{project_id}", responses=RESPONSE_404)
-async def update_project(project_id: str, req: UpdateProjectRequest) -> dict[str, Any]:
+async def update_project(project_id: ScopedProjectId, req: UpdateProjectRequest) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
@@ -244,7 +262,7 @@ async def update_project(project_id: str, req: UpdateProjectRequest) -> dict[str
 
 
 @router.post("/{project_id}/stack", responses=merge_responses(RESPONSE_400, RESPONSE_404))
-async def update_stack(project_id: str, req: StackRequest) -> dict[str, Any]:
+async def update_stack(project_id: ScopedProjectId, req: StackRequest) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
@@ -267,7 +285,7 @@ async def update_stack(project_id: str, req: StackRequest) -> dict[str, Any]:
 
 
 @router.get("/{project_id}/compatibility", responses=RESPONSE_404)
-async def get_compatibility(project_id: str) -> dict[str, Any]:
+async def get_compatibility(project_id: ScopedProjectId) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
@@ -279,7 +297,7 @@ async def get_compatibility(project_id: str) -> dict[str, Any]:
 
 
 @router.post("/{project_id}/apply", responses=merge_responses(RESPONSE_400, RESPONSE_404))
-async def apply_project_route(project_id: str) -> dict[str, Any]:
+async def apply_project_route(project_id: ScopedProjectId) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
@@ -314,7 +332,7 @@ async def apply_project_route(project_id: str) -> dict[str, Any]:
 
 
 @router.post("/{project_id}/test-search", responses=merge_responses(RESPONSE_404, RESPONSE_503))
-async def test_search(project_id: str, req: SearchRequest) -> dict[str, Any]:
+async def test_search(project_id: ScopedProjectId, req: SearchRequest) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         log.info(f"Test search query_len={len(req.query)}")
         result = run_test_search(project_id, req)
@@ -323,7 +341,7 @@ async def test_search(project_id: str, req: SearchRequest) -> dict[str, Any]:
 
 
 @router.post("/{project_id}/export", responses=merge_responses(RESPONSE_404, RESPONSE_409))
-async def export_project(project_id: str, app_name: str | None = None) -> dict[str, str]:
+async def export_project(project_id: ScopedProjectId, app_name: str | None = None) -> dict[str, str]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
@@ -344,7 +362,7 @@ async def probe_model_route(model_id: str, load_weights: bool = False) -> dict[s
 
 
 @router.post("/{project_id}/duplicate", responses=merge_responses(RESPONSE_400, RESPONSE_404, RESPONSE_409))
-async def duplicate_project_route(project_id: str, req: DuplicateRequest) -> dict[str, Any]:
+async def duplicate_project_route(project_id: ScopedProjectId, req: DuplicateRequest) -> dict[str, Any]:
     with log_context(project_id=req.new_project_id, phase="studio"):
         try:
             manifest = duplicate_project(
@@ -368,10 +386,11 @@ async def duplicate_project_route(project_id: str, req: DuplicateRequest) -> dic
 class FolderConnectorRequest(BaseModel):
     source_path: str
     clean_first: bool = False
+    sweep_removed_sources: bool = False
 
 
 @router.post("/{project_id}/connector/folder", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409, RESPONSE_503))
-async def connector_folder(project_id: str, req: FolderConnectorRequest) -> dict[str, Any]:
+async def connector_folder(project_id: ScopedProjectId, req: FolderConnectorRequest) -> dict[str, Any]:
     """Stage files from an allowlisted folder, then start ingest (same as upload + index)."""
     from api.ingest_jobs import job_store
     from api.routes.ingest import _run_job
@@ -382,6 +401,7 @@ async def connector_folder(project_id: str, req: FolderConnectorRequest) -> dict
             project_id,
             source_path=req.source_path,
             clean_first=req.clean_first,
+            sweep_removed_sources=req.sweep_removed_sources,
             run_ingest=_run_job,
             job_lock=lock,
             job_state=job,
@@ -391,7 +411,7 @@ async def connector_folder(project_id: str, req: FolderConnectorRequest) -> dict
 
 @router.post("/{project_id}/preview", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def preview_upload(
-    project_id: str,
+    project_id: ScopedProjectId,
     file: Annotated[UploadFile, File()],
 ) -> dict[str, Any]:
     manifest = load_manifest(project_id)
@@ -407,7 +427,7 @@ async def preview_upload(
 
 
 @router.get("/{project_id}/troubleshoot", responses=RESPONSE_404)
-async def troubleshoot_search_route(project_id: str, q: str = "") -> dict[str, Any]:
+async def troubleshoot_search_route(project_id: ScopedProjectId, q: str = "") -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
@@ -417,7 +437,7 @@ async def troubleshoot_search_route(project_id: str, q: str = "") -> dict[str, A
 
 
 @router.get("/{project_id}/mcp-snippet", responses=RESPONSE_404)
-async def get_mcp_snippet(project_id: str) -> dict[str, Any]:
+async def get_mcp_snippet(project_id: ScopedProjectId) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
@@ -428,7 +448,7 @@ async def get_mcp_snippet(project_id: str) -> dict[str, Any]:
 
 
 @router.get("/{project_id}/manifest", responses=RESPONSE_404)
-async def get_manifest_it(project_id: str) -> dict[str, Any]:
+async def get_manifest_it(project_id: ScopedProjectId) -> dict[str, Any]:
     """IT / operator manifest view (not shown in consumer wizard by default)."""
     manifest = load_manifest(project_id)
     if manifest is None:

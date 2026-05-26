@@ -21,7 +21,7 @@
 | Product / PM | [PRODUCT_VISION.md](PRODUCT_VISION.md) → [RAG_BUILDER.md](RAG_BUILDER.md) → [RAG_STUDIO.md](RAG_STUDIO.md) |
 | Operators / IT | [RAG_STUDIO_IT.md](RAG_STUDIO_IT.md) → [DOCKER.md](DOCKER.md) → [CONFIGURATION.md](CONFIGURATION.md) |
 | **Product UI engineers** | [UI_BUILD_PLAN.md](UI_BUILD_PLAN.md) → [UI_IMPLEMENTATION.md](UI_IMPLEMENTATION.md) → [UI_AGENTS.md](../UI_AGENTS.md) |
-| Kernel developers | [FRAMEWORK.md](FRAMEWORK.md) → [FRAMEWORK_PRODUCT_ANALYSIS.md](FRAMEWORK_PRODUCT_ANALYSIS.md) → [EXTENDING.md](EXTENDING.md) |
+| Kernel developers | [FRAMEWORK_REQUIREMENTS.md](FRAMEWORK_REQUIREMENTS.md) → [FRAMEWORK.md](FRAMEWORK.md) → [FRAMEWORK_PRODUCT_ANALYSIS.md](FRAMEWORK_PRODUCT_ANALYSIS.md) → [EXTENDING.md](EXTENDING.md) |
 | API integrators | OpenAPI `http://localhost:8000/docs` + [API_REFERENCE.md](API_REFERENCE.md) |
 | Security / release | [SECURITY_BASELINE.md](SECURITY_BASELINE.md) → [DEPENDENCY_AUDIT.md](DEPENDENCY_AUDIT.md) |
 
@@ -33,16 +33,20 @@
 | [RAG_STUDIO.md](RAG_STUDIO.md) | Product UI surfaces and operator flows (**as built**) |
 | [RAG_BUILDER.md](RAG_BUILDER.md) | Platform/library canvas, design YAML, compile/apply |
 | [WORKSPACE_STRUCTURE.md](WORKSPACE_STRUCTURE.md) | Org tree, collections, workspace API, scoped search |
+| [MULTI_PROJECT_RUNTIME.md](MULTI_PROJECT_RUNTIME.md) | In-process start/stop, per-project query & ingest |
+| [MULTI_PROJECT_PLAN.md](MULTI_PROJECT_PLAN.md) | Multi-library implementation plan (audit) |
 
 ## Framework & kernel
 
 | Document | Contents |
 |----------|----------|
+| [FRAMEWORK_REQUIREMENTS.md](FRAMEWORK_REQUIREMENTS.md) | **Target-state requirements** for `local_rag` as a framework — user stories, what-if catalog, acceptance checklist, implementation status per §1–§10 |
 | [FRAMEWORK.md](FRAMEWORK.md) | Golden path, `RAGApp`, public API |
 | [FRAMEWORK_PRODUCT_ANALYSIS.md](FRAMEWORK_PRODUCT_ANALYSIS.md) | Gap analysis vs vision (living status) |
 | [FRAMEWORK_ROADMAP.md](FRAMEWORK_ROADMAP.md) | Long-form framework conversion plan (engineering backlog) |
 | [FRAMEWORK_DEEP_ANALYSIS.md](FRAMEWORK_DEEP_ANALYSIS.md) | Kernel gap analysis (ground truth) |
 | [FRAMEWORK_IMPLEMENTATION.md](FRAMEWORK_IMPLEMENTATION.md) | Framework tracker (`B*` / `I*` / `K*` / `N*` / `D*`) |
+| [FRAMEWORK_GAP_MATRIX.md](FRAMEWORK_GAP_MATRIX.md) | Code-derived gap matrix (kernel completeness) |
 | [IMPROVEMENT_PLAN.md](IMPROVEMENT_PLAN.md) | Full-stack bugs & security (api + kernel + apps) |
 | [IMPROVEMENT_IMPLEMENTATION.md](IMPROVEMENT_IMPLEMENTATION.md) | Improvement tracker (`P0`–`P3`) |
 | [UI_BUILD_PLAN.md](UI_BUILD_PLAN.md) | SmartD product UI spec (layers, APIs, components) |

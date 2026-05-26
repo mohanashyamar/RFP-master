@@ -1,15 +1,20 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { AnswerSources, resolveAnswerSources } from '../components/AnswerSources'
 import { CopyButton } from '../components/CopyButton'
 import { QueryHistoryList } from '../components/QueryHistoryList'
+import { RetrievalStatusBanner } from '../components/RetrievalStatusBanner'
+import { SearchPassageList } from '../components/SearchPassageList'
 import { useQueryHistory } from '../hooks/useQueryHistory'
+import { useOrg } from '../context/OrgContext'
 import { useHealth, useWorkspaceStructure } from '../hooks/useApiQuery'
-import { testSearch } from '../studio/api'
+import { listProjects, searchProject, testSearch } from '../studio/api'
 import { consumeGenerateStream } from '../studio/stream-generate'
 import { normalizeSearchResult } from '../studio/normalize-result'
-import { scopedGenerateStream, scopedSearch } from '../studio/workspace-api'
+import { orgQuery, orgQueryStream } from '../studio/org-api'
 import { StudioSearchFilters, emptySearchFilters } from './studio/StudioSearchFilters'
+import { hasStaleMetadataInNodes, getStaleMetadataPresentation } from '../lib/workspace-status'
 
 const buildFilterPayload = (filters) => {
   const payload = {}
@@ -20,13 +25,33 @@ const buildFilterPayload = (filters) => {
   return payload
 }
 
+const applySearchResponse = (res, setters) => {
+  const status = res.status || 'ok'
+  setters.setSearchStatus(status)
+  setters.setSearchMessage(res.message || '')
+  setters.setBm25Stale(Boolean(res.metadata?.bm25_stale))
+  setters.setPassages((res.results || []).map(normalizeSearchResult))
+}
+
 export default function QueryPage() {
+  const { activeOrgId } = useOrg()
   const { data: health } = useHealth()
-  const { data: structureData } = useWorkspaceStructure()
+  const { data: structureData } = useWorkspaceStructure(activeOrgId)
+  const { data: projectsData } = useQuery({
+    queryKey: ['projects-list', activeOrgId],
+    queryFn: () => listProjects(activeOrgId),
+  })
+  const runningIds = new Set(projectsData?.running_project_ids || [])
+  const structureNodes = structureData?.structure?.nodes || []
   const libraries = useMemo(
-    () => (structureData?.structure?.nodes || []).filter((n) => n.project_id),
-    [structureData],
+    () => structureNodes.filter((n) => n.project_id),
+    [structureNodes],
   )
+  const staleMetadataInOrg = useMemo(
+    () => hasStaleMetadataInNodes(structureNodes),
+    [structureNodes],
+  )
+  const staleMetadataCopy = getStaleMetadataPresentation()
   const [projectId, setProjectId] = useState('')
   const [scopeNodeId, setScopeNodeId] = useState('')
   const [useScope, setUseScope] = useState(false)
@@ -35,6 +60,8 @@ export default function QueryPage() {
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [passages, setPassages] = useState([])
   const [searchStatus, setSearchStatus] = useState(null)
+  const [searchMessage, setSearchMessage] = useState('')
+  const [bm25Stale, setBm25Stale] = useState(false)
   const [answer, setAnswer] = useState('')
   const [sources, setSources] = useState([])
   const [resultRows, setResultRows] = useState([])
@@ -46,30 +73,59 @@ export default function QueryPage() {
 
   const kbReady = health?.db_ready !== false
   const activeProjectId = useScope ? '' : projectId
+  const orgRootId = useMemo(() => {
+    const nodes = structureData?.structure?.nodes || []
+    return nodes.find((n) => n.type === 'organization')?.id || ''
+  }, [structureData])
+
+  useEffect(() => {
+    if (orgRootId && !scopeNodeId) {
+      setScopeNodeId(orgRootId)
+      setUseScope(true)
+    }
+  }, [orgRootId, scopeNodeId])
+
   const scopeOptions = useMemo(() => {
     const nodes = structureData?.structure?.nodes || []
     return nodes.filter((n) => n.type !== 'collection' || !n.project_id)
   }, [structureData])
 
+  const resetSearchFeedback = () => {
+    setError('')
+    setPassages([])
+    setSearchStatus(null)
+    setSearchMessage('')
+    setBm25Stale(false)
+  }
+
   const handleSearchOnly = async () => {
     if (!query.trim()) return
     pushQuery(query.trim())
     setSearching(true)
-    setError('')
-    setPassages([])
-    setSearchStatus(null)
+    resetSearchFeedback()
     try {
       const filterPayload = buildFilterPayload(filters)
       const res = useScope
-        ? await scopedSearch({
+        ? await orgQuery(activeOrgId, {
             query: query.trim(),
             scope_node_id: scopeNodeId,
             max_results: 8,
+            generate: false,
             ...filterPayload,
           })
-        : await testSearch(projectId, query.trim(), 8, filterPayload)
-      setSearchStatus(res.status || 'ok')
-      setPassages((res.results || []).map(normalizeSearchResult))
+        : runningIds.has(projectId)
+          ? await searchProject(projectId, {
+              query: query.trim(),
+              max_results: 8,
+              ...filterPayload,
+            })
+          : await testSearch(projectId, query.trim(), 8, filterPayload)
+      applySearchResponse(res, {
+        setSearchStatus,
+        setSearchMessage,
+        setBm25Stale,
+        setPassages,
+      })
     } catch (e) {
       setError(e.message)
       toast.error(e.message)
@@ -84,50 +140,49 @@ export default function QueryPage() {
     if (!scopeNodeId && useScope) return
     pushQuery(query.trim())
     setGenerating(true)
-    setError('')
+    resetSearchFeedback()
     setAnswer('')
     setSources([])
     setResultRows([])
     try {
       const body = { question: query.trim(), max_results: 8, ...buildFilterPayload(filters) }
+      const onDone = (payload) => {
+        setAnswer(payload.answer ?? '')
+        const rows = payload.results ?? []
+        setResultRows(rows)
+        setSources(resolveAnswerSources(payload.sources, rows))
+        if (rows.length) {
+          setPassages(rows.map(normalizeSearchResult))
+        }
+        setSearchStatus(payload.status ?? 'ok')
+        setSearchMessage(payload.message ?? '')
+        setBm25Stale(Boolean(payload.metadata?.bm25_stale))
+      }
       const runner = useScope
-        ? scopedGenerateStream(
-            { ...body, scope_node_id: scopeNodeId },
+        ? orgQueryStream(
+            activeOrgId,
+            { ...body, query: body.question, scope_node_id: scopeNodeId },
             {
               onToken: (token) => setAnswer((prev) => prev + token),
-              onDone: (payload) => {
-                setAnswer(payload.answer ?? '')
-                const rows = payload.results ?? []
-                setResultRows(rows)
-                setSources(resolveAnswerSources(payload.sources, rows))
-                if (rows.length) {
-                  setPassages(rows.map(normalizeSearchResult))
-                }
-                setSearchStatus(payload.status ?? 'ok')
-              },
+              onDone,
               onError: (msg) => {
                 setError(msg)
                 toast.error(msg)
               },
             },
           )
-        : consumeGenerateStream('/api/generate/stream', body, {
-            onToken: (token) => setAnswer((prev) => prev + token),
-            onDone: (payload) => {
-              setAnswer(payload.answer ?? '')
-              const rows = payload.results ?? []
-              setResultRows(rows)
-              setSources(resolveAnswerSources(payload.sources, rows))
-              if (rows.length) {
-                setPassages(rows.map(normalizeSearchResult))
-              }
-              setSearchStatus(payload.status ?? 'ok')
+        : consumeGenerateStream(
+            `/api/projects/${encodeURIComponent(projectId)}/generate/stream`,
+            body,
+            {
+              onToken: (token) => setAnswer((prev) => prev + token),
+              onDone,
+              onError: (msg) => {
+                setError(msg)
+                toast.error(msg)
+              },
             },
-            onError: (msg) => {
-              setError(msg)
-              toast.error(msg)
-            },
-          })
+          )
       await runner
     } catch (e) {
       setError(e.message)
@@ -136,6 +191,8 @@ export default function QueryPage() {
       setGenerating(false)
     }
   }
+
+  const showStatusBanner = (searchStatus && searchStatus !== 'ok') || bm25Stale
 
   return (
     <div className="space-y-5 max-w-3xl">
@@ -148,6 +205,15 @@ export default function QueryPage() {
       {!kbReady && (
         <output className="block text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
           Knowledge base is not ready. Index documents under Libraries before asking questions.
+        </output>
+      )}
+      {kbReady && staleMetadataInOrg && (
+        <output
+          className={`block text-sm border rounded-lg p-3 ${staleMetadataCopy.className}`}
+          role="status"
+        >
+          <p className="font-medium">{staleMetadataCopy.title}</p>
+          <p className="mt-1 opacity-90">{staleMetadataCopy.body}</p>
         </output>
       )}
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
@@ -174,7 +240,7 @@ export default function QueryPage() {
             disabled={!kbReady}
             onChange={(e) => setUseScope(e.target.checked)}
           />
-          <span>Search under a structure node (retrieval only)</span>
+          <span>Search under a structure node (org / division / team)</span>
         </label>
         {useScope && (
           <select
@@ -237,6 +303,13 @@ export default function QueryPage() {
         </div>
       </div>
       {error && <p className="text-sm text-red-700 bg-red-50 p-3 rounded-lg">{error}</p>}
+      {showStatusBanner && (
+        <RetrievalStatusBanner
+          status={searchStatus}
+          message={searchMessage}
+          bm25Stale={bm25Stale}
+        />
+      )}
       {(answer || generating) && (
         <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-5 space-y-2">
           <div className="flex items-center justify-between gap-2">
@@ -255,24 +328,12 @@ export default function QueryPage() {
           <summary className="text-sm font-medium text-slate-800 cursor-pointer">
             Passages ({passages.length}) — status {searchStatus || 'ok'}
           </summary>
-          <ul className="mt-3 space-y-2 text-sm text-slate-700 max-h-64 overflow-y-auto">
-            {passages.map((r) => (
-              <li
-                key={r.chunk_id || `${r.source}-${r.document?.slice(0, 48)}`}
-                className="border-b border-slate-100 pb-2 last:border-0"
-              >
-                <span className="text-xs text-slate-500 block">{r.source}</span>
-                {r.document?.slice(0, 280)}
-                {r.document?.length > 280 ? '…' : ''}
-              </li>
-            ))}
-          </ul>
+          <SearchPassageList
+            passages={passages}
+            libraries={libraries}
+            showLibrary={useScope}
+          />
         </details>
-      )}
-      {searchStatus === 'no_match' && !passages.length && !answer && (
-        <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
-          No relevant passages found. Try rephrasing or check that documents are indexed.
-        </p>
       )}
     </div>
   )

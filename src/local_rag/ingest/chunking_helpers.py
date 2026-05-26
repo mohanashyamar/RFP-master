@@ -6,10 +6,17 @@ from pathlib import Path
 
 from langchain_text_splitters import SentenceTransformersTokenTextSplitter
 
-from local_rag.ingest.content_safety import content_hash
+from local_rag.ingest.content_safety import (
+    content_hash_for_chunk,
+    log_content_safety_event,
+    sanitize_chunk_text,
+)
 from local_rag.runtime_config.access import active_rag_config
 from local_rag.index.parent_child import cap_parent_text, make_section_id
 from local_rag.inference.hf_offline import hf_model_kwargs
+from local_rag.logger import log
+
+_splitter_cache: dict[tuple[str, int, int], SentenceTransformersTokenTextSplitter] = {}
 
 
 def build_heading(chunk_meta: dict) -> str:
@@ -25,22 +32,53 @@ def build_embed_text(chunk_text: str, source: str, heading: str) -> str:
 
 def make_token_splitter() -> SentenceTransformersTokenTextSplitter:
     cfg = active_rag_config()
+    cache_key = (
+        cfg.models.embedding_model,
+        cfg.ingest.chunk_size_tokens,
+        cfg.ingest.chunk_overlap_tokens,
+    )
+    cached = _splitter_cache.get(cache_key)
+    if cached is not None:
+        return cached
     fallback_tokenizer = "sentence-transformers/all-MiniLM-L6-v2"
     splitter_kw = {"model_kwargs": hf_model_kwargs()}
     try:
-        return SentenceTransformersTokenTextSplitter(
+        splitter = SentenceTransformersTokenTextSplitter(
             model_name=cfg.models.embedding_model,
             chunk_size=cfg.ingest.chunk_size_tokens,
             chunk_overlap=cfg.ingest.chunk_overlap_tokens,
             **splitter_kw,
         )
-    except Exception:
-        return SentenceTransformersTokenTextSplitter(
+    except Exception as exc:
+        log.warning(
+            "Token splitter failed for model %s (%s); falling back to %s",
+            cfg.models.embedding_model,
+            exc,
+            fallback_tokenizer,
+        )
+        splitter = SentenceTransformersTokenTextSplitter(
             model_name=fallback_tokenizer,
             chunk_size=cfg.ingest.chunk_size_tokens,
             chunk_overlap=cfg.ingest.chunk_overlap_tokens,
             **splitter_kw,
         )
+    _splitter_cache[cache_key] = splitter
+    return splitter
+
+
+def _safety_process_chunk_text(raw_text: str, *, source_label: str) -> str | None:
+    """Sanitize chunk text; return None when quarantine applies."""
+    cleaned_text, safety = sanitize_chunk_text(raw_text)
+    ingest_cfg = active_rag_config().ingest
+    if safety.is_suspicious and ingest_cfg.quarantine_suspicious:
+        log_content_safety_event(source=source_label, report=safety, action="quarantine")
+        return None
+    if safety.is_suspicious:
+        log_content_safety_event(source=source_label, report=safety, action="sanitize")
+        from local_rag.ingest.content_safety import redact_suspicious_spans
+        if "instruction_pattern" in safety.suspicious_hits:
+            cleaned_text = redact_suspicious_spans(cleaned_text)
+    return cleaned_text
 
 
 def append_tabular_chunk(
@@ -49,8 +87,12 @@ def append_tabular_chunk(
     raw_text: str,
     section_meta: dict,
     ingest_source: str,
+    source_label: str = "",
 ) -> None:
-    candidate = raw_text.strip()
+    candidate = _safety_process_chunk_text(raw_text, source_label=source_label or "tabular")
+    if candidate is None:
+        return
+    candidate = candidate.strip()
     if len(candidate) < active_rag_config().ingest.min_chunk_chars:
         return
     rerank_text = (section_meta.get("rerank_text") or "").strip() or candidate
@@ -60,7 +102,7 @@ def append_tabular_chunk(
         "heading": "",
         "page": section_meta.get("page", 1),
         "total": section_meta.get("total", 1),
-        "content_hash": content_hash(candidate),
+        "content_hash": content_hash_for_chunk(embed_text=candidate, chunk_text=candidate),
         "ingest_source": ingest_source,
     })
 
@@ -93,18 +135,21 @@ def _prose_chunk_payload(
     section_id: str | None,
     safe_parent: str | None,
 ) -> dict | None:
-    chunk_text = chunk_doc.page_content.strip()
-    if not chunk_text or len(chunk_text) < active_rag_config().ingest.min_chunk_chars:
+    raw_chunk = chunk_doc.page_content.strip()
+    cleaned = _safety_process_chunk_text(raw_chunk, source_label=filepath.name)
+    if cleaned is None:
+        return None
+    if not cleaned or len(cleaned) < active_rag_config().ingest.min_chunk_chars:
         return None
     heading = build_heading(chunk_doc.metadata)
-    embed_text = build_embed_text(chunk_text, filepath.name, heading)
+    embed_text = build_embed_text(cleaned, filepath.name, heading)
     payload: dict = {
         "embed_text": embed_text,
-        "rerank_text": chunk_text[:1500],
+        "rerank_text": cleaned[:1500],
         "heading": heading,
         "page": section_meta.get("page", 1),
         "total": section_meta.get("total", 1),
-        "content_hash": content_hash(embed_text),
+        "content_hash": content_hash_for_chunk(embed_text=embed_text, chunk_text=cleaned),
         "ingest_source": ingest_source,
     }
     if use_parent_child:

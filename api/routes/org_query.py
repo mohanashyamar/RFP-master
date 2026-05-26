@@ -1,0 +1,182 @@
+"""Organization-scoped query endpoints."""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from api.openapi_responses import RESPONSE_400, RESPONSE_502, RESPONSE_503, merge_responses
+from api.services.org_query import (
+    OrgQueryFilters,
+    build_chroma_where,
+    finalize_scoped_answer,
+    org_generate_payload,
+    prepare_org_generate,
+    resolve_org_scope,
+    run_org_generate,
+    run_org_search,
+    stream_org_generate_tokens,
+)
+from local_rag.logger import log
+from local_rag.org.isolation import OrgIsolationError
+
+router = APIRouter(prefix="/api/organizations", tags=["organizations"])
+
+
+class OrgQueryRequest(BaseModel):
+    query: str = Field(..., min_length=1)
+    question: str | None = Field(
+        default=None,
+        description="For generate; defaults to query when omitted.",
+    )
+    generate: bool = Field(
+        default=False,
+        description="When true, run answer generation instead of search-only.",
+    )
+    scope_node_id: str | None = Field(default=None, description="Optional structure scope")
+    max_results: int = Field(default=5, ge=1, le=20)
+    filter_source: str | None = None
+    filter_doc_type: str | None = None
+    filter_team: str | None = None
+    filter_doc_year: str | None = None
+    filter_corpus_type: str | None = None
+    filter_business_unit: str | None = None
+
+
+class OrgGenerateRequest(OrgQueryRequest):
+    """Backward-compatible body for /generate routes (generate implied)."""
+
+    generate: bool = True
+    question: str = Field(..., min_length=1)
+
+
+def _filters_from_request(req: OrgQueryRequest) -> OrgQueryFilters:
+    return OrgQueryFilters(
+        filter_source=req.filter_source,
+        filter_doc_type=req.filter_doc_type,
+        filter_team=req.filter_team,
+        filter_doc_year=req.filter_doc_year,
+        filter_corpus_type=req.filter_corpus_type,
+        filter_business_unit=req.filter_business_unit,
+    )
+
+
+def _resolve_scope_or_http(org_id: str, scope_node_id: str | None):
+    try:
+        return resolve_org_scope(org_id, scope_node_id)
+    except OrgIsolationError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _question_text(req: OrgQueryRequest) -> str:
+    if req.question and str(req.question).strip():
+        return str(req.question).strip()
+    return req.query.strip()
+
+
+@router.post("/{org_id}/query", responses=merge_responses(RESPONSE_400, RESPONSE_502, RESPONSE_503))
+async def query_organization(org_id: str, req: OrgQueryRequest) -> dict[str, Any]:
+    """Primary org query: search by default; set generate=true for a full answer."""
+    scope = _resolve_scope_or_http(org_id, req.scope_node_id)
+    where = build_chroma_where(_filters_from_request(req), scope.project_ids)
+    if req.generate:
+        return await run_org_generate(
+            scope,
+            question=_question_text(req),
+            max_results=req.max_results,
+            where=where,
+        )
+    return run_org_search(
+        scope,
+        query=req.query.strip(),
+        max_results=req.max_results,
+        where=where,
+    )
+
+
+@router.post("/{org_id}/query/stream", responses=merge_responses(RESPONSE_400, RESPONSE_503))
+async def query_organization_stream(org_id: str, req: OrgQueryRequest) -> StreamingResponse:
+    """SSE stream for org-scoped answer generation (primary generate surface)."""
+
+    async def event_stream():
+        try:
+            scope = resolve_org_scope(org_id, req.scope_node_id)
+            where = build_chroma_where(_filters_from_request(req), scope.project_ids)
+            question = _question_text(req)
+            ctx = prepare_org_generate(
+                scope,
+                question=question,
+                max_results=req.max_results,
+                where=where,
+            )
+            from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES
+
+            if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES:
+                payload = org_generate_payload(
+                    question=question,
+                    ctx=ctx,
+                    answer="Information not found in knowledge base.",
+                    generation_ms=0.0,
+                    org_id=scope.org_id,
+                    scope_node_id=scope.scope_node_id,
+                )
+                yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+                return
+            started = time.perf_counter()
+            answer_parts: list[str] = []
+            async for token in stream_org_generate_tokens(ctx, question=question):
+                answer_parts.append(token)
+                yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
+            answer = finalize_scoped_answer(answer_parts)
+            generation_ms = (time.perf_counter() - started) * 1000
+            payload = org_generate_payload(
+                question=question,
+                ctx=ctx,
+                answer=answer,
+                generation_ms=generation_ms,
+                org_id=scope.org_id,
+                scope_node_id=scope.scope_node_id,
+            )
+            yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+        except OrgIsolationError as exc:
+            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
+        except ValueError as exc:
+            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
+        except HTTPException as exc:
+            yield f"data: {json.dumps({'type': 'error', 'error': str(exc.detail)})}\n\n"
+        except Exception:
+            log.exception("Org query stream error org=%s", org_id)
+            yield f"data: {json.dumps({'type': 'error', 'error': 'Generation failed. Check server logs.'})}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/{org_id}/search")
+async def search_organization(org_id: str, req: OrgQueryRequest) -> dict[str, Any]:
+    req.generate = False
+    return await query_organization(org_id, req)
+
+
+@router.post(
+    "/{org_id}/generate",
+    responses=merge_responses(RESPONSE_400, RESPONSE_502, RESPONSE_503),
+)
+async def generate_organization(org_id: str, req: OrgGenerateRequest) -> dict[str, Any]:
+    return await query_organization(org_id, req)
+
+
+@router.post("/{org_id}/generate/stream", responses=merge_responses(RESPONSE_400, RESPONSE_503))
+async def generate_organization_stream(org_id: str, req: OrgGenerateRequest) -> StreamingResponse:
+    req.generate = True
+    return await query_organization_stream(org_id, req)

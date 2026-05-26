@@ -1,0 +1,15 @@
+"""Typed ingest failures (framework contract)."""
+
+from __future__ import annotations
+
+
+class DimensionMismatch(RuntimeError):
+    """Embedding vector dimension does not match the active collection."""
+
+
+class IngestBusy(RuntimeError):
+    """Concurrent ingest on the same collection is not allowed."""
+
+
+class IngestCancelled(Exception):
+    """Operator or API requested cooperative ingest stop."""

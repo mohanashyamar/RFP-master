@@ -71,6 +71,13 @@ def load_workspace(*, create_if_missing: bool = True) -> WorkspaceManifest:
     if not isinstance(data, dict):
         raise ValueError("workspace.yaml must be a mapping")
     manifest = WorkspaceManifest.from_dict(data)
+    if manifest.schema_version < 3 or not manifest.organizations:
+        from local_rag.workspace.migrate_v3 import migrate_manifest_to_v3
+        manifest = migrate_manifest_to_v3(manifest)
+        blocking = [i for i in validate_workspace(manifest) if i.severity == "block"]
+        if not blocking:
+            save_workspace(manifest)
+            return manifest
     if _ensure_structure_schema(manifest):
         blocking = [i for i in validate_workspace(manifest) if i.severity == "block"]
         if not blocking:

@@ -15,7 +15,9 @@ _KNOWN_WRITABLE_NAMES = frozenset(
         "registry.json",
         "registry.json.tmp",
         "bm25_corpus.json",
+        "bm25_corpus.json.tmp",
         "bm25_index.hmac",
+        "bm25_index.hmac.tmp",
     }
 )
 

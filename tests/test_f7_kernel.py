@@ -67,7 +67,7 @@ def test_incremental_unchanged_count_excludes_new_hashes() -> None:
         captured_ids.extend(ids)
         call_order.append("add")
 
-    _added, _deleted, unchanged = apply_incremental_ingest(
+    _added, _deleted, unchanged, _new_ids, _removed_ids, _errors = apply_incremental_ingest(
         collection,
         MagicMock(),
         filepath,
@@ -199,7 +199,9 @@ def test_ingest_on_progress_callback() -> None:
     def on_progress(phase: str, completed: int, total: int) -> None:
         events.append((phase, completed, total))
 
-    with patch("local_rag.ingest.build_db.build_database") as mock_build:
+    with patch("local_rag.org.isolation.require_org_id"), patch(
+        "local_rag.ingest.build_db.build_database",
+    ) as mock_build:
         mock_build.return_value = IngestResult(added=0, deleted=0, unchanged=0)
         IngestPipeline().run(["a.pdf"], on_progress=on_progress)
     mock_build.assert_called_once()

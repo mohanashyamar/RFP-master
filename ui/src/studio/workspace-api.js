@@ -3,7 +3,10 @@ import { consumeGenerateStream } from './stream-generate'
 
 export { deleteProject } from './api'
 
-export const getStructure = () => requestJson('/api/workspace/structure')
+export const getStructure = (orgId) => {
+  const suffix = orgId ? `?org_id=${encodeURIComponent(orgId)}` : ''
+  return requestJson(`/api/workspace/structure${suffix}`)
+}
 
 export const createStructureNode = (body) =>
   requestJson('/api/workspace/structure/nodes', { method: 'POST', body: JSON.stringify(body) })

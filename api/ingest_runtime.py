@@ -5,8 +5,6 @@ Shared ingest job runner for product (/api/ingest) and bench (/api/bench/ingest)
 from __future__ import annotations
 
 import os
-import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -25,6 +23,8 @@ INGEST_KEYS = (
     "INGEST_CHUNK_OVERLAP_TOKENS",
     "INGEST_MIN_CHUNK_CHARS",
     "INGEST_PARENT_CHILD_ROLLUP",
+    "INGEST_ANCHOR_COLUMN",
+    "INGEST_ANCHOR_COLUMN_INDEX",
 )
 
 
@@ -113,36 +113,66 @@ def _append_ingest_job_log(job: dict, lock: threading.Lock, msg: str) -> None:
     log.info(stripped)
 
 
-def _build_ingest_subprocess_env(
+def _apply_merge_env(merge_env: Callable[[dict], None] | None) -> None:
+    if merge_env is None:
+        return
+    env = dict(os.environ)
+    merge_env(env)
+    os.environ.update(env)
+
+
+def _run_pipeline_sync(
     *,
+    project_id: str | None,
     staged_paths: list[str],
     clean_first: bool,
     formats: list[str] | None,
-    merge_env: Callable[[dict], None],
-) -> dict[str, str]:
-    env = os.environ.copy()
-    merge_env(env)
-    env["INGEST_FILES"] = ",".join(staged_paths)
-    env["INGEST_CLEAN_FIRST"] = "true" if clean_first else "false"
-    if formats:
-        env["INGEST_FORMATS"] = ",".join(formats)
-    else:
-        env.pop("INGEST_FORMATS", None)
-    src_path = str(ROOT / "src")
-    env["PYTHONPATH"] = src_path + os.pathsep + env.get("PYTHONPATH", "")
-    return env
+    on_progress: Callable[[str, int, int], None] | None = None,
+    sweep_removed_sources: bool = False,
+    staging_roots: list[str] | None = None,
+    cancel_token=None,
+):
+    """Single kernel entry: ``IngestPipeline.run`` (org guard + running registry)."""
+    from local_rag.core.context import RAGContext
+    from local_rag.ingest.pipeline import IngestPipeline
+    from local_rag.project.loader import load_manifest
+    from local_rag.project_scope import project_runtime_scope
+    from local_rag.runtime_config.snapshot import RuntimeSnapshot
 
+    roots = [Path(r) for r in staging_roots] if staging_roots else None
+    if project_id:
+        from local_rag.org.context import set_active_org_id
+        from local_rag.org.storage import resolve_project_org_context
 
-def _run_build_db_subprocess(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    script = ROOT / "src" / "local_rag" / "ingest" / "build_db.py"
-    return subprocess.run(
-        [sys.executable, str(script)],
-        cwd=str(ROOT),
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+        org_id, _node_id = resolve_project_org_context(project_id)
+        if org_id:
+            set_active_org_id(org_id)
+        manifest = load_manifest(project_id)
+        if manifest is None:
+            raise FileNotFoundError(f"Project not found: {project_id}")
+        snapshot = RuntimeSnapshot.from_manifest(manifest)
+        manifest_dict = manifest.to_dict()
+        ctx = RAGContext.for_snapshot(snapshot, manifest_dict)
+        with project_runtime_scope(manifest, snapshot):
+            pipeline = IngestPipeline.from_context(ctx)
+            return pipeline.run(
+                staged_paths,
+                clean_first=clean_first,
+                formats=formats,
+                on_progress=on_progress,
+                sweep_removed_sources=sweep_removed_sources,
+                staging_roots=roots,
+                cancel_token=cancel_token,
+            )
+    pipeline = IngestPipeline.from_env()
+    return pipeline.run(
+        staged_paths,
+        clean_first=clean_first,
+        formats=formats,
+        on_progress=on_progress,
+        sweep_removed_sources=sweep_removed_sources,
+        staging_roots=roots,
+        cancel_token=cancel_token,
     )
 
 
@@ -157,6 +187,7 @@ def run_ingest_job(
     on_success: Callable[[], None] | None,
     project_id: str | None,
     phase: str,
+    sweep_removed_sources: bool = False,
 ) -> None:
     with log_context(project_id=project_id, phase=phase):
         with lock:
@@ -167,61 +198,54 @@ def run_ingest_job(
                 started_at=time.time(),
                 finished_at=None,
             )
+        _apply_merge_env(merge_env)
         log.info(
             f"INGEST job started | phase={phase} | clean_first={clean_first} | "
+            f"sweep_removed_sources={sweep_removed_sources} | "
             f"files={len(staged_paths)} | formats={','.join(formats) if formats else 'all'}"
         )
-        exit_code = 1
+        final_status = "error"
         try:
-            env = _build_ingest_subprocess_env(
+            result = _run_pipeline_sync(
+                project_id=project_id,
                 staged_paths=staged_paths,
                 clean_first=clean_first,
                 formats=formats,
-                merge_env=merge_env,
+                sweep_removed_sources=sweep_removed_sources,
             )
-            proc = _run_build_db_subprocess(env)
-            exit_code = proc.returncode
-            for line in (proc.stdout or "").splitlines():
-                _append_ingest_job_log(job, lock, line)
-            for line in (proc.stderr or "").splitlines():
-                if line.strip():
-                    _append_ingest_job_log(job, lock, line)
+            with lock:
+                job["logs"].append(
+                    f"Done: +{result.added} -{result.deleted} "
+                    f"unchanged={result.unchanged} quarantined={result.quarantined}"
+                )
+            for err in result.errors:
+                _append_ingest_job_log(job, lock, f"ERROR: {err}")
+            if result.errors:
+                log.error("INGEST job completed with errors")
+            else:
+                final_status = "done"
+                log.info("INGEST job done")
         except Exception as exc:
             with lock:
                 job["logs"].append(f"ERROR: {exc}")
             log.error(f"INGEST job exception: {exc}")
-
-        final_status = "done" if exit_code == 0 else "error"
-        if final_status == "done":
-            log.info("INGEST job done")
-        else:
-            log.error(f"INGEST job failed | exit_code={exit_code}")
         _finalize_ingest_job(job, lock, final_status, staged_paths, on_success)
 
 
-async def _run_inprocess_pipeline(
-    *,
-    project_id: str | None,
-    staged_paths: list[str],
-    clean_first: bool,
-    formats: list[str] | None,
-    on_progress: Callable[[str, int, int], None],
-):
-    from local_rag.ingest.pipeline import IngestPipeline
-    from local_rag.project.loader import apply_project, load_manifest
+def merge_project_ingest_env(env: dict, project_id: str) -> None:
+    """Apply project manifest ingest keys to a subprocess env without switching active project."""
+    from local_rag.project.loader import load_manifest, manifest_to_env_updates
 
-    if project_id:
-        manifest = load_manifest(project_id)
-        if manifest is not None:
-            apply_project(manifest)
-    pipeline = IngestPipeline.from_env()
-    result = await pipeline.run_async(
-        staged_paths,
-        clean_first=clean_first,
-        formats=formats,
-        on_progress=on_progress,
-    )
-    return result
+    manifest = load_manifest(project_id)
+    if manifest is None:
+        return
+    for key, value in manifest_to_env_updates(manifest).items():
+        if key.startswith("INGEST_") or key in INGEST_KEYS:
+            env[key] = value
+    for key in ("VECTOR_DB_PATH", "COLLECTION_NAME", "KNOWLEDGE_BASE_PATH", "EMBEDDING_MODEL"):
+        for k, v in manifest_to_env_updates(manifest).items():
+            if k == key:
+                env[k] = v
 
 
 def run_ingest_job_inprocess(
@@ -234,10 +258,13 @@ def run_ingest_job_inprocess(
     on_success: Callable[[], None] | None,
     project_id: str | None,
     phase: str,
+    job_namespace: str = "product",
+    sweep_removed_sources: bool = False,
 ) -> None:
-    """Run ingest via ``IngestPipeline.run_async`` with progress callbacks."""
-    import asyncio
+    """Run ingest via ``IngestPipeline.run`` with progress callbacks."""
+    from api.ingest_jobs import job_store
 
+    cancel_token = job_store.cancel_token_for(job_namespace)
     with log_context(project_id=project_id, phase=phase):
         with lock:
             job.update(
@@ -248,7 +275,6 @@ def run_ingest_job_inprocess(
                 started_at=time.time(),
                 finished_at=None,
             )
-
         def on_progress(phase_name: str, completed: int, total: int) -> None:
             with lock:
                 job["progress"] = {
@@ -258,34 +284,38 @@ def run_ingest_job_inprocess(
                 }
                 job["logs"].append(f"[{phase_name}] {completed}/{total}")
 
-        async def _execute() -> None:
-            result = await _run_inprocess_pipeline(
+        final_status = "error"
+        try:
+            result = _run_pipeline_sync(
                 project_id=project_id,
                 staged_paths=staged_paths,
                 clean_first=clean_first,
                 formats=formats,
                 on_progress=on_progress,
+                sweep_removed_sources=sweep_removed_sources,
+                cancel_token=cancel_token,
             )
             with lock:
                 job["logs"].append(
                     f"Done: +{result.added} -{result.deleted} "
-                    f"unchanged={result.unchanged} quarantined={result.quarantined}"
+                    f"unchanged={result.unchanged} quarantined={result.quarantined} "
+                    f"bm25_ready={result.bm25_ready}"
                 )
-            if result.errors:
-                for err in result.errors:
-                    with lock:
-                        job["logs"].append(f"ERROR: {err}")
+            for err in result.errors:
+                with lock:
+                    job["logs"].append(f"ERROR: {err}")
+            if result.cancelled:
+                final_status = "cancelled"
+            elif result.errors:
                 raise RuntimeError(result.errors[0])
-
-        final_status = "error"
-        try:
-            asyncio.run(_execute())
-            final_status = "done"
+            else:
+                final_status = "done"
         except Exception as exc:
             with lock:
                 job["logs"].append(f"ERROR: {exc}")
             log.error(f"INGEST in-process failed: {exc}")
         finally:
+            job_store.reset_cancel_token(job_namespace)
             with lock:
                 job.update(running=False, status=final_status, finished_at=time.time())
         _finalize_ingest_job(job, lock, final_status, staged_paths, on_success)

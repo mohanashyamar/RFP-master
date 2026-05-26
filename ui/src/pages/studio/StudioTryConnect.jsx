@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { COPY } from '../../studio/copy'
 import { exportProject, getMcpSnippet, listIngestFiles, testSearch, troubleshoot } from '../../studio/api'
+import { RetrievalStatusBanner } from '../../components/RetrievalStatusBanner'
+import { SearchPassageList } from '../../components/SearchPassageList'
 import { normalizeSearchResult } from '../../studio/normalize-result'
 import { scopedSearch } from '../../studio/workspace-api'
+import { useWorkspaceStructure } from '../../hooks/useApiQuery'
+import { useOrg } from '../../context/OrgContext'
 import { useQueryHistory } from '../../hooks/useQueryHistory'
 import { QueryHistoryList } from '../../components/QueryHistoryList'
 import { StudioSearchFilters, emptySearchFilters } from './StudioSearchFilters'
@@ -24,6 +28,9 @@ export const StudioTryConnect = ({
   setError,
 }) => {
   const [query, setQuery] = useState('')
+  const { activeOrgId } = useOrg()
+  const { data: structureData } = useWorkspaceStructure(activeOrgId)
+  const libraries = (structureData?.structure?.nodes || []).filter((n) => n.project_id)
   const [searchResults, setSearchResults] = useState(null)
   const [hints, setHints] = useState(null)
   const [mcpText, setMcpText] = useState('')
@@ -178,31 +185,24 @@ export const StudioTryConnect = ({
         </button>
       </div>
       {searchResults && (
-        <output className="block text-xs text-slate-500">
-          Status: {searchResults.status || 'unknown'}
-          {searchResults.total_found === 0 ? ' — no matches' : ` — ${searchResults.total_found} result(s)`}
-        </output>
+        <RetrievalStatusBanner
+          status={
+            searchResults.total_found === 0 && searchResults.status === 'ok'
+              ? 'no_match'
+              : searchResults.status
+          }
+          message={searchResults.message}
+          bm25Stale={Boolean(searchResults.metadata?.bm25_stale)}
+        />
       )}
       {searchResults?.results?.length > 0 && (
-        <ul className="space-y-2 text-sm text-slate-700 border border-slate-200 rounded-lg p-3 max-h-48 overflow-y-auto">
-          {searchResults.results.map((r) => {
-            const row = normalizeSearchResult(r)
-            const rowKey = `${row.project_id || ''}-${row.source || ''}-${row.document?.slice(0, 40) || ''}`
-            return (
-            <li key={rowKey} className="border-b border-slate-100 pb-2 last:border-0">
-              {row.project_id && (
-                <span className="text-xs text-slate-400 block mb-0.5">{row.project_id}</span>
-              )}
-              <span className="text-xs text-slate-500 block">{row.source}</span>
-              {row.document?.slice(0, 200)}
-              {row.document?.length > 200 ? '…' : ''}
-            </li>
-            )
-          })}
-        </ul>
-      )}
-      {searchResults?.total_found === 0 && searchResults?.status === 'no_match' && !tagsMissing && (
-        <p className="text-sm text-slate-600">No passages matched your question with the current filters.</p>
+        <div className="border border-slate-200 rounded-lg p-3 max-h-48 overflow-y-auto">
+          <SearchPassageList
+            passages={searchResults.results.map(normalizeSearchResult)}
+            libraries={libraries}
+            showLibrary={useScopeSearch}
+          />
+        </div>
       )}
       {hints?.length > 0 && (
         <div className="border border-sky-200 bg-sky-50 rounded-lg p-3 space-y-2">

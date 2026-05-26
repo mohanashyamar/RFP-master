@@ -28,7 +28,7 @@ def _default_ingest() -> dict[str, Any]:
 def _default_chunking() -> dict[str, Any]:
     return {
         "prose": {"chunk_tokens": 512, "overlap_tokens": 64, "min_chars": 40},
-        "tabular": {"mode": "tabular", "anchor_column": None},
+        "tabular": {"mode": "tabular", "anchor_column": None, "anchor_column_index": 0},
     }
 
 
@@ -97,7 +97,10 @@ class ProjectManifest:
             self.retrieval = dict(slice_data["retrieval"])
         if "chunking" in slice_data:
             prose = (slice_data["chunking"].get("prose") or {})
-            tabular = self.chunking.get("tabular") or {"mode": "tabular", "anchor_column": None}
+            base_tabular = {"mode": "tabular", "anchor_column": None, "anchor_column_index": 0}
+            existing = self.chunking.get("tabular") or {}
+            slice_tabular = slice_data["chunking"].get("tabular") or {}
+            tabular = {**base_tabular, **existing, **slice_tabular}
             self.chunking = {"prose": dict(prose), "tabular": dict(tabular)}
 
 
@@ -113,20 +116,30 @@ def new_project_manifest(
     *,
     display_name: str | None = None,
     search_stack: str | None = None,
+    org_id: str | None = None,
 ) -> ProjectManifest:
     from local_rag.compatibility import apply_stack_to_manifest_slice, default_stack_id
 
     validate_project_id(project_id)
     stack = search_stack or default_stack_id()
+    from local_rag.org.storage import org_index_block, resolve_project_org_context
+
+    resolved_org = org_id
+    if not resolved_org:
+        resolved_org, _ = resolve_project_org_context(project_id)
+    if resolved_org:
+        index = org_index_block(resolved_org)
+    else:
+        index = {
+            "backend": "chroma",
+            "path": f"projects/{project_id}/vector_db",
+            "collection": f"{project_id.replace('-', '_')}_kb",
+        }
     manifest = ProjectManifest(
         project_id=project_id,
         display_name=display_name or project_id.replace("-", " ").title(),
         search_stack=stack,
-        index={
-            "backend": "chroma",
-            "path": f"projects/{project_id}/vector_db",
-            "collection": f"{project_id.replace('-', '_')}_kb",
-        },
+        index=index,
     )
     manifest.merge_stack_slice(apply_stack_to_manifest_slice(stack))
     return manifest

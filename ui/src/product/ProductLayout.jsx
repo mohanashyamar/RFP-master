@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import LogPanel from '../components/LogPanel'
 import { ProductOnboarding } from '../components/ProductOnboarding'
+import { useOrg } from '../context/OrgContext'
 import { useHealth } from '../hooks/useApiQuery'
 import { STUDIO_SUBTITLE, STUDIO_TITLE } from '../studio/copy'
 
@@ -11,7 +12,9 @@ const navClass = ({ isActive }) =>
 
 export const ProductLayout = () => {
   const { data: health } = useHealth()
+  const { organizations, activeOrgId, setActiveOrgId, isLoading: orgsLoading } = useOrg()
   const showKbWarning = health && health.db_ready === false
+  const activeOrg = organizations.find((o) => o.id === activeOrgId)
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans">
@@ -26,7 +29,33 @@ export const ProductLayout = () => {
             <h1 className="text-base font-semibold text-slate-900 leading-tight">{STUDIO_TITLE}</h1>
             <p className="text-xs text-slate-500">{STUDIO_SUBTITLE}</p>
           </div>
+          {organizations.length > 0 && (
+            <label className="flex items-center gap-2 text-sm text-slate-600">
+              <span className="sr-only">Active organization</span>
+              <select
+                value={activeOrgId || ''}
+                disabled={orgsLoading}
+                onChange={(e) => setActiveOrgId(e.target.value)}
+                className="border border-slate-200 rounded-md px-2 py-1 bg-white max-w-[12rem]"
+                aria-label="Active organization"
+              >
+                {organizations.map((org) => (
+                  <option key={org.id} value={org.id}>
+                    {org.display_name || org.id}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {activeOrg && (
+            <span className="text-xs text-slate-500 hidden sm:inline" title={activeOrg.id}>
+              {activeOrg.running ? 'Running' : 'Stopped'}
+            </span>
+          )}
           <nav className="flex gap-1 flex-wrap justify-end" aria-label="Main">
+            <NavLink to="/dashboard" className={navClass}>
+              Dashboard
+            </NavLink>
             <NavLink to="/builder" className={navClass}>
               Platform builder
             </NavLink>

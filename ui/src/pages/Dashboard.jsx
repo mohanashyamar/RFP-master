@@ -1,11 +1,12 @@
 import PropTypes from 'prop-types'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { BENCH_INGEST_DONE_EVENT } from '../bench/events'
 import { useInferenceStack } from '../context/InferenceStackContext'
 import { requestJson } from '../lib/api-client'
 import { benchHealth, benchStatus } from '../studio/bench-api'
 import { InferenceStackBanner } from './settings/InferenceStackBanner'
+import { OrganizationsPanel } from './dashboard/OrganizationsPanel'
 
 function formatChunkCount(chunkCount) {
   if (chunkCount == null) return '—'
@@ -132,6 +133,8 @@ function Dashboard({ playgroundMode = false }) {
       </div>
 
       {config && <InferenceStackBanner cfg={config} />}
+
+      {!playgroundMode && <OrganizationsPanel />}
 
       {/* Indexed documents */}
       {status?.source_files?.length > 0 && (

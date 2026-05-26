@@ -22,6 +22,7 @@ class SearchResult:
     rerank_text: str = ""
     chunk_id: str = ""
     section_id: str = ""
+    project_id: str = ""
 
 
 @dataclass

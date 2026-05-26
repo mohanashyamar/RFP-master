@@ -17,7 +17,10 @@ from local_rag.workspace.structure_rules import can_place_under, node_types_for
 MAX_TREE_DEPTH = 32
 
 
-def validate_roots(roots: list[StructureNode]) -> list[CompatibilityIssue]:
+def validate_roots(
+    roots: list[StructureNode],
+    manifest: WorkspaceManifest | None = None,
+) -> list[CompatibilityIssue]:
     if len(roots) == 0:
         return [CompatibilityIssue(
             code="WORKSPACE_NO_ROOT",
@@ -25,19 +28,82 @@ def validate_roots(roots: list[StructureNode]) -> list[CompatibilityIssue]:
             message="Structure has no root node.",
             remediation="Add a root node in the structure block.",
         )]
-    if len(roots) > 1:
-        return [CompatibilityIssue(
-            code="WORKSPACE_MULTIPLE_ROOTS",
-            severity="block",
-            message="Structure has more than one root node.",
-            remediation="Keep a single root node.",
-        )]
+    multi = manifest is not None and manifest.is_multi_org()
+    if multi or len(roots) > 1:
+        return _validate_multi_org_roots(roots, manifest)
     if roots[0].type != NODE_ORGANIZATION:
         return [CompatibilityIssue(
             code="WORKSPACE_INVALID_ROOT",
             severity="block",
             message="Root node must be type organization.",
             remediation="Set the root node type to organization.",
+        )]
+    return []
+
+
+def _validate_multi_org_roots(
+    roots: list[StructureNode],
+    manifest: WorkspaceManifest | None,
+) -> list[CompatibilityIssue]:
+    issues: list[CompatibilityIssue] = []
+    org_ids: set[str] = set()
+    for root in roots:
+        if root.type != NODE_ORGANIZATION:
+            issues.append(CompatibilityIssue(
+                code="WORKSPACE_INVALID_ROOT",
+                severity="block",
+                message=f"Root node {root.id} must be type organization.",
+                remediation="Set the root node type to organization.",
+            ))
+        if not root.org_id:
+            issues.append(CompatibilityIssue(
+                code="WORKSPACE_ORG_ID_MISSING",
+                severity="block",
+                message=f"Organization root {root.id} has no org_id.",
+                remediation="Assign org_id on organization nodes.",
+            ))
+            continue
+        if root.org_id in org_ids:
+            issues.append(CompatibilityIssue(
+                code="WORKSPACE_DUPLICATE_ORG_ROOT",
+                severity="block",
+                message=f"Duplicate organization root for org_id: {root.org_id}",
+                remediation="Use one root per organization.",
+            ))
+        org_ids.add(root.org_id)
+    if manifest is not None and manifest.organizations:
+        known = {o.id for o in manifest.organizations}
+        missing = org_ids - known
+        if missing:
+            issues.append(CompatibilityIssue(
+                code="WORKSPACE_UNKNOWN_ORG",
+                severity="block",
+                message=f"Unknown org_id on roots: {', '.join(sorted(missing))}",
+                remediation="Add organization metadata for each org_id.",
+            ))
+        extra_roots = known - org_ids
+        if extra_roots:
+            issues.append(CompatibilityIssue(
+                code="WORKSPACE_ORG_NO_ROOT",
+                severity="block",
+                message=f"Organizations missing root node: {', '.join(sorted(extra_roots))}",
+                remediation="Add an organization root node for each organization.",
+            ))
+    return issues
+
+
+def validate_org_boundary(
+    node: StructureNode,
+    parent: StructureNode | None,
+) -> list[CompatibilityIssue]:
+    if parent is None or node.org_id is None:
+        return []
+    if parent.org_id and node.org_id != parent.org_id:
+        return [CompatibilityIssue(
+            code="WORKSPACE_ORG_BOUNDARY",
+            severity="block",
+            message=f"Node {node.id} org_id {node.org_id!r} cannot be under parent with org_id {parent.org_id!r}.",
+            remediation="Move the node within the same organization.",
         )]
     return []
 
@@ -185,6 +251,7 @@ def validate_flexible_node(
         ))
     parent = by_id.get(node.parent_id) if node.parent_id else None
     parent_type = parent.type if parent else None
+    issues.extend(validate_org_boundary(node, parent))
     if node.parent_id is None:
         if node.type != NODE_ORGANIZATION:
             issues.append(CompatibilityIssue(
@@ -236,6 +303,7 @@ def validate_fixed_node(
         ))
     parent = by_id.get(node.parent_id) if node.parent_id else None
     parent_type = parent.type if parent else None
+    issues.extend(validate_org_boundary(node, parent))
     allowed = allowed_child_types(parent_type)
     if node.parent_id is None:
         if node.type != NODE_ORGANIZATION:

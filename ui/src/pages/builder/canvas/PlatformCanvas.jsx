@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Background,
   Controls,
@@ -10,6 +10,7 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { toast } from 'sonner'
+import { useOrg } from '../../../context/OrgContext'
 import { useWorkspaceStructure } from '../../../hooks/useApiQuery'
 import { useStructureMutations } from '../../../hooks/useStructureMutations'
 import { buildNodesById } from '../../studio/structure-utils'
@@ -55,9 +56,20 @@ const EDGE_TYPES = {
 // --- Main canvas ---
 export function PlatformCanvas() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const { organizations, activeOrgId, setActiveOrgId } = useOrg()
+  const urlOrg = searchParams.get('org')
+  const canvasOrgId = urlOrg || activeOrgId
+
+  useEffect(() => {
+    if (urlOrg && urlOrg !== activeOrgId) {
+      setActiveOrgId(urlOrg).catch(() => {})
+    }
+  }, [urlOrg, activeOrgId, setActiveOrgId])
 
   // Workspace structure (hierarchy)
-  const { data: structureData, isLoading: structureLoading, error: structureError } = useWorkspaceStructure()
+  const { data: structureData, isLoading: structureLoading, error: structureError } =
+    useWorkspaceStructure(canvasOrgId)
   const mutations = useStructureMutations()
 
   // Platform design (infrastructure blocks)
@@ -92,8 +104,9 @@ export function PlatformCanvas() {
 
   // Load infrastructure design
   useEffect(() => {
+    if (!canvasOrgId) return
     Promise.all([
-      getPlatformDesign(),
+      getPlatformDesign(canvasOrgId),
       listBuilderModels('embedding'),
       listBuilderModels('rerank'),
       listCredentials(),
@@ -104,7 +117,7 @@ export function PlatformCanvas() {
         setCredentials(creds.credentials || [])
       })
       .catch((e) => setInfraError(e.message))
-  }, [])
+  }, [canvasOrgId])
 
   // Derive nodesById from structure (must be before canvas callbacks)
   const structure = structureData?.structure
@@ -325,7 +338,7 @@ export function PlatformCanvas() {
     setInfraBusy(true)
     setInfraError('')
     try {
-      await savePlatformDesign(design, compile)
+      await savePlatformDesign(design, compile, canvasOrgId)
       toast.success(compile ? 'Saved and compiled.' : 'Platform design saved.')
     } catch (e) {
       setInfraError(e.message)
@@ -338,7 +351,7 @@ export function PlatformCanvas() {
     setInfraBusy(true)
     setInfraError('')
     try {
-      const res = await compilePlatformDesign()
+      const res = await compilePlatformDesign(canvasOrgId)
       toast.success(`Compiled ${(res.libraries_compiled || []).length} libraries.`)
     } catch (e) {
       setInfraError(e.message)
@@ -430,6 +443,25 @@ export function PlatformCanvas() {
   return (
     <div className="flex flex-col">
       <SetupGuideStrip {...guideStates} />
+      {organizations.length > 0 && (
+        <div className="px-4 py-2 border-b border-slate-200 bg-white flex items-center gap-2">
+          <label htmlFor="platform-org-select" className="text-xs text-slate-500 font-medium">
+            Organization
+          </label>
+          <select
+            id="platform-org-select"
+            value={canvasOrgId}
+            onChange={(e) => setActiveOrgId(e.target.value)}
+            className="text-sm border border-slate-200 rounded-md px-2 py-1"
+          >
+            {organizations.map((org) => (
+              <option key={org.id} value={org.id}>
+                {org.display_name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {(structureError || infraError) && (
         <div className="px-4 py-2 bg-red-50 border-b border-red-200 text-sm text-red-700">
@@ -520,6 +552,11 @@ export function PlatformCanvas() {
       <DeleteNodeDialog
         open={Boolean(deleteTarget)}
         node={deleteTarget}
+        childCount={
+          deleteTarget
+            ? flatNodes.filter((n) => n.parent_id === deleteTarget.id).length
+            : 0
+        }
         busy={mutationBusy}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDeleteConfirm}

@@ -32,12 +32,39 @@ def apply_active_project_to_runtime() -> str | None:
     if blocking:
         summary = "; ".join(issue.message for issue in blocking[:5])
         raise ValueError(f"Active project {project_id!r} manifest invalid: {summary}")
-    set_active_manifest(manifest)
+    from local_rag.org.context import get_active_org_id
+    from local_rag.org.storage import ensure_org_vector_store, resolve_vector_index_for_project
+    from local_rag.workspace.org import project_ids_for_org
+
+    org_id = get_active_org_id()
+    if org_id:
+        from local_rag.org.runtime import manifest_with_org_index
+
+        ensure_org_vector_store(org_id)
+        runtime_manifest = manifest_with_org_index(manifest, org_id)
+        if project_id not in project_ids_for_org(org_id):
+            _log.warning(
+                "Active project %r is not linked under organization %r in workspace.yaml. "
+                "Org index path is active; run structure sync and migrate-legacy-index. "
+                "POST /api/workspace/structure/sync?org_id=%s",
+                project_id,
+                org_id,
+                org_id,
+            )
+    else:
+        data = manifest.to_dict()
+        data["index"] = resolve_vector_index_for_project(project_id, manifest.index)
+        from local_rag.project.manifest import ProjectManifest
+
+        runtime_manifest = ProjectManifest.from_dict(data)
+    set_active_manifest(runtime_manifest)
     reload_runtime_config()
+    import local_rag.config as config_mod
+
     _log.info(
         "Active KB project %r → %s / collection %s",
         project_id,
-        manifest.index.get("path"),
-        manifest.index.get("collection"),
+        config_mod.active_vector_db_path(),
+        config_mod.active_collection_name(),
     )
     return project_id

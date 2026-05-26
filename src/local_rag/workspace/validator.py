@@ -23,7 +23,7 @@ def validate_workspace(manifest: WorkspaceManifest) -> list[CompatibilityIssue]:
 def _validate_workspace_flexible(manifest: WorkspaceManifest) -> list[CompatibilityIssue]:
     by_id = {n.id: n for n in manifest.nodes}
     roots = [n for n in manifest.nodes if n.parent_id is None]
-    issues = validate_roots(roots)
+    issues = validate_roots(roots, manifest)
     library_types = manifest.library_types()
     seen_project_ids: set[str] = set()
     for node in manifest.nodes:
@@ -37,7 +37,7 @@ def _validate_workspace_flexible(manifest: WorkspaceManifest) -> list[Compatibil
 def _validate_workspace_fixed(manifest: WorkspaceManifest) -> list[CompatibilityIssue]:
     by_id = {n.id: n for n in manifest.nodes}
     roots = [n for n in manifest.nodes if n.parent_id is None]
-    issues = validate_roots(roots)
+    issues = validate_roots(roots, manifest)
     seen_project_ids: set[str] = set()
     for node in manifest.nodes:
         node_issues, seen_project_ids = validate_fixed_node(node, by_id, seen_project_ids)
@@ -78,21 +78,27 @@ def validate_move(
             message=f"Cannot place {node.type} under {parent_type or 'root'}.",
             remediation="Drop onto a valid parent node type.",
         )]
+    trial_nodes: list[StructureNode] = []
+    for n in manifest.nodes:
+        if n.id != node_id:
+            trial_nodes.append(StructureNode.from_dict(n.to_dict()))
+            continue
+        trial_nodes.append(StructureNode(
+            id=node.id,
+            type=node.type,
+            display_name=node.display_name,
+            parent_id=new_parent_id,
+            sort_order=node.sort_order,
+            project_id=node.project_id,
+            org_id=node.org_id,
+            default_tags=dict(node.default_tags),
+        ))
     trial = WorkspaceManifest(
-        organization=manifest.organization,
+        schema_version=manifest.schema_version,
+        organization=dict(manifest.organization),
+        organizations=list(manifest.organizations),
         structure_schema=manifest.structure_schema,
-        nodes=[
-            StructureNode.from_dict(n.to_dict()) if n.id != node_id else StructureNode(
-                id=node.id,
-                type=node.type,
-                display_name=node.display_name,
-                parent_id=new_parent_id,
-                sort_order=node.sort_order,
-                project_id=node.project_id,
-                default_tags=dict(node.default_tags),
-            )
-            for n in manifest.nodes
-        ],
+        nodes=trial_nodes,
     )
     if _has_cycle(trial, node_id):
         return [CompatibilityIssue(

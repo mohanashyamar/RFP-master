@@ -24,7 +24,7 @@ import json
 import time
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -114,9 +114,12 @@ def _scoped_generate_payload(
 ) -> dict[str, Any]:
     hits = ctx.search_outcome.hits
     sources = list({hit.result.source for hit in hits})
+    from local_rag.generation.status import resolve_generation_api_status
+
+    safe_answer = sanitize_generation_answer(answer)
     return {
         "question": req.question,
-        "answer": sanitize_generation_answer(answer),
+        "answer": safe_answer,
         "sources": sources,
         "results": [
             {
@@ -125,7 +128,7 @@ def _scoped_generate_payload(
             }
             for hit in hits
         ],
-        "status": ctx.search_outcome.status,
+        "status": resolve_generation_api_status(ctx.search_outcome.status, safe_answer),
         "message": ctx.search_outcome.message,
         "scope_node_id": req.scope_node_id,
         "project_ids": ctx.search_outcome.project_ids,
@@ -148,26 +151,34 @@ def _scoped_generate_payload(
 
 
 @router.post("/structure/sync")
-async def sync_structure_projects() -> dict[str, Any]:
+async def sync_structure_projects(
+    org_id: str = Query(default="default", description="Organization to attach orphan projects under"),
+    migrate_legacy: bool = Query(
+        default=False,
+        description="After linking projects, migrate legacy per-project vector stores into the org index",
+    ),
+) -> dict[str, Any]:
     """Add workspace collection nodes for disk projects not yet linked."""
     from local_rag.workspace.sync_projects import sync_projects_into_workspace
 
     with log_context(phase="studio"):
-        result = sync_projects_into_workspace()
+        result = sync_projects_into_workspace(org_id=org_id, migrate_legacy=migrate_legacy)
         manifest = load_workspace()
         return {
             **result,
-            "structure": build_structure_response(manifest),
+            "structure": build_structure_response(manifest, org_id=org_id),
         }
 
 
 @router.get("/structure")
-async def get_structure() -> dict[str, Any]:
+async def get_structure(
+    org_id: str | None = Query(default=None, description="Filter structure to one organization"),
+) -> dict[str, Any]:
     with log_context(phase="studio"):
         manifest = load_workspace()
         issues = validate_workspace_issues(manifest)
         return {
-            "structure": build_structure_response(manifest),
+            "structure": build_structure_response(manifest, org_id=org_id),
             "issues": [
                 {"code": i.code, "severity": i.severity, "message": i.message}
                 for i in issues
@@ -221,7 +232,10 @@ async def move_structure_node(node_id: str, req: MoveNodeRequest) -> dict[str, A
             node = move_node(node_id, parent_id=req.parent_id, sort_order=req.sort_order)
         except ValueError as exc:
             log.warning(f"Structure node move failed node={node_id}: {exc}")
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            detail = str(exc)
+            if "Ingest is running" in detail:
+                raise HTTPException(status_code=409, detail=detail) from exc
+            raise HTTPException(status_code=400, detail=detail) from exc
         manifest = load_workspace()
         return {"node": node.to_dict(), "structure": build_structure_response(manifest)}
 
@@ -284,6 +298,13 @@ async def scoped_search(req: ScopedSearchRequest) -> dict[str, Any]:
     from local_rag.workspace.scoped_search import execute_scoped_search
 
     with log_context(phase="studio"):
+        from local_rag.org.context import get_active_org_id
+        from local_rag.workspace.org import assert_scope_in_org
+
+        try:
+            assert_scope_in_org(req.scope_node_id, get_active_org_id())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         project_ids = collection_project_ids_for_scope(req.scope_node_id)
         if not project_ids:
             raise HTTPException(status_code=400, detail="No collections in scope for this node.")
@@ -300,7 +321,15 @@ async def scoped_search(req: ScopedSearchRequest) -> dict[str, Any]:
             query=req.query,
             max_results=req.max_results,
             where=where,
+            scope_node_id=req.scope_node_id,
         )
+        if outcome.status == "scope_not_found":
+            raise HTTPException(status_code=404, detail=outcome.message)
+        from local_rag import vectorstore
+        from local_rag.vectorstore import bm25_index_loaded
+
+        chunk_count = vectorstore.status().chunk_count if vectorstore.is_ready() else 0
+        bm25_stale = chunk_count > 0 and not bm25_index_loaded()
         return {
             "query": req.query,
             "scope_node_id": req.scope_node_id,
@@ -308,6 +337,7 @@ async def scoped_search(req: ScopedSearchRequest) -> dict[str, Any]:
             "status": outcome.status,
             "message": outcome.message,
             "total_found": len(outcome.hits),
+            "metadata": {"bm25_stale": bm25_stale},
             "results": [
                 {
                     "document": hit.result.document,
@@ -341,6 +371,17 @@ async def scoped_generate_stream(req: ScopedGenerateRequest):
                 max_results=req.max_results,
                 where=where,
             )
+            from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES
+
+            if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES:
+                payload = _scoped_generate_payload(
+                    req,
+                    ctx,
+                    "Information not found in knowledge base.",
+                    generation_ms=0.0,
+                )
+                yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+                return
             if not ctx.search_outcome.project_ids:
                 raise HTTPException(status_code=400, detail="No collections in scope for this node.")
             started = time.perf_counter()

@@ -30,6 +30,14 @@ Document excerpt:
 ---
 """
 _PREVIEW_MAX_CHARS = 2000
+_enrich_executor: ThreadPoolExecutor | None = None
+
+
+def _enrich_executor_pool() -> ThreadPoolExecutor:
+    global _enrich_executor
+    if _enrich_executor is None:
+        _enrich_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="doc-enrich")
+    return _enrich_executor
 
 
 def is_enrich_metadata_enabled() -> bool:
@@ -96,14 +104,13 @@ def extract_document_tags(filename: str, preview: str) -> dict[str, str]:
     timeout_s = float(os.environ.get("ENRICHMENT_TIMEOUT_S", "30"))
     max_tokens = int(os.environ.get("ENRICHMENT_MAX_TOKENS", "256"))
     try:
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(
-                complete_task,
-                system=_ENRICH_SYSTEM,
-                user=user,
-                max_tokens=max_tokens,
-            )
-            raw = future.result(timeout=timeout_s)
+        future = _enrich_executor_pool().submit(
+            complete_task,
+            system=_ENRICH_SYSTEM,
+            user=user,
+            max_tokens=max_tokens,
+        )
+        raw = future.result(timeout=timeout_s)
     except FuturesTimeout:
         log.warning(
             f"  [enrich] LLM enrichment timed out after {timeout_s}s — skipping for {filename}"

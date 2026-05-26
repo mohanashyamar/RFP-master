@@ -37,6 +37,8 @@ export function getJobStatusText(job) {
   if (job.running) return 'Running…'
   if (job.status === 'done') return 'Done'
   if (job.status === 'error') return 'Error'
+  if (job.status === 'cancelled') return 'Cancelled'
+  if (job.status === 'cancelling') return 'Cancelling…'
   return 'Log'
 }
 

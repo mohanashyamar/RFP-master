@@ -197,6 +197,10 @@ class HealthResponse(BaseModel):
     llm_ready      : bool | None = None
     reranker_ready : bool | None = None
     models         : dict[str, bool] | None = None
+    kernel_started : bool | None = Field(
+        default=None,
+        description="RAG kernel context started (probe_health.started).",
+    )
 
 
 class ProviderModelsResponse(BaseModel):

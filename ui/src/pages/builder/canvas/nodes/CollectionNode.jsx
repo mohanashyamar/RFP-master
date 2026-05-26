@@ -62,6 +62,14 @@ export function CollectionNode({ data, selected }) {
         <div className="flex items-center gap-1.5 mb-1">
           <span className="text-sm leading-none">📚</span>
           <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Collection</span>
+          {data.status === 'stale' && (
+            <span
+              className="text-[9px] font-semibold uppercase tracking-wide text-amber-800 bg-amber-100 px-1 rounded"
+              title="Chunk metadata may not match structure tags. Run Re-tag on the dashboard."
+            >
+              stale tags
+            </span>
+          )}
         </div>
 
         {editing ? (

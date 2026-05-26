@@ -31,6 +31,9 @@ def _api_keys_match(provided: str, expected: str) -> bool:
 
 class ApiKeyMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        path = request.url.path
+        if path in _exempt_paths() or not path.startswith("/api"):
+            return await call_next(request)
         expected = _expected_api_key()
         if not expected:
             if (
@@ -43,9 +46,6 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
                         "detail": "RFP_API_KEY is required in production. Set RFP_ALLOW_INSECURE_API=true for dev only.",
                     },
                 )
-            return await call_next(request)
-        path = request.url.path
-        if path in _exempt_paths() or not path.startswith("/api"):
             return await call_next(request)
         provided = request.headers.get(_API_KEY_HEADER, "").strip()
         if not _api_keys_match(provided, expected):

@@ -91,6 +91,40 @@ def is_installed(model_id: str) -> bool:
     return model_local_dir(model_id).is_dir()
 
 
+def assert_model_integrity(model_id: str) -> None:
+    """Raise ``ModelIntegrityError`` when on-disk content does not match the registry digest."""
+    from local_rag.models.downloader import _folder_sha256
+    from local_rag.models.errors import ModelIntegrityError
+
+    if not is_installed(model_id):
+        return
+    target = model_local_dir(model_id)
+    registry_raw = _load_registry_data()
+    folder_name = registry_raw.get(model_id)
+    expected = None
+    checksum_path = target / "SHA256SUMS"
+    if checksum_path.is_file():
+        expected = checksum_path.read_text(encoding="utf-8").strip()
+    for record in list_installed():
+        if record.model_id == model_id and record.sha256:
+            expected = record.sha256
+            break
+    if not expected:
+        return
+    actual = _folder_sha256(target)
+    if actual != expected:
+        import shutil
+
+        shutil.rmtree(target, ignore_errors=True)
+        if folder_name and folder_name in registry_raw.values():
+            data = dict(registry_raw)
+            data.pop(model_id, None)
+            _save_registry_atomic(data)
+        raise ModelIntegrityError(
+            f"Model {model_id!r} failed integrity check; removed corrupted install.",
+        )
+
+
 def uninstall_model(model_id: str) -> bool:
     """Remove a model directory and registry entry. Returns True when removed."""
     import shutil

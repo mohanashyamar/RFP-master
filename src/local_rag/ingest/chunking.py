@@ -12,10 +12,6 @@ from local_rag.ingest.chunking_helpers import (
     append_tabular_chunk,
     make_token_splitter,
 )
-from local_rag.ingest.content_safety import (
-    log_content_safety_event,
-    sanitize_chunk_text,
-)
 from local_rag.ingest.parse_files import parse_file
 from local_rag.logger import log
 
@@ -27,7 +23,7 @@ HEADERS_TO_SPLIT_ON = [
 
 
 def file_hash(filepath: Path) -> str:
-    return hashlib.sha256(filepath.read_bytes()).hexdigest()[:12]
+    return hashlib.sha256(filepath.read_bytes()).hexdigest()
 
 
 def parse_file_chunks_with_quarantine(filepath_str: str) -> tuple[list[dict], int]:
@@ -54,32 +50,22 @@ def parse_file_chunks_with_quarantine(filepath_str: str) -> tuple[list[dict], in
     token_splitter = make_token_splitter()
     ingest_source = "cli:build_db"
     for raw_text, section_meta in parse_file(str(filepath)):
-        cleaned_text, safety = sanitize_chunk_text(raw_text)
-        if safety.is_suspicious and ingest_cfg.quarantine_suspicious:
-            quarantined += 1
-            log_content_safety_event(source=filepath.name, report=safety, action="quarantine")
-            log.warning(
-                f"  Quarantined 1 chunk from {filepath.name} "
-                f"({', '.join(safety.suspicious_hits)})"
-            )
-            continue
-        if safety.is_suspicious:
-            log_content_safety_event(source=filepath.name, report=safety, action="sanitize")
-            log.warning(
-                f"  Suspicious content in {filepath.name} ({', '.join(safety.suspicious_hits)}); sanitized"
-            )
-        raw_text = cleaned_text
         if is_tabular:
+            before = len(output)
             append_tabular_chunk(
                 output,
                 raw_text=raw_text,
                 section_meta=section_meta,
                 ingest_source=ingest_source,
+                source_label=filepath.name,
             )
+            if len(output) == before and raw_text.strip():
+                quarantined += 1
             continue
         header_docs = header_splitter.split_text(raw_text)
         if not header_docs:
             continue
+        before = len(output)
         append_prose_chunks(
             output,
             filepath=filepath,
@@ -88,6 +74,11 @@ def parse_file_chunks_with_quarantine(filepath_str: str) -> tuple[list[dict], in
             token_splitter=token_splitter,
             ingest_source=ingest_source,
         )
+        if len(output) == before and raw_text.strip():
+            from local_rag.ingest.content_safety import sanitize_chunk_text
+            _, safety = sanitize_chunk_text(raw_text)
+            if safety.is_suspicious and ingest_cfg.quarantine_suspicious:
+                quarantined += 1
     return output, quarantined
 
 

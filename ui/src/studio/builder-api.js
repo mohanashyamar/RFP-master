@@ -7,16 +7,28 @@ export const listDesignTemplates = () => requestJson('/api/builder/templates')
 export const applyDesignTemplate = (templateId) =>
   requestJson(`/api/builder/templates/${encodeURIComponent(templateId)}/apply`, { method: 'POST' })
 
-export const getPlatformDesign = () => requestJson('/api/builder/platform/design')
+const orgQuery = (orgId) => (orgId ? `org_id=${encodeURIComponent(orgId)}` : '')
 
-export const savePlatformDesign = (design, compile = false) =>
-  requestJson(`/api/builder/platform/design${compile ? '?compile=true' : ''}`, {
+export const getPlatformDesign = (orgId) => {
+  const q = orgQuery(orgId)
+  return requestJson(`/api/builder/platform/design${q ? `?${q}` : ''}`)
+}
+
+export const savePlatformDesign = (design, compile = false, orgId) => {
+  const params = new URLSearchParams()
+  if (compile) params.set('compile', 'true')
+  if (orgId) params.set('org_id', orgId)
+  const suffix = params.toString() ? `?${params.toString()}` : ''
+  return requestJson(`/api/builder/platform/design${suffix}`, {
     method: 'PUT',
     body: JSON.stringify({ design }),
   })
+}
 
-export const compilePlatformDesign = () =>
-  requestJson('/api/builder/platform/design/compile', { method: 'POST' })
+export const compilePlatformDesign = (orgId) => {
+  const q = orgQuery(orgId)
+  return requestJson(`/api/builder/platform/design/compile${q ? `?${q}` : ''}`, { method: 'POST' })
+}
 
 export const getLibraryDesign = (projectId) =>
   requestJson(`/api/builder/libraries/${encodeURIComponent(projectId)}/design`)

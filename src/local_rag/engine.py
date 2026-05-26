@@ -112,6 +112,7 @@ class RetrievalEngine:
     def status(self) -> vectorstore.KBStatus:
         return vectorstore.status()
 
-    def shutdown(self) -> None:
+    def shutdown(self, *, reset_global_backend: bool = True) -> None:
         self._bootstrapped = False
-        reset_index_backend()
+        if reset_global_backend:
+            reset_index_backend()

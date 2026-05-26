@@ -23,8 +23,10 @@ from api.openapi_responses import (
 import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+
+from api.deps.org_scope import require_project_in_org
 
 from local_rag.design.compiler import compile_all, compile_library, compile_platform
 from local_rag.logger import log
@@ -164,8 +166,10 @@ async def apply_template(template_id: str) -> dict[str, Any]:
 
 
 @router.get("/platform/design")
-async def get_platform_design() -> dict[str, Any]:
-    design = load_platform_design()
+async def get_platform_design(
+    org_id: Annotated[str | None, Query(description="Organization id for platform design")] = None,
+) -> dict[str, Any]:
+    design = load_platform_design(org_id=org_id)
     issues = validate_platform_design(design)
     return {
         "design": design.to_dict(),
@@ -176,30 +180,41 @@ async def get_platform_design() -> dict[str, Any]:
 @router.put("/platform/design")
 async def put_platform_design(
     body: PlatformDesignBody,
-    compile_after: Annotated[bool, Query(alias="compile", default=False)],
+    compile_after: Annotated[bool, Query(alias="compile")] = False,
+    org_id: Annotated[str | None, Query(description="Organization id for platform design")] = None,
 ) -> dict[str, Any]:
     design = PlatformDesign.from_dict(body.design)
-    save_platform_design(design)
+    save_platform_design(design, org_id=org_id)
     issues = validate_platform_design(design)
     result: dict[str, Any] = {
         "saved": True,
         "issues": [{"code": i.code, "severity": i.severity, "message": i.message} for i in issues],
     }
     if compile_after and not any(i.severity == "block" for i in issues):
-        result["compile"] = compile_all(design)
+        result["compile"] = compile_all(design, org_id=org_id)
     return result
 
 
 @router.post("/platform/design/compile")
-async def post_compile_platform() -> dict[str, Any]:
-    design = load_platform_design()
-    return compile_all(design)
+async def post_compile_platform(
+    org_id: Annotated[str | None, Query(description="Organization id for platform design")] = None,
+) -> dict[str, Any]:
+    design = load_platform_design(org_id=org_id)
+    return compile_all(design, org_id=org_id)
+
+
+def _platform_for_library(project_id: str) -> Any:
+    from local_rag.org.storage import resolve_project_org_context
+    oid, _ = resolve_project_org_context(project_id)
+    return load_platform_design(org_id=oid)
 
 
 @router.get("/libraries/{project_id}/design")
-async def get_library_design(project_id: str) -> dict[str, Any]:
+async def get_library_design(
+    project_id: Annotated[str, Depends(require_project_in_org)],
+) -> dict[str, Any]:
     design = load_library_design(project_id, create_if_missing=True)
-    platform = load_platform_design()
+    platform = _platform_for_library(project_id)
     issues = validate_library_design(design, platform)
     return {
         "design": design.to_dict(),
@@ -209,21 +224,23 @@ async def get_library_design(project_id: str) -> dict[str, Any]:
 
 @router.put("/libraries/{project_id}/design")
 async def put_library_design(
-    project_id: str,
+    project_id: Annotated[str, Depends(require_project_in_org)],
     body: LibraryDesignBody,
-    compile_after: Annotated[bool, Query(alias="compile", default=False)],
+    compile_after: Annotated[bool, Query(alias="compile")] = False,
 ) -> dict[str, Any]:
     design = LibraryDesign.from_dict(body.design)
     design.project_id = project_id
     save_library_design(design)
-    platform = load_platform_design()
+    platform = _platform_for_library(project_id)
     issues = validate_library_design(design, platform)
     result: dict[str, Any] = {
         "saved": True,
         "issues": [{"code": i.code, "severity": i.severity, "message": i.message} for i in issues],
     }
     if compile_after and not any(i.severity == "block" for i in issues):
-        manifest, lib_issues = compile_library(design, platform=platform)
+        from local_rag.org.storage import resolve_project_org_context
+        oid, _ = resolve_project_org_context(project_id)
+        manifest, lib_issues = compile_library(design, platform=platform, org_id=oid)
         result["compile"] = {
             "project_id": manifest.project_id,
             "issues": [
@@ -235,10 +252,14 @@ async def put_library_design(
 
 
 @router.post("/libraries/{project_id}/design/compile")
-async def post_compile_library_design(project_id: str) -> dict[str, Any]:
+async def post_compile_library_design(
+    project_id: Annotated[str, Depends(require_project_in_org)],
+) -> dict[str, Any]:
     design = load_library_design(project_id, create_if_missing=True)
-    platform = load_platform_design()
-    manifest, issues = compile_library(design, platform=platform)
+    platform = _platform_for_library(project_id)
+    from local_rag.org.storage import resolve_project_org_context
+    oid, _ = resolve_project_org_context(project_id)
+    manifest, issues = compile_library(design, platform=platform, org_id=oid)
     return {
         "project_id": manifest.project_id,
         "issues": [
@@ -249,7 +270,9 @@ async def post_compile_library_design(project_id: str) -> dict[str, Any]:
 
 
 @router.post("/libraries/{project_id}/apply", responses=merge_responses(RESPONSE_400, RESPONSE_404))
-async def post_apply_library(project_id: str) -> dict[str, Any]:
+async def post_apply_library(
+    project_id: Annotated[str, Depends(require_project_in_org)],
+) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail="Project not found. Save and compile first.")
@@ -274,7 +297,9 @@ async def post_apply_library(project_id: str) -> dict[str, Any]:
 
 
 @router.get("/libraries/{project_id}/prompts")
-async def get_library_prompts(project_id: str) -> dict[str, Any]:
+async def get_library_prompts(
+    project_id: Annotated[str, Depends(require_project_in_org)],
+) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     prompts = {}
     if manifest is not None:
@@ -292,7 +317,10 @@ async def get_library_prompts(project_id: str) -> dict[str, Any]:
 
 
 @router.put("/libraries/{project_id}/prompts")
-async def put_library_prompts(project_id: str, body: PromptsBody) -> dict[str, Any]:
+async def put_library_prompts(
+    project_id: Annotated[str, Depends(require_project_in_org)],
+    body: PromptsBody,
+) -> dict[str, Any]:
     save_prompt_file(project_id, PROMPT_ANSWER_SYSTEM_FILE, body.answer_system)
     save_prompt_file(project_id, PROMPT_USER_TEMPLATE_FILE, body.user_template)
     manifest = load_manifest(project_id)
@@ -311,7 +339,10 @@ async def put_library_prompts(project_id: str, body: PromptsBody) -> dict[str, A
 
 
 @router.post("/libraries/{project_id}/prompt-templates/{template_id}/assign", responses=RESPONSE_404)
-async def assign_library_prompt_template(project_id: str, template_id: str) -> dict[str, Any]:
+async def assign_library_prompt_template(
+    project_id: Annotated[str, Depends(require_project_in_org)],
+    template_id: str,
+) -> dict[str, Any]:
     template = get_template_registry().get(template_id)
     if template is None:
         raise HTTPException(status_code=404, detail="Template not found")
@@ -339,7 +370,10 @@ async def assign_library_prompt_template(project_id: str, template_id: str) -> d
 
 
 @router.post("/libraries/{project_id}/generate-preview", responses=merge_responses(RESPONSE_400, RESPONSE_404, RESPONSE_502, RESPONSE_503))
-async def post_generate_preview(project_id: str, body: GeneratePreviewBody) -> dict[str, Any]:
+async def post_generate_preview(
+    project_id: Annotated[str, Depends(require_project_in_org)],
+    body: GeneratePreviewBody,
+) -> dict[str, Any]:
     import time
 
     from local_rag import vectorstore
@@ -391,9 +425,9 @@ async def post_generate_preview(project_id: str, body: GeneratePreviewBody) -> d
 
 @router.get("/models", responses=merge_responses(RESPONSE_400, RESPONSE_502))
 async def get_models(
-    role: Annotated[str | None, Query(default=None)],
-    source: Annotated[str, Query(default="offline")],
-    credential_id: Annotated[str | None, Query(default=None)],
+    role: Annotated[str | None, Query()] = None,
+    source: Annotated[str, Query()] = "offline",
+    credential_id: Annotated[str | None, Query()] = None,
 ) -> dict[str, Any]:
     if source == "provider":
         if not credential_id:

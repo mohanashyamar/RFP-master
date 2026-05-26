@@ -1,17 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import PropTypes from 'prop-types'
+import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { StudioFilesStep } from '../studio/StudioFilesStep'
 import { StudioTryConnect } from '../studio/StudioTryConnect'
 import { COPY, CORPUS_TAG_FIELDS, FILE_GROUPS } from '../../studio/copy'
-import { applyProject, fetchCapabilities, getProject, updateProject } from '../../studio/api'
+import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
+import {
+  applyProject,
+  fetchCapabilities,
+  getProject,
+  getProjectRuntimeStatus,
+  startProject,
+  stopProject,
+  updateProject,
+} from '../../studio/api'
 import { OperateGeneratePreview } from './OperateGeneratePreview'
 
 const emptyCorpusTags = () =>
   Object.fromEntries(CORPUS_TAG_FIELDS.map(({ key }) => [key, '']))
 
 export default function LibraryOperate({ projectId, displayName }) {
-  const { data: structureData } = useWorkspaceStructure()
+  const { activeOrgId } = useOrg()
+  const { data: structureData } = useWorkspaceStructure(activeOrgId)
   const scopeNodeId = useMemo(() => {
     if (!projectId) return null
     const nodes = structureData?.structure?.nodes || []
@@ -24,6 +35,7 @@ export default function LibraryOperate({ projectId, displayName }) {
   const [canEnrich, setCanEnrich] = useState(false)
   const [generationEnabled, setGenerationEnabled] = useState(false)
   const [status, setStatus] = useState('ready')
+  const [runtimeRunning, setRuntimeRunning] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -42,12 +54,23 @@ export default function LibraryOperate({ projectId, displayName }) {
     if (exts?.length) setExtensions(exts)
   }, [projectId])
 
+  const refreshRuntime = useCallback(async () => {
+    if (!projectId) return
+    try {
+      const rt = await getProjectRuntimeStatus(projectId)
+      setRuntimeRunning(Boolean(rt.running))
+    } catch {
+      setRuntimeRunning(false)
+    }
+  }, [projectId])
+
   useEffect(() => {
     refresh().catch(() => {})
+    refreshRuntime().catch(() => {})
     fetchCapabilities()
       .then((cap) => setCanEnrich(Boolean(cap.llm_configured)))
       .catch(() => {})
-  }, [refresh])
+  }, [refresh, refreshRuntime])
 
   const persistFilesManifest = async () => {
     if (!projectId) return
@@ -73,6 +96,34 @@ export default function LibraryOperate({ projectId, displayName }) {
     }
   }
 
+  const handleStart = async () => {
+    if (!projectId) return
+    setBusy(true)
+    setError('')
+    try {
+      await startProject(projectId)
+      await refreshRuntime()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleStop = async () => {
+    if (!projectId) return
+    setBusy(true)
+    setError('')
+    try {
+      await stopProject(projectId)
+      await refreshRuntime()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (!projectId) {
     return <p className="text-sm text-slate-600">Select a library to upload files and test search.</p>
   }
@@ -81,10 +132,33 @@ export default function LibraryOperate({ projectId, displayName }) {
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2 items-center">
         <h2 className="text-lg font-semibold text-slate-900">{displayName || projectId}</h2>
+        <ProjectStatusBadge status={runtimeRunning ? 'running' : 'stopped'} />
+        {runtimeRunning ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleStop}
+            title="Unload this library from memory (warm cache)"
+            className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg disabled:opacity-50"
+          >
+            Stop
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleStart}
+            title="Preload this library in memory for faster per-library queries"
+            className="px-3 py-1.5 text-sm border border-emerald-600 text-emerald-800 rounded-lg disabled:opacity-50"
+          >
+            Start
+          </button>
+        )}
         <button
           type="button"
           disabled={busy}
           onClick={handleApply}
+          title="Set as default library for global /api/search and legacy ingest"
           className="ml-auto px-3 py-1.5 text-sm bg-slate-800 text-white rounded-lg disabled:opacity-50"
         >
           {COPY.applyCta}

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
+import PropTypes from 'prop-types'
 import { Label, Input, Select } from './settings-ui'
 import {
-import PropTypes from 'prop-types'
   TUNING_PRESET_OPTIONS,
   applyTuningPreset,
   TUNING_BALANCED,

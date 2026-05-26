@@ -9,6 +9,53 @@ from local_rag.index.embedding_functions import ChromaEmbeddingFunction
 from local_rag.logger import log
 
 
+def _collection_already_exists(exc: BaseException) -> bool:
+    return "already exists" in str(exc).lower()
+
+
+def open_existing_collection(
+    client: chromadb.PersistentClient,
+    name: str,
+    embedding_fn: ChromaEmbeddingFunction | None = None,
+):
+    """Open a persisted collection; fall back when Chroma rejects a new embedding_fn."""
+    if embedding_fn is not None:
+        try:
+            return client.get_collection(name=name, embedding_function=embedding_fn)
+        except ValueError:
+            log.warning(
+                "[chroma] Collection %r has a persisted embedding function; "
+                "opening without binding a new one (caller supplies embeddings).",
+                name,
+            )
+    return client.get_collection(name=name)
+
+
+def create_collection_or_open(
+    client: chromadb.PersistentClient,
+    name: str,
+    *,
+    embedding_fn: ChromaEmbeddingFunction | None = None,
+    metadata: dict[str, str] | None = None,
+):
+    """Create a collection, or open it if another client created it concurrently."""
+    kwargs: dict[str, object] = {"name": name, "metadata": metadata}
+    if embedding_fn is not None:
+        kwargs["embedding_function"] = embedding_fn
+    try:
+        return client.create_collection(**kwargs)
+    except chromadb.errors.ChromaError as exc:
+        if not _collection_already_exists(exc):
+            raise
+        log.warning("[chroma] Collection %r already exists; opening existing.", name)
+        return open_existing_collection(client, name, embedding_fn)
+    except Exception as exc:
+        if not _collection_already_exists(exc):
+            raise
+        log.warning("[chroma] Collection %r already exists; opening existing.", name)
+        return open_existing_collection(client, name, embedding_fn)
+
+
 def load_embedding_functions(shared_st_model) -> tuple[ChromaEmbeddingFunction, ChromaEmbeddingFunction]:
     embed_fn_doc = ChromaEmbeddingFunction(
         config.EMBEDDING_MODEL,
@@ -27,19 +74,36 @@ def open_or_create_collection(
     client: chromadb.PersistentClient,
     embed_fn_doc: ChromaEmbeddingFunction,
 ):
+    name = config.active_collection_name()
     try:
-        collection = client.get_collection(
-            name=config.active_collection_name(),
-            embedding_function=embed_fn_doc,
+        collection = open_existing_collection(client, name, embed_fn_doc)
+    except chromadb.errors.NotFoundError:
+        log.info(f"[vectorstore] Creating new empty collection '{name}'")
+        return create_collection_or_open(
+            client,
+            name,
+            embedding_fn=embed_fn_doc,
         )
-        log.info(f"[vectorstore] Found existing collection with {collection.count()} chunks")
-        return collection
-    except (chromadb.errors.NotFoundError, ValueError):
-        log.info(f"[vectorstore] Creating new empty collection '{config.active_collection_name()}'")
-        return client.create_collection(
-            name=config.active_collection_name(),
-            embedding_function=embed_fn_doc,
-        )
+    log.info(f"[vectorstore] Found existing collection with {collection.count()} chunks")
+    return collection
+
+
+def _first_embedding_length(stored_embeddings: object) -> int:
+    if stored_embeddings is None:
+        return 0
+    try:
+        n = len(stored_embeddings)
+    except TypeError:
+        return 0
+    if n <= 0:
+        return 0
+    first = stored_embeddings[0]
+    if first is None:
+        return 0
+    try:
+        return len(first)
+    except TypeError:
+        return 0
 
 
 def validate_stored_dimensions(collection, embed_fn_query, selected_model: str) -> str | None:
@@ -47,10 +111,10 @@ def validate_stored_dimensions(collection, embed_fn_query, selected_model: str) 
     if count <= 0:
         return None
     probe_row = collection.get(limit=1, include=["embeddings"])
-    stored_embeddings = probe_row.get("embeddings") or []
-    if not stored_embeddings or len(stored_embeddings[0]) <= 0:
+    stored_embeddings = probe_row.get("embeddings")
+    stored_dimension = _first_embedding_length(stored_embeddings)
+    if stored_dimension <= 0:
         return None
-    stored_dimension = len(stored_embeddings[0])
     active_dimension = embed_fn_query.get_embedding_dimension()
     if stored_dimension == active_dimension:
         return None

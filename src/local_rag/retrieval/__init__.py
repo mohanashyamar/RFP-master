@@ -31,6 +31,7 @@ class RetrievalMetadata:
     total_ms: float
     top_score: float
     used_rescue: bool
+    bm25_stale: bool = False
 
 
 @dataclass
@@ -42,8 +43,10 @@ class RetrievalOutcome:
     traces: list[TraceSpan] = field(default_factory=list)
 
 
-def _empty_outcome(status: str, message: str) -> RetrievalOutcome:
-    metadata = RetrievalMetadata(0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, False)
+def _empty_outcome(status: str, message: str, *, bm25_stale: bool = False) -> RetrievalOutcome:
+    metadata = RetrievalMetadata(
+        0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, False, bm25_stale=bm25_stale,
+    )
     return RetrievalOutcome(
         status=status,
         message=message,
@@ -143,6 +146,57 @@ def _resolve_retrieval_status(
     return "ok", "Retrieved relevant content."
 
 
+def _validate_rerank_results(ranked: object, reranker_impl: object) -> list:
+    from local_rag.plugins.errors import PluginContractViolation
+
+    if not isinstance(ranked, list):
+        name = type(reranker_impl).__name__
+        raise PluginContractViolation(
+            f"Reranker {name} returned {type(ranked).__name__}, expected list",
+        )
+    return ranked
+
+
+def _rerank_with_fallback(
+    reranker_impl,
+    *,
+    query: str,
+    raw_results: list,
+    top_n: int,
+    instruction: str,
+    rerank_query: str | None,
+) -> list:
+    """Rerank when ready; otherwise sort by vector score (no bare reranker failure)."""
+    is_ready = getattr(reranker_impl, "is_ready", None)
+    if callable(is_ready) and not is_ready():
+        log.warning("[retrieval] Reranker not ready; using vector-score ordering.")
+        return _vector_only_ranking(raw_results, top_n=top_n)
+    try:
+        ranked = reranker_impl.rerank(
+            query,
+            raw_results,
+            top_n=top_n,
+            instruction=instruction,
+            rerank_query=rerank_query,
+        )
+        return _validate_rerank_results(ranked, reranker_impl)
+    except Exception as exc:
+        from local_rag.plugins.errors import PluginContractViolation
+
+        if isinstance(exc, PluginContractViolation):
+            raise
+        log.warning("[retrieval] Reranker failed (%s); using vector-score ordering.", exc)
+        return _vector_only_ranking(raw_results, top_n=top_n)
+
+
+def _vector_only_ranking(raw_results: list, *, top_n: int) -> list:
+    ordered = sorted(raw_results, key=lambda hit: getattr(hit, "vector_score", 0.0), reverse=True)
+    limited = ordered[: max(1, top_n)]
+    for hit in limited:
+        hit.rerank_score = getattr(hit, "vector_score", 0.0)
+    return limited
+
+
 def _passes_confidence_gate(
     ranked: list,
     threshold: float,
@@ -219,12 +273,17 @@ def _execute_retrieval_impl(
     used_rescue = False
     trace = TraceCollector()
 
+    if not (query or "").strip():
+        return _empty_outcome("no_match", "Query is empty.")
+
     if not vectorstore.is_ready():
         raise KBNotReadyError("Knowledge base is not ready.")
 
     chunk_count = vectorstore.status().chunk_count
     if chunk_count == 0:
         raise EmptyKBError("Knowledge base is ready but empty.")
+
+    bm25_stale = chunk_count > 0 and not vectorstore.bm25_index_loaded()
 
     trace.start("expand_query")
     expansion = vectorstore.expand_query_for_search(
@@ -246,9 +305,10 @@ def _execute_retrieval_impl(
 
     rerank_start = time.perf_counter()
     trace.start("rerank")
-    ranked = reranker_impl.rerank(
-        query,
-        raw_results,
+    ranked = _rerank_with_fallback(
+        reranker_impl,
+        query=query,
+        raw_results=raw_results,
         top_n=max_results,
         instruction=retrieval_cfg.rerank_instruction,
         rerank_query=expansion.rerank_query,
@@ -281,9 +341,10 @@ def _execute_retrieval_impl(
         retrieval_ms += (time.perf_counter() - retrieval_start) * 1000
 
         rerank_start = time.perf_counter()
-        rescue_ranked = reranker_impl.rerank(
-            query,
-            rescue_raw,
+        rescue_ranked = _rerank_with_fallback(
+            reranker_impl,
+            query=query,
+            raw_results=rescue_raw,
             top_n=max_results,
             instruction=retrieval_cfg.rerank_instruction,
             rerank_query=rescue_expansion.rerank_query,
@@ -318,6 +379,7 @@ def _execute_retrieval_impl(
         total_ms=round(total_ms, 2),
         top_score=round(top_score, 4),
         used_rescue=used_rescue,
+        bm25_stale=bm25_stale,
     )
     sanitize_retrieval_documents(ranked)
     return RetrievalOutcome(

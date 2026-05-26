@@ -46,9 +46,16 @@ class IngestConfig:
     excel_flatten_merges: bool = True
     anchor_column: str | None = None
     anchor_column_index: int = 0
-    quarantine_suspicious: bool = False
+    quarantine_suspicious: bool = True
     enrich_metadata: bool = False
     corpus_tags: dict[str, str] = dataclasses.field(default_factory=dict)
+    full_bm25_rebuild: bool = False
+    bm25_incremental_max_delta: int = 2000
+    legacy_basename_source_keys: bool = False
+    reject_chunks_without_hash: bool = True
+    max_chunk_embed_tokens: int = 0
+    backfill_collection_embedding_model: bool = True
+    content_hash_excludes_source_prefix: bool = False
 
 
 @dataclasses.dataclass(frozen=True)

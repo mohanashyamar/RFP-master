@@ -99,9 +99,11 @@ class VectorStoreManager:
                 selected_model,
             )
             if mismatch:
+                from local_rag.ingest.errors import DimensionMismatch
+
                 self._dimension_mismatch_message = mismatch
                 self._models_loaded = False
-                return False
+                raise DimensionMismatch(mismatch)
             warn_hnsw_space(self._collection)
             self._bm25_payload = load_bm25_payload(config.active_vector_db_path())
             if self._bm25_payload:
@@ -117,6 +119,10 @@ class VectorStoreManager:
             mark_kb_revision_synced()
             return True
         except Exception as e:
+            from local_rag.ingest.errors import DimensionMismatch
+
+            if isinstance(e, DimensionMismatch):
+                raise
             if is_hf_offline():
                 log.error(f"[vectorstore] {offline_load_error_hint(selected_model)}")
             log.error(f"[vectorstore] Unexpected load error: {e}")

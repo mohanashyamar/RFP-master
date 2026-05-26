@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+
+import pytest
 from unittest.mock import MagicMock
 
 import pandas as pd
@@ -99,7 +101,7 @@ def test_incremental_adds_and_deletes_stale_chunks() -> None:
         },
     ]
 
-    added, deleted, _unchanged = apply_incremental_ingest(
+    added, deleted, _unchanged, _new_ids, _removed_ids, _errors = apply_incremental_ingest(
         collection,
         MagicMock(),
         filepath,
@@ -111,5 +113,40 @@ def test_incremental_adds_and_deletes_stale_chunks() -> None:
 
     assert deleted == 1
     assert added == 1
+    assert _errors == []
     collection.delete.assert_called_once()
     assert added_batches == [1]
+
+
+def test_incremental_add_failure_rolls_back_new_chunks() -> None:
+    collection = MagicMock()
+    collection.get.return_value = {"ids": [], "metadatas": []}
+
+    def batch_add_fail(_coll, _embed, _ids, _docs, _metas) -> None:
+        raise RuntimeError("embed failed")
+
+    filepath = MagicMock()
+    filepath.name = "doc.txt"
+    filepath.suffix = ".txt"
+
+    parsed = [
+        {
+            "embed_text": "new chunk",
+            "content_hash": "hash_new",
+            "page": 1,
+            "total": 1,
+            "heading": "",
+        },
+    ]
+
+    with pytest.raises(RuntimeError, match="embed failed"):
+        apply_incremental_ingest(
+            collection,
+            MagicMock(),
+            filepath,
+            parsed,
+            doc_hash="abc",
+            ingested_at="2026-01-01T00:00:00Z",
+            batch_add=batch_add_fail,
+        )
+    collection.delete.assert_called()

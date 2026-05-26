@@ -8,10 +8,11 @@ export const useProjects = () =>
     queryFn: () => request('/api/projects'),
   })
 
-export const useWorkspaceStructure = () =>
+export const useWorkspaceStructure = (orgId) =>
   useQuery({
-    queryKey: ['workspace', 'structure'],
-    queryFn: getStructure,
+    queryKey: ['workspace', 'structure', orgId || 'all'],
+    queryFn: () => getStructure(orgId || undefined),
+    enabled: orgId !== '',
   })
 
 export const useHealth = () =>

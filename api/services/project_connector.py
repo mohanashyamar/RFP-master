@@ -39,7 +39,8 @@ def run_folder_connector(
     *,
     source_path: str,
     clean_first: bool,
-    run_ingest: Callable[[bool, list[str], list[str]], None],
+    sweep_removed_sources: bool = False,
+    run_ingest: Callable[[bool, list[str] | None, list[str], bool], None],
     job_lock,
     job_state: dict,
     project_not_found_detail: str,
@@ -76,9 +77,14 @@ def run_folder_connector(
     fmts = [e.lstrip(".") for e in (extensions or SUPPORTED_EXTENSIONS)]
     thread = threading.Thread(
         target=run_ingest,
-        args=(clean_first, fmts, staged_paths),
+        args=(clean_first, fmts, staged_paths, sweep_removed_sources),
         daemon=True,
     )
     thread.start()
     log.info(f"Folder connector staged {len(staged_paths)} file(s) from {source}")
-    return {"ok": True, "staged_count": len(staged_paths), "status": "ingest_started"}
+    return {
+        "ok": True,
+        "staged_count": len(staged_paths),
+        "status": "ingest_started",
+        "sweep_removed_sources": sweep_removed_sources,
+    }

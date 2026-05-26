@@ -51,6 +51,14 @@ def ensure_local_models(
     if rerank_provider == "local" and reranker_model and not status["reranker_installed"]:
         missing.append(reranker_model)
     if not missing:
+        if emb_provider == "local" and embedding_model:
+            from local_rag.models.local_registry import assert_model_integrity
+
+            assert_model_integrity(embedding_model)
+        if rerank_provider == "local" and reranker_model:
+            from local_rag.models.local_registry import assert_model_integrity
+
+            assert_model_integrity(reranker_model)
         return status
     if _auto_download_enabled():
         for model_id in missing:

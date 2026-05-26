@@ -2,6 +2,7 @@ import PropTypes from 'prop-types'
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { COPY } from '../../studio/copy'
+import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { useStructureMutations } from '../../hooks/useStructureMutations'
 import { StructureNodePanel } from '../studio/StructureNodePanel'
@@ -28,7 +29,8 @@ export const StructureEditorPanel = ({
   const selectedNodeId = selectedNodeIdProp ?? internalSelectedId
   const onSelectNode = onSelectNodeProp ?? setInternalSelectedId
 
-  const { data, isLoading, error: loadError } = useWorkspaceStructure()
+  const { activeOrgId } = useOrg()
+  const { data, isLoading, error: loadError } = useWorkspaceStructure(activeOrgId)
   const { createNode, updateNode, moveNode, deleteNode } = useStructureMutations()
   const [renameValue, setRenameValue] = useState('')
   const [addDialog, setAddDialog] = useState(null)
@@ -244,6 +246,11 @@ export const StructureEditorPanel = ({
       <DeleteNodeDialog
         open={Boolean(deleteTarget)}
         node={deleteTarget}
+        childCount={
+          deleteTarget
+            ? nodes.filter((n) => n.parent_id === deleteTarget.id).length
+            : 0
+        }
         busy={busy}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDeleteConfirm}

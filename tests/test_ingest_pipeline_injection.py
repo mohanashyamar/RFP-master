@@ -28,10 +28,11 @@ def test_ingest_run_applies_ctx_chunk_size_to_config(tmp_path: Path) -> None:
     )
     captured: dict[str, int] = {}
 
-    def _fake_build(files, *, clean_first=False, formats=None, ctx=None, on_progress=None):
+    def _fake_build(files, *, clean_first=False, formats=None, ctx=None, on_progress=None, **kwargs):
         captured["chunk_size"] = config.INGEST_CHUNK_SIZE_TOKENS
         return IngestResult(added=0, deleted=0, unchanged=0)
 
-    with patch("local_rag.ingest.build_db.build_database", side_effect=_fake_build):
-        IngestPipeline.from_context(ctx).run([str(tmp_path / "none.txt")], clean_first=False)
+    with patch("local_rag.org.isolation.require_org_id"):
+        with patch("local_rag.ingest.build_db.build_database", side_effect=_fake_build):
+            IngestPipeline.from_context(ctx).run([str(tmp_path / "none.txt")], clean_first=False)
     assert captured["chunk_size"] == 999

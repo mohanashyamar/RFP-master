@@ -1,8 +1,11 @@
 import PropTypes from 'prop-types'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
+import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
+import { listProjects } from '../../studio/api'
 import { DuplicateLibraryDialog } from './DuplicateLibraryDialog'
 import { LibraryBuilder } from './LibraryBuilder'
 import LibraryOperate from './LibraryOperate'
@@ -11,10 +14,18 @@ export const LibrariesHub = ({ initialMode = 'operate' }) => {
   const { projectId: routeProjectId } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { data: structureData, refetch } = useWorkspaceStructure()
+  const { activeOrgId, setActiveOrgId } = useOrg()
+  const { data: structureData, refetch } = useWorkspaceStructure(activeOrgId)
+  const { data: projectsData } = useQuery({
+    queryKey: ['projects-list', activeOrgId],
+    queryFn: () => listProjects(activeOrgId),
+    refetchInterval: 10_000,
+  })
+  const runningIds = new Set(projectsData?.running_project_ids || [])
   const [mode, setMode] = useState(initialMode)
   const [error, setError] = useState('')
   const [duplicateOpen, setDuplicateOpen] = useState(false)
+  const prevOrgIdRef = useRef(activeOrgId)
 
   const libraries = (structureData?.structure?.nodes || []).filter((n) => n.project_id)
   const selectedId = routeProjectId || ''
@@ -48,6 +59,24 @@ export const LibrariesHub = ({ initialMode = 'operate' }) => {
   }, [refetch])
 
   useEffect(() => {
+    const prev = prevOrgIdRef.current
+    if (prev && prev !== activeOrgId && routeProjectId && mode === 'builder') {
+      const stillVisible = libraries.some((lib) => lib.project_id === routeProjectId)
+      if (!stillVisible) {
+        const ok = window.confirm(
+          'Switching organization closes the library pipeline for the previous org. Continue?',
+        )
+        if (!ok) {
+          setActiveOrgId(prev).catch(() => {})
+          return
+        }
+        navigate('/libraries')
+      }
+    }
+    prevOrgIdRef.current = activeOrgId
+  }, [activeOrgId, routeProjectId, mode, libraries, navigate, setActiveOrgId])
+
+  useEffect(() => {
     if (!routeProjectId && libraries[0]?.project_id) {
       navigate(`/libraries/${encodeURIComponent(libraries[0].project_id)}`, { replace: true })
     }
@@ -64,11 +93,15 @@ export const LibrariesHub = ({ initialMode = 'operate' }) => {
             className="mt-1 block border border-slate-300 rounded-lg px-3 py-2 text-sm min-w-[14rem]"
           >
             <option value="">— Select —</option>
-            {libraries.map((lib) => (
-              <option key={lib.project_id} value={lib.project_id}>
-                {lib.display_name || lib.project_id}
-              </option>
-            ))}
+            {libraries.map((lib) => {
+              const label = lib.display_name || lib.project_id
+              const running = runningIds.has(lib.project_id)
+              return (
+                <option key={lib.project_id} value={lib.project_id}>
+                  {running ? `● ${label}` : `○ ${label}`}
+                </option>
+              )
+            })}
           </select>
         </label>
         <div className="flex gap-2">
@@ -96,6 +129,11 @@ export const LibrariesHub = ({ initialMode = 'operate' }) => {
             </button>
           )}
         </div>
+        {selectedId && (
+          <ProjectStatusBadge
+            status={runningIds.has(selectedId) ? 'running' : 'stopped'}
+          />
+        )}
       </div>
       <DuplicateLibraryDialog
         open={duplicateOpen}

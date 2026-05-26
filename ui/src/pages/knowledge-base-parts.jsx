@@ -309,6 +309,22 @@ StagedFilesPanel.propTypes = {
   onDeleteRequest: PropTypes.func.isRequired,
 }
 
+export function IngestBm25Notice({ show }) {
+  if (!show) return null
+  return (
+    <output className="block text-sm text-sky-900 bg-sky-50 border border-sky-200 rounded-lg p-3">
+      <p className="font-medium">Keyword index (BM25) was not built</p>
+      <p className="mt-1 text-sky-800">
+        Ingest finished but hybrid keyword ranking may be unavailable. Re-run ingest or restart the API if search quality seems low.
+      </p>
+    </output>
+  )
+}
+
+IngestBm25Notice.propTypes = {
+  show: PropTypes.bool.isRequired,
+}
+
 export function IngestJobLog({ job, logRef, onClose }) {
   if (!job) return null
   return (
@@ -349,13 +365,22 @@ IngestJobLog.propTypes = {
   onClose: PropTypes.func.isRequired,
 }
 
-export function IngestActions({ isRunning, pendingCount, onIngest, onWipe }) {
+export function IngestActions({
+  isRunning,
+  pendingCount,
+  onIngest,
+  onCancel,
+  onWipe,
+  sweepRemovedSources = false,
+  onSweepRemovedSourcesChange,
+  showSweepOption = false,
+}) {
   const pendingHint = pendingCount > 0
     ? `${pluralFiles(pendingCount)} ready to ingest`
     : 'Upload files above to get started'
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3">
       <button
         type="button"
         onClick={onIngest}
@@ -378,6 +403,15 @@ export function IngestActions({ isRunning, pendingCount, onIngest, onWipe }) {
           </>
         )}
       </button>
+      {isRunning && onCancel && (
+        <button
+          type="button"
+          onClick={onCancel}
+          className="px-5 py-2.5 bg-white text-amber-800 text-sm font-medium rounded-lg border border-amber-200 hover:bg-amber-50 transition-colors"
+        >
+          Cancel ingest
+        </button>
+      )}
       <button
         type="button"
         onClick={onWipe}
@@ -386,7 +420,19 @@ export function IngestActions({ isRunning, pendingCount, onIngest, onWipe }) {
       >
         ✕ Wipe Index
       </button>
-      <p className="text-xs text-slate-400 ml-1">{pendingHint}</p>
+      {showSweepOption && onSweepRemovedSourcesChange && (
+        <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={sweepRemovedSources}
+            disabled={isRunning}
+            onChange={(e) => onSweepRemovedSourcesChange(e.target.checked)}
+            className="rounded border-slate-300"
+          />
+          <span>Remove indexed files not in this upload batch</span>
+        </label>
+      )}
+      <p className="text-xs text-slate-400 ml-1 w-full sm:w-auto">{pendingHint}</p>
     </div>
   )
 }
@@ -395,5 +441,9 @@ IngestActions.propTypes = {
   isRunning: PropTypes.bool.isRequired,
   pendingCount: PropTypes.number.isRequired,
   onIngest: PropTypes.func.isRequired,
+  onCancel: PropTypes.func,
   onWipe: PropTypes.func.isRequired,
+  sweepRemovedSources: PropTypes.bool,
+  onSweepRemovedSourcesChange: PropTypes.func,
+  showSweepOption: PropTypes.bool,
 }

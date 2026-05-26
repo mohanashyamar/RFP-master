@@ -3,14 +3,18 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { COPY, FILE_GROUPS } from '../../studio/copy'
 import { IngestLogLine } from '../../studio/ingest-log'
 import {
-  applyProject,
+  cancelProjectIngest,
   getIngestJob,
+  getProjectIngestJob,
   listIngestFiles,
   previewFile,
   startIngest,
+  startProjectIngest,
   syncFolderConnector,
   uploadIngestFiles,
 } from '../../studio/api'
+import { ingestBm25WarningFromJob } from '../../lib/retrieval-status'
+import { IngestBm25Notice } from '../knowledge-base-parts'
 import { IngestProgressBar } from '../../components/IngestProgressBar'
 import { StudioCorpusTags } from './StudioCorpusTags'
 
@@ -34,6 +38,7 @@ export const StudioFilesStep = ({
   const [error, setError] = useState('')
   const [folderPath, setFolderPath] = useState('')
   const [folderOpen, setFolderOpen] = useState(false)
+  const [bm25Warning, setBm25Warning] = useState(false)
   const pollRef = useRef(null)
   const inputRef = useRef(null)
 
@@ -60,13 +65,17 @@ export const StudioFilesStep = ({
   const pollJob = () => {
     if (pollRef.current) return
     pollRef.current = setInterval(async () => {
-      const d = await getIngestJob()
+      const d = projectId ? await getProjectIngestJob(projectId) : await getIngestJob()
       setJob(d)
       if (!d.running) {
         clearInterval(pollRef.current)
         pollRef.current = null
         loadFiles()
-        if (d.status === 'done' && onIndexed) onIndexed()
+        if (d.status === 'done') {
+          setBm25Warning(ingestBm25WarningFromJob(d))
+          if (onIndexed) onIndexed()
+        }
+        if (d.status === 'cancelled') setBm25Warning(false)
       }
     }, 1500)
   }
@@ -101,16 +110,25 @@ export const StudioFilesStep = ({
     }
   }
 
+  const handleCancelIndex = async () => {
+    if (!projectId) return
+    setError('')
+    try {
+      await cancelProjectIngest(projectId)
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
   const handleIndex = async (cleanFirst = false) => {
     if (!projectId) return
     setBusy(true)
     setError('')
+    setBm25Warning(false)
     try {
       if (onPersistManifest) await onPersistManifest()
-      if (onApplyFirst) await onApplyFirst()
-      await applyProject(projectId)
       const fmts = extensions.length ? extensions : null
-      await startIngest(cleanFirst, fmts)
+      await startProjectIngest(projectId, cleanFirst, fmts, false)
       pollJob()
     } catch (e) {
       setError(e.message)
@@ -233,6 +251,7 @@ export const StudioFilesStep = ({
       {indexed.length > 0 && (
         <p className="text-sm text-emerald-700">{indexed.length} file(s) indexed</p>
       )}
+      <IngestBm25Notice show={bm25Warning && !job?.running} />
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -242,9 +261,19 @@ export const StudioFilesStep = ({
         >
           Index now
         </button>
+        {job?.running && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleCancelIndex}
+            className="px-4 py-2 border border-amber-300 text-amber-900 text-sm rounded-lg disabled:opacity-50"
+          >
+            Cancel ingest
+          </button>
+        )}
         <button
           type="button"
-          disabled={busy || !projectId}
+          disabled={busy || !projectId || job?.running}
           onClick={() => handleIndex(true)}
           className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
         >

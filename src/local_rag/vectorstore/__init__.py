@@ -57,8 +57,20 @@ __all__ = [
     "search",
     "search_with_diagnostics",
     "hybrid_search",
+    "bm25_index_loaded",
     "peek_kb_disk_summary",
 ]
+
+
+def bm25_index_loaded() -> bool:
+    """True when a non-empty BM25 sidecar is loaded for the active vector DB."""
+    if not is_ready():
+        return False
+    store = get_db()
+    payload = getattr(store, "_bm25_payload", None)
+    if not payload:
+        return False
+    return bool(payload.get("ids"))
 
 
 def peek_kb_disk_summary() -> KBStatus:

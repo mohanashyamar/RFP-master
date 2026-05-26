@@ -17,6 +17,7 @@ import {
   setStack,
   updateProject,
 } from '../../studio/api'
+import { useOrg } from '../../context/OrgContext'
 import {
   getStorageProfiles,
   getStructure,
@@ -34,6 +35,7 @@ const mergeCorpusTags = (defaults, existing) => ({
 })
 
 export default function RagStudio({ initialStep = 1 }) {
+  const { activeOrgId } = useOrg()
   const [step, setStep] = useState(initialStep)
   const [stacks, setStacks] = useState([])
   const [projects, setProjects] = useState([])
@@ -65,9 +67,9 @@ export default function RagStudio({ initialStep = 1 }) {
     storageProfiles.find((p) => p.id === storageProfile)?.label || COPY.step2StorageLocal
 
   const refreshProjectList = useCallback(async () => {
-    const data = await listProjects()
+    const data = await listProjects(activeOrgId)
     setProjects(data.projects || [])
-  }, [])
+  }, [activeOrgId])
 
   const refreshProject = useCallback(async (id, signal) => {
     if (!id) return
@@ -88,7 +90,7 @@ export default function RagStudio({ initialStep = 1 }) {
 
   const loadWorkspaceMeta = useCallback(async (signal) => {
     const [structData, profileData] = await Promise.all([
-      getStructure(),
+      getStructure(activeOrgId),
       getStorageProfiles(),
     ])
     if (signal?.aborted) return
@@ -124,7 +126,7 @@ export default function RagStudio({ initialStep = 1 }) {
     const controller = new AbortController()
     loadWorkspaceMeta(controller.signal).catch(() => {})
     return () => controller.abort()
-  }, [loadWorkspaceMeta, refreshProjectList])
+  }, [activeOrgId, loadWorkspaceMeta, refreshProjectList])
 
   useEffect(() => {
     if (!projectId) return undefined

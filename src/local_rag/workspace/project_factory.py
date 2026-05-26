@@ -42,10 +42,12 @@ def create_collection_project(
     validate_project_id(node.project_id)
     if load_manifest(node.project_id) is not None:
         raise FileExistsError(f"Project already exists: {node.project_id}")
+    org_id = node.org_id
     manifest = new_project_manifest(
         node.project_id,
         display_name=node.display_name,
         search_stack=search_stack or default_stack_id(),
+        org_id=org_id,
     )
     tags = dict(node.default_tags)
     if tags:

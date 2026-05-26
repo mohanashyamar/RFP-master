@@ -21,7 +21,7 @@ from local_rag.db_crypto import (
 )
 from local_rag.index.parent_child import search_result_from_stored_hit
 from local_rag.index.types import SearchResult, tokenize_for_bm25
-from local_rag.security.paths import write_text_under_root
+from local_rag.security.paths import replace_file_under_root, write_text_under_root
 
 _log = logging.getLogger(__name__)
 
@@ -41,17 +41,25 @@ def _bm25_paths(db_path: Path) -> tuple[Path, Path]:
 
 
 def _hmac_key() -> bytes:
-    raw = (config.RFP_DB_ENCRYPTION_KEY or "").strip()
-    if raw:
-        return raw.encode("utf-8")
+    import os
+    bm25_raw = os.environ.get("RFP_BM25_HMAC_KEY", "").strip()
+    if bm25_raw:
+        return bm25_raw.encode("utf-8")
+    enc_raw = (config.RFP_DB_ENCRYPTION_KEY or "").strip()
+    if enc_raw:
+        return hmac.new(
+            b"rfp-bm25-hmac-v1",
+            enc_raw.encode("utf-8"),
+            hashlib.sha256,
+        ).digest()
     from local_rag.runtime.dev_mode import is_dev_mode
 
     if not is_dev_mode():
         raise RuntimeError(
-            "RFP_DB_ENCRYPTION_KEY is required for BM25 index signing "
+            "RFP_BM25_HMAC_KEY or RFP_DB_ENCRYPTION_KEY is required for BM25 index signing "
             "(or set LOCAL_RAG_DEV_MODE=1 for development only)."
         )
-    _log.warning("RFP_DB_ENCRYPTION_KEY not set — using dev HMAC key, not safe for production")
+    _log.warning("BM25 HMAC key not set — using dev key, not safe for production")
     return _DEFAULT_DEV_KEY.encode("utf-8")
 
 
@@ -84,9 +92,11 @@ def _write_json_corpus(
     }
     try:
         text = json.dumps(payload, ensure_ascii=False)
-        write_text_under_root(db_path, BM25_JSON_NAME, text)
+        write_text_under_root(db_path, "bm25_corpus.json.tmp", text)
         signature = _sign_bytes(text.encode("utf-8"))
-        write_text_under_root(db_path, BM25_HMAC_NAME, signature)
+        write_text_under_root(db_path, "bm25_index.hmac.tmp", signature)
+        replace_file_under_root(db_path, "bm25_corpus.json.tmp", BM25_JSON_NAME)
+        replace_file_under_root(db_path, "bm25_index.hmac.tmp", BM25_HMAC_NAME)
     except (TypeError, OSError, ValueError) as exc:
         _log.warning("BM25 JSON corpus not written: %s", exc)
 
@@ -122,10 +132,26 @@ def rebuild_bm25_from_collection(collection: Any, db_path: Path | None = None) -
     json_path, hmac_path = _bm25_paths(target)
     legacy_pkl = target / BM25_PICKLE_NAME
 
-    all_data = collection.get(include=["documents", "metadatas"])
-    docs = all_data.get("documents") or []
-    metas = all_data.get("metadatas") or []
-    ids = all_data.get("ids") or []
+    _BATCH = 5000
+    ids: list[str] = []
+    docs: list[str] = []
+    metas: list[dict] = []
+    offset = 0
+    while True:
+        batch = collection.get(
+            include=["documents", "metadatas"],
+            limit=_BATCH,
+            offset=offset,
+        )
+        batch_ids = list(batch.get("ids") or [])
+        if not batch_ids:
+            break
+        ids.extend(batch_ids)
+        docs.extend(batch.get("documents") or [])
+        metas.extend(batch.get("metadatas") or [])
+        if len(batch_ids) < _BATCH:
+            break
+        offset += len(batch_ids)
 
     if not docs:
         json_path.unlink(missing_ok=True)

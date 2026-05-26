@@ -8,7 +8,11 @@ from unittest.mock import patch
 import pytest
 
 from local_rag.plugins.registry import clear_registries_for_tests, get_parser_registry
-from local_rag.plugins.discovery import load_plugins, register_builtin_plugins
+from local_rag.plugins.discovery import (
+    load_plugins,
+    register_builtin_plugins,
+    reset_plugin_discovery_for_tests,
+)
 
 
 def _fresh_registry() -> None:
@@ -29,6 +33,7 @@ def test_builtin_parsers_register_all_supported_extensions() -> None:
 
 def test_load_plugins_registers_parser_entry_points() -> None:
     clear_registries_for_tests()
+    reset_plugin_discovery_for_tests()
     register_builtin_plugins()
     load_plugins()
     assert get_parser_registry().get(".pdf") is not None

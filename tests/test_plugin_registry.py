@@ -36,6 +36,7 @@ def test_register_parser_decorator() -> None:
 
 
 def test_register_parser_class_direct() -> None:
+    clear_registries_for_tests()
     class TxtParser:
         def parse(self, path: Path) -> list[Chunk]:
             return [Chunk(text="x", metadata={})]
@@ -45,6 +46,7 @@ def test_register_parser_class_direct() -> None:
 
     register_parser_class(".txt", cls=TxtParser)
     assert get_parser_registry()[".txt"] is TxtParser
+    clear_registries_for_tests()
 
 
 def test_registry_read_accessors_return_copies() -> None:

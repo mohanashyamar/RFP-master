@@ -1,0 +1,84 @@
+"""API tests for project start/stop/runtime-status."""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock, patch
+
+from fastapi.testclient import TestClient
+
+from api.main import app
+
+
+client = TestClient(app)
+
+
+def test_start_returns_200() -> None:
+    mock_registry = MagicMock()
+    mock_registry.is_running.return_value = False
+    mock_registry.start.return_value = True
+    with patch("api.routes.project_runtime.load_manifest", return_value=MagicMock()), patch(
+        "api.routes.project_runtime.get_registry",
+        return_value=mock_registry,
+    ):
+        r = client.post("/api/projects/demo/start")
+    assert r.status_code == 200
+    assert r.json()["status"] == "started"
+    assert r.json()["project_id"] == "demo"
+
+
+def test_start_already_running_returns_409() -> None:
+    mock_registry = MagicMock()
+    mock_registry.is_running.return_value = True
+    with patch("api.routes.project_runtime.load_manifest", return_value=MagicMock()), patch(
+        "api.routes.project_runtime.get_registry",
+        return_value=mock_registry,
+    ):
+        r = client.post("/api/projects/demo/start")
+    assert r.status_code == 409
+
+
+def test_stop_not_running_returns_404() -> None:
+    mock_registry = MagicMock()
+    mock_registry.stop.return_value = False
+    with patch("api.routes.project_runtime.get_registry", return_value=mock_registry):
+        r = client.post("/api/projects/demo/stop")
+    assert r.status_code == 404
+
+
+def test_runtime_status_running() -> None:
+    mock_registry = MagicMock()
+    mock_registry.runtime_status.return_value = {
+        "running": True,
+        "chunk_count": 42,
+        "embedding_model": "e5",
+        "db_path": "projects/demo/vector_db",
+        "collection_name": "demo_kb",
+        "cache_warning": False,
+    }
+    with patch("api.routes.project_runtime.get_registry", return_value=mock_registry):
+        r = client.get("/api/projects/demo/runtime-status")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["running"] is True
+    assert body["chunk_count"] == 42
+
+
+def test_list_projects_includes_running_ids() -> None:
+    with patch("api.routes.projects.list_projects", return_value=["demo"]), patch(
+        "api.routes.projects.load_manifest",
+    ) as mock_load, patch(
+        "local_rag.project.context.get_active_project_id",
+        return_value="demo",
+    ), patch(
+        "api.services.project_runtime.get_registry",
+    ) as mock_get_reg:
+        manifest = MagicMock()
+        manifest.project_id = "demo"
+        manifest.display_name = "Demo"
+        manifest.search_stack = "balanced"
+        manifest.status = "ready"
+        mock_load.return_value = manifest
+        mock_get_reg.return_value.list_running.return_value = ["demo"]
+        r = client.get("/api/projects")
+    assert r.status_code == 200
+    assert r.json()["running_project_ids"] == ["demo"]

@@ -45,6 +45,12 @@ class ContentSafetyReport:
         return bool(self.suspicious_hits)
 
 
+def redact_suspicious_spans(text: str) -> str:
+    """Replace instruction-pattern spans when quarantine is disabled."""
+    cleaned = _SUSPICIOUS_INSTRUCTION_RE.sub("[redacted]", text or "")
+    return cleaned
+
+
 def sanitize_chunk_text(text: str) -> tuple[str, ContentSafetyReport]:
     original = text or ""
     cleaned = _ZERO_WIDTH_RE.sub("", original)
@@ -69,11 +75,36 @@ def content_hash(text: str) -> str:
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:16]
 
 
+def content_hash_for_chunk(*, embed_text: str, chunk_text: str) -> str:
+    """Hash input for incremental diff; optionally exclude source prefix from embed_text."""
+    from local_rag.runtime_config.access import active_rag_config
+    if active_rag_config().ingest.content_hash_excludes_source_prefix:
+        return content_hash(chunk_text or embed_text)
+    return content_hash(embed_text)
+
+
 def _safety_audit_path() -> Path:
     from local_rag.logger import resolve_log_dir
 
     log_dir = resolve_log_dir()
     return Path(log_dir) / "content_safety_audit.jsonl"
+
+
+def _rotate_audit_if_needed(path: Path) -> None:
+    import os
+    max_mb_raw = os.environ.get("INGEST_SAFETY_AUDIT_MAX_MB", "").strip()
+    if not max_mb_raw.isdigit():
+        return
+    max_bytes = int(max_mb_raw) * 1024 * 1024
+    if not path.is_file() or path.stat().st_size <= max_bytes:
+        return
+    rotated = path.with_suffix(path.suffix + ".1")
+    try:
+        if rotated.is_file():
+            rotated.unlink()
+        path.replace(rotated)
+    except OSError:
+        pass
 
 
 def log_content_safety_event(
@@ -87,6 +118,7 @@ def log_content_safety_event(
         return
     path = _safety_audit_path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    _rotate_audit_if_needed(path)
     entry = {
         "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "source": source,

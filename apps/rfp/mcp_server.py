@@ -4,6 +4,7 @@ RFP reference MCP server — domain tools and prompts only; retrieval in local_r
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 import threading
@@ -35,7 +36,19 @@ _startup_done = threading.Event()
 
 
 def _preload_models() -> None:
+    from local_rag.org.mcp_bootstrap import enforce_mcp_org_binding
     from local_rag.runtime.bootstrap import bootstrap_runtime
+
+    org_id = enforce_mcp_org_binding()
+    project_id = (os.environ.get("PROJECT_ID") or "").strip()
+    if not project_id:
+        from local_rag.project.context import get_active_project_id
+        project_id = get_active_project_id() or ""
+    if project_id:
+        from local_rag.project.context import set_active_project_id
+        set_active_project_id(project_id)
+    from local_rag.org.mcp_bootstrap import log_mcp_index_hint
+    log_mcp_index_hint(org_id, project_id or None)
     bootstrap_runtime(apply_active_project=True)
     assert_mcp_local_inference_stack()
     log.info("=" * 50)
@@ -43,6 +56,8 @@ def _preload_models() -> None:
     from local_rag.project.context import get_active_project_id
     active_id = get_active_project_id()
     log.info(f"  Active project : {active_id or '(none — root .env)'}")
+    if org_id:
+        log.info(f"  Organization   : {org_id}")
     log.info(f"  DB path        : {config.active_vector_db_path()}")
     log.info(f"  Collection     : {config.active_collection_name()}")
     log.info(f"  Embedding      : {config.EMBEDDING_MODEL}")

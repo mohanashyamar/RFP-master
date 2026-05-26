@@ -14,9 +14,15 @@ _ENTRY_GROUPS = (
     "local_rag.llm_providers",
 )
 
+_plugins_loaded = False
+_builtins_registered = False
+
 
 def load_plugins() -> None:
     """Register entry point classes into the in-process plugin registry."""
+    global _plugins_loaded
+    if _plugins_loaded:
+        return
     from local_rag.plugins.registry import (
         register_backend_class,
         register_llm_class,
@@ -43,10 +49,14 @@ def load_plugins() -> None:
                 register_reranker_class(ep.name, cls)
             elif group == "local_rag.llm_providers":
                 register_llm_class(ep.name, cls)
+    _plugins_loaded = True
 
 
 def register_builtin_plugins() -> None:
     """Register built-in Chroma backend and document parsers."""
+    global _builtins_registered
+    if _builtins_registered:
+        return
     from local_rag.ingest.parsers.builtin import register_builtin_parsers
     from local_rag.index.backend import ChromaBm25Backend
     from local_rag.plugins.registry import register_backend_class
@@ -56,3 +66,11 @@ def register_builtin_plugins() -> None:
     from local_rag.providers.llm.factory import register_builtin_llm_providers
 
     register_builtin_llm_providers()
+    _builtins_registered = True
+
+
+def reset_plugin_discovery_for_tests() -> None:
+    """Allow tests to reload entry points after clearing registries."""
+    global _plugins_loaded, _builtins_registered
+    _plugins_loaded = False
+    _builtins_registered = False

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import tempfile
+from functools import partial
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
@@ -24,7 +25,9 @@ async def preview_upload_file(project_id: str, file: UploadFile) -> dict:
     suffix = Path(file.filename or "sample").suffix
     tmp_path = await _write_temp_upload(await file.read(), suffix)
     try:
-        previews = await asyncio.to_thread(preview_file_chunks, tmp_path, 3)
+        previews = await asyncio.to_thread(
+            partial(preview_file_chunks, tmp_path, max_chunks=3),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:

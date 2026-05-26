@@ -19,6 +19,15 @@ def bootstrap_runtime(*, apply_active_project: bool = True) -> dict[str, str]:
     if apply_active_project:
         from local_rag.project.bootstrap import apply_active_project_to_runtime
         apply_active_project_to_runtime()
+    from local_rag.org.context import get_active_org_id, set_active_org_id
+    if get_active_org_id() is None:
+        try:
+            from local_rag.workspace.loader import load_workspace
+            ws = load_workspace(create_if_missing=False)
+            if len(ws.organizations) == 1:
+                set_active_org_id(ws.organizations[0].id)
+        except FileNotFoundError:
+            pass
     from local_rag.runtime_config.resolver import reload_runtime_config
     values = reload_runtime_config()
     config_mod._RUNTIME_BOOTSTRAPPED = True  # noqa: SLF001
@@ -33,7 +42,25 @@ def bootstrap_runtime(*, apply_active_project: bool = True) -> dict[str, str]:
     from local_rag.db_crypto import validate_encryption_key_at_startup
 
     validate_encryption_key_at_startup()
+    _log_vector_storage_warnings()
     return values
+
+
+def _log_vector_storage_warnings() -> None:
+    from local_rag.logger import log
+    from local_rag.org.context import get_active_org_id
+    from local_rag.org.vector_storage import vector_storage_report, warn_mixed_org_storage
+    from local_rag.project.context import get_active_project_id
+
+    org_id = get_active_org_id()
+    if org_id:
+        for message in warn_mixed_org_storage(org_id):
+            log.warning("[bootstrap] %s", message)
+    project_id = get_active_project_id()
+    if project_id:
+        report = vector_storage_report(project_id, org_id=org_id)
+        if report.mode == "legacy_per_project" and org_id:
+            log.warning("[bootstrap] %s", report.recommendation)
 
 
 def bootstrap_runtime_config(*, apply_active_project: bool = True) -> RAGConfig:

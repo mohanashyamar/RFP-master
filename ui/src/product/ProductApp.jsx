@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { PlatformCanvas } from '../pages/builder/canvas/PlatformCanvas'
 import { LibrariesHub } from '../pages/builder/LibrariesHub'
+import Dashboard from '../pages/Dashboard'
 import QueryPage from '../pages/QueryPage'
 import { ProductSettings } from '../pages/product/ProductSettings'
 import { ProductSettingsIndex } from '../pages/product/ProductSettingsIndex'
@@ -17,7 +18,8 @@ export default function ProductApp() {
   return (
     <Routes>
       <Route element={<ProductLayout />}>
-        <Route path="/" element={<Navigate to="/builder" replace />} />
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/dashboard" element={wrap(<Dashboard />)} />
         <Route path="/builder" element={wrap(<PlatformCanvas />)} />
         <Route path="/libraries" element={wrap(<LibrariesHub />)} />
         <Route path="/libraries/:projectId" element={wrap(<LibrariesHub />)} />

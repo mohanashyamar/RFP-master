@@ -9,7 +9,8 @@ import {
 
 export const useStructureMutations = () => {
   const queryClient = useQueryClient()
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['workspace', 'structure'] })
+  const invalidate = () =>
+    queryClient.invalidateQueries({ queryKey: ['workspace', 'structure'] })
 
   const createNode = useMutation({
     mutationFn: createStructureNode,

@@ -3,49 +3,99 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Callable
 
 import chromadb
 
 from local_rag.db_crypto import collection_add_batch
+from local_rag.vectorstore.chroma_load import create_collection_or_open, open_existing_collection
 from local_rag.runtime_config.access import active_rag_config
 from local_rag.ingest.chunking import file_hash
 from local_rag.ingest.doc_enricher import enrich_chunk_payloads
+from local_rag.ingest.clean_rebuild import CleanFirstGuard, prepare_clean_rebuild
+from local_rag.ingest.dimension_guard import (
+    assert_embedding_dimension_compatible,
+    assert_embedding_model_compatible,
+    collection_embedding_model,
+    merge_collection_metadata,
+)
 from local_rag.ingest.incremental import apply_incremental_ingest
 from local_rag.logger import log
 
 
-def open_chroma_collection(*, clean_first: bool, embedding_fn):
-    """Return a Chroma collection, optionally wiping existing data."""
+def take_clean_first_guard() -> CleanFirstGuard | None:
+    """Deprecated: guards are returned from ``open_chroma_collection``."""
+    return None
+
+
+def _maybe_backfill_embedding_model(collection, cfg) -> None:
+    if not cfg.ingest.backfill_collection_embedding_model:
+        return
+    if collection_embedding_model(collection):
+        return
+    if collection.count() <= 0:
+        return
+    expected = cfg.models.embedding_model
+    try:
+        collection.modify(metadata=merge_collection_metadata(embedding_model=expected))
+        log.info(
+            "Backfilled collection metadata with embedding_model=%r",
+            expected,
+        )
+    except Exception as exc:
+        log.warning(
+            "Collection missing embedding_model metadata and backfill failed: %s",
+            exc,
+        )
+
+
+def _collection_metadata() -> dict[str, str]:
+    cfg = active_rag_config()
+    return merge_collection_metadata(
+        embedding_model=cfg.models.embedding_model,
+        extra={"hnsw:space": "cosine"},
+    )
+
+
+def open_chroma_collection(
+    *,
+    clean_first: bool,
+    embedding_fn,
+    dry_run: bool = False,
+) -> tuple[object, CleanFirstGuard | None]:
+    """Return ``(collection, clean_first_guard)``; guard is set only for clean rebuilds."""
     cfg = active_rag_config()
     db_path = cfg.active_vector_db_path()
     collection_name = cfg.active_collection_name()
     client = chromadb.PersistentClient(path=str(db_path))
-    if clean_first:
-        try:
-            client.delete_collection(collection_name)
-            log.info("[2/5] Cleared existing collection (clean rebuild).")
-        except Exception:
-            pass
-        return client.create_collection(
-            name=collection_name,
-            embedding_function=embedding_fn,
-            metadata={"hnsw:space": "cosine"},
+    meta = _collection_metadata()
+    if clean_first and not dry_run:
+        guard = prepare_clean_rebuild(
+            client, collection_name, embedding_fn, db_path=db_path,
         )
+        collection = create_collection_or_open(
+            client,
+            collection_name,
+            embedding_fn=embedding_fn,
+            metadata=meta,
+        )
+        return collection, guard
     try:
-        collection = client.get_collection(
-            name=collection_name,
-            embedding_function=embedding_fn,
-        )
-        log.info(f"[2/5] Opened existing collection — {collection.count()} chunks.")
-        return collection
-    except Exception:
-        collection = client.create_collection(
-            name=collection_name,
-            embedding_function=embedding_fn,
-            metadata={"hnsw:space": "cosine"},
+        collection = open_existing_collection(client, collection_name, embedding_fn)
+    except chromadb.errors.NotFoundError:
+        collection = create_collection_or_open(
+            client,
+            collection_name,
+            embedding_fn=embedding_fn,
+            metadata=meta,
         )
         log.info("[2/5] Created new collection.")
-        return collection
+        return collection, None
+    if not dry_run:
+        _maybe_backfill_embedding_model(collection, cfg)
+        assert_embedding_model_compatible(collection, cfg.models.embedding_model)
+    log.info(f"[2/5] Opened existing collection — {collection.count()} chunks.")
+    return collection, None
 
 
 def ingest_parsed_file(
@@ -55,7 +105,10 @@ def ingest_parsed_file(
     parsed_chunks: list[dict],
     *,
     ingested_at: str,
-) -> tuple[int, int, int]:
+    staging_roots: list[Path] | None = None,
+    cancel_check: Callable[[], None] | None = None,
+    dry_run: bool = False,
+) -> tuple[int, int, int, list[str], list[str], list[str]]:
     """Enrich and incrementally persist chunks for one file."""
     if parsed_chunks:
         parsed_chunks = enrich_chunk_payloads(filepath, parsed_chunks)
@@ -63,6 +116,8 @@ def ingest_parsed_file(
 
     def _batch_add(coll, embed, ids, docs, metas):
         for i in range(0, len(docs), ingest_batch_size):
+            if cancel_check is not None:
+                cancel_check()
             collection_add_batch(
                 coll,
                 embed,
@@ -80,4 +135,7 @@ def ingest_parsed_file(
         doc_hash=file_hash(filepath),
         ingested_at=ingested_at,
         batch_add=_batch_add,
+        staging_roots=staging_roots,
+        cancel_check=cancel_check,
+        dry_run=dry_run,
     )

@@ -4,8 +4,8 @@ display_name: Proposals
 search_stack: balanced
 index:
   backend: chroma
-  path: projects/proposals/vector_db
-  collection: proposals_kb
+  path: projects/_workspace/orgs/company-1/vector_db
+  collection: company_1_kb
 corpus:
   allowed_extensions:
   - pdf
@@ -17,10 +17,13 @@ corpus:
   - xlsx
   - xls
   - csv
-  tags: {}
+  tags:
+    team: ''
+    doc_year: ''
+    corpus_type: ''
+    business_unit: ''
 ingest:
   enrich_metadata: false
-  pdf_table_mode: auto
 chunking:
   prose:
     chunk_tokens: 512
@@ -41,6 +44,7 @@ retrieval:
   rerank:
     provider: local
     model: BAAI/bge-reranker-base
+generation: {}
 security:
   mcp_local_only: true
   db_encryption: false

@@ -9,51 +9,40 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from local_rag.index.types import SearchResult
 from local_rag.models.local_registry import register_model, uninstall_model
 from local_rag.providers.llm.anthropic import AnthropicLLM
 from local_rag.retrieval import RetrievalMetadata, RetrievalOutcome
 from local_rag.settings import get_settings
-from local_rag.workspace.scoped_search import (
-    ScopedSearchSummary,
-    _aggregate_scoped_status,
-    execute_scoped_search,
-)
+from local_rag.workspace.scoped_search import execute_scoped_search
 
 
-def _outcome(status: str, *, results: list | None = None) -> RetrievalOutcome:
+def test_execute_scoped_search_org_unified_path() -> None:
     meta = RetrievalMetadata(0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, False)
-    return RetrievalOutcome(status=status, message=status, results=results or [], metadata=meta)
-
-
-def test_aggregate_scoped_status_prefers_ok() -> None:
-    outcomes = [
-        ("a", _outcome("no_match")),
-        ("b", _outcome("ok", results=[MagicMock()])),
-    ]
-    status, message = _aggregate_scoped_status(outcomes)
-    assert status == "ok"
-    assert "1 of 2" in message
-
-
-def test_execute_scoped_search_global_cap_and_summary() -> None:
-    hit = SearchResult("doc", "s.pdf", "pdf", 1, 0.9, rerank_score=0.9)
-
-    def fake_search(_scoped, pid: str, _q: str, _n: int, _w) -> tuple[str, RetrievalOutcome]:
-        return pid, _outcome("ok", results=[hit])
-
-    with patch("local_rag.workspace.scoped_search._search_one_project", side_effect=fake_search):
-        outcome = execute_scoped_search(
-            ["p1", "p2"],
-            query="test",
-            max_results=1,
-            per_project_max=5,
-            max_workers=1,
-        )
-    assert len(outcome.hits) == 1
-    assert outcome.summary is not None
-    assert outcome.summary.projects_ok == 2
-    assert outcome.summary.projects_searched == 2
+    ok_outcome = RetrievalOutcome(status="ok", message="ok", results=[], metadata=meta)
+    manifest = MagicMock()
+    manifest.to_dict.return_value = {"project_id": "p1", "index": {}}
+    with (
+        patch("local_rag.workspace.scoped_search.require_org_id", return_value="org-a"),
+        patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["p1"]),
+        patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-a"),
+        patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest),
+        patch("local_rag.workspace.scoped_search.vectorstore.load") as mock_load,
+        patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.status") as mock_status,
+        patch("local_rag.workspace.scoped_search.execute_retrieval", return_value=ok_outcome),
+        patch(
+            "local_rag.workspace.scoped_search.request_manifest_context",
+            return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+        ),
+        patch(
+            "local_rag.workspace.scoped_search.runtime_snapshot_context",
+            return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+        ),
+    ):
+        mock_status.return_value = MagicMock(chunk_count=10)
+        outcome = execute_scoped_search(["p1"], query="test", max_results=3)
+    mock_load.assert_called_once()
+    assert outcome.status in {"ok", "no_match"}
 
 
 def test_registry_atomic_write_and_uninstall(tmp_path, monkeypatch) -> None:

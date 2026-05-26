@@ -299,7 +299,7 @@ def _row_to_text(
     headers: list[str],
     row: pd.Series,
     anchor_header: str | None = None,
-) -> str:
+) -> tuple[str, bool]:
     """P0 — self-contained key-value row chunk with optional anchor prefix."""
     anchor_value = ""
     if anchor_header and anchor_header in headers:
@@ -307,6 +307,7 @@ def _row_to_text(
         if not _cell_is_empty(raw_anchor):
             anchor_value = raw_anchor
     pairs = []
+    truncated = False
     for h, v in zip(headers, row):
         if anchor_header and h == anchor_header:
             continue
@@ -315,13 +316,14 @@ def _row_to_text(
             continue
         if len(v_str) > 400:
             v_str = v_str[:400] + "..."
+            truncated = True
         pairs.append(f"{h}: {v_str}")
     if not pairs and not anchor_value:
-        return ""
+        return "", False
     body = " | ".join(pairs)
     if anchor_value:
         body = f"[Anchor: {anchor_value}] | {body}" if body else f"[Anchor: {anchor_value}]"
-    return f"[Source: {filename} | Sheet: {sheet_name}]\n{body}"
+    return f"[Source: {filename} | Sheet: {sheet_name}]\n{body}", truncated
 
 
 def _yield_sheet_chunks(
@@ -335,15 +337,13 @@ def _yield_sheet_chunks(
         return
     total = len(sheets)
     doc_type = ext.lstrip(".")
-    anchor_header: str | None = None
     for sheet_idx, (sheet_name, raw_df) in enumerate(sheets.items(), start=1):
         df = _normalize_tabular_dataframe(raw_df)
         if df.empty:
             log.info(f"    Sheet '{sheet_name}': empty after normalize, skipped.")
             continue
         headers = list(df.columns)
-        if anchor_header is None:
-            anchor_header = _resolve_anchor_header(headers)
+        anchor_header = _resolve_anchor_header(headers)
         summary = _make_sheet_summary(name, sheet_name, headers, df)
         inline_ctx = _one_line_sheet_context(name, sheet_name)
         meta_base = {
@@ -356,7 +356,7 @@ def _yield_sheet_chunks(
         yield summary, {**meta_base, "chunk_kind": "summary", "rerank_text": summary_rerank}
         row_count = 0
         for _, row in df.iterrows():
-            row_text = _row_to_text(
+            row_text, was_truncated = _row_to_text(
                 name, sheet_name, headers, row, anchor_header=anchor_header,
             )
             if len(row_text.strip()) < 20:
@@ -366,11 +366,14 @@ def _yield_sheet_chunks(
                 sheet_name, headers, row, anchor_header=anchor_header,
             )
             row_count += 1
-            yield chunk_text, {
+            row_meta = {
                 **meta_base,
                 "chunk_kind": "row",
                 "rerank_text": rerank_text,
             }
+            if was_truncated:
+                row_meta["truncated"] = True
+            yield chunk_text, row_meta
         log.info(f"    Sheet '{sheet_name}': {row_count} row chunks + 1 summary")
 
 
@@ -378,7 +381,7 @@ def _read_xlsx_frames_flatten_merges(filepath: str) -> dict[str, pd.DataFrame]:
     from openpyxl import load_workbook
     wb = load_workbook(filepath, data_only=True)
     for ws in wb.worksheets:
-        for mr in ws.merged_cells.ranges:
+        for mr in list(ws.merged_cells.ranges):
             val = ws.cell(row=mr.min_row, column=mr.min_col).value
             rng = str(mr)
             ws.unmerge_cells(rng)

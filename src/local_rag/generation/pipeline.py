@@ -14,6 +14,7 @@ from local_rag.generation.config import (
     generation_from_manifest,
     validate_generation_config,
 )
+from local_rag.generation.status import GENERATION_FAILED_PREFIX, RETRIEVAL_NO_LLM_STATUSES
 from local_rag.generation.prompts import build_user_message, merge_prompts_from_files
 from local_rag.generation.runtime import generation_llm_env
 from local_rag.tool_output_sanitize import sanitize_generation_answer
@@ -101,7 +102,7 @@ class GenerationPipeline:
             where=where,
             ctx=self._ctx or get_active_context(),
         )
-        if outcome.status in {"empty_kb", "no_match", "retrieval_error"}:
+        if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
             return GenerateResult(
                 question=question,
                 answer="Information not found in knowledge base.",
@@ -127,14 +128,27 @@ class GenerationPipeline:
             context=context,
         )
         t0 = time.perf_counter()
-        with generation_llm_env(self._config):
-            answer = await llm.generate_async(
-                question,
-                context,
-                system=self._config.effective_system_prompt(),
-                user_message=user_message,
-                max_tokens=self._config.max_output_tokens,
-                temperature=self._config.temperature,
+        try:
+            with generation_llm_env(self._config):
+                answer = await llm.generate_async(
+                    question,
+                    context,
+                    system=self._config.effective_system_prompt(),
+                    user_message=user_message,
+                    max_tokens=self._config.max_output_tokens,
+                    temperature=self._config.temperature,
+                )
+        except Exception as exc:
+            from local_rag.logger import log
+
+            log.warning("[generation] LLM call failed: %s", exc)
+            return GenerateResult(
+                question=question,
+                answer=f"{GENERATION_FAILED_PREFIX} {exc}",
+                outcome=outcome,
+                context=context,
+                generation_ms=(time.perf_counter() - t0) * 1000,
+                citations=citations,
             )
         return GenerateResult(
             question=question,
@@ -160,7 +174,7 @@ class GenerationPipeline:
             where=where,
             ctx=self._ctx or get_active_context(),
         )
-        if outcome.status in {"empty_kb", "no_match", "retrieval_error"}:
+        if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
             yield "Information not found in knowledge base."
             return
         if not self._config.enabled:
@@ -171,16 +185,22 @@ class GenerationPipeline:
             question=question,
             context=context,
         )
-        with generation_llm_env(self._config):
-            async for token in llm.generate_stream_async(
-                question,
-                context,
-                system=self._config.effective_system_prompt(),
-                user_message=user_message,
-                max_tokens=self._config.max_output_tokens,
-                temperature=self._config.temperature,
-            ):
-                yield token
+        try:
+            with generation_llm_env(self._config):
+                async for token in llm.generate_stream_async(
+                    question,
+                    context,
+                    system=self._config.effective_system_prompt(),
+                    user_message=user_message,
+                    max_tokens=self._config.max_output_tokens,
+                    temperature=self._config.temperature,
+                ):
+                    yield token
+        except Exception as exc:
+            from local_rag.logger import log
+
+            log.warning("[generation] Stream LLM call failed: %s", exc)
+            yield f"{GENERATION_FAILED_PREFIX} {exc}"
 
 
 async def retrieve_and_generate(
