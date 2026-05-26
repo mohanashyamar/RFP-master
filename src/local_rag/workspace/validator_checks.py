@@ -22,6 +22,8 @@ def validate_roots(
     manifest: WorkspaceManifest | None = None,
 ) -> list[CompatibilityIssue]:
     if len(roots) == 0:
+        if manifest is not None and not manifest.organizations:
+            return []
         return [CompatibilityIssue(
             code="WORKSPACE_NO_ROOT",
             severity="block",

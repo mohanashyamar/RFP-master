@@ -305,7 +305,10 @@ def delete_node(
     if node is None:
         raise ValueError(f"Node not found: {node_id}")
     if node.type == NODE_ORGANIZATION:
-        raise ValueError("Cannot delete the organization root.")
+        raise ValueError(
+            "Cannot delete the organization root from the structure tree. "
+            "Remove the whole organization from the Organizations panel instead."
+        )
     removed_projects: list[str] = []
     to_remove = {node_id} | _descendant_ids(manifest, node_id)
     if not cascade:

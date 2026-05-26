@@ -75,6 +75,15 @@ export const StructureNodePanel = ({
           {summaryText}
         </output>
       )}
+      {node.type === 'organization' && (
+        <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5">
+          The organization root cannot be removed here. To delete this organization, use
+          {' '}
+          <span className="font-medium text-slate-700">Organizations → Delete</span>
+          {' '}
+          on the dashboard.
+        </p>
+      )}
       {node.type === 'organization' && organization && (
         <p className="text-sm text-slate-600">
           Organization: <strong>{organization.display_name}</strong>

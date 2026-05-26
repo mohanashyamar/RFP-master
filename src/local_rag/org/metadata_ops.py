@@ -71,6 +71,8 @@ def retag_project_ids(project_ids: list[str]) -> dict[str, int]:
 
 def purge_project_chunks(project_id: str) -> int:
     """Remove all chunks for ``project_id`` from the org vector store."""
+    import chromadb
+
     org_id, _ = resolve_project_org_context(project_id)
     if not org_id:
         org_id = require_org_id()
@@ -83,6 +85,8 @@ def purge_project_chunks(project_id: str) -> int:
         return len(ids)
     except OrgIsolationError:
         raise
+    except chromadb.errors.NotFoundError:
+        return 0
     except Exception as exc:
         raise OrgIsolationError(
             f"Failed to purge chunks for project {project_id!r} in org {org_id!r}: {exc}",

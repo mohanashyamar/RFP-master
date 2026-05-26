@@ -1,0 +1,72 @@
+"""Organization delete must not call delete_node on the org root."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from local_rag.workspace.loader import clear_workspace_cache, load_workspace, workspace_path
+from local_rag.workspace.org import create_organization, delete_organization
+from local_rag.workspace.operations import add_node
+from local_rag.workspace.schema import NODE_COLLECTION
+
+
+@pytest.fixture
+def org_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    projects = tmp_path / "projects"
+    projects.mkdir()
+    ws = projects / "_workspace"
+    ws.mkdir()
+    monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
+    monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: ws)
+    monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
+    if workspace_path().is_file():
+        workspace_path().unlink()
+    clear_workspace_cache()
+    yield
+
+
+def test_delete_organization_removes_root_and_record(org_workspace) -> None:
+    from local_rag.project.loader import save_manifest
+    from local_rag.project.manifest import new_project_manifest
+
+    save_manifest(new_project_manifest("coll-x", display_name="Coll X"))
+    _, record, root = create_organization(display_name="Temp Org", org_id="temp-org")
+    add_node(
+        node_type=NODE_COLLECTION,
+        display_name="Coll X",
+        parent_id=root.id,
+        project_id="coll-x",
+    )
+    removed = delete_organization("temp-org", hard_projects=False)
+    assert "coll-x" in removed
+    manifest = load_workspace()
+    assert manifest.organization_by_id("temp-org") is None
+    assert manifest.org_root("temp-org") is None
+    assert not any(n.org_id == "temp-org" for n in manifest.nodes)
+
+
+def test_empty_workspace_passes_validation(org_workspace) -> None:
+    from local_rag.workspace.loader import save_workspace
+    from local_rag.workspace.schema import WorkspaceManifest
+    from local_rag.workspace.validator import validate_workspace
+
+    empty = WorkspaceManifest(
+        schema_version=3,
+        organization={},
+        organizations=[],
+        nodes=[],
+        structure_schema={"node_types": ["organization", "division", "team", "collection"]},
+    )
+    blocking = [i for i in validate_workspace(empty) if i.severity == "block"]
+    assert blocking == []
+    save_workspace(empty)
+
+
+def test_delete_node_rejects_organization_root(org_workspace) -> None:
+    from local_rag.workspace.operations import delete_node
+
+    _, _, root = create_organization(display_name="Keep Root", org_id="keep-root")
+    with pytest.raises(ValueError, match="Cannot delete the organization root from the structure tree"):
+        delete_node(root.id, cascade=True)

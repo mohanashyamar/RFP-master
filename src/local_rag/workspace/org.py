@@ -130,10 +130,27 @@ def delete_organization(
     root = manifest.org_root(org_id)
     removed_projects: list[str] = []
     if root is not None:
-        removed_projects = delete_node(root.id, cascade=True, hard_project=hard_projects)
-    manifest = load_workspace()
+        # delete_node forbids removing the organization root; delete children first.
+        for child in list(manifest.children_of(root.id)):
+            removed_projects.extend(
+                delete_node(child.id, cascade=True, hard_project=hard_projects),
+            )
+        manifest = load_workspace()
+        stray = [
+            n for n in manifest.nodes
+            if n.org_id == org_id and n.type != NODE_ORGANIZATION
+        ]
+        for node in stray:
+            removed_projects.extend(
+                delete_node(node.id, cascade=True, hard_project=hard_projects),
+            )
+        manifest = load_workspace()
     manifest.organizations = [o for o in manifest.organizations if o.id != org_id]
+    if root is not None:
+        manifest.nodes = [n for n in manifest.nodes if n.id != root.id]
     manifest._sync_legacy_organization()
+    if not manifest.organizations:
+        manifest.organization = {}
     issues = validate_workspace(manifest)
     if any(i.severity == "block" for i in issues):
         raise ValueError(issues[0].message)
