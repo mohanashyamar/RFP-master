@@ -49,5 +49,5 @@
       "requires_rebuild_on_switch_from": ["standard", "balanced", "high"]
     }
   ],
-  "default_stack_id": "balanced"
+  "default_stack_id": "multilingual"
 }
