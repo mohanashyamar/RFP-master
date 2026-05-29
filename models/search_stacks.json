@@ -10,7 +10,7 @@
       "overlap_tokens": 64,
       "retrieval_profile": "balanced",
       "min_recommended_ram_gb": 8,
-      "requires_rebuild_on_switch_from": ["balanced", "high", "multilingual"]
+      "requires_rebuild_on_switch_from": ["balanced", "high", "multilingual", "jina"]
     },
     {
       "id": "balanced",
@@ -22,7 +22,7 @@
       "overlap_tokens": 64,
       "retrieval_profile": "balanced",
       "min_recommended_ram_gb": 8,
-      "requires_rebuild_on_switch_from": ["high", "multilingual"]
+      "requires_rebuild_on_switch_from": ["high", "multilingual", "jina"]
     },
     {
       "id": "high",
@@ -34,7 +34,7 @@
       "overlap_tokens": 64,
       "retrieval_profile": "balanced",
       "min_recommended_ram_gb": 12,
-      "requires_rebuild_on_switch_from": ["standard", "balanced", "multilingual"]
+      "requires_rebuild_on_switch_from": ["standard", "balanced", "multilingual", "jina"]
     },
     {
       "id": "multilingual",
@@ -46,7 +46,19 @@
       "overlap_tokens": 64,
       "retrieval_profile": "balanced",
       "min_recommended_ram_gb": 16,
-      "requires_rebuild_on_switch_from": ["standard", "balanced", "high"]
+      "requires_rebuild_on_switch_from": ["standard", "balanced", "high", "jina"]
+    },
+    {
+      "id": "jina",
+      "label": "Jina v3",
+      "description": "Jina embeddings v3 + reranker v3 for high-accuracy multilingual retrieval.",
+      "embedding_model": "jinaai/jina-embeddings-v3",
+      "reranker_model": "jinaai/jina-reranker-v3",
+      "chunk_tokens": 512,
+      "overlap_tokens": 64,
+      "retrieval_profile": "balanced",
+      "min_recommended_ram_gb": 24,
+      "requires_rebuild_on_switch_from": ["standard", "balanced", "high", "multilingual"]
     }
   ],
   "default_stack_id": "multilingual"

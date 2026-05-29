@@ -21,6 +21,10 @@ def download_model(model_id: str, *, revision: str | None = None) -> Path:
         local_dir_use_symlinks=False,
         revision=revision,
     )
+    import shutil
+    cache_dir = target / ".cache"
+    if cache_dir.is_dir():
+        shutil.rmtree(cache_dir)
     digest = _folder_sha256(target)
     register_model(model_id, target, sha256=digest)
     from local_rag.compatibility.stacks import clear_compatibility_caches
