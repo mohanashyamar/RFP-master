@@ -128,6 +128,31 @@ Set `SMARTD_API_KEYS` (JSON) instead of a single admin `SMARTD_API_KEY` when ten
 
 MCP and HTTP org routes return **403** when the key does not include the requested `org_id`.
 
+## Troubleshooting
+
+### UI shows “Cannot reach API” / `python app.py start`
+
+In Docker this usually means the **API container failed startup**, not that you should run `python app.py start` on the host.
+
+1. Check status: `docker compose ps` — `api` (or `worker`) should be **healthy**, not `starting` or restarting.
+2. Read logs: `docker compose logs api --tail 100`
+3. Open the UI at **http://localhost:8080** (not the Vite dev port 3000).
+
+**Windows + repo on `D:\`:** Docker Desktop bind-mounts the drive **read-only** inside Linux containers. Model weights under `./models/local` are read-only by design; `registry.json` is stored in the writable volume `smartd-model-registry` (`LOCAL_MODELS_REGISTRY_DIR=/app/.cache/model-registry`). Rebuild after pulling this fix:
+
+```powershell
+docker compose down
+docker compose up --build
+```
+
+Recommended handoff script (downloads models, colocated stack, health wait):
+
+```powershell
+.\run-docker-dev.ps1
+```
+
+**First boot is slow:** embedding/reranker load can take several minutes; API health may stay `starting` until models finish loading.
+
 ## Production notes
 
 - Tune ingress timeouts for streamable HTTP (`proxy_buffering off`, long `proxy_read_timeout`).

@@ -9,7 +9,7 @@ from local_rag.embeddings.registry import resolve_embedding_provider
 from local_rag.inference.hf_offline import is_hf_offline
 from local_rag.logger import log
 from local_rag.models import download_model, is_installed
-from local_rag.models.paths import local_models_root
+from local_rag.models.paths import local_models_registry_root, local_models_root
 from local_rag.rerankers.registry import resolve_rerank_provider
 
 
@@ -40,7 +40,11 @@ def ensure_local_models(
 
     Raises RuntimeError with download instructions when a required model is missing.
     """
-    local_models_root().mkdir(parents=True, exist_ok=True)
+    try:
+        local_models_root().mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    local_models_registry_root().mkdir(parents=True, exist_ok=True)
     man = manifest or {}
     emb_provider = resolve_embedding_provider(man)
     rerank_provider = resolve_rerank_provider(man)

@@ -1,0 +1,59 @@
+# Development overlay — bind-mounts source so code changes take effect without rebuilding.
+# UI runs Vite dev server with HMR instead of the production nginx build.
+#
+# Usage (colocated, default):
+#   docker compose -f docker-compose.yml -f docker-compose.colocated.yml -f docker-compose.dev.yml up -d
+#
+# Usage (split services):
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#
+# Rebuild only when: requirements.lock, Dockerfile, or entrypoint.sh change.
+
+x-app-volumes: &app-volumes
+  - ./src:/app/src
+  - ./api:/app/api
+  - ./apps:/app/apps
+  - ./services:/app/services
+  - ./config:/app/config
+  - ./templates:/app/templates
+  - ./.env:/app/.env
+
+services:
+  # Split mode: API with --reload
+  api:
+    command: ["python", "-m", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    volumes: *app-volumes
+
+  # Split mode: MCP gateway (no reload — it's a long-lived process)
+  mcp-gateway:
+    volumes:
+      - ./src:/app/src
+      - ./services:/app/services
+      - ./apps:/app/apps
+
+  # Colocated mode: API + MCP in one container, API gets --reload
+  worker:
+    command: ["/app/docker/api/run-api-mcp-dev.sh"]
+    volumes: *app-volumes
+
+  # UI: Vite dev server with HMR replaces the production nginx build
+  ui:
+    image: node:20-alpine
+    working_dir: /ui
+    command: ["sh", "-c", "npm install --prefer-offline && npx vite --host 0.0.0.0 --port 8080"]
+    environment:
+      SMARTD_API_TARGET: http://api:8000
+      SMARTD_MCP_TARGET: http://mcp-gateway:8081
+      SMARTD_API_KEY: ${SMARTD_API_KEY:-}
+    volumes:
+      - ./ui:/ui
+      - ui-node-modules:/ui/node_modules
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 6
+
+volumes:
+  ui-node-modules:

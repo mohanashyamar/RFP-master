@@ -81,7 +81,19 @@
       "Bash(xargs -0 ls -la)",
       "Bash(xargs grep -l \"Route\\\\|Router\")",
       "Bash(python -m pytest tests/test_mcp_multi_org_gateway.py tests/test_org_stopped_query.py -v)",
-      "Bash(python -m pytest tests/test_mcp_multi_org_gateway.py tests/test_org_stopped_query.py -q)"
+      "Bash(python -m pytest tests/test_mcp_multi_org_gateway.py tests/test_org_stopped_query.py -q)",
+      "Bash(docker compose *)",
+      "Bash(.venv/Scripts/python.exe -c \"import huggingface_hub; print\\('hf_hub', huggingface_hub.__version__\\)\")",
+      "Bash(curl -fsS http://localhost:8080/api/health)",
+      "Bash(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\\\\services\\\\mcp_gateway\" -File)",
+      "PowerShell(docker volume rm rfp-master_smartd-vector-db)",
+      "PowerShell(docker rm -f 542f0a1b2e826f8a314599290fa932df08c2b22653e7f8352860da7fd1e648da)",
+      "PowerShell(docker rm -f rfp-master-mcp-gateway-1)",
+      "Bash(.venv/Scripts/python.exe -c \"import json; json.load\\(open\\(r'd:\\\\Workspace\\\\RFP-master\\\\models\\\\catalog.json'\\)\\); json.load\\(open\\(r'd:\\\\Workspace\\\\RFP-master\\\\models\\\\search_stacks.json'\\)\\); print\\('Both JSON files valid'\\)\")",
+      "Bash(.venv/Scripts/python.exe -c \"from local_rag.models.downloader import download_model; p = download_model\\('BAAI/bge-m3'\\); print\\('DONE', p\\)\")",
+      "Bash(docker exec rfp-master-api-1 sh -c 'cd /app && PYTHONPATH=/app/src python -c \" *)",
+      "Bash(grep -vE \"^\\\\s*$|warn|Warning|tqdm|it/s|Batches\")",
+      "Bash(git add *)"
     ]
   }
 }

@@ -21,9 +21,12 @@
 param(
     [switch]$Split,
     [switch]$NoBrowser,
-    [int]$TimeoutSec = 300,
+    # First run: image build + model load often exceeds 5 min; use 1200 (20 min) default.
+    [int]$TimeoutSec = 1200,
     [switch]$Stop,
-    [switch]$Clean
+    [switch]$Clean,
+    # Force image rebuild (needed when requirements.lock, Dockerfile, or entrypoint.sh change).
+    [switch]$Build
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,8 +35,8 @@ $Root = $PSScriptRoot
 if (-not $Root) { $Root = (Get-Location).Path }
 Set-Location $Root
 
-$ComposeBase = @("-f", "docker-compose.yml")
-$ComposeColocated = @("-f", "docker-compose.yml", "-f", "docker-compose.colocated.yml")
+$ComposeBase = @("-f", "docker-compose.yml", "-f", "docker-compose.dev.yml")
+$ComposeColocated = @("-f", "docker-compose.yml", "-f", "docker-compose.colocated.yml", "-f", "docker-compose.dev.yml")
 $ProfileMarker = Join-Path $Root ".docker-dev-profile"
 
 $EmbeddingModel = "BAAI/bge-small-en-v1.5"
@@ -77,20 +80,53 @@ function Test-ModelsInstalled {
     return (Test-Path $embDir) -and (Test-Path $rerDir)
 }
 
+function Set-EnvLine {
+    param(
+        [string[]]$Lines,
+        [string]$Key,
+        [string]$Value
+    )
+    $pattern = "^\s*$([regex]::Escape($Key))\s*="
+    $hit = $false
+    $out = foreach ($line in $Lines) {
+        if ($line -match $pattern) {
+            $hit = $true
+            "${Key}=${Value}"
+        } else {
+            $line
+        }
+    }
+    if (-not $hit) {
+        $out = @($out) + "${Key}=${Value}"
+    }
+    return $out
+}
+
+function Set-DevModeInEnvFile {
+    param([string]$EnvPath)
+    $lines = Get-Content $EnvPath
+    $lines = Set-EnvLine -Lines $lines -Key "LOCAL_RAG_DEV_MODE" -Value "1"
+    $lines = Set-EnvLine -Lines $lines -Key "CORS_ALLOWED_ORIGINS" -Value "http://localhost:8080"
+    Set-Content -Path $EnvPath -Value $lines
+}
+
 function Ensure-DevEnv {
     $envPath = Join-Path $Root ".env"
     $template = Join-Path $Root ".env.docker.dev.example"
     if (-not (Test-Path $envPath)) {
         if (-not (Test-Path $template)) {
-            throw "Missing $template — cannot create .env"
+            throw "Missing $template - cannot create .env"
         }
         Copy-Item $template $envPath
         Write-Host "Created .env from .env.docker.dev.example"
         return
     }
     $content = Get-Content $envPath -Raw
-    if ($content -notmatch '(?m)^\s*LOCAL_RAG_DEV_MODE\s*=\s*1\s*$') {
-        Write-Host "Note: .env exists but LOCAL_RAG_DEV_MODE may not be 1. Dev /docs need LOCAL_RAG_DEV_MODE=1."
+    $needsDev = $content -notmatch '(?m)^\s*LOCAL_RAG_DEV_MODE\s*=\s*1\s*$'
+    $needsCors = $content -notmatch '(?m)^\s*CORS_ALLOWED_ORIGINS\s*=\s*http://localhost:8080\s*$'
+    if ($needsDev -or $needsCors) {
+        Set-DevModeInEnvFile -EnvPath $envPath
+        Write-Host "Updated .env for Docker dev (LOCAL_RAG_DEV_MODE=1, CORS for :8080)."
     }
 }
 
@@ -103,7 +139,7 @@ function Ensure-Models {
     Write-Host "Building api image for model download..."
     docker compose @ComposeBase build api
     if ($LASTEXITCODE -ne 0) { throw "docker compose build api failed" }
-    $py = "from local_rag.models.startup import ensure_local_models; ensure_local_models({}, embedding_model='$EmbeddingModel', reranker_model='$RerankerModel')"
+    $py = ('from local_rag.models.startup import ensure_local_models; ensure_local_models({{}}, embedding_model=''{0}'', reranker_model=''{1}'')' -f $EmbeddingModel, $RerankerModel)
     docker compose @ComposeBase run --rm --no-deps `
         -v "${modelsAbs}:/app/models/local:rw" `
         -e HF_OFFLINE=false `
@@ -111,7 +147,7 @@ function Ensure-Models {
         -e SMARTD_REQUIRE_LOCAL_MODELS=0 `
         -e EMBEDDING_MODEL=$EmbeddingModel `
         -e RERANKER_MODEL=$RerankerModel `
-        api python -c "$py"
+        api python -c $py
     if ($LASTEXITCODE -ne 0) {
         throw "Model download failed. See models/local/README.md or check network/proxy settings."
     }
@@ -167,14 +203,19 @@ function Wait-StackHealthy {
     Wait-HttpUrl -Url "http://127.0.0.1:${mcpPort}/health" -Label "MCP gateway"
 }
 
-function Invoke-ComposeDown {
+function Invoke-ComposeTeardown {
     param([switch]$WithVolumes)
-    if ($WithVolumes) {
-        docker compose @ComposeColocated down -v
-    } else {
-        docker compose @ComposeColocated down
+    $downArgs = @("down", "--remove-orphans")
+    if ($WithVolumes) { $downArgs += "-v" }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        # Tear down both profiles so split (api/mcp-gateway) never blocks colocated (worker).
+        docker compose @ComposeColocated @downArgs *> $null
+        docker compose @ComposeBase @downArgs *> $null
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
-    if ($LASTEXITCODE -ne 0) { throw "docker compose down failed" }
     if (Test-Path $ProfileMarker) { Remove-Item $ProfileMarker -Force }
 }
 
@@ -193,7 +234,7 @@ function Show-Success {
     Write-Host "  MCP:         $mcpUrl"
     Write-Host ""
     Write-Host "Stop:  .\run-docker-dev.ps1 -Stop"
-    Write-Host "       docker $composeFiles down"
+    Write-Host "       docker compose $composeFiles down"
     if (-not $NoBrowser) {
         Start-Process $uiUrl
     }
@@ -214,14 +255,14 @@ function Warn-LowMemory {
 
 # --- Stop / Clean ---
 if ($Stop) {
-    Invoke-ComposeDown
+    Invoke-ComposeTeardown
     Write-Host "Stack stopped."
     exit 0
 }
 if ($Clean) {
     $confirm = Read-Host "Remove containers and named volumes (org data, vector DB)? [y/N]"
     if ($confirm -match '^[yY]') {
-        Invoke-ComposeDown -WithVolumes
+        Invoke-ComposeTeardown -WithVolumes
         Write-Host "Stack stopped and volumes removed."
     } else {
         Write-Host "Cancelled."
@@ -240,8 +281,23 @@ $profile = if ($Split) { "split" } else { "colocated" }
 Set-Content -Path $ProfileMarker -Value $profile -NoNewline
 
 Write-Host "Starting Docker stack (profile: $profile)..."
-docker compose @composeArgs up --build -d
-if ($LASTEXITCODE -ne 0) { throw "docker compose up failed" }
 
-Wait-StackHealthy -ComposeArgs $composeArgs
+$svc = Get-ApiServiceName
+$imageId = docker images -q smartd-api:local
+$imageMissing = [string]::IsNullOrWhiteSpace($imageId)
+if ($Build -or $imageMissing) {
+    $reason = if ($Build) { "(-Build requested)" } else { "(image not found - first run or after docker system prune)" }
+    Write-Host "Building $svc image $reason - first run may take 15-25 minutes."
+    docker compose @composeArgs build $svc
+    if ($LASTEXITCODE -ne 0) { throw "docker compose build $svc failed" }
+} else {
+    Write-Host "Using existing image. Run with -Build to rebuild (e.g. after requirements.lock or Dockerfile change)."
+}
+
+Invoke-ComposeTeardown
+docker compose @composeArgs up -d --wait --wait-timeout $TimeoutSec
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "compose --wait failed or timed out; checking health manually..."
+  Wait-StackHealthy -ComposeArgs $composeArgs
+}
 Show-Success -ComposeArgs $composeArgs

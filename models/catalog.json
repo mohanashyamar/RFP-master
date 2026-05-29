@@ -31,6 +31,21 @@
       "block_on_insufficient_hardware": false
     },
     {
+      "id": "BAAI/bge-m3",
+      "tier": "curated",
+      "provider": "local",
+      "role": "embedding",
+      "embedding_family": "bge",
+      "dimensions": 1024,
+      "max_input_tokens": 8192,
+      "recommended_chunk_tokens": 512,
+      "recommended_overlap_tokens": 64,
+      "rerank_passage_tokens": 512,
+      "compatible_rerankers": ["BAAI/bge-reranker-base"],
+      "min_recommended_ram_gb": 16,
+      "block_on_insufficient_hardware": false
+    },
+    {
       "id": "BAAI/bge-reranker-base",
       "tier": "curated",
       "provider": "local",

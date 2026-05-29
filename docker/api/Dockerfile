@@ -14,6 +14,7 @@ RUN apt-get update \
         build-essential \
         curl \
         git \
+        gosu \
     && rm -rf /var/lib/apt/lists/*
 
 COPY docker/api/requirements.lock ./requirements.txt
@@ -28,6 +29,7 @@ COPY apps ./apps
 COPY services ./services
 COPY config ./config
 COPY templates ./templates
+COPY models ./models
 
 RUN useradd --create-home --uid 10001 appuser \
     && mkdir -p /app/.cache/huggingface \
@@ -35,9 +37,8 @@ RUN useradd --create-home --uid 10001 appuser \
 
 COPY docker/api/entrypoint.sh /entrypoint.sh
 COPY docker/api/run-api-mcp.sh /app/docker/api/run-api-mcp.sh
-RUN chmod +x /entrypoint.sh /app/docker/api/run-api-mcp.sh
-
-USER appuser
+COPY docker/api/run-api-mcp-dev.sh /app/docker/api/run-api-mcp-dev.sh
+RUN chmod +x /entrypoint.sh /app/docker/api/run-api-mcp.sh /app/docker/api/run-api-mcp-dev.sh
 
 EXPOSE 8000 8081
 

@@ -29,6 +29,7 @@ services:
       HF_OFFLINE: ${HF_OFFLINE:-true}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
       LOG_DIR: /app/logs
+      LOCAL_MODELS_REGISTRY_DIR: /app/.cache/model-registry
       LLM_PROVIDER: ${LLM_PROVIDER:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
@@ -36,12 +37,19 @@ services:
     volumes:
       - smartd-projects:/app/projects
       # Host models (repo ./models/local) — read-only inside the container
-      - ./models/local:/app/models/local:ro
+      - ./models/local:/app/models/local
       - smartd-vector-db:/app/vector_db
       - smartd-knowledge-base:/app/knowledge_base
       - smartd-logs:/app/logs
+      - smartd-model-registry:/app/.cache/model-registry
     expose:
       - "8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 900s
+      retries: 5
     restart: unless-stopped
     deploy:
       resources:
@@ -70,10 +78,12 @@ services:
       SMARTD_REQUIRE_LOCAL_MODELS: ${SMARTD_REQUIRE_LOCAL_MODELS:-1}
       HF_OFFLINE: ${HF_OFFLINE:-true}
       LOG_DIR: /app/logs
+      LOCAL_MODELS_REGISTRY_DIR: /app/.cache/model-registry
     volumes:
       - smartd-projects:/app/projects
-      - ./models/local:/app/models/local:ro
+      - ./models/local:/app/models/local
       - smartd-logs:/app/logs
+      - smartd-model-registry:/app/.cache/model-registry
     depends_on:
       api:
         condition: service_healthy
@@ -120,3 +130,4 @@ volumes:
   smartd-vector-db:
   smartd-knowledge-base:
   smartd-logs:
+  smartd-model-registry:

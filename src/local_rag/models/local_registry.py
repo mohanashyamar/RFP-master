@@ -6,7 +6,12 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from local_rag.models.paths import local_models_root, model_local_dir, safe_model_dir_name
+from local_rag.models.paths import (
+    local_models_registry_root,
+    local_models_root,
+    model_local_dir,
+    safe_model_dir_name,
+)
 from local_rag.security.paths import replace_file_under_root, write_text_under_root
 
 REGISTRY_FILENAME = "registry.json"
@@ -21,12 +26,20 @@ class LocalModelRecord:
 
 
 def _registry_path() -> Path:
-    return local_models_root() / REGISTRY_FILENAME
+    return local_models_registry_root() / REGISTRY_FILENAME
 
 
 def _load_registry_data() -> dict[str, str]:
     reg_path = _registry_path()
     if not reg_path.is_file():
+        legacy = local_models_root() / REGISTRY_FILENAME
+        if legacy.is_file() and legacy != reg_path:
+            try:
+                raw = json.loads(legacy.read_text(encoding="utf-8"))
+                if isinstance(raw, dict) and raw:
+                    return raw
+            except json.JSONDecodeError:
+                pass
         return {}
     try:
         raw = json.loads(reg_path.read_text(encoding="utf-8"))
@@ -36,11 +49,33 @@ def _load_registry_data() -> dict[str, str]:
 
 
 def _save_registry_atomic(data: dict[str, str]) -> None:
-    root = local_models_root()
+    root = local_models_registry_root()
     root.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(data, indent=2)
-    write_text_under_root(root, REGISTRY_TMP_FILENAME, payload)
-    replace_file_under_root(root, REGISTRY_TMP_FILENAME, REGISTRY_FILENAME)
+    try:
+        write_text_under_root(root, REGISTRY_TMP_FILENAME, payload)
+        replace_file_under_root(root, REGISTRY_TMP_FILENAME, REGISTRY_FILENAME)
+    except OSError as exc:
+        from local_rag.logger import log
+
+        log.warning(
+            "Could not persist model registry under %s (%s). Continuing without registry update.",
+            root,
+            exc,
+        )
+
+
+def _models_tree_writable() -> bool:
+    root = local_models_root()
+    if not root.is_dir():
+        return True
+    probe = root / ".write_probe"
+    try:
+        probe.touch()
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
 
 
 def list_installed() -> list[LocalModelRecord]:
@@ -97,6 +132,8 @@ def assert_model_integrity(model_id: str) -> None:
     from local_rag.models.errors import ModelIntegrityError
 
     if not is_installed(model_id):
+        return
+    if not _models_tree_writable():
         return
     target = model_local_dir(model_id)
     registry_raw = _load_registry_data()

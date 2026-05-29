@@ -46,6 +46,7 @@ def test_execute_scoped_search_org_unified_path() -> None:
 
 
 def test_registry_atomic_write_and_uninstall(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("local_rag.models.paths.local_models_root", lambda: tmp_path)
     monkeypatch.setattr("local_rag.models.local_registry.local_models_root", lambda: tmp_path)
     from local_rag.models.paths import model_local_dir
 

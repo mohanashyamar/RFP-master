@@ -31,6 +31,7 @@ services:
       SMARTD_REQUIRE_LOCAL_MODELS: ${SMARTD_REQUIRE_LOCAL_MODELS:-1}
       HF_OFFLINE: ${HF_OFFLINE:-true}
       LOG_DIR: /app/logs
+      LOCAL_MODELS_REGISTRY_DIR: /app/.cache/model-registry
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080}
     volumes:
       - smartd-projects:/app/projects
@@ -38,6 +39,7 @@ services:
       - smartd-vector-db:/app/vector_db
       - smartd-knowledge-base:/app/knowledge_base
       - smartd-logs:/app/logs
+      - smartd-model-registry:/app/.cache/model-registry
     ports:
       - "${SMARTD_API_PORT:-8000}:8000"
       - "${MCP_HOST_PORT:-8081}:8081"
@@ -62,6 +64,6 @@ services:
           - api
           - mcp-gateway
   ui:
-    depends_on:
+    depends_on: !override
       worker:
         condition: service_healthy

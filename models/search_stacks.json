@@ -10,7 +10,7 @@
       "overlap_tokens": 64,
       "retrieval_profile": "balanced",
       "min_recommended_ram_gb": 8,
-      "requires_rebuild_on_switch_from": ["balanced", "high"]
+      "requires_rebuild_on_switch_from": ["balanced", "high", "multilingual"]
     },
     {
       "id": "balanced",
@@ -22,7 +22,7 @@
       "overlap_tokens": 64,
       "retrieval_profile": "balanced",
       "min_recommended_ram_gb": 8,
-      "requires_rebuild_on_switch_from": ["high"]
+      "requires_rebuild_on_switch_from": ["high", "multilingual"]
     },
     {
       "id": "high",
@@ -34,7 +34,19 @@
       "overlap_tokens": 64,
       "retrieval_profile": "balanced",
       "min_recommended_ram_gb": 12,
-      "requires_rebuild_on_switch_from": ["standard", "balanced"]
+      "requires_rebuild_on_switch_from": ["standard", "balanced", "multilingual"]
+    },
+    {
+      "id": "multilingual",
+      "label": "Multilingual (bge-m3)",
+      "description": "Multilingual and long-context retrieval using BAAI/bge-m3.",
+      "embedding_model": "BAAI/bge-m3",
+      "reranker_model": "BAAI/bge-reranker-base",
+      "chunk_tokens": 512,
+      "overlap_tokens": 64,
+      "retrieval_profile": "balanced",
+      "min_recommended_ram_gb": 16,
+      "requires_rebuild_on_switch_from": ["standard", "balanced", "high"]
     }
   ],
   "default_stack_id": "balanced"
