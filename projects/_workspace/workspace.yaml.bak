@@ -1,0 +1,27 @@
+schema_version: 3
+structure:
+  nodes:
+  - id: org-company-1-root
+    type: organization
+    display_name: Company 1
+    parent_id: null
+    sort_order: 0
+    org_id: company-1
+  schema:
+    node_types:
+    - organization
+    - division
+    - team
+    - collection
+    - library
+    library_types:
+    - collection
+    - library
+    root_type: organization
+organizations:
+- id: company-1
+  display_name: Company 1
+  storage_profile: local
+organization:
+  display_name: Company 1
+  storage_profile: local

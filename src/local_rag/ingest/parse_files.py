@@ -30,7 +30,13 @@ from local_rag.logger import log
 
 _md_converter = MarkItDown()
 
-_RERANK_TEXT_MAX_CHARS = 1500
+# Tabular ingest caps — sized for BGE ~512-token embed/rerank (~3–4 chars/token).
+_ROW_CELL_MAX_CHARS = 1000
+_ROW_TEXT_MAX_CHARS = 2000
+_RERANK_TEXT_MAX_CHARS = 1800
+_RERANK_QUESTION_MAX_CHARS = 600
+_RERANK_ANSWER_MAX_CHARS = 1000
+_RERANK_FALLBACK_CELL_MAX_CHARS = 400
 _EMPTY_CELL_VALUES = frozenset({"", "nan", "None", "NaN"})
 
 EXT_XLSX = ".xlsx"
@@ -218,6 +224,12 @@ def _cell_is_empty(value: object) -> bool:
     return str(value).strip() in _EMPTY_CELL_VALUES
 
 
+def _truncate_chars(text: str, max_chars: int) -> tuple[str, bool]:
+    if len(text) <= max_chars:
+        return text, False
+    return text[:max_chars] + "...", True
+
+
 def _make_sheet_summary(filename: str, sheet_name: str,
                         headers: list[str], df: pd.DataFrame) -> str:
     """P1 — sheet-level summary chunk."""
@@ -257,6 +269,33 @@ def _one_line_sheet_context(filename: str, sheet_name: str) -> str:
     return f"Context: {filename} | Sheet: {sheet_name}"
 
 
+_ANSWER_COL_PATTERNS = frozenset(("response", "answer", "reply", "vendor", "comment"))
+
+
+def _find_answer_col(headers: list[str], anchor_header: str | None) -> str | None:
+    """Return the first header whose name contains a known answer/response keyword."""
+    for h in headers:
+        if anchor_header and h == anchor_header:
+            continue
+        if any(p in h.lower() for p in _ANSWER_COL_PATTERNS):
+            return h
+    return None
+
+
+def _find_question_col(
+    headers: list[str], anchor_header: str | None, answer_col: str | None
+) -> str | None:
+    """Return the first non-anchor, non-answer column — treated as the question/requirement."""
+    for h in headers:
+        if anchor_header and h == anchor_header:
+            continue
+        if answer_col and h == answer_col:
+            continue
+        if h.strip():
+            return h
+    return None
+
+
 def _row_to_rerank_text(
     sheet_name: str,
     headers: list[str],
@@ -269,28 +308,59 @@ def _row_to_rerank_text(
         anchor_val = str(row[anchor_header]).strip()
         if not _cell_is_empty(anchor_val):
             lines.append(f"ID: {anchor_val}")
-    if "Question" in headers:
-        q_val = str(row["Question"]).strip()
-        if not _cell_is_empty(q_val):
-            lines.append(f"Question: {q_val[:600]}")
-    if "Answer" in headers:
-        a_val = str(row["Answer"]).strip()
+
+    a_col = _find_answer_col(headers, anchor_header)
+    q_col = _find_question_col(headers, anchor_header, a_col)
+    found_qa = False
+
+    if a_col:
+        a_val = str(row[a_col]).strip()
         if not _cell_is_empty(a_val):
-            lines.append(f"Answer: {a_val[:800]}")
-    if len(lines) <= 2 and "Question" not in headers:
+            a_val, _ = _truncate_chars(a_val, _RERANK_ANSWER_MAX_CHARS)
+            lines.append(f"Answer: {a_val}")
+            found_qa = True
+    if q_col:
+        q_val = str(row[q_col]).strip()
+        if not _cell_is_empty(q_val):
+            q_val, _ = _truncate_chars(q_val, _RERANK_QUESTION_MAX_CHARS)
+            lines.append(f"Question: {q_val}")
+            found_qa = True
+
+    if not found_qa:
         for h, v in zip(headers, row):
             if anchor_header and h == anchor_header:
                 continue
             v_str = str(v).strip()
             if _cell_is_empty(v_str) or not h.strip():
                 continue
-            if len(v_str) > 300:
-                v_str = v_str[:300] + "..."
+            v_str, _ = _truncate_chars(v_str, _RERANK_FALLBACK_CELL_MAX_CHARS)
             lines.append(f"{h}: {v_str}")
+
     text = "\n".join(lines)
-    if len(text) > _RERANK_TEXT_MAX_CHARS:
-        return text[:_RERANK_TEXT_MAX_CHARS] + "..."
+    text, _ = _truncate_chars(text, _RERANK_TEXT_MAX_CHARS)
     return text
+
+
+def _row_to_embed_body(
+    filename: str,
+    sheet_name: str,
+    headers: list[str],
+    row: pd.Series,
+    anchor_header: str | None = None,
+) -> tuple[str, bool]:
+    """P0 index body: Question/Answer lines when detected, else KV fallback."""
+    qa = _row_to_rerank_text(sheet_name, headers, row, anchor_header=anchor_header)
+    if "Answer:" in qa:
+        lines = [f"[Source: {filename} | Sheet: {sheet_name}]"]
+        if anchor_header and anchor_header in headers:
+            anchor_val = str(row[anchor_header]).strip()
+            if not _cell_is_empty(anchor_val):
+                lines.append(f"[Anchor: {anchor_val}]")
+        lines.append(qa)
+        body = "\n".join(lines)
+        body, truncated = _truncate_chars(body, _ROW_TEXT_MAX_CHARS)
+        return body, truncated
+    return _row_to_text(filename, sheet_name, headers, row, anchor_header=anchor_header)
 
 
 def _row_to_text(
@@ -300,7 +370,7 @@ def _row_to_text(
     row: pd.Series,
     anchor_header: str | None = None,
 ) -> tuple[str, bool]:
-    """P0 — self-contained key-value row chunk with optional anchor prefix."""
+    """KV row chunk (fallback when Question/Answer columns are not detected)."""
     anchor_value = ""
     if anchor_header and anchor_header in headers:
         raw_anchor = str(row[anchor_header]).strip()
@@ -314,13 +384,14 @@ def _row_to_text(
         v_str = str(v).strip()
         if _cell_is_empty(v_str) or not h.strip():
             continue
-        if len(v_str) > 400:
-            v_str = v_str[:400] + "..."
-            truncated = True
+        v_str, cell_truncated = _truncate_chars(v_str, _ROW_CELL_MAX_CHARS)
+        truncated = truncated or cell_truncated
         pairs.append(f"{h}: {v_str}")
     if not pairs and not anchor_value:
         return "", False
     body = " | ".join(pairs)
+    body, row_truncated = _truncate_chars(body, _ROW_TEXT_MAX_CHARS)
+    truncated = truncated or row_truncated
     if anchor_value:
         body = f"[Anchor: {anchor_value}] | {body}" if body else f"[Anchor: {anchor_value}]"
     return f"[Source: {filename} | Sheet: {sheet_name}]\n{body}", truncated
@@ -356,7 +427,7 @@ def _yield_sheet_chunks(
         yield summary, {**meta_base, "chunk_kind": "summary", "rerank_text": summary_rerank}
         row_count = 0
         for _, row in df.iterrows():
-            row_text, was_truncated = _row_to_text(
+            row_text, was_truncated = _row_to_embed_body(
                 name, sheet_name, headers, row, anchor_header=anchor_header,
             )
             if len(row_text.strip()) < 20:

@@ -3,6 +3,43 @@
 export const STUDIO_TITLE = 'RAG Studio'
 export const STUDIO_SUBTITLE = 'Build a knowledge base in your environment'
 
+/** Product navigation labels (single source of truth). */
+export const NAV = {
+  home: 'Home',
+  vendorHome: 'Tenants',
+  modelCatalog: 'Model catalog',
+  platformSettings: 'Platform',
+  auditLog: 'Audit log',
+  organization: 'Organization',
+  libraries: 'Libraries',
+  documents: 'Documents',
+  search: 'Search',
+  settings: 'Settings',
+  groupPlatform: 'Platform',
+  groupContent: 'Content',
+  groupAdmin: 'Admin',
+  groupVendor: 'Admin',
+  libraryDocuments: 'Documents',
+  libraryDesign: 'Design',
+  libraryConnect: 'Test & connect',
+  orgStructure: 'Structure',
+  orgInfrastructure: 'Infrastructure',
+  manageStructure: 'Manage in Organization',
+  settingsServerScope: 'Affects all organizations on this server.',
+  settingsOrgScope: 'Affects the active organization only.',
+}
+
+export const LIBRARY_TABS = [
+  { id: 'documents', label: NAV.libraryDocuments, path: 'documents' },
+  { id: 'design', label: NAV.libraryDesign, path: 'design' },
+  { id: 'connect', label: NAV.libraryConnect, path: 'connect' },
+]
+
+export const ORG_TABS = [
+  { id: 'structure', label: NAV.orgStructure, path: 'structure' },
+  { id: 'infrastructure', label: NAV.orgInfrastructure, path: 'infrastructure' },
+]
+
 export const STEPS = [
   { id: 1, label: 'Name' },
   { id: 2, label: 'Structure' },

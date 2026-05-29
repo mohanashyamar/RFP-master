@@ -510,28 +510,30 @@ project list immediately; tag filters may remain stale until per-collection re-i
 
 ## 9. MCP integration (per organization)
 
-*Each organization exposes its own MCP surface; collections remain individually addressable.*
+*One shared MCP gateway serves many organizations; each tool call names the target `org_id`.*
 
 **As an org user, I want to:**
 
-- Run or configure an **MCP server bound to my organization**, so agents never receive tools
-  or search results from another org on the same instance.
+- Connect agents to the **streamable HTTP** MCP gateway (`http://<host>:8081/mcp` in dev/Docker)
+  with `X-API-Key` when `SMARTD_API_KEY` is set.
 
-- Expose **scoped tools** aligned with the hierarchy, for example:
-  - Search/generate for the **whole org**
-  - Search/generate for a **division** or **team** subtree
-  - Search/generate for a **single collection**
+- Pass **`org_id` on every tool call** (e.g. `search_org_knowledge(org_id="acme", query="…")`)
+  so results never mix organizations on the same gateway process.
 
-- Get connection snippets (stdio/SSE) per scope or per collection, with `org_id` (and
-  optional `scope_node_id` or `project_id`) in the configuration.
+- Or use **per-organization Cursor MCP entries** (exported from Dashboard or `GET /api/mcp/cursor-config`):
+  each entry sets `X-Org-Id` so tools may omit `org_id`; explicit `org_id` on a call overrides the header.
 
-- Ensure MCP tool calls enforce the same isolation rules as HTTP APIs (org boundary +
-  scope boundary).
+- Use optional **`scope_node_id`** for division, team, or collection scope (same rules as HTTP org search).
 
-**Out of scope for first MCP slice:** Federating one MCP client across multiple orgs in a
-single session without explicit org selection.
+- Get connection snippets from the org **Connection details** panel (HTTP URL, Cursor JSON named by `display_name`, sample tool call).
 
-*Edge cases: [§11.10](#1110-mcp-and-external-agents).*
+- Rely on the same isolation rules as HTTP APIs (org boundary + scope boundary).
+
+**Transport:** Streamable HTTP only. Stdio MCP is not supported.
+
+**Multi-org:** One MCP client may call different `org_id` values in the same session; no gateway restart required.
+
+*Edge cases: [§11.10](#1110-mcp-and-external-agents). See [RETRIEVAL_PIPELINE.md](RETRIEVAL_PIPELINE.md) and [DOCKER.md](DOCKER.md).*
 
 ---
 
@@ -681,7 +683,7 @@ design review, test planning, and acceptance — not only for hierarchy moves ([
 
 | What if | Required behavior | Ref |
 |---------|-------------------|-----|
-| MCP server started without `org_id`? | **Require** org binding in config or fail at startup | §9 |
+| MCP tool called without `org_id`? | Tool **rejects** with clear error (no startup org binding) | §9 |
 | Agent calls search with collection outside bound org? | Empty or error — **never** other org’s chunks | §9 |
 | Structure changes while MCP session is long-lived? | Next tool call uses **current** `workspace.yaml` | §8.12 |
 | Multiple MCP clients, same org, different scopes? | Supported; isolation by `org_id` + scope params | §9 |
@@ -788,6 +790,8 @@ Use this when reviewing an implementation pass:
 
 ## Related docs
 
+- [RETRIEVAL_PIPELINE.md](RETRIEVAL_PIPELINE.md) — search/generate contract (statuses, hybrid, scoped search)
+- [INGEST_PIPELINE.md](INGEST_PIPELINE.md) — ingest contract
 - [MULTI_ORG_PLATFORM.md](MULTI_ORG_PLATFORM.md) — implementation notes and API table (may lag this requirements doc during build)
 - [MULTI_PROJECT_RUNTIME.md](MULTI_PROJECT_RUNTIME.md) — per-collection warm runtime
 - [MULTI_PROJECT_PLAN.md](MULTI_PROJECT_PLAN.md) — gap analysis and phased implementation (audit may lag requirements)

@@ -6,11 +6,19 @@ from typing import Annotated, List
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
+from api.constants import PROJECT_NOT_FOUND_DETAIL
 from api.deps.org_scope import require_project_in_org
 from api.ingest_jobs import job_store
 from api.ingest_runtime import list_ingest_files, run_ingest_job_inprocess
 from api.ingest_threads import start_ingest_thread
-from api.openapi_responses import RESPONSE_400, RESPONSE_409, merge_responses
+from api.openapi_responses import (
+    RESPONSE_400,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_500,
+    RESPONSE_503,
+    merge_responses,
+)
 from api.routes.ingest import StartRequest, _upload_too_large_detail
 from api.services.upload import assert_safe_filename, resolve_unique_dest, resolve_upload_name
 from api.upload_limits import MAX_UPLOAD_BYTES
@@ -51,7 +59,7 @@ async def upload_project_files(
     files: Annotated[List[UploadFile], File(...)],
 ):
     if load_manifest(project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     ns = _job_namespace(project_id)
     job, lock = job_store.namespace(ns)
     with lock:
@@ -76,8 +84,8 @@ def list_project_ingest_files(
     project_id: Annotated[str, Depends(require_project_in_org)],
 ):
     if load_manifest(project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
-    return list_ingest_files(project_uploads_dir(project_id))
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
+    return list_ingest_files(project_uploads_dir(project_id), project_id=project_id)
 
 
 @router.post(
@@ -91,7 +99,7 @@ def start_project_ingest(
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
     if load_manifest(project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     ns = _job_namespace(project_id)
     job, lock = job_store.namespace(ns)
     with lock:
@@ -158,7 +166,7 @@ def cancel_project_ingest(
     project_id: Annotated[str, Depends(require_project_in_org)],
 ):
     if load_manifest(project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     if not job_store.request_cancel(project_id):
         raise HTTPException(
             status_code=409,
@@ -172,7 +180,21 @@ def project_ingest_job_status(
     project_id: Annotated[str, Depends(require_project_in_org)],
 ):
     if load_manifest(project_id) is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     job, lock = job_store.namespace(_job_namespace(project_id))
     with lock:
         return dict(job)
+
+
+@router.delete(
+    "/{project_id}/ingest/files/{filename}",
+    responses=merge_responses(RESPONSE_400, RESPONSE_404, RESPONSE_409, RESPONSE_503, RESPONSE_500),
+)
+def delete_project_ingest_file(
+    project_id: Annotated[str, Depends(require_project_in_org)],
+    filename: str,
+):
+    """Remove a staged upload before ingest, or drop an indexed document from the org index."""
+    from api.services.ingest_file_delete import delete_ingest_file
+
+    return delete_ingest_file(project_id=project_id, filename=filename)

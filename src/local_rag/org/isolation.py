@@ -12,11 +12,14 @@ class OrgIsolationError(ValueError):
     """Raised when an operation would cross organization boundaries."""
 
 
+ORG_CONTEXT_REQUIRED_MSG = "Organization context is required."
+
+
 def effective_org_id(override: str | None = None) -> str | None:
     return override or get_active_org_id()
 
 
-def assert_org_id(org_id: str | None, *, message: str = "Organization context is required.") -> str:
+def assert_org_id(org_id: str | None, *, message: str = ORG_CONTEXT_REQUIRED_MSG) -> str:
     if not org_id:
         raise OrgIsolationError(message)
     manifest = load_workspace()
@@ -25,7 +28,7 @@ def assert_org_id(org_id: str | None, *, message: str = "Organization context is
     return org_id
 
 
-def require_org_id(override: str | None = None, *, message: str = "Organization context is required.") -> str:
+def require_org_id(override: str | None = None, *, message: str = ORG_CONTEXT_REQUIRED_MSG) -> str:
     """Resolve active or explicit org and validate it exists in the workspace."""
     return assert_org_id(effective_org_id(override), message=message)
 
@@ -51,7 +54,7 @@ def require_org_for_ingest(
     project_id: str | None = None,
     *,
     override: str | None = None,
-    message: str = "Organization context is required.",
+    message: str = ORG_CONTEXT_REQUIRED_MSG,
 ) -> str:
     """Require org for ingest; derive from ``project_id`` when request context has no active org."""
     oid = resolve_org_id_for_ingest(project_id, override=override)

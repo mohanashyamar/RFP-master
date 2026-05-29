@@ -1,56 +1,82 @@
-"""API search returns HTTP 503 for KB-not-ready and empty-KB (H-08)."""
+"""API /api/search requires org scope and maps org KB errors."""
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from pathlib import Path
+from unittest.mock import patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from local_rag.retrieval.errors import EmptyKBError, KBNotReadyError
+from local_rag.workspace.org import create_organization
 
 
-def _search_client() -> TestClient:
+def _search_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from api.routes import search
 
+    projects = tmp_path / "projects"
+    projects.mkdir()
+    ws = projects / "_workspace"
+    ws.mkdir()
+    monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
+    monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: ws)
+    monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
+    from local_rag.workspace.loader import clear_workspace_cache, workspace_path
+
+    if workspace_path().is_file():
+        workspace_path().unlink()
+    clear_workspace_cache()
+    create_organization(display_name="Org", org_id="org-a")
     app = FastAPI()
     app.include_router(search.router)
     return TestClient(app)
 
 
-def test_search_kb_not_ready_returns_503() -> None:
-    client = _search_client()
-    with patch("api.routes.search.vectorstore.is_ready", return_value=False):
-        response = client.post("/api/search", json={"query": "test query"})
-    assert response.status_code == 503
-    assert "not ready" in response.json()["detail"].lower()
+def test_search_without_org_header_returns_410(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _search_client(tmp_path, monkeypatch)
+    response = client.post("/api/search", json={"query": "test query"})
+    assert response.status_code == 410
+    assert "organization" in response.json()["detail"].lower()
 
 
-def test_search_empty_kb_returns_503_via_strict() -> None:
-    client = _search_client()
-    ready_status = MagicMock(chunk_count=0, message="")
-    with (
-        patch("api.routes.search.vectorstore.is_ready", return_value=True),
-        patch("api.routes.search.vectorstore.status", return_value=ready_status),
-        patch(
-            "api.routes.search.execute_retrieval_strict",
-            side_effect=EmptyKBError("Knowledge base is ready but empty."),
-        ),
-    ):
-        response = client.post("/api/search", json={"query": "test query"})
-    assert response.status_code == 503
-    assert "empty" in response.json()["detail"].lower()
+def test_search_empty_kb_status_in_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _search_client(tmp_path, monkeypatch)
+    with patch("api.routes.search.run_org_search") as mock_search:
+        mock_search.return_value = {
+            "status": "empty_kb",
+            "message": "All scoped collections are empty.",
+            "results": [],
+            "metadata": {},
+        }
+        response = client.post(
+            "/api/search",
+            json={"query": "test query"},
+            headers={"X-Org-Id": "org-a"},
+        )
+    assert response.status_code == 200
+    assert response.json()["status"] == "empty_kb"
 
 
-def test_search_kb_not_ready_from_strict_returns_503() -> None:
-    client = _search_client()
-    with (
-        patch("api.routes.search.vectorstore.is_ready", return_value=True),
-        patch(
-            "api.routes.search.execute_retrieval_strict",
-            side_effect=KBNotReadyError("Knowledge base is not ready."),
-        ),
-    ):
-        response = client.post("/api/search", json={"query": "test query"})
-    assert response.status_code == 503
-    assert "not ready" in response.json()["detail"].lower()
+def test_search_kb_not_ready_status_in_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _search_client(tmp_path, monkeypatch)
+    with patch("api.routes.search.run_org_search") as mock_search:
+        mock_search.return_value = {
+            "status": "kb_not_ready",
+            "message": "Knowledge base is not ready.",
+            "results": [],
+            "metadata": {},
+        }
+        response = client.post(
+            "/api/search",
+            json={"query": "test query"},
+            headers={"X-Org-Id": "org-a"},
+        )
+    assert response.status_code == 200
+    assert response.json()["status"] == "kb_not_ready"

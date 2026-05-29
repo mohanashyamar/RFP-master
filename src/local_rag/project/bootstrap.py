@@ -14,9 +14,10 @@ def apply_active_project_to_runtime() -> str | None:
     Every process (API, MCP, CLI) should call this before ``RetrievalEngine`` bootstrap
     so Claude and the bench use the same index as RAG Studio apply.
     """
-    from local_rag.config import reload_runtime_config, set_active_manifest
+    from local_rag.config import reload_runtime_config
     from local_rag.project.context import get_active_project_id
     from local_rag.project.loader import load_manifest
+    from local_rag.runtime_config.state import request_manifest_context
 
     project_id = get_active_project_id()
     if not project_id:
@@ -57,8 +58,8 @@ def apply_active_project_to_runtime() -> str | None:
         from local_rag.project.manifest import ProjectManifest
 
         runtime_manifest = ProjectManifest.from_dict(data)
-    set_active_manifest(runtime_manifest)
-    reload_runtime_config()
+    with request_manifest_context(runtime_manifest):
+        reload_runtime_config()
     import local_rag.config as config_mod
 
     _log.info(

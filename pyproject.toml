@@ -59,6 +59,11 @@ openai_compat = "local_rag.providers.llm.openai_compat:OpenAICompatLLM"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[dependency-groups]
+dev = [
+  "pytest==9.0.3",
+]
+
 [tool.pytest.ini_options]
 # ChromaDB 1.5.x still uses asyncio.iscoroutinefunction (deprecated in 3.14, removed in 3.16).
 # Upstream: https://github.com/chroma-core/chroma/issues/6729 — harmless until Chroma releases a fix.

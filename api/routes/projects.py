@@ -47,6 +47,7 @@ from local_rag.workspace.project_factory import (
 )
 from local_rag import vectorstore
 from local_rag.logger import log, log_context
+from api.constants import PROJECT_NOT_FOUND_DETAIL
 from api.deps.org_scope import require_project_in_org
 from api.models import SearchRequest
 from api.openapi_responses import (
@@ -61,7 +62,6 @@ from api.openapi_responses import (
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
-PROJECT_NOT_FOUND_DETAIL = "Project not found."
 ScopedProjectId = Annotated[str, Depends(require_project_in_org)]
 
 

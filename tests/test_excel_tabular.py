@@ -77,6 +77,69 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
         finally:
             os.unlink(path)
 
+    def test_long_answer_cell_preserved_in_index_chunk(self) -> None:
+        long_answer = (
+            "We maintain VPN safeguards including MFA and split tunneling policies. "
+            + "Further, Excelacom has the following practices in place for remote access: "
+            + " ".join(f"({i}) documented control with annual review." for i in range(1, 16))
+        )
+        self.assertGreater(len(long_answer), 650)
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
+            path = tmp.name
+        try:
+            pd.DataFrame({
+                "Item": ["1.20"],
+                "Question": ["Describe VPN and remote access controls."],
+                "Vendor Response": [long_answer],
+            }).to_excel(path, sheet_name="Security", index=False)
+            with _patch_excel_ingest(mode="tabular"):
+                chunks = list(parse_files.parse_file(path))
+            row_pairs = [(t, m) for t, m in chunks if m.get("chunk_kind") == "row"]
+            self.assertGreaterEqual(len(row_pairs), 1)
+            text, meta = row_pairs[0]
+            self.assertIn("(15) documented control", text)
+            self.assertNotIn("truncated", meta)
+            rerank = meta.get("rerank_text", "")
+            self.assertIn("Answer:", rerank)
+            self.assertIn("(15) documented control", rerank)
+        finally:
+            os.unlink(path)
+
+    def test_row_embed_text_uses_question_answer_when_columns_detected(self) -> None:
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
+            path = tmp.name
+        try:
+            pd.DataFrame({
+                "Item": ["1.01"],
+                "Question": ["Do you use generative AI on client data?"],
+                "Vendor Response": ["No."],
+            }).to_excel(path, sheet_name="Compliance", index=False)
+            with _patch_excel_ingest(mode="tabular", anchor_column="Item"):
+                chunks = list(parse_files.parse_file(path))
+            row_text = next(t for t in _row_only_chunks(chunks) if "generative AI" in t)
+            self.assertIn("Question:", row_text)
+            self.assertIn("Answer:", row_text)
+            self.assertIn("Answer: No.", row_text)
+            self.assertIn("[Anchor: 1.01]", row_text)
+        finally:
+            os.unlink(path)
+
+    def test_row_embed_text_includes_no_answer(self) -> None:
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
+            path = tmp.name
+        try:
+            pd.DataFrame({
+                "Item": ["2.10"],
+                "Requirement": ["PCI DSS certified?"],
+                "Vendor Response": ["No"],
+            }).to_excel(path, sheet_name="Security", index=False)
+            with _patch_excel_ingest(mode="tabular"):
+                chunks = list(parse_files.parse_file(path))
+            row_text = next(t for t in _row_only_chunks(chunks) if "PCI" in t)
+            self.assertIn("Answer: No", row_text)
+        finally:
+            os.unlink(path)
+
     def test_rerank_text_shorter_than_index_chunk(self) -> None:
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
             path = tmp.name

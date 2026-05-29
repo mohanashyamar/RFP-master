@@ -29,8 +29,17 @@ from api.models import ChunkResult
 from api.routes.generate import GenerateRequest
 from api.services.project_runtime import get_registry
 
+_SSE_PREFIX = "data: "
 
-def _where_from_request(req: GenerateRequest) -> dict | None:
+
+def _where_from_request_for_project(req: GenerateRequest, project_id: str, manifest: object) -> dict | None:
+    from local_rag.org.storage import resolve_vector_index_for_project
+
+    index = resolve_vector_index_for_project(
+        project_id,
+        getattr(manifest, "index", None) if hasattr(manifest, "index") else None,
+    )
+    uses_org_store = "_workspace/orgs/" in str(index.get("path", ""))
     return build_chroma_where(
         filter_source=req.filter_source,
         filter_doc_type=req.filter_doc_type,
@@ -38,6 +47,7 @@ def _where_from_request(req: GenerateRequest) -> dict | None:
         filter_doc_year=req.filter_doc_year,
         filter_corpus_type=req.filter_corpus_type,
         filter_business_unit=req.filter_business_unit,
+        project_id=project_id if uses_org_store else None,
     )
 
 
@@ -108,7 +118,8 @@ def _manifest_dict_for_project(project_id: str) -> tuple[dict[str, Any], object 
 
 async def run_project_generate(project_id: str, req: GenerateRequest) -> dict[str, Any]:
     manifest_dict, manifest_obj, warm = _manifest_dict_for_project(project_id)
-    where = _where_from_request(req)
+    scope_manifest = warm.manifest if warm is not None else manifest_obj
+    where = _where_from_request_for_project(req, project_id, scope_manifest)
 
     async def _run() -> dict[str, Any]:
         pipeline = GenerationPipeline(
@@ -157,8 +168,8 @@ async def project_generate_event_stream(
     req: GenerateRequest,
 ) -> AsyncIterator[str]:
     manifest_dict, manifest_obj, warm = _manifest_dict_for_project(project_id)
-    where = _where_from_request(req)
     scope_manifest = warm.manifest if warm is not None else manifest_obj
+    where = _where_from_request_for_project(req, project_id, scope_manifest)
     scope_snapshot = warm.snapshot if warm is not None else None
     rag_ctx = warm.rag_ctx if warm is not None else None
 
@@ -169,7 +180,7 @@ async def project_generate_event_stream(
             vectorstore.load()
         if not vectorstore.is_ready():
             yield (
-                "data: "
+                _SSE_PREFIX
                 + json.dumps(
                     {
                         "type": "error",
@@ -189,7 +200,7 @@ async def project_generate_event_stream(
                 )
             except KBNotReadyError:
                 yield (
-                    "data: "
+                    _SSE_PREFIX
                     + json.dumps(
                         {
                             "type": "error",
@@ -201,7 +212,7 @@ async def project_generate_event_stream(
                 return
             except EmptyKBError:
                 yield (
-                    "data: "
+                    _SSE_PREFIX
                     + json.dumps(
                         {
                             "type": "error",
@@ -212,13 +223,13 @@ async def project_generate_event_stream(
                 )
                 return
             if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
-                yield f"data: {json.dumps({'type': 'done', **_no_match_payload(req, outcome)})}\n\n"
+                yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **_no_match_payload(req, outcome)})}\n\n"
                 return
             pipeline = GenerationPipeline(manifest_dict, ctx=rag_ctx)
             gen_cfg = generation_from_manifest(manifest_dict)
             if not gen_cfg.enabled:
                 payload = _results_payload(req, outcome, None, generation_ms=0.0)
-                yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+                yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **payload})}\n\n"
                 return
             context = pipeline.compile_context(outcome.results)
             user_message = build_user_message(
@@ -238,14 +249,14 @@ async def project_generate_event_stream(
                     temperature=gen_cfg.temperature,
                 ):
                     answer_parts.append(token)
-                    yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
+                    yield f"{_SSE_PREFIX}{json.dumps({'type': 'token', 'text': token})}\n\n"
             answer = sanitize_generation_answer("".join(answer_parts))
             generation_ms = (time.perf_counter() - t0) * 1000
             payload = _results_payload(req, outcome, answer, generation_ms=generation_ms)
-            yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+            yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **payload})}\n\n"
         except Exception as exc:
             from local_rag.logger import log
             log.warning("Project generate stream LLM failed for %s: %s", project_id, exc)
             fail_answer = f"{GENERATION_FAILED_PREFIX} {exc}"
             payload = _results_payload(req, outcome, fail_answer, generation_ms=0.0)
-            yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+            yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **payload})}\n\n"

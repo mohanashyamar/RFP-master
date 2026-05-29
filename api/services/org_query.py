@@ -7,11 +7,25 @@ from dataclasses import dataclass
 from typing import Any
 
 from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES, resolve_generation_api_status
-from local_rag.org.isolation import OrgIsolationError, assert_node_in_org, assert_org_id
+from local_rag.org.request_scope import (  # re-exported for API routes and MCP
+    OrgScopeContext,
+    org_request_scope,
+    resolve_org_scope,
+)
+
+__all__ = [
+    "OrgScopeContext",
+    "OrgQueryFilters",
+    "org_request_scope",
+    "resolve_org_scope",
+    "build_chroma_where",
+    "run_org_search",
+    "prepare_org_generate",
+    "org_generate_payload",
+    "run_org_generate",
+    "stream_org_generate_tokens",
+]
 from local_rag.tool_output_sanitize import sanitize_generation_answer
-from local_rag.workspace.loader import load_workspace
-from local_rag.workspace.operations import collection_project_ids_for_scope
-from local_rag.workspace.org import project_ids_for_org
 from local_rag.workspace.scoped_generate import (
     ScopedGenerateContext,
     finalize_scoped_answer,
@@ -19,13 +33,6 @@ from local_rag.workspace.scoped_generate import (
     stream_scoped_answer,
 )
 from local_rag.workspace.scoped_search import ScopedSearchOutcome, execute_scoped_search
-
-
-@dataclass(frozen=True)
-class OrgScopeContext:
-    org_id: str
-    scope_node_id: str
-    project_ids: list[str]
 
 
 @dataclass(frozen=True)
@@ -38,36 +45,21 @@ class OrgQueryFilters:
     filter_business_unit: str | None = None
 
 
-def resolve_org_scope(org_id: str, scope_node_id: str | None) -> OrgScopeContext:
-    assert_org_id(org_id)
-    manifest = load_workspace()
-    if scope_node_id:
-        assert_node_in_org(scope_node_id, org_id)
-        resolved_scope = scope_node_id
-        project_ids = collection_project_ids_for_scope(resolved_scope)
-    else:
-        root = manifest.org_root(org_id)
-        if root is None:
-            raise ValueError(f"Organization not found: {org_id}")
-        resolved_scope = root.id
-        project_ids = project_ids_for_org(org_id)
-    return OrgScopeContext(
-        org_id=org_id,
-        scope_node_id=resolved_scope,
-        project_ids=project_ids,
-    )
+def build_chroma_where(
+    filters: OrgQueryFilters,
+    org_id: str,
+    project_ids: list[str],
+) -> dict[str, Any] | None:
+    from local_rag.index.chroma_filters import build_chroma_where as _build
 
-
-def build_chroma_where(filters: OrgQueryFilters, project_ids: list[str]) -> dict[str, Any] | None:
-    from local_rag.index.chroma_filters import build_chroma_where
-
-    return build_chroma_where(
+    return _build(
         filter_source=filters.filter_source,
         filter_doc_type=filters.filter_doc_type,
         filter_team=filters.filter_team,
         filter_doc_year=filters.filter_doc_year,
         filter_corpus_type=filters.filter_corpus_type,
         filter_business_unit=filters.filter_business_unit,
+        org_id=org_id,
         project_ids=project_ids,
     )
 
@@ -87,6 +79,7 @@ def _search_results_payload(
     scope_node_id: str,
     outcome: ScopedSearchOutcome,
 ) -> dict[str, Any]:
+    meta = outcome.retrieval_meta
     return {
         "query": query,
         "org_id": org_id,
@@ -95,7 +88,12 @@ def _search_results_payload(
         "status": outcome.status,
         "message": outcome.message,
         "total_found": len(outcome.hits),
-        "metadata": {"bm25_stale": _bm25_stale_flag()},
+        "metadata": {
+            "bm25_stale": _bm25_stale_flag(),
+            "used_rescue": meta.used_rescue if meta else False,
+            "confidence_threshold": meta.confidence_threshold if meta else 0.45,
+            "confidence_margin": meta.confidence_margin if meta else 0.05,
+        },
         "results": [
             {
                 "project_id": hit.project_id,

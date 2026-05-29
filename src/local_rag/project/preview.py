@@ -7,7 +7,7 @@ from pathlib import Path
 from local_rag.ingest.build_db import _process_file_chunks
 from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
-_PASSAGE_MAX_CHARS = 400
+_PASSAGE_MAX_CHARS = 1000
 
 
 def preview_file_chunks(path: Path, *, max_chunks: int = 3) -> list[dict[str, str]]:

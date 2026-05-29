@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from local_rag.ingest.corpus_tags import load_corpus_tags, merge_corpus_tags_into_meta
 
 _OPTIONAL_META_KEYS = (
@@ -11,28 +13,34 @@ _OPTIONAL_META_KEYS = (
     "section_id",
     "parent_text",
 )
+_log = logging.getLogger(__name__)
 
 
 def scope_fields_for_active_project() -> dict[str, str]:
     """Org/collection scope metadata for the active ingest manifest."""
     try:
-        from local_rag.runtime_config.state import get_active_manifest
+        from local_rag.runtime_config.state import get_request_manifest
         from local_rag.org.storage import resolve_project_org_context
 
-        active = get_active_manifest()
+        active = get_request_manifest()
         if active is None:
             return {}
         project_id = str(getattr(active, "project_id", "") or "")
         if not project_id:
             return {}
-        org_id, node_id = resolve_project_org_context(project_id)
         fields: dict[str, str] = {"project_id": project_id}
+        try:
+            org_id, node_id = resolve_project_org_context(project_id)
+        except Exception as exc:
+            _log.warning("Failed to resolve org scope for project %s: %s", project_id, exc)
+            return fields
         if org_id:
             fields["org_id"] = org_id
         if node_id:
             fields["structure_node_id"] = node_id
         return fields
-    except Exception:
+    except Exception as exc:
+        _log.warning("Failed to resolve ingest scope metadata: %s", exc)
         return {}
 
 

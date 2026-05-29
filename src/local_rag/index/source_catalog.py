@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,8 @@ import chromadb
 from chromadb.errors import NotFoundError
 
 from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
+
+_log = logging.getLogger(__name__)
 
 
 def aggregate_indexed_sources(metadatas: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -30,7 +33,7 @@ def aggregate_indexed_sources(metadatas: list[dict[str, Any]]) -> dict[str, dict
 
 def chroma_indexed_sources(
     db_path: Path,
-    collection_name: str,
+    collection_name: str | list[str],
 ) -> tuple[dict[str, dict[str, Any]], set[str]]:
     """
     Read indexed source summary via PersistentClient (no SentenceTransformer load).
@@ -38,9 +41,15 @@ def chroma_indexed_sources(
     Returns (indexed_sources, doc_hashes).
     """
     client = chromadb.PersistentClient(path=str(db_path.resolve()))
-    try:
-        collection = client.get_collection(name=collection_name)
-    except (NotFoundError, ValueError):
+    collection_names = [collection_name] if isinstance(collection_name, str) else list(collection_name)
+    collection = None
+    for name in collection_names:
+        try:
+            collection = client.get_collection(name=name)
+            break
+        except (NotFoundError, ValueError):
+            continue
+    if collection is None:
         return {}, set()
     if collection.count() == 0:
         return {}, set()
@@ -63,17 +72,67 @@ def staging_fingerprint(path: Path) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:12]
 
 
+def project_indexed_sources(project_id: str) -> tuple[dict[str, dict[str, Any]], set[str]]:
+    """
+    Indexed sources for a collection's vector store (manifest index block).
+
+    Does not use the in-process active vectorstore — safe when listing uploads for
+    a library that is not the globally applied project.
+    """
+    from local_rag.org.isolation import OrgIsolationError
+    from local_rag.org.storage import (
+        org_collection_legacy_candidates,
+        resolve_project_org_context,
+        resolve_vector_index_for_project,
+    )
+    from local_rag.project.loader import load_manifest
+    from local_rag.runtime_config.paths import active_project_root
+
+    manifest = load_manifest(project_id)
+    if manifest is None:
+        return {}, set()
+    index_block = dict(manifest.index or {})
+    try:
+        index_block = resolve_vector_index_for_project(project_id, index_block)
+    except OrgIsolationError as exc:
+        _log.warning(
+            "Skipping indexed source lookup for unlinked collection %s: %s",
+            project_id,
+            exc,
+        )
+        return {}, set()
+    path_rel = str(index_block.get("path", "")).strip()
+    collection = str(index_block.get("collection", "kb")).strip() or "kb"
+    if not path_rel:
+        return {}, set()
+    db_path = active_project_root() / path_rel
+    org_id, _node_id = resolve_project_org_context(project_id)
+    collection_names = [collection]
+    if org_id:
+        for legacy_name in org_collection_legacy_candidates(org_id):
+            if legacy_name not in collection_names:
+                collection_names.append(legacy_name)
+    return chroma_indexed_sources(db_path, collection_names)
+
+
 def _load_indexed_sources_from_vectorstore() -> tuple[dict[str, dict[str, Any]], set[str]]:
     from local_rag import vectorstore
+    from local_rag.runtime_config.snapshot import get_scoped_request_snapshot
 
     if not vectorstore.is_ready():
+        return {}, set()
+    if get_scoped_request_snapshot() is None:
+        _log.warning(
+            "Skipping active vectorstore source catalog lookup without scoped runtime snapshot.",
+        )
         return {}, set()
     try:
         data = vectorstore.get_db()._collection.get(include=["metadatas"])
         sources = aggregate_indexed_sources(data.get("metadatas") or [])
         hashes = {info["doc_hash"] for info in sources.values() if info.get("doc_hash")}
         return sources, hashes
-    except Exception:
+    except Exception as exc:
+        _log.warning("Vectorstore source catalog fallback failed: %s", exc)
         return {}, set()
 
 

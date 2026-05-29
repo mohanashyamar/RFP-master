@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from local_rag.core.rag_config import RAGConfig
+
+_BOOTSTRAP_LOG_FMT = "[bootstrap] %s"
 
 
 def bootstrap_runtime(*, apply_active_project: bool = True) -> dict[str, str]:
@@ -14,20 +18,15 @@ def bootstrap_runtime(*, apply_active_project: bool = True) -> dict[str, str]:
 
     Call from API/MCP/CLI startup — not at ``import local_rag.config``.
     """
+    _load_dotenv_for_startup()
+    from local_rag.runtime.security_flags import freeze_runtime_security_flags
+
+    freeze_runtime_security_flags()
     import local_rag.config as config_mod
 
     if apply_active_project:
         from local_rag.project.bootstrap import apply_active_project_to_runtime
         apply_active_project_to_runtime()
-    from local_rag.org.context import get_active_org_id, set_active_org_id
-    if get_active_org_id() is None:
-        try:
-            from local_rag.workspace.loader import load_workspace
-            ws = load_workspace(create_if_missing=False)
-            if len(ws.organizations) == 1:
-                set_active_org_id(ws.organizations[0].id)
-        except FileNotFoundError:
-            pass
     from local_rag.runtime_config.resolver import reload_runtime_config
     values = reload_runtime_config()
     config_mod._RUNTIME_BOOTSTRAPPED = True  # noqa: SLF001
@@ -46,6 +45,24 @@ def bootstrap_runtime(*, apply_active_project: bool = True) -> dict[str, str]:
     return values
 
 
+def _load_dotenv_for_startup() -> None:
+    from dotenv import find_dotenv, load_dotenv
+
+    dotenv_path = find_dotenv(usecwd=True)
+    if not dotenv_path:
+        return
+    raw_profile = os.getenv("CONFIG_PROFILE", "").strip().lower()
+    profile = raw_profile or "dev"
+    allow_in_prod = os.getenv("SMARTD_ALLOW_DOTENV_IN_PROD", "").strip().lower() in {"1", "true", "yes"}
+    is_production_profile = profile in {"prod", "production", "staging"}
+    if is_production_profile and not allow_in_prod:
+        raise RuntimeError(
+            f"Refusing to load .env at startup for CONFIG_PROFILE={profile!r}. "
+            "Set SMARTD_ALLOW_DOTENV_IN_PROD=true only for explicit break-glass debugging."
+        )
+    load_dotenv(dotenv_path=Path(dotenv_path), override=False)
+
+
 def _log_vector_storage_warnings() -> None:
     from local_rag.logger import log
     from local_rag.org.context import get_active_org_id
@@ -55,12 +72,15 @@ def _log_vector_storage_warnings() -> None:
     org_id = get_active_org_id()
     if org_id:
         for message in warn_mixed_org_storage(org_id):
-            log.warning("[bootstrap] %s", message)
+            log.warning(_BOOTSTRAP_LOG_FMT, message)
     project_id = get_active_project_id()
     if project_id:
         report = vector_storage_report(project_id, org_id=org_id)
-        if report.mode == "legacy_per_project" and org_id:
-            log.warning("[bootstrap] %s", report.recommendation)
+        should_warn = report.mode == "unlinked" or (
+            report.legacy_path_exists and report.recommendation != "ok"
+        )
+        if should_warn:
+            log.warning(_BOOTSTRAP_LOG_FMT, report.recommendation)
 
 
 def bootstrap_runtime_config(*, apply_active_project: bool = True) -> RAGConfig:

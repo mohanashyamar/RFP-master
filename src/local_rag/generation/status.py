@@ -11,6 +11,7 @@ RETRIEVAL_NO_LLM_STATUSES = frozenset({
     "kb_not_ready",
     "scope_not_found",
     "empty_scope",
+    "org_stopped",
 })
 
 

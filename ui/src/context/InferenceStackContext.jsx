@@ -1,10 +1,12 @@
 import PropTypes from 'prop-types'
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react'
+import { showDevInference } from '../lib/product-mode'
 import {
   isCloudStack,
   cloudStackLabel,
   localStackLabel,
   activeIndexHint,
+  productDeploymentSummary,
 } from '../pages/settings/inference-stack'
 
 const InferenceStackContext = createContext(null)
@@ -32,11 +34,16 @@ export function InferenceStackProvider({ children }) {
   }, [refreshConfig])
 
   const cloudOn = useMemo(() => isCloudStack(cfg), [cfg])
-  const stackLabel = useMemo(
-    () => (cloudOn ? cloudStackLabel(cfg) : localStackLabel(cfg)),
-    [cfg, cloudOn],
+  const stackLabel = useMemo(() => {
+    if (!showDevInference) {
+      return productDeploymentSummary(cfg).title
+    }
+    return cloudOn ? cloudStackLabel(cfg) : localStackLabel(cfg)
+  }, [cfg, cloudOn])
+  const indexHint = useMemo(
+    () => (showDevInference ? activeIndexHint(cfg) : ''),
+    [cfg],
   )
-  const indexHint = useMemo(() => activeIndexHint(cfg), [cfg])
 
   const value = useMemo(
     () => ({

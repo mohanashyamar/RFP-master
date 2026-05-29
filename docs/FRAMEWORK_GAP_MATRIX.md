@@ -42,10 +42,16 @@
 | G36 | File collection hardening | **fixed** | Size/empty/dedup in [`ingest/build_db_helpers.py`](../src/local_rag/ingest/build_db_helpers.py) | — |
 | G37 | Non-atomic ingest_state | **fixed** | Versioned JSON + tmp/replace in [`ingest/file_state.py`](../src/local_rag/ingest/file_state.py) | — |
 | G38 | Truncated file hash (48-bit) | **fixed** | Full SHA-256 in [`ingest/chunking.py`](../src/local_rag/ingest/chunking.py) | — |
-| G39 | BM25 HMAC key separation | **fixed** | `RFP_BM25_HMAC_KEY` / derived key in [`index/bm25_store.py`](../src/local_rag/index/bm25_store.py) | — |
+| G39 | BM25 HMAC key separation | **fixed** | `SMARTD_BM25_HMAC_KEY` / derived key in [`index/bm25_store.py`](../src/local_rag/index/bm25_store.py) | — |
 | G40 | Connector staging / result | **fixed** | [`ingest/connectors/base.py`](../src/local_rag/ingest/connectors/base.py) returns result, sweep default | — |
 | G15 | apps/rfp API coupling | **open** | [`api/main.py`](../api/main.py) L17 | Decouple synonyms to entry point |
+| G41 | Retrieval contract doc | **fixed** | [`docs/RETRIEVAL_PIPELINE.md`](RETRIEVAL_PIPELINE.md) | — |
+| G42 | Scoped multi-collection `project_id` | **fixed** | `SearchResult.project_id` from metadata — [`workspace/scoped_search.py`](../src/local_rag/workspace/scoped_search.py) | — |
+| G43 | Scoped `kb_not_ready` vs `retrieval_error` | **fixed** | Scoped path uses `kb_not_ready` when store not loaded | — |
+| G44 | Rerank `PluginContractViolation` | **fixed** | [`retrieval/__init__.py`](../src/local_rag/retrieval/__init__.py) `_validate_rerank_results` | — |
+| G45 | BM25 missing / stale metadata | **fixed** | Vector-only search; `bm25_stale` on `RetrievalMetadata` | — |
+| G46 | Generate on `kb_not_ready` | **fixed** | [`generation/pipeline.py`](../src/local_rag/generation/pipeline.py), scoped generate | — |
 
 ## Acceptance probes (CI)
 
-See [`tests/test_kernel_completeness.py`](../tests/test_kernel_completeness.py), [`tests/test_framework_gaps.py`](../tests/test_framework_gaps.py), and [`tests/test_ingest_pipeline_complete.py`](../tests/test_ingest_pipeline_complete.py).
+See [`tests/test_kernel_completeness.py`](../tests/test_kernel_completeness.py), [`tests/test_framework_gaps.py`](../tests/test_framework_gaps.py), [`tests/test_ingest_pipeline_complete.py`](../tests/test_ingest_pipeline_complete.py), and [`tests/test_retrieval_parts_a_e.py`](../tests/test_retrieval_parts_a_e.py).

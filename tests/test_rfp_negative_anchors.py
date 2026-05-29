@@ -1,0 +1,23 @@
+"""Regression: negative-answer anchor markdown chunks for retrieval."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from local_rag.ingest import parse_files
+
+
+def test_negative_anchors_md_parses_question_answer_chunks() -> None:
+    path = (
+        Path(__file__).resolve().parents[1]
+        / "projects"
+        / "rfp"
+        / "uploads"
+        / "rfp-kb-negative-anchors.md"
+    )
+    assert path.is_file(), "rfp-kb-negative-anchors.md must exist under projects/rfp/uploads"
+    chunks = list(parse_files.parse_file(str(path)))
+    bodies = [text for text, _meta in chunks if "generative AI" in text or "PCI" in text]
+    assert bodies, "expected at least one chunk mentioning AI or PCI"
+    combined = "\n".join(bodies)
+    assert "Answer: No" in combined or "Answer: No." in combined

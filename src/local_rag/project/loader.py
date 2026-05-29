@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import threading
@@ -36,6 +37,8 @@ _PROFILE_TUNING = {
     "permissive": TUNING_PERMISSIVE,
     "balanced": TUNING_BALANCED,
 }
+
+log = logging.getLogger(__name__)
 
 _apply_lock = threading.Lock()
 _manifest_cache: dict[str, ProjectManifest] = {}
@@ -95,14 +98,21 @@ def clear_manifest_cache(project_id: str | None = None) -> None:
 
 
 def list_projects() -> list[str]:
+    from local_rag.project.manifest import is_valid_project_id
+
     if not projects_root().is_dir():
         return []
-    return sorted(
-        p.name for p in projects_root().iterdir()
-        if p.is_dir()
-        and p.name not in {"_workspace"}
-        and (p / MANIFEST_FILENAME).is_file()
-    )
+    out: list[str] = []
+    for p in sorted(projects_root().iterdir(), key=lambda entry: entry.name):
+        if not p.is_dir() or p.name == "_workspace":
+            continue
+        if not (p / MANIFEST_FILENAME).is_file():
+            continue
+        if not is_valid_project_id(p.name):
+            log.warning("Skipping project directory with invalid project_id: %s", p.name)
+            continue
+        out.append(p.name)
+    return out
 
 
 def delete_project(project_id: str, *, hard: bool = True) -> None:
@@ -263,14 +273,15 @@ def apply_project(
         if activate_bench:
             from local_rag import config as _cfg
             from local_rag.runtime_config.keys import ROOT_ENV_ON_APPLY_KEYS
+            from local_rag.runtime_config.state import request_manifest_context
             from local_rag.logging_config import attach_project_file_handler
             from local_rag.project.context import set_active_project_id
 
             attach_project_file_handler(manifest.project_id)
             updates = manifest_to_env_updates(manifest)
             os.environ.update(updates)
-            _cfg.set_active_manifest(manifest)
-            _cfg.reload_runtime_config()
+            with request_manifest_context(manifest):
+                _cfg.reload_runtime_config()
             root_env = active_project_root() / ".env"
             if not root_env.is_file():
                 root_env.write_text(

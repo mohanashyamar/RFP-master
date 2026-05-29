@@ -19,21 +19,12 @@ def _app_with_router(router) -> TestClient:
     return TestClient(app)
 
 
-def test_search_empty_kb_returns_503() -> None:
+def test_search_without_org_header_returns_410() -> None:
     from api.routes import search
 
     client = _app_with_router(search.router)
-    ready_status = MagicMock(chunk_count=0, message="")
-    with (
-        patch("api.routes.search.vectorstore.is_ready", return_value=True),
-        patch("api.routes.search.vectorstore.status", return_value=ready_status),
-        patch(
-            "api.routes.search.execute_retrieval_strict",
-            side_effect=EmptyKBError("empty"),
-        ),
-    ):
-        response = client.post("/api/search", json={"query": "test query"})
-    assert response.status_code == 503
+    response = client.post("/api/search", json={"query": "test query"})
+    assert response.status_code == 410
 
 
 def test_projects_apply_blocking_detail_is_json_string() -> None:

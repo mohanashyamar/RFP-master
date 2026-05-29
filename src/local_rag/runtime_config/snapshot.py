@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextvars
-import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,8 +14,6 @@ _snapshot_var: contextvars.ContextVar[RuntimeSnapshot | None] = contextvars.Cont
     "runtime_snapshot",
     default=None,
 )
-_global_snapshot: RuntimeSnapshot | None = None
-_global_snapshot_lock = threading.RLock()
 
 
 @dataclass(frozen=True)
@@ -60,13 +57,11 @@ class RuntimeSnapshot:
         return project_root / raw
 
     def active_collection_name(self) -> str:
-        return self.get("COLLECTION_NAME", "kb_default").strip() or "kb_default"
+        return self.get("COLLECTION_NAME", "smartd_kb").strip() or "smartd_kb"
 
 
 def set_global_snapshot(snapshot: RuntimeSnapshot) -> None:
-    global _global_snapshot
-    with _global_snapshot_lock:
-        _global_snapshot = snapshot
+    _ = snapshot
 
 
 def get_scoped_request_snapshot() -> RuntimeSnapshot | None:
@@ -75,11 +70,7 @@ def get_scoped_request_snapshot() -> RuntimeSnapshot | None:
 
 
 def get_request_snapshot() -> RuntimeSnapshot | None:
-    snap = get_scoped_request_snapshot()
-    if snap is not None:
-        return snap
-    with _global_snapshot_lock:
-        return _global_snapshot
+    return get_scoped_request_snapshot()
 
 
 def push_request_snapshot(snapshot: RuntimeSnapshot) -> contextvars.Token[RuntimeSnapshot | None]:

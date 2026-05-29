@@ -32,6 +32,8 @@ class RetrievalMetadata:
     top_score: float
     used_rescue: bool
     bm25_stale: bool = False
+    confidence_threshold: float = 0.45
+    confidence_margin: float = 0.05
 
 
 @dataclass
@@ -113,6 +115,7 @@ def _resolve_retrieval_status(
     retrieval_cfg: RetrievalConfig,
     *,
     rescue: bool = False,
+    reranker_used: bool = True,
 ) -> tuple[str, str]:
     """Map search/rerank output to legacy status + message."""
     top_score = ranked[0].rerank_score if ranked else 0.0
@@ -127,7 +130,7 @@ def _resolve_retrieval_status(
         if rescue:
             return "no_match", "No relevant content found after rescue retrieval."
         return "no_match", "No relevant content found in knowledge base."
-    if not _passes_confidence_gate(
+    if reranker_used and not _passes_confidence_gate(
         ranked,
         threshold,
         confidence_margin=retrieval_cfg.confidence_margin,
@@ -143,6 +146,8 @@ def _resolve_retrieval_status(
         )
     if rescue:
         return "ok", "Retrieved relevant content using rescue retrieval."
+    if not reranker_used:
+        return "ok", "Retrieved relevant content (reranker unavailable; hybrid ordering)."
     return "ok", "Retrieved relevant content."
 
 
@@ -165,12 +170,12 @@ def _rerank_with_fallback(
     top_n: int,
     instruction: str,
     rerank_query: str | None,
-) -> list:
-    """Rerank when ready; otherwise sort by vector score (no bare reranker failure)."""
+) -> tuple[list, bool]:
+    """Rerank when ready; otherwise sort by hybrid score (no bare reranker failure)."""
     is_ready = getattr(reranker_impl, "is_ready", None)
     if callable(is_ready) and not is_ready():
         log.warning("[retrieval] Reranker not ready; using vector-score ordering.")
-        return _vector_only_ranking(raw_results, top_n=top_n)
+        return _vector_only_ranking(raw_results, top_n=top_n), False
     try:
         ranked = reranker_impl.rerank(
             query,
@@ -179,14 +184,14 @@ def _rerank_with_fallback(
             instruction=instruction,
             rerank_query=rerank_query,
         )
-        return _validate_rerank_results(ranked, reranker_impl)
+        return _validate_rerank_results(ranked, reranker_impl), True
     except Exception as exc:
         from local_rag.plugins.errors import PluginContractViolation
 
         if isinstance(exc, PluginContractViolation):
             raise
         log.warning("[retrieval] Reranker failed (%s); using vector-score ordering.", exc)
-        return _vector_only_ranking(raw_results, top_n=top_n)
+        return _vector_only_ranking(raw_results, top_n=top_n), False
 
 
 def _vector_only_ranking(raw_results: list, *, top_n: int) -> list:
@@ -305,7 +310,7 @@ def _execute_retrieval_impl(
 
     rerank_start = time.perf_counter()
     trace.start("rerank")
-    ranked = _rerank_with_fallback(
+    ranked, reranker_used = _rerank_with_fallback(
         reranker_impl,
         query=query,
         raw_results=raw_results,
@@ -318,7 +323,11 @@ def _execute_retrieval_impl(
 
     top_score = ranked[0].rerank_score if ranked else 0.0
     status, message = _resolve_retrieval_status(
-        ranked, diagnostics, threshold, retrieval_cfg,
+        ranked,
+        diagnostics,
+        threshold,
+        retrieval_cfg,
+        reranker_used=reranker_used,
     )
 
     if status != "ok" and retrieval_cfg.enable_rescue:
@@ -341,7 +350,7 @@ def _execute_retrieval_impl(
         retrieval_ms += (time.perf_counter() - retrieval_start) * 1000
 
         rerank_start = time.perf_counter()
-        rescue_ranked = _rerank_with_fallback(
+        rescue_ranked, rescue_reranker_used = _rerank_with_fallback(
             reranker_impl,
             query=query,
             raw_results=rescue_raw,
@@ -353,9 +362,15 @@ def _execute_retrieval_impl(
 
         diagnostics = rescue_diagnostics
         ranked = rescue_ranked
+        reranker_used = rescue_reranker_used
         top_score = ranked[0].rerank_score if ranked else 0.0
         status, message = _resolve_retrieval_status(
-            ranked, diagnostics, threshold, retrieval_cfg, rescue=True,
+            ranked,
+            diagnostics,
+            threshold,
+            retrieval_cfg,
+            rescue=True,
+            reranker_used=reranker_used,
         )
 
     if status == "no_match":
@@ -380,6 +395,8 @@ def _execute_retrieval_impl(
         top_score=round(top_score, 4),
         used_rescue=used_rescue,
         bm25_stale=bm25_stale,
+        confidence_threshold=round(threshold, 4),
+        confidence_margin=round(retrieval_cfg.confidence_margin, 4),
     )
     sanitize_retrieval_documents(ranked)
     return RetrievalOutcome(

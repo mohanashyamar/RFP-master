@@ -9,7 +9,12 @@ import pytest
 from local_rag.design.compiler import compile_library
 from local_rag.design.loader import default_library_design
 from local_rag.design.schema import default_platform_design
-from local_rag.org.storage import org_vector_db_path_relative, resolve_vector_index_for_project
+from local_rag.org.isolation import OrgIsolationError
+from local_rag.org.storage import (
+    org_collection_name,
+    org_vector_db_path_relative,
+    resolve_vector_index_for_project,
+)
 from local_rag.project.loader import load_manifest, save_manifest
 from local_rag.project.manifest import new_project_manifest
 from local_rag.workspace.operations import add_node
@@ -53,8 +58,17 @@ def test_compile_library_writes_org_index(org_vector_env: str) -> None:
     org_id = org_vector_env
     platform = default_platform_design("Acme")
     design = default_library_design("coll-1")
-    manifest, issues = compile_library(design, platform=platform, org_id=org_id)
+    _, issues = compile_library(design, platform=platform, org_id=org_id)
     assert not any(i.severity == "block" for i in issues)
     loaded = load_manifest("coll-1")
     assert loaded is not None
     assert "_workspace/orgs/" in str(loaded.index.get("path", ""))
+
+
+def test_org_collection_name_is_distinct_for_hyphen_and_underscore() -> None:
+    assert org_collection_name("org-a") != org_collection_name("org_a")
+
+
+def test_org_collection_name_rejects_invalid_characters() -> None:
+    with pytest.raises(OrgIsolationError):
+        org_collection_name("org/a")

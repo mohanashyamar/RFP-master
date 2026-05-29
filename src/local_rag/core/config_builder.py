@@ -62,7 +62,7 @@ RUNTIME_CONFIG_KEYS: frozenset[str] = frozenset({
     "INGEST_ANCHOR_COLUMN_INDEX",
     "CROSS_ENCODER_LOGIT_BIAS",
     "RERANK_INSTRUCTION",
-    "RFP_DB_ENCRYPTION_KEY",
+    "SMARTD_DB_ENCRYPTION_KEY",
     "MCP_REQUIRE_LOCAL_INFERENCE",
     "RETRIEVAL_AUDIT_ENABLED",
     "INGEST_QUARANTINE_SUSPICIOUS",
@@ -143,8 +143,8 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
         log_dir=root / _s(values, "LOG_DIR", "logs"),
         vector_db_path=root / _s(values, "VECTOR_DB_PATH", "vector_db"),
         knowledge_base_path=root / _s(values, "KNOWLEDGE_BASE_PATH", "knowledge_base"),
-        collection_name=_s(values, "COLLECTION_NAME", "kb_default"),
-        db_encryption_key=_s(values, "RFP_DB_ENCRYPTION_KEY"),
+        collection_name=_s(values, "COLLECTION_NAME", "smartd_kb"),
+        db_encryption_key=_s(values, "SMARTD_DB_ENCRYPTION_KEY"),
         hf_offline=parse_bool_env(values.get("HF_OFFLINE"), default=False),
     )
     models = ModelConfig(
@@ -390,7 +390,7 @@ def _config_attr_lookup(cfg: RAGConfig) -> dict[str, Any]:
         "INGEST_ANCHOR_COLUMN_INDEX": cfg.ingest.anchor_column_index,
         "CROSS_ENCODER_LOGIT_BIAS": cfg.retrieval.cross_encoder_logit_bias,
         "RERANK_INSTRUCTION": cfg.retrieval.rerank_instruction,
-        "RFP_DB_ENCRYPTION_KEY": cfg.storage.db_encryption_key,
+        "SMARTD_DB_ENCRYPTION_KEY": cfg.storage.db_encryption_key,
         "MCP_REQUIRE_LOCAL_INFERENCE": cfg.security.mcp_require_local_inference,
         "RETRIEVAL_AUDIT_ENABLED": cfg.security.retrieval_audit_enabled,
         "INGEST_QUARANTINE_SUSPICIOUS": cfg.ingest.quarantine_suspicious,
@@ -477,7 +477,7 @@ def config_from_worker_dict(data: dict[str, Any]) -> RAGConfig:
         log_dir=Path(storage_raw["log_dir"]),
         vector_db_path=Path(storage_raw["vector_db_path"]),
         knowledge_base_path=Path(storage_raw["knowledge_base_path"]),
-        collection_name=storage_raw.get("collection_name", "kb_default"),
+        collection_name=storage_raw.get("collection_name", "smartd_kb"),
         db_encryption_key=storage_raw.get("db_encryption_key", ""),
         hf_offline=bool(storage_raw.get("hf_offline", False)),
     )

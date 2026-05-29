@@ -45,3 +45,45 @@ export const scopedSearch = (body) =>
 
 export const scopedGenerateStream = (body, handlers, options = {}) =>
   consumeGenerateStream('/api/workspace/generate/stream', body, handlers, options)
+
+export const fetchExplorerDocuments = ({ params, orgId }) => {
+  const query = new URLSearchParams()
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const text = String(value ?? '').trim()
+    if (text) query.set(key, text)
+  })
+  if (orgId) {
+    query.set('org_id', orgId)
+  }
+  const headers = orgId ? { 'X-Org-Id': orgId } : undefined
+  return requestJson(`/api/workspace/explorer?${query.toString()}`, { headers })
+}
+
+export const deleteExplorerDocument = ({ projectId, source, orgId, removeUpload = false }) => {
+  const query = new URLSearchParams({
+    project_id: projectId,
+    source,
+    remove_upload: removeUpload ? 'true' : 'false',
+  })
+  if (orgId) {
+    query.set('org_id', orgId)
+  }
+  const headers = orgId ? { 'X-Org-Id': orgId } : undefined
+  return requestJson(`/api/workspace/explorer/documents?${query.toString()}`, {
+    method: 'DELETE',
+    headers,
+  })
+}
+
+export const fetchExplorerFacets = ({ params, orgId }) => {
+  const query = new URLSearchParams()
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const text = String(value ?? '').trim()
+    if (text) query.set(key, text)
+  })
+  if (orgId) {
+    query.set('org_id', orgId)
+  }
+  const headers = orgId ? { 'X-Org-Id': orgId } : undefined
+  return requestJson(`/api/workspace/explorer/facets?${query.toString()}`, { headers })
+}

@@ -5,6 +5,11 @@ from __future__ import annotations
 import os
 from unittest.mock import patch
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from api.middleware.api_key import ApiKeyMiddleware
+from local_rag.adapters.fastapi.factory import _register_middleware
 from local_rag.adapters.fastapi.factory import _cors_allowed_origins
 
 
@@ -33,3 +38,26 @@ def test_cors_reads_env_list() -> None:
     ):
         origins = _cors_allowed_origins()
     assert origins == ["https://app.example.com", "https://bench.example.com"]
+
+
+def test_cors_allows_x_org_id_header_for_preflight() -> None:
+    app = FastAPI()
+    with patch("local_rag.adapters.fastapi.factory._load_middleware_class", return_value=ApiKeyMiddleware):
+        _register_middleware(app, cors_origins=["http://localhost:3000"])
+
+    @app.get("/api/ping")
+    def ping() -> dict[str, str]:
+        return {"ok": "true"}
+
+    client = TestClient(app)
+    response = client.options(
+        "/api/ping",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "X-Org-Id",
+        },
+    )
+    assert response.status_code == 200
+    allowed_headers = response.headers.get("access-control-allow-headers", "").lower()
+    assert "x-org-id" in allowed_headers

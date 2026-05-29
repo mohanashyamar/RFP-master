@@ -18,3 +18,8 @@ def test_builtin_rfp_response_exists() -> None:
     item = registry.get("rfp-response")
     assert item is not None
     assert item.domain == "rfp"
+    text = item.answer_system.lower()
+    assert "expert rfp proposal writer" in text
+    assert "anti-hallucination" in text
+    assert "information not found in knowledge base" in text
+    assert "human approval required" in text

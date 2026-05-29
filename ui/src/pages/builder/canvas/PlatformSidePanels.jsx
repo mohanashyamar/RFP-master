@@ -70,6 +70,7 @@ export function InfraAccordion({
   design,
   offlineModels,
   busy,
+  defaultOpen = false,
   onBlockChange,
   onSave,
   onCompile,
@@ -80,7 +81,7 @@ export function InfraAccordion({
   onTestCredential,
   onDeleteCredential,
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
   const [selectedBlock, setSelectedBlock] = useState(null)
   const blocks = design?.blocks || {}
   const INFRA_BLOCKS = [
@@ -213,6 +214,7 @@ InfraAccordion.propTypes = {
   }),
   offlineModels: PropTypes.object,
   busy: PropTypes.bool,
+  defaultOpen: PropTypes.bool,
   onBlockChange: PropTypes.func,
   onSave: PropTypes.func,
   onCompile: PropTypes.func,

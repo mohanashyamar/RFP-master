@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -54,7 +55,9 @@ const EDGE_TYPES = {
 }
 
 // --- Main canvas ---
-export function PlatformCanvas() {
+export function PlatformCanvas({ view = 'structure' }) {
+  const showStructure = view === 'structure'
+  const showInfrastructure = view === 'infrastructure'
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { organizations, activeOrgId, setActiveOrgId } = useOrg()
@@ -121,76 +124,89 @@ export function PlatformCanvas() {
 
   // Derive nodesById from structure (must be before canvas callbacks)
   const structure = structureData?.structure
-  const flatNodes = structure?.nodes || []
-  const tree = structure?.tree || []
+  const flatNodes = structure?.nodes ?? []
+  const tree = structure?.tree ?? []
   const organization = structure?.organization
   const structureRules = structure?.rules
-  const nodesById = useMemo(() => buildNodesById(flatNodes), [flatNodes])
+  const structureLayoutKey =
+    flatNodes.length === 0
+      ? ''
+      : `${JSON.stringify(tree)}::${flatNodes
+          .map((n) => `${n.id}|${n.display_name}|${n.parent_id ?? ''}|${n.type}`)
+          .join(';')}`
+  const nodesById = useMemo(() => buildNodesById(flatNodes), [structureLayoutKey])
 
-  const callbacks = useMemo(
+  const mutationsRef = useRef(mutations)
+  mutationsRef.current = mutations
+  const nodesByIdRef = useRef(nodesById)
+  nodesByIdRef.current = nodesById
+  const callbacksRef = useRef({})
+  callbacksRef.current = {
+    onRenameOrg: async (newName) => {
+      try {
+        await patchOrganization({ display_name: newName })
+        mutationsRef.current.invalidate()
+      } catch (e) {
+        toast.error(e.message)
+      }
+    },
+    onRenameNode: (nodeId, newName) => {
+      mutationsRef.current.updateNode.mutate({ nodeId, body: { display_name: newName } })
+    },
+    onAddChild: (parentId, childType) => setAddDialog({ parentId, childType }),
+    onDelete: (nodeId) => {
+      const n = nodesByIdRef.current[nodeId]
+      if (n && n.type !== 'organization') setDeleteTarget(n)
+    },
+    onOpenLibrary: (projectId) =>
+      navigate(`/app/libraries/${encodeURIComponent(projectId)}/documents`),
+    onReparent: (childId, parentId) => {
+      if (!childId || !parentId) return
+      mutationsRef.current.moveNode.mutateAsync({
+        nodeId: childId,
+        body: { parent_id: parentId, sort_order: 0 },
+      })
+    },
+  }
+  const nodeCallbacks = useMemo(
     () => ({
-      onRenameOrg: async (newName) => {
-        try {
-          await patchOrganization({ display_name: newName })
-          mutations.invalidate()
-        } catch (e) {
-          toast.error(e.message)
-        }
-      },
-      onRenameNode: (nodeId, newName) => {
-        mutations.updateNode.mutate({ nodeId, body: { display_name: newName } })
-      },
-      onAddChild: (parentId, childType) => setAddDialog({ parentId, childType }),
-      onDelete: (nodeId) => {
-        const n = nodesById[nodeId]
-        if (n && n.type !== 'organization') setDeleteTarget(n)
-      },
-      onOpenLibrary: (projectId) => navigate(`/libraries/${projectId}`),
-      onReparent: (childId, parentId) => {
-        if (!childId || !parentId) return
-        mutations.moveNode.mutateAsync({
-          nodeId: childId,
-          body: { parent_id: parentId, sort_order: 0 },
-        })
-      },
+      onRenameOrg: (name) => callbacksRef.current.onRenameOrg(name),
+      onRenameNode: (id, name) => callbacksRef.current.onRenameNode(id, name),
+      onAddChild: (parentId, childType) => callbacksRef.current.onAddChild(parentId, childType),
+      onDelete: (id) => callbacksRef.current.onDelete(id),
+      onOpenLibrary: (id) => callbacksRef.current.onOpenLibrary(id),
+      onReparent: (childId, parentId) => callbacksRef.current.onReparent(childId, parentId),
     }),
-    [navigate, nodesById],
+    [],
   )
 
-  // Sync structure → ReactFlow nodes/edges
+  // Sync structure → ReactFlow nodes/edges (keyed by layout, not array reference)
   useEffect(() => {
     if (!structure) return
-    const snap = JSON.stringify(flatNodes.map((n) => n.id + n.display_name))
-    if (snap === structureSnapshotRef.current) return
-    structureSnapshotRef.current = snap
+    if (structureLayoutKey === structureSnapshotRef.current) return
+    structureSnapshotRef.current = structureLayoutKey
 
     const { rfNodes, rfEdges } = buildReactFlowData(
       flatNodes,
       tree,
-      callbacks,
+      nodeCallbacks,
       savedPositionsRef.current,
     )
     setNodes(rfNodes)
     setEdges(rfEdges)
-  }, [structure, flatNodes, tree, callbacks, setNodes, setEdges])
-
-  // Update callbacks in node data when callbacks change without re-running full layout
-  useEffect(() => {
-    setNodes((nds) =>
-      nds.map((n) => ({
-        ...n,
-        data: { ...n.data, callbacks },
-      })),
-    )
-  }, [callbacks, setNodes])
+  }, [structure, structureLayoutKey, flatNodes, tree, nodeCallbacks, setNodes, setEdges])
 
   useEffect(() => {
-    setNodes((nds) =>
-      nds.map((n) => ({
-        ...n,
-        data: { ...n.data, isDropTarget: n.id === dropTargetId },
-      })),
-    )
+    setNodes((nds) => {
+      let changed = false
+      const next = nds.map((n) => {
+        const isDropTarget = n.id === dropTargetId
+        if (n.data?.isDropTarget === isDropTarget) return n
+        changed = true
+        return { ...n, data: { ...n.data, isDropTarget } }
+      })
+      return changed ? next : nds
+    })
   }, [dropTargetId, setNodes])
 
   const persistNodePosition = useCallback((node) => {
@@ -469,9 +485,8 @@ export function PlatformCanvas() {
         </div>
       )}
 
-      {/* canvas row — explicit viewport height minus header (~4.25rem) + main padding-top (2rem) + strip (2.5rem) + buffer */}
+      {showStructure && (
       <div className="flex overflow-hidden" style={{ height: 'calc(100vh - 9rem)' }}>
-        {/* Canvas */}
         <div className="flex-1 bg-slate-50">
           {/* Custom SVG marker for hierarchy arrows */}
           <svg style={{ position: 'absolute', width: 0, height: 0 }}>
@@ -521,12 +536,14 @@ export function PlatformCanvas() {
           />
         )}
       </div>
+      )}
 
-      {/* Infrastructure config — collapsible, zero-regression access for Phase 1 */}
+      {showInfrastructure && (
       <InfraAccordion
         design={design}
         offlineModels={offlineModels}
         busy={infraBusy || mutationBusy}
+        defaultOpen
         onBlockChange={(blockId, blockData) =>
           setDesign((prev) => ({ ...prev, blocks: { ...(prev?.blocks || {}), [blockId]: blockData } }))
         }
@@ -539,6 +556,7 @@ export function PlatformCanvas() {
         onTestCredential={handleTestCredential}
         onDeleteCredential={handleDeleteCredential}
       />
+      )}
 
       {/* Dialogs */}
       {addDialog && (
@@ -563,4 +581,8 @@ export function PlatformCanvas() {
       />
     </div>
   )
+}
+
+PlatformCanvas.propTypes = {
+  view: PropTypes.oneOf(['structure', 'infrastructure']),
 }

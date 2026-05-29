@@ -33,5 +33,5 @@ def enforce_manifest_db_encryption(manifest: Any = None) -> None:
         return
     if not is_db_encryption_enabled():
         raise DbEncryptionError(
-            "Project security.db_encryption is enabled but RFP_DB_ENCRYPTION_KEY is not set."
+            "Project security.db_encryption is enabled but SMARTD_DB_ENCRYPTION_KEY is not set."
         )

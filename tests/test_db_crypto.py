@@ -28,11 +28,11 @@ class TestDbCrypto(unittest.TestCase):
     def tearDown(self) -> None:
         reset_key_cache_for_tests()
 
-    @patch.dict(os.environ, {"RFP_DB_ENCRYPTION_KEY": ""}, clear=False)
+    @patch.dict(os.environ, {"SMARTD_DB_ENCRYPTION_KEY": ""}, clear=False)
     def test_plaintext_roundtrip_when_disabled(self) -> None:
         from local_rag import config
 
-        with patch.object(config, "RFP_DB_ENCRYPTION_KEY", ""):
+        with patch.object(config, "SMARTD_DB_ENCRYPTION_KEY", ""):
             reset_key_cache_for_tests()
             plain = "ISO-27001 certification details"
             self.assertEqual(encrypt_text(plain), plain)
@@ -43,7 +43,7 @@ class TestDbCrypto(unittest.TestCase):
         from local_rag import config
 
         key = _test_key_b64()
-        with patch.object(config, "RFP_DB_ENCRYPTION_KEY", key):
+        with patch.object(config, "SMARTD_DB_ENCRYPTION_KEY", key):
             reset_key_cache_for_tests()
             plain = "Confidential RFP pricing table row 42"
             enc = encrypt_text(plain)
@@ -56,7 +56,7 @@ class TestDbCrypto(unittest.TestCase):
         from local_rag import config
 
         key = _test_key_b64()
-        with patch.object(config, "RFP_DB_ENCRYPTION_KEY", key):
+        with patch.object(config, "SMARTD_DB_ENCRYPTION_KEY", key):
             reset_key_cache_for_tests()
             docs, metas = prepare_storage_batch(
                 ["hello"],
@@ -70,11 +70,11 @@ class TestDbCrypto(unittest.TestCase):
         from local_rag import config
 
         key = _test_key_b64()
-        with patch.object(config, "RFP_DB_ENCRYPTION_KEY", key):
+        with patch.object(config, "SMARTD_DB_ENCRYPTION_KEY", key):
             reset_key_cache_for_tests()
             enc = encrypt_text("secret")
         other = base64.b64encode(b"y" * 32).decode("ascii")
-        with patch.object(config, "RFP_DB_ENCRYPTION_KEY", other):
+        with patch.object(config, "SMARTD_DB_ENCRYPTION_KEY", other):
             reset_key_cache_for_tests()
             with self.assertRaises(DbEncryptionError):
                 decrypt_text(enc)
@@ -84,7 +84,7 @@ class TestDbCrypto(unittest.TestCase):
         from local_rag import config
 
         bad = base64.b64encode(b"short").decode("ascii")
-        with patch.object(config, "RFP_DB_ENCRYPTION_KEY", bad):
+        with patch.object(config, "SMARTD_DB_ENCRYPTION_KEY", bad):
             reset_key_cache_for_tests()
             with self.assertRaises(DbEncryptionError):
                 encrypt_text("x")

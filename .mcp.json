@@ -1,10 +1,11 @@
 {
   "mcpServers": {
-    "rfp-knowledge-base": {
-      "type": "stdio",
-      "command": "d:\\Workspace\\RFP-master\\.venv\\Scripts\\python.exe",
-      "args": ["d:\\Workspace\\RFP-master\\mcp_server\\server.py"],
-      "cwd": "d:\\Workspace\\RFP-master"
+    "smartd-org-kb": {
+      "url": "http://127.0.0.1:8081/mcp",
+      "headers": {
+        "X-API-Key": "",
+        "X-Org-Id": "rfp"
+      }
     }
   }
 }

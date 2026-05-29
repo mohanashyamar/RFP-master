@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { useLibrary } from '../context/LibraryContext'
+import { NAV } from '../studio/copy'
 import { AnswerSources, resolveAnswerSources } from '../components/AnswerSources'
 import { CopyButton } from '../components/CopyButton'
 import { QueryHistoryList } from '../components/QueryHistoryList'
@@ -35,6 +38,7 @@ const applySearchResponse = (res, setters) => {
 
 export default function QueryPage() {
   const { activeOrgId } = useOrg()
+  const { activeProjectId: contextProjectId, activeProjectDisplayName } = useLibrary()
   const { data: health } = useHealth()
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
   const { data: projectsData } = useQuery({
@@ -55,6 +59,7 @@ export default function QueryPage() {
   const [projectId, setProjectId] = useState('')
   const [scopeNodeId, setScopeNodeId] = useState('')
   const [useScope, setUseScope] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState(emptySearchFilters)
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -79,9 +84,15 @@ export default function QueryPage() {
   }, [structureData])
 
   useEffect(() => {
+    if (contextProjectId && !projectId) {
+      setProjectId(contextProjectId)
+      setUseScope(false)
+    }
+  }, [contextProjectId, projectId])
+
+  useEffect(() => {
     if (orgRootId && !scopeNodeId) {
       setScopeNodeId(orgRootId)
-      setUseScope(true)
     }
   }, [orgRootId, scopeNodeId])
 
@@ -105,21 +116,25 @@ export default function QueryPage() {
     resetSearchFeedback()
     try {
       const filterPayload = buildFilterPayload(filters)
-      const res = useScope
-        ? await orgQuery(activeOrgId, {
-            query: query.trim(),
-            scope_node_id: scopeNodeId,
-            max_results: 8,
-            generate: false,
-            ...filterPayload,
-          })
-        : runningIds.has(projectId)
-          ? await searchProject(projectId, {
-              query: query.trim(),
-              max_results: 8,
-              ...filterPayload,
-            })
-          : await testSearch(projectId, query.trim(), 8, filterPayload)
+      const trimmed = query.trim()
+      let res
+      if (useScope) {
+        res = await orgQuery(activeOrgId, {
+          query: trimmed,
+          scope_node_id: scopeNodeId,
+          max_results: 8,
+          generate: false,
+          ...filterPayload,
+        })
+      } else if (runningIds.has(projectId)) {
+        res = await searchProject(projectId, {
+          query: trimmed,
+          max_results: 8,
+          ...filterPayload,
+        })
+      } else {
+        res = await testSearch(projectId, trimmed, 8, filterPayload)
+      }
       applySearchResponse(res, {
         setSearchStatus,
         setSearchMessage,
@@ -197,10 +212,25 @@ export default function QueryPage() {
   return (
     <div className="space-y-5 max-w-3xl">
       <div>
-        <h2 className="text-lg font-semibold text-slate-900">Ask your knowledge base</h2>
+        <h2 className="text-lg font-semibold text-slate-900">{NAV.search} your knowledge base</h2>
         <p className="text-sm text-slate-600 mt-1">
           Search passages or generate a grounded answer from indexed documents.
         </p>
+        {contextProjectId && (
+          <p className="text-xs text-slate-500 mt-2">
+            Context:{' '}
+            <span className="font-medium text-slate-700">
+              {activeProjectDisplayName || contextProjectId}
+            </span>
+            {' '}
+            <Link
+              to={`/libraries/${encodeURIComponent(contextProjectId)}/documents`}
+              className="text-indigo-600 hover:underline"
+            >
+              Change library
+            </Link>
+          </p>
+        )}
       </div>
       {!kbReady && (
         <output className="block text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
@@ -208,10 +238,7 @@ export default function QueryPage() {
         </output>
       )}
       {kbReady && staleMetadataInOrg && (
-        <output
-          className={`block text-sm border rounded-lg p-3 ${staleMetadataCopy.className}`}
-          role="status"
-        >
+        <output className={`block text-sm border rounded-lg p-3 ${staleMetadataCopy.className}`}>
           <p className="font-medium">{staleMetadataCopy.title}</p>
           <p className="mt-1 opacity-90">{staleMetadataCopy.body}</p>
         </output>
@@ -233,45 +260,57 @@ export default function QueryPage() {
             ))}
           </select>
         </label>
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            checked={useScope}
-            disabled={!kbReady}
-            onChange={(e) => setUseScope(e.target.checked)}
-          />
-          <span>Search under a structure node (org / division / team)</span>
-        </label>
-        {useScope && (
-          <select
-            value={scopeNodeId}
-            disabled={!kbReady}
-            onChange={(e) => setScopeNodeId(e.target.value)}
-            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            aria-label="Structure scope"
-          >
-            <option value="">— Select node —</option>
-            {scopeOptions.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.display_name} ({n.type})
-              </option>
-            ))}
-          </select>
-        )}
         <button
           type="button"
-          onClick={() => setFiltersOpen((v) => !v)}
+          onClick={() => setAdvancedOpen((v) => !v)}
           className="text-xs font-medium text-slate-700"
-          aria-expanded={filtersOpen}
+          aria-expanded={advancedOpen}
         >
-          Filters {filtersOpen ? '▾' : '▸'}
+          Advanced scope & filters {advancedOpen ? '▾' : '▸'}
         </button>
-        {filtersOpen && (
-          <StudioSearchFilters
-            filters={filters}
-            onChange={setFilters}
-            projectId={activeProjectId}
-          />
+        {advancedOpen && (
+          <div className="space-y-3 pl-2 border-l-2 border-slate-100">
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={useScope}
+                disabled={!kbReady}
+                onChange={(e) => setUseScope(e.target.checked)}
+              />
+              <span>Search under a structure node (org / division / team)</span>
+            </label>
+            {useScope && (
+              <select
+                value={scopeNodeId}
+                disabled={!kbReady}
+                onChange={(e) => setScopeNodeId(e.target.value)}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                aria-label="Structure scope"
+              >
+                <option value="">— Select node —</option>
+                {scopeOptions.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.display_name} ({n.type})
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((v) => !v)}
+              className="text-xs font-medium text-slate-700"
+              aria-expanded={filtersOpen}
+            >
+              Metadata filters {filtersOpen ? '▾' : '▸'}
+            </button>
+            {filtersOpen && (
+              <StudioSearchFilters
+                filters={filters}
+                onChange={setFilters}
+                projectId={activeProjectId}
+              />
+            )}
+          </div>
         )}
         <QueryHistoryList history={history} onSelect={setQuery} onClear={clearHistory} />
         <textarea

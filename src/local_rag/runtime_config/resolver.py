@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import os
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ _EXTRA_RUNTIME_KEYS: frozenset[str] = frozenset({
     "INGEST_PDF_TABLE_MODE",
     "INGEST_CORPUS_TAGS",
     "INGEST_ENRICH_METADATA",
+    "LOCAL_RAG_MANAGER_CACHE_MAX",
 })
 
 RUNTIME_STRING_KEYS: frozenset[str] = frozenset(ALLOWED_CONFIG_KEYS) | _EXTRA_RUNTIME_KEYS
@@ -47,9 +49,14 @@ _EXTRA_DEFAULTS: dict[str, str] = {
     "INGEST_PDF_TABLE_MODE": "auto",
     "INGEST_CORPUS_TAGS": "",
     "INGEST_ENRICH_METADATA": "false",
+    "LOCAL_RAG_MANAGER_CACHE_MAX": "3",
 }
 
 _runtime_cache: dict[str, str] = {}
+_runtime_cache_scoped: contextvars.ContextVar[dict[str, str] | None] = contextvars.ContextVar(
+    "runtime_cache_scoped",
+    default=None,
+)
 
 
 def project_root() -> Path:
@@ -71,7 +78,7 @@ def resolved_project_root(values: dict[str, str] | None = None) -> Path:
 def build_effective_values() -> dict[str, str]:
     """Merge defaults → profile → env → active manifest (or bench path overrides)."""
     from local_rag.runtime_config.profile import load_deployment_profile
-    from local_rag.runtime_config.state import get_active_manifest, get_request_manifest
+    from local_rag.runtime_config.state import get_request_manifest
     from local_rag.project.loader import manifest_to_env_updates
 
     merged: dict[str, str] = dict(BUILTIN_DEFAULTS)
@@ -86,18 +93,11 @@ def build_effective_values() -> dict[str, str]:
     from local_rag.bench.context import is_bench_runtime
     from local_rag.bench.paths import bench_env_overrides
 
-    bench_ingest = os.environ.get("RFP_BENCH_INGEST", "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    )
-    if is_bench_runtime() or bench_ingest:
+    bench_runtime_active = is_bench_runtime()
+    if bench_runtime_active:
         merged.update(bench_env_overrides())
         return merged
 
-    manifest = get_active_manifest()
-    if manifest is not None:
-        merged.update(manifest_to_env_updates(manifest))
     request_manifest = get_request_manifest()
     if request_manifest is not None:
         merged.update(manifest_to_env_updates(request_manifest))
@@ -106,9 +106,12 @@ def build_effective_values() -> dict[str, str]:
 
 def get_runtime_config() -> dict[str, str]:
     """Last merged string map (allowed + infra keys)."""
-    if not _runtime_cache:
-        return build_effective_values()
-    return dict(_runtime_cache)
+    scoped_cache = _runtime_cache_scoped.get()
+    if scoped_cache:
+        return dict(scoped_cache)
+    if _runtime_cache:
+        return dict(_runtime_cache)
+    return build_effective_values()
 
 
 def get_runtime_settings():
@@ -121,9 +124,15 @@ def reload_runtime_config() -> dict[str, str]:
     """Rebuild merge layers and sync ``local_rag.config`` module."""
     global _runtime_cache
     values = build_effective_values()
-    _runtime_cache = dict(values)
-    from local_rag.runtime_config.snapshot import RuntimeSnapshot, set_global_snapshot
-    set_global_snapshot(RuntimeSnapshot.from_values(values))
+    from local_rag.bench.context import is_bench_runtime
+    from local_rag.runtime_config.state import get_request_manifest
+
+    scoped_context = is_bench_runtime() or get_request_manifest() is not None
+    if scoped_context:
+        _runtime_cache_scoped.set(dict(values))
+    else:
+        _runtime_cache = dict(values)
+        _runtime_cache_scoped.set(None)
     from local_rag.runtime_config.sync import sync_config_module
     import local_rag.config as config_mod
     sync_config_module(config_mod, values)
@@ -139,7 +148,7 @@ def reload_runtime_config() -> dict[str, str]:
         pass
     from local_rag.db_crypto import invalidate_key_cache_if_changed
 
-    invalidate_key_cache_if_changed(values.get("RFP_DB_ENCRYPTION_KEY", ""))
+    invalidate_key_cache_if_changed(values.get("SMARTD_DB_ENCRYPTION_KEY", ""))
     try:
         from local_rag.logger import configure_log_dir
 

@@ -8,7 +8,7 @@ from typing import Any
 from local_rag import vectorstore
 from local_rag.core.context import RAGContext
 from local_rag.index.types import SearchResult
-from local_rag.org.isolation import OrgIsolationError, filter_project_ids_for_org, require_org_id
+from local_rag.org.isolation import OrgIsolationError, filter_project_ids_for_org
 from local_rag.org.storage import org_index_block, resolve_project_org_context
 from local_rag.project.loader import load_manifest
 from local_rag.project.manifest import ProjectManifest
@@ -38,6 +38,7 @@ class ScopedSearchOutcome:
     hits: list[ScopedSearchHit]
     project_ids: list[str]
     summary: ScopedSearchSummary | None = None
+    retrieval_meta: RetrievalMetadata | None = None
 
 
 def _org_id_for_project_ids(project_ids: list[str]) -> str:
@@ -108,7 +109,26 @@ def execute_scoped_search(
         )
     org_id = _org_id_for_project_ids(project_ids)
     if not org_id:
-        org_id = require_org_id()
+        return ScopedSearchOutcome(
+            status="empty_scope",
+            message="No collections in scope for an organization.",
+            hits=[],
+            project_ids=[],
+            summary=ScopedSearchSummary(0, 0, 0, 0),
+        )
+    from local_rag.org_registry import get_org_registry
+
+    if org_id and get_org_registry().is_org_stopped(org_id):
+        return ScopedSearchOutcome(
+            status="org_stopped",
+            message=(
+                f"Organization {org_id!r} is stopped. "
+                "Start the organization from the dashboard before querying."
+            ),
+            hits=[],
+            project_ids=project_ids,
+            summary=ScopedSearchSummary(len(project_ids), 0, 0, len(project_ids)),
+        )
     project_ids = filter_project_ids_for_org(project_ids, org_id)
     if not project_ids:
         return ScopedSearchOutcome(
@@ -129,7 +149,7 @@ def execute_scoped_search(
         )
     from local_rag.index.chroma_filters import build_chroma_where
 
-    scoped_where = build_chroma_where(project_ids=project_ids)
+    scoped_where = build_chroma_where(org_id=org_id, project_ids=project_ids)
     if where and scoped_where:
         combined_where = {"$and": [where, scoped_where]}
     elif scoped_where:
@@ -139,6 +159,7 @@ def execute_scoped_search(
     snapshot = _snapshot_for_org_search(manifest, org_id)
     manifest_dict = manifest.to_dict() if hasattr(manifest, "to_dict") else manifest
     with request_manifest_context(manifest), runtime_snapshot_context(snapshot):
+        vectorstore.sync_vectorstore_if_kb_rebuilt_externally()
         vectorstore.load()
         if not vectorstore.is_ready():
             return ScopedSearchOutcome(
@@ -165,7 +186,7 @@ def execute_scoped_search(
         )
     fallback_pid = project_ids[0] if len(project_ids) == 1 else ""
     merged: list[ScopedSearchHit] = []
-    if outcome.status == "ok":
+    if outcome.status in {"ok", "no_match"}:
         for hit in outcome.results:
             pid = (hit.project_id or "").strip() or fallback_pid
             merged.append(ScopedSearchHit(project_id=pid, result=hit))
@@ -186,4 +207,5 @@ def execute_scoped_search(
         hits=merged[:max(1, max_results)],
         project_ids=project_ids,
         summary=summary,
+        retrieval_meta=outcome.metadata,
     )

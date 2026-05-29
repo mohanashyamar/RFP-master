@@ -69,6 +69,7 @@ def create_organization(
     org_id: str | None = None,
 ) -> tuple[WorkspaceManifest, OrganizationRecord, StructureNode]:
     from local_rag.workspace.loader import workspace_path
+    from local_rag.org.storage import validate_org_id_segment
 
     if workspace_path().is_file():
         manifest = load_workspace()
@@ -80,6 +81,7 @@ def create_organization(
             structure_schema=dict(DEFAULT_STRUCTURE_SCHEMA),
         )
     oid = org_id or _unique_org_id(display_name, manifest)
+    validate_org_id_segment(oid)
     if manifest.organization_by_id(oid) is not None:
         raise ValueError(f"Organization already exists: {oid}")
     record = OrganizationRecord(
@@ -131,7 +133,7 @@ def delete_organization(
     removed_projects: list[str] = []
     if root is not None:
         # delete_node forbids removing the organization root; delete children first.
-        for child in list(manifest.children_of(root.id)):
+        for child in manifest.children_of(root.id):
             removed_projects.extend(
                 delete_node(child.id, cascade=True, hard_project=hard_projects),
             )

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from rank_bm25 import BM25Okapi
 
 
 @pytest.fixture(autouse=True)
@@ -21,6 +22,7 @@ from local_rag.index.bm25_store import (
     BM25_JSON_NAME,
     load_bm25_payload,
     rebuild_bm25_from_collection,
+    search_bm25_payload,
     _sign_bytes,
 )
 from local_rag.index.bm25_store import _bm25_paths as bm25_paths
@@ -86,3 +88,25 @@ def test_rebuild_writes_signed_json_when_encryption_enabled(tmp_path: Path) -> N
     assert hmac_path.is_file()
     payload = json.loads(json_path.read_text(encoding="utf-8"))
     assert payload.get("tokenized") == [["plain"]]
+
+
+def test_search_bm25_payload_applies_where_filters() -> None:
+    docs = ["sales contract", "legal policy", "sales pipeline"]
+    payload = {
+        "index": BM25Okapi([["sales", "contract"], ["legal", "policy"], ["sales", "pipeline"]]),
+        "documents": docs,
+        "metadatas": [
+            {"project_id": "proj-sales", "org_id": "org-a"},
+            {"project_id": "proj-legal", "org_id": "org-a"},
+            {"project_id": "proj-sales", "org_id": "org-a"},
+        ],
+        "ids": ["a", "b", "c"],
+    }
+    results = search_bm25_payload(
+        payload,
+        query="sales",
+        n_results=5,
+        where={"$and": [{"org_id": {"$eq": "org-a"}}, {"project_id": {"$eq": "proj-sales"}}]},
+    )
+    assert results
+    assert all(item.project_id == "proj-sales" for item in results)

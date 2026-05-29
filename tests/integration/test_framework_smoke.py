@@ -13,7 +13,7 @@ class TestFrameworkImports(unittest.TestCase):
     def test_settings_schema(self) -> None:
         from local_rag.settings_schema import ALLOWED_CONFIG_KEYS, BUILTIN_DEFAULTS
         self.assertIn("COLLECTION_NAME", ALLOWED_CONFIG_KEYS)
-        self.assertEqual(BUILTIN_DEFAULTS["COLLECTION_NAME"], "kb_default")
+        self.assertEqual(BUILTIN_DEFAULTS["COLLECTION_NAME"], "smartd_kb")
 
     def test_xml_formatter_neutral(self) -> None:
         from local_rag.formatting.xml_delimited import XmlDelimitedFormatter

@@ -1,16 +1,9 @@
 import { parseApiDetail } from '../studio/api-errors'
-
-const activeOrgIdFromSession = () => {
-  try {
-    return sessionStorage.getItem('rag-studio:active-org-id') || ''
-  } catch {
-    return ''
-  }
-}
+import { getActiveOrgId } from './active-org-id'
 
 const buildHeaders = (headers = {}, includeJson = true) => {
   const next = { ...headers }
-  const orgId = activeOrgIdFromSession()
+  const orgId = getActiveOrgId()
   if (orgId && !next['X-Org-Id']) {
     next['X-Org-Id'] = orgId
   }

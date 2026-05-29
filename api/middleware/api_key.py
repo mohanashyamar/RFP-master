@@ -1,17 +1,21 @@
-"""Optional API key gate when RFP_API_KEY is set."""
+"""Optional API key gate when SMARTD_API_KEY or SMARTD_API_KEYS is set."""
 
 from __future__ import annotations
-
-import hmac
-import os
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from local_rag.runtime.dev_mode import is_dev_mode
+from local_rag.security.api_key_registry import (
+    authenticate_api_key_with_registry,
+    bind_request_api_key_scope,
+    legacy_admin_key,
+    load_scoped_api_keys,
+    production_requires_api_key,
+    resolve_api_key_from_headers,
+)
 
-_API_KEY_HEADER = "X-API-Key"
 
 def _exempt_paths() -> frozenset[str]:
     return frozenset(
@@ -20,37 +24,35 @@ def _exempt_paths() -> frozenset[str]:
     )
 
 
-def _expected_api_key() -> str:
-    return os.getenv("RFP_API_KEY", "").strip()
-
-
-def _api_keys_match(provided: str, expected: str) -> bool:
-    """Return True iff both strings are equal, using a constant-time comparison."""
-    return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
-
-
 class ApiKeyMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
         if path in _exempt_paths() or not path.startswith("/api"):
             return await call_next(request)
-        expected = _expected_api_key()
-        if not expected:
-            if (
-                not is_dev_mode()
-                and os.getenv("RFP_ALLOW_INSECURE_API", "").strip().lower() not in ("1", "true", "yes")
-            ):
+        registry = load_scoped_api_keys()
+        legacy = legacy_admin_key()
+        if not registry and not legacy:
+            if production_requires_api_key():
                 return JSONResponse(
                     status_code=503,
                     content={
-                        "detail": "RFP_API_KEY is required in production. Set RFP_ALLOW_INSECURE_API=true for dev only.",
+                        "detail": (
+                            "SMARTD_API_KEY or SMARTD_API_KEYS is required in production. "
+                            "Set SMARTD_ALLOW_INSECURE_API=true for dev only."
+                        ),
                     },
                 )
+            bind_request_api_key_scope(None)
             return await call_next(request)
-        provided = request.headers.get(_API_KEY_HEADER, "").strip()
-        if not _api_keys_match(provided, expected):
+        provided = resolve_api_key_from_headers(request.headers)
+        auth = authenticate_api_key_with_registry(provided, registry=registry)
+        if auth is None:
             return JSONResponse(
                 status_code=401,
                 content={"detail": "Invalid or missing API key."},
             )
-        return await call_next(request)
+        bind_request_api_key_scope(auth.org_scope)
+        try:
+            return await call_next(request)
+        finally:
+            bind_request_api_key_scope(None)

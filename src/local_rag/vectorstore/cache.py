@@ -7,15 +7,24 @@ import warnings
 from collections import OrderedDict
 
 from local_rag.vectorstore.chroma_binding import VectorStoreManager
-
-import os
+from local_rag.runtime_config.access import runtime_str
 
 _DEFAULT_CACHE_MAX = 3
-_env_max = os.environ.get("LOCAL_RAG_MANAGER_CACHE_MAX", "").strip()
-MANAGER_CACHE_MAX = int(_env_max) if _env_max.isdigit() and int(_env_max) > 0 else _DEFAULT_CACHE_MAX
+_MAX_CACHE_BOUND = 64
+MANAGER_CACHE_MAX = _DEFAULT_CACHE_MAX
 _MANAGER_CACHE_MAX = MANAGER_CACHE_MAX
 _manager_cache: OrderedDict[str, VectorStoreManager] = OrderedDict()
 _manager_cache_lock = threading.RLock()
+
+
+def _resolved_manager_cache_max() -> int:
+    raw = runtime_str("LOCAL_RAG_MANAGER_CACHE_MAX", str(_DEFAULT_CACHE_MAX)).strip()
+    if not raw.isdigit():
+        return _DEFAULT_CACHE_MAX
+    value = int(raw)
+    if value < 1:
+        return 1
+    return min(value, _MAX_CACHE_BOUND)
 
 
 def snapshot_cache_key_from_snapshot(snap: object) -> str:
@@ -31,9 +40,20 @@ def snapshot_cache_key_from_snapshot(snap: object) -> str:
 
 
 def _snapshot_cache_key() -> str:
-    from local_rag.runtime_config.snapshot import RuntimeSnapshot
+    from local_rag.runtime_config.snapshot import RuntimeSnapshot, get_scoped_request_snapshot
+    from local_rag.runtime_config.state import get_request_manifest
 
-    return snapshot_cache_key_from_snapshot(RuntimeSnapshot.current())
+    scoped = get_scoped_request_snapshot()
+    if scoped is None and get_request_manifest() is not None:
+        raise RuntimeError(
+            "Request manifest scope is set without a runtime snapshot. "
+            "Enter runtime_snapshot_context() together with request_manifest_context()."
+        )
+    snap = scoped or RuntimeSnapshot.current()
+    key = snapshot_cache_key_from_snapshot(snap)
+    if not key:
+        raise RuntimeError("Runtime snapshot cache key is empty for VectorStoreManager lookup.")
+    return key
 
 
 def evict_snapshot_key(snap: object) -> bool:
@@ -56,6 +76,8 @@ def manager_cache_key_count() -> int:
 
 def get_db() -> VectorStoreManager:
     """Return a VectorStoreManager bound to the current runtime snapshot."""
+    global _MANAGER_CACHE_MAX
+    _MANAGER_CACHE_MAX = _resolved_manager_cache_max()
     with _manager_cache_lock:
         key = _snapshot_cache_key()
         cached = _manager_cache.get(key)

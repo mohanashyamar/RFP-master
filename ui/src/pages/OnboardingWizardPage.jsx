@@ -16,7 +16,7 @@ export default function OnboardingWizardPage() {
           </p>
         </div>
         <Link
-          to="/libraries"
+          to="/app/libraries"
           className="text-sm text-indigo-600 hover:text-indigo-800 font-medium"
         >
           Exit to app →

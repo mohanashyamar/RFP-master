@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from local_rag.org.storage import org_index_block, resolve_project_org_context
+from local_rag.org.storage import org_index_block
 from local_rag.project.loader import load_manifest
 from local_rag.project.manifest import ProjectManifest
 from local_rag.runtime_config.snapshot import RuntimeSnapshot
@@ -39,19 +39,6 @@ def build_org_snapshot(org_id: str, project_ids: list[str]) -> tuple[RuntimeSnap
 
 
 def org_uses_unified_store(org_id: str, project_ids: list[str]) -> bool:
-    """True when collections should share the org vector path (greenfield or migrated)."""
-    from local_rag.org.storage import org_vector_db_path
-
-    if org_vector_db_path(org_id).is_dir():
-        return True
-    for pid in project_ids:
-        manifest = load_manifest(pid)
-        if manifest is None:
-            continue
-        path = str((manifest.index or {}).get("path", ""))
-        if "_workspace/orgs/" in path or "{org_id}" in path:
-            return True
-        resolved_oid, _ = resolve_project_org_context(pid)
-        if resolved_oid == org_id:
-            return True
-    return False
+    """All workspace organizations use the org-unified vector store."""
+    _ = org_id
+    return bool(project_ids)

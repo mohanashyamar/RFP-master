@@ -17,6 +17,8 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from app_launcher.subprocess_spawn import dev_popen, vite_script_argv
+
 console = Console()
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,6 +28,7 @@ LOGS = ROOT / 'logs'
 DEFAULT_API_PORT = 8000
 DEFAULT_UI_PORT = 3000
 DEFAULT_BENCH_UI_PORT = 3001
+DEFAULT_MCP_PORT = 8081
 _HEALTH_TIMEOUT_S = 120.0
 RESTART_CODE = 3
 RESTART_ALL_CODE = 4
@@ -34,8 +37,6 @@ LABEL_RAG_STUDIO = 'RAG Studio'
 LABEL_BENCH_UI = 'Bench UI'
 STATUS_RUNNING = '[green]running[/green]'
 STATUS_OFFLINE = '[red]offline[/red]'
-
-_mcp_stdin_keeper: object | None = None
 
 def _launcher_log(message: str, level: str = "info") -> None:
     """Write launcher phase lines to logs/app.log."""
@@ -56,12 +57,11 @@ def _start_stream_thread(proc: subprocess.Popen, label: str, style: str) -> None
 
 def _python() -> str:
     """Resolve the virtual-environment Python (falls back to sys.executable)."""
-    for venv in (".venv", "venv"):
-        for scripts_bin in ("Scripts", "bin"):
-            for exe in ("python.exe", "python"):
-                p = ROOT / venv / scripts_bin / exe
-                if p.exists():
-                    return str(p)
+    from app_launcher.python_bootstrap import resolve_project_python
+
+    project_python = resolve_project_python()
+    if project_python is not None:
+        return str(project_python)
     return sys.executable
 
 
@@ -124,6 +124,36 @@ def _kill_port(port: int) -> bool:
     if _kill_port_with_psutil(port):
         return True
     return _kill_port_on_windows(port)
+
+
+_DEPS_PROBE_SCRIPT = (
+    "import uvicorn; "
+    "from chromadb import Documents, EmbeddingFunction, Embeddings"
+)
+
+
+def _prepare_python_deps() -> None:
+    """Verify API/MCP dependencies import in the project interpreter."""
+    py = _python()
+    probe = subprocess.run(
+        [_python(), "-c", _DEPS_PROBE_SCRIPT],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if probe.returncode == 0:
+        return
+    detail = (probe.stderr or probe.stdout or "import failed").strip()
+    last_line = detail.splitlines()[-1] if detail else "unknown error"
+    console.print(
+        "[red]Project Python cannot load API dependencies.[/red]\n"
+        f"  Interpreter: [bold]{py}[/bold]\n"
+        f"  Error: {last_line}\n"
+        "  Fix: [bold]python app.py setup[/bold] "
+        "or reinstall ChromaDB in that venv:\n"
+        f"  [dim]{py} -m pip install \"chromadb>=1.5.8\"[/dim]"
+    )
+    raise typer.Exit(1)
 
 
 def _uvicorn_import_ok() -> bool:
@@ -206,46 +236,50 @@ def _dev_child_env() -> dict[str, str]:
     return env
 
 
+def _api_reload_argv(api_port: int) -> list[str]:
+    """Uvicorn argv for dev reload — watch app code only, not tests or UI."""
+    reload_dirs = (
+        ROOT / "api",
+        ROOT / "src" / "local_rag",
+    )
+    argv = [
+        _python(),
+        "-m",
+        "uvicorn",
+        "api.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        str(api_port),
+        "--reload",
+    ]
+    for directory in reload_dirs:
+        argv.extend(["--reload-dir", str(directory)])
+    return argv
+
+
 def _launch_api_proc(api_port: int) -> subprocess.Popen:
     """Start the uvicorn API subprocess and return the Popen handle."""
-    return subprocess.Popen(
+    return dev_popen(
         [_python(), "-m", "uvicorn", "api.main:app",
          "--host", "0.0.0.0", "--port", str(api_port)],
-        cwd=str(ROOT),
+        cwd=ROOT,
         env=_dev_child_env(),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
     )
 
 
-_mcp_stdin_keeper: object | None = None
+def _launch_api_reload_proc(api_port: int) -> subprocess.Popen:
+    """Start uvicorn with scoped ``--reload`` for ``app.py dev``."""
+    return dev_popen(_api_reload_argv(api_port), cwd=ROOT, env=_dev_child_env())
 
 
-def _launch_mcp_proc() -> subprocess.Popen:
-    """Start the MCP bridge subprocess and return the Popen handle.
-
-    Stdio MCP exits immediately if stdin closes (EOF). Keep the write end open
-    so preload can finish; Claude Desktop must use its own MCP spawn (see docs).
-    """
-    global _mcp_stdin_keeper
-    proc = subprocess.Popen(
-        [_python(), "mcp_server/server.py"],
-        cwd=str(ROOT),
-        env=_dev_child_env(),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
-    )
-    _mcp_stdin_keeper = proc.stdin
-    return proc
+def _launch_mcp_gateway_proc(mcp_port: int = DEFAULT_MCP_PORT) -> subprocess.Popen:
+    """Start streamable HTTP MCP gateway (multi-tenant, org_id per tool call)."""
+    env = _dev_child_env()
+    env["MCP_TRANSPORT"] = "streamable-http"
+    env["MCP_HOST"] = "0.0.0.0"
+    env["MCP_PORT"] = str(mcp_port)
+    return dev_popen([_python(), "-m", "services.mcp_gateway"], cwd=ROOT, env=env)
 
 
 def _ensure_port_free(port: int, label: str) -> None:
@@ -274,20 +308,12 @@ def _launch_vite_ui(
 ) -> subprocess.Popen:
     """Start a Vite dev server (product or bench entry)."""
     ui_env = os.environ.copy()
-    ui_env["RFP_API_PORT"] = str(api_port)
+    ui_env["SMARTD_API_PORT"] = str(api_port)
+    if npm_script == "dev:bench":
+        ui_env["VITE_BUILD_TARGET"] = "bench"
     if extra_env:
         ui_env.update(extra_env)
-    proc = subprocess.Popen(
-        _npm() + ["run", npm_script, "--", "--port", str(port)],
-        cwd=str(UI_DIR),
-        env=ui_env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
-    )
+    proc = dev_popen(vite_script_argv(port=port), cwd=UI_DIR, env=ui_env)
     _start_stream_thread(proc, stream_label, stream_style)
     return proc
 
@@ -333,10 +359,17 @@ def _configure_hf_offline_for_cli() -> None:
 
 
 def _banner() -> None:
+    from app_launcher.python_bootstrap import describe_project_python
+
+    subtitle = (
+        "[dim]Proposal automation - knowledge retrieval and answer generation[/dim]"
+    )
+    python_line = describe_project_python()
+    if python_line:
+        subtitle += f"\n[dim]Using Python:[/dim] {python_line}"
     console.print(
         Panel(
-            "[bold]RFP Knowledge Base[/bold]\n"
-            "[dim]Proposal automation - knowledge retrieval and answer generation[/dim]",
+            "[bold]RFP Knowledge Base[/bold]\n" + subtitle,
             border_style="blue",
             padding=(0, 2),
         )
@@ -345,13 +378,7 @@ def _banner() -> None:
 # --- service orchestration ---
 
 def _prepare_api_port(api_port: int) -> None:
-    if not _uvicorn_import_ok():
-        console.print(
-            "[red]Cannot import uvicorn.[/red] Use project venv Python: "
-            "[bold]python app.py setup[/bold] then run this command again "
-            "(do not use bare [bold]py[/bold] if it points outside .venv)."
-        )
-        raise typer.Exit(1)
+    _prepare_python_deps()
     if _tcp_port_free(api_port):
         return
     console.print(f"[yellow]>[/yellow] Port {api_port} is in use — killing occupying process…")
@@ -384,11 +411,10 @@ def _launch_api_and_mcp(
         procs.append(("API", api_proc))
         _start_stream_thread(api_proc, "API", "blue")
     if start_mcp:
-        console.print("[blue]>[/blue] Launching MCP process")
-        console.print(
-            "[dim]  Loads embedding + reranker before the MCP stdio session handles requests.[/dim]"
-        )
-        mcp_proc = _launch_mcp_proc()
+        mcp_port = int(os.environ.get("MCP_PORT", str(DEFAULT_MCP_PORT)))
+        mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
+        console.print(f"[blue]>[/blue] Launching MCP gateway → {mcp_url}")
+        mcp_proc = _launch_mcp_gateway_proc(mcp_port)
         procs.append(("MCP", mcp_proc))
         _start_stream_thread(mcp_proc, "MCP", "magenta")
     return procs, api_proc
@@ -478,7 +504,8 @@ def _print_running_services_summary(
     if start_api:
         summary.add_row("API", f"{api_url}  (docs: {api_url}/docs)")
     if start_mcp:
-        summary.add_row("MCP", "stdio bridge — configure Claude Desktop separately")
+        mcp_port = int(os.environ.get("MCP_PORT", str(DEFAULT_MCP_PORT)))
+        summary.add_row("MCP", f"http://127.0.0.1:{mcp_port}/mcp  (streamable HTTP)")
     console.print(Panel(summary, title="Services running", border_style="green"))
     console.print("[dim]Press Ctrl+C to stop all services.[/dim]")
 
@@ -526,11 +553,28 @@ def _open_browser(url: str) -> None:
 
 
 def _terminate_process(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    if sys.platform == "win32" and proc.pid:
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
+            proc.wait(timeout=5)
+            return
+        except Exception:
+            pass
     try:
         proc.terminate()
         proc.wait(timeout=5)
     except Exception:
-        proc.kill()
+        try:
+            proc.kill()
+        except Exception:
+            pass
 
 
 def _free_api_port_after_exit(api_port: int) -> None:
@@ -541,13 +585,19 @@ def _free_api_port_after_exit(api_port: int) -> None:
     _kill_port(api_port)
 
 
-def _restart_api_process(api_port: int, procs: list[tuple[str, subprocess.Popen]]) -> list[tuple[str, subprocess.Popen]]:
-    console.print("[yellow]>[/yellow] API restarting with updated config???")
+def _restart_api_process(
+    api_port: int,
+    procs: list[tuple[str, subprocess.Popen]],
+    *,
+    use_uvicorn_reload: bool = False,
+) -> list[tuple[str, subprocess.Popen]]:
+    console.print("[yellow]>[/yellow] API restarting with updated config…")
     _free_api_port_after_exit(api_port)
-    new_proc = _launch_api_proc(api_port)
+    launch = _launch_api_reload_proc if use_uvicorn_reload else _launch_api_proc
+    new_proc = launch(api_port)
     updated = [(n, p) for n, p in procs if n != "API"] + [("API", new_proc)]
     _start_stream_thread(new_proc, "API", "blue")
-    console.print("[green]OK[/green] API process restarted ??? models loading???")
+    console.print("[green]OK[/green] API process restarted — models loading…")
     return updated
 
 
@@ -564,7 +614,7 @@ def _restart_api_and_mcp_processes(
     mcp_proc = next((p for n, p in procs if n == "MCP"), None)
     if mcp_proc is not None:
         _terminate_process(mcp_proc)
-        new_mcp = _launch_mcp_proc()
+        new_mcp = _launch_mcp_gateway_proc()
         updated = [(n, p) for n, p in updated if n != "MCP"] + [("MCP", new_mcp)]
         _start_stream_thread(new_mcp, "MCP", "magenta")
         console.print("[green]OK[/green] API and MCP restarted.")
@@ -580,18 +630,27 @@ def _handle_dead_process(
     *,
     start_api: bool,
     api_port: int,
+    api_uvicorn_reload: bool = False,
 ) -> tuple[list[tuple[str, subprocess.Popen]], bool]:
-    if name == "API" and old_proc.returncode == _RESTART_CODE and start_api:
-        return _restart_api_process(api_port, procs), False
-    if name == "API" and old_proc.returncode == _RESTART_ALL_CODE and start_api:
+    if name == "API" and old_proc.returncode == RESTART_CODE and start_api:
+        return (
+            _restart_api_process(api_port, procs, use_uvicorn_reload=api_uvicorn_reload),
+            False,
+        )
+    if name == "API" and old_proc.returncode == RESTART_ALL_CODE and start_api:
         return _restart_api_and_mcp_processes(api_port, procs), False
+    if name == "API" and api_uvicorn_reload and start_api:
+        console.print(
+            "[dim]API reloader exited (code "
+            f"{old_proc.returncode}) — restarting uvicorn --reload…[/dim]"
+        )
+        return _restart_api_process(api_port, procs, use_uvicorn_reload=True), False
     if name == "MCP":
         console.print(
-            "[yellow]![/yellow] MCP preload process exited "
+            "[yellow]![/yellow] MCP gateway exited "
             f"(code {old_proc.returncode}). API and UIs keep running.\n"
-            "[dim]  Claude Desktop must start MCP itself ??? see "
-            "claude_desktop_config.json / docs/MCP_SERVER.md. "
-            "Use [bold]app.py start --no-mcp[/bold] to skip this preload.[/dim]"
+            "[dim]  Restart with [bold]app.py dev[/bold] or fix logs/app.log. "
+            "Use [bold]--no-mcp[/bold] to skip the gateway.[/dim]"
         )
         return [(n, p) for n, p in procs if n != "MCP"], False
     console.print(f"[red]{name} exited unexpectedly (code {old_proc.returncode}).[/red]")
@@ -603,6 +662,7 @@ def _monitor_running_processes(
     *,
     start_api: bool,
     api_port: int,
+    api_uvicorn_reload: bool = False,
 ) -> list[tuple[str, subprocess.Popen]]:
     while True:
         time.sleep(0.5)
@@ -612,7 +672,12 @@ def _monitor_running_processes(
         should_stop = False
         for name, old_proc in dead:
             procs, stop = _handle_dead_process(
-                name, old_proc, procs, start_api=start_api, api_port=api_port,
+                name,
+                old_proc,
+                procs,
+                start_api=start_api,
+                api_port=api_port,
+                api_uvicorn_reload=api_uvicorn_reload,
             )
             if stop:
                 should_stop = True
@@ -630,7 +695,9 @@ uvicorn_import_ok = _uvicorn_import_ok
 ensure_ui_node_modules = _ensure_ui_node_modules
 wait_api_models_loaded = _wait_api_models_loaded
 launch_api_proc = _launch_api_proc
-launch_mcp_proc = _launch_mcp_proc
+launch_api_reload_proc = _launch_api_reload_proc
+api_reload_argv = _api_reload_argv
+launch_mcp_gateway_proc = _launch_mcp_gateway_proc
 ensure_port_free = _ensure_port_free
 launch_vite_ui = _launch_vite_ui
 launcher_log = _launcher_log
@@ -646,6 +713,7 @@ restart_api_and_mcp_processes = _restart_api_and_mcp_processes
 handle_dead_process = _handle_dead_process
 monitor_running_processes = _monitor_running_processes
 prepare_api_port = _prepare_api_port
+prepare_python_deps = _prepare_python_deps
 launch_api_and_mcp = _launch_api_and_mcp
 assert_mcp_alive_after_api = _assert_mcp_alive_after_api
 launch_ui_processes = _launch_ui_processes

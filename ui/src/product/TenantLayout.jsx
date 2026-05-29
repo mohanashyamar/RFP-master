@@ -1,0 +1,71 @@
+import { useMemo } from 'react'
+import { Outlet, useLocation } from 'react-router-dom'
+import LogPanel from '../components/LogPanel'
+import { Breadcrumbs } from '../components/navigation/Breadcrumbs'
+import { buildBreadcrumbs } from '../components/navigation/build-breadcrumbs'
+import { ContextBar } from '../components/navigation/ContextBar'
+import { TenantNav } from '../components/navigation/TenantNav'
+import { TenantSupportBanner } from '../components/navigation/TenantSupportBanner'
+import { isWideLayoutPath, parseLibraryProjectId } from '../components/navigation/nav-routes'
+import { useOrg } from '../context/OrgContext'
+import { useLibrary } from '../context/LibraryContext'
+import { useWorkspaceStructure } from '../hooks/useApiQuery'
+import { TenantOrgGate } from './TenantOrgGate'
+import { STUDIO_TITLE } from '../studio/copy'
+
+export const TenantLayout = () => {
+  const { pathname } = useLocation()
+  const { organizations, activeOrgId } = useOrg()
+  const { activeProjectDisplayName } = useLibrary()
+  const { data: structureData } = useWorkspaceStructure(activeOrgId)
+  const activeOrg = organizations.find((o) => o.id === activeOrgId)
+  const wide = isWideLayoutPath(pathname)
+  const routeProjectId = parseLibraryProjectId(pathname)
+  const libraries = (structureData?.structure?.nodes || []).filter((n) => n.project_id)
+  const libNode = libraries.find((l) => l.project_id === routeProjectId)
+  const libraryName = activeProjectDisplayName || libNode?.display_name
+
+  const breadcrumbs = useMemo(
+    () =>
+      buildBreadcrumbs({
+        pathname,
+        orgName: activeOrg?.display_name,
+        libraryName,
+      }),
+    [pathname, activeOrg?.display_name, libraryName],
+  )
+
+  const mainClass = wide
+    ? 'w-full max-w-none px-4 sm:px-6 py-6'
+    : 'max-w-6xl mx-auto px-6 py-8'
+
+  return (
+    <div className="min-h-screen bg-slate-50 font-sans">
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
+        <div className="max-w-[100rem] mx-auto px-4 sm:px-6 py-4 flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-indigo-600">
+            <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+          </div>
+          <div className="flex-1 min-w-0">
+            <h1 className="text-base font-semibold text-slate-900 leading-tight">{STUDIO_TITLE}</h1>
+            <p className="text-xs text-slate-500 truncate">
+              {activeOrg ? activeOrg.display_name : 'Organization workspace'}
+            </p>
+          </div>
+          <TenantNav />
+        </div>
+        <ContextBar />
+      </header>
+      <main className={mainClass}>
+        <Breadcrumbs items={breadcrumbs} />
+        <TenantSupportBanner />
+        <TenantOrgGate>
+          <Outlet />
+        </TenantOrgGate>
+      </main>
+      <LogPanel />
+    </div>
+  )
+}

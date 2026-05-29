@@ -42,10 +42,10 @@ def _bm25_paths(db_path: Path) -> tuple[Path, Path]:
 
 def _hmac_key() -> bytes:
     import os
-    bm25_raw = os.environ.get("RFP_BM25_HMAC_KEY", "").strip()
+    bm25_raw = os.environ.get("SMARTD_BM25_HMAC_KEY", "").strip()
     if bm25_raw:
         return bm25_raw.encode("utf-8")
-    enc_raw = (config.RFP_DB_ENCRYPTION_KEY or "").strip()
+    enc_raw = (config.SMARTD_DB_ENCRYPTION_KEY or "").strip()
     if enc_raw:
         return hmac.new(
             b"rfp-bm25-hmac-v1",
@@ -56,7 +56,7 @@ def _hmac_key() -> bytes:
 
     if not is_dev_mode():
         raise RuntimeError(
-            "RFP_BM25_HMAC_KEY or RFP_DB_ENCRYPTION_KEY is required for BM25 index signing "
+            "SMARTD_BM25_HMAC_KEY or SMARTD_DB_ENCRYPTION_KEY is required for BM25 index signing "
             "(or set LOCAL_RAG_DEV_MODE=1 for development only)."
         )
     _log.warning("BM25 HMAC key not set — using dev key, not safe for production")
@@ -206,14 +206,26 @@ def search_bm25_payload(
     payload: dict | None,
     query: str,
     n_results: int,
+    where: dict | None = None,
 ) -> list[SearchResult]:
     if not payload:
         return []
     tokenized_query = tokenize_for_bm25(query)
     bm25 = payload["index"]
     ids_list = payload.get("ids") or []
+    metas = payload.get("metadatas") or []
     scores = bm25.get_scores(tokenized_query)
-    top_n_idx = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:n_results]
+    candidate_indexes: list[int] = []
+    for index in range(len(scores)):
+        if index >= len(metas):
+            continue
+        if _metadata_matches_where(metas[index], where):
+            candidate_indexes.append(index)
+    top_n_idx = sorted(
+        candidate_indexes,
+        key=lambda i: scores[i],
+        reverse=True,
+    )[:n_results]
     results: list[SearchResult] = []
     for idx in top_n_idx:
         if scores[idx] <= 0:
@@ -229,3 +241,46 @@ def search_bm25_payload(
             vector_score=round(float(scores[idx]), 4),
         ))
     return results
+
+
+def _metadata_matches_where(meta: dict | None, where: dict | None) -> bool:
+    if where is None:
+        return True
+    if not isinstance(where, dict):
+        return False
+    metadata = meta or {}
+    if "$and" in where:
+        return _matches_boolean_clauses(metadata, where.get("$and"), require_all=True)
+    if "$or" in where:
+        return _matches_boolean_clauses(metadata, where.get("$or"), require_all=False)
+    for key, predicate in where.items():
+        if key in {"$and", "$or"}:
+            continue
+        if not _matches_field_predicate(metadata, key, predicate):
+            return False
+    return True
+
+
+def _matches_boolean_clauses(
+    metadata: dict[str, Any],
+    clauses: Any,
+    *,
+    require_all: bool,
+) -> bool:
+    if not isinstance(clauses, list):
+        return False
+    evaluator = all if require_all else any
+    return evaluator(_metadata_matches_where(metadata, clause) for clause in clauses)
+
+
+def _matches_field_predicate(metadata: dict[str, Any], key: str, predicate: Any) -> bool:
+    if not isinstance(predicate, dict):
+        return False
+    value = metadata.get(key)
+    if "$eq" in predicate and value != predicate.get("$eq"):
+        return False
+    if "$in" in predicate:
+        allowed = predicate.get("$in")
+        if not isinstance(allowed, list) or value not in allowed:
+            return False
+    return True

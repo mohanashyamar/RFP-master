@@ -102,6 +102,19 @@ export const listIngestFiles = (projectId = '') => {
   return requestJson(`/api/ingest/files${suffix}`)
 }
 
+export const deleteProjectIngestFile = (projectId, filename) => {
+  const params = new URLSearchParams()
+  if (projectId) {
+    params.set('project_id', projectId)
+  }
+  const query = params.toString()
+  const suffix = query ? `?${query}` : ''
+  return requestJson(
+    `/api/ingest/files/${encodeURIComponent(filename)}${suffix}`,
+    { method: 'DELETE' },
+  )
+}
+
 export const previewFile = async (projectId, file) => {
   const form = new FormData()
   form.append('file', file)

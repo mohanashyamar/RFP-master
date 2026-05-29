@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import PropTypes from 'prop-types'
+import { useQueryClient } from '@tanstack/react-query'
 import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { StudioFilesStep } from '../studio/StudioFilesStep'
@@ -20,7 +21,8 @@ import { OperateGeneratePreview } from './OperateGeneratePreview'
 const emptyCorpusTags = () =>
   Object.fromEntries(CORPUS_TAG_FIELDS.map(({ key }) => [key, '']))
 
-export default function LibraryOperate({ projectId, displayName }) {
+export default function LibraryOperate({ projectId, displayName, includeConnect = true }) {
+  const queryClient = useQueryClient()
   const { activeOrgId } = useOrg()
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
   const scopeNodeId = useMemo(() => {
@@ -65,12 +67,13 @@ export default function LibraryOperate({ projectId, displayName }) {
   }, [projectId])
 
   useEffect(() => {
+    if (!activeOrgId || !projectId) return
     refresh().catch(() => {})
     refreshRuntime().catch(() => {})
     fetchCapabilities()
       .then((cap) => setCanEnrich(Boolean(cap.llm_configured)))
       .catch(() => {})
-  }, [refresh, refreshRuntime])
+  }, [activeOrgId, projectId, refresh, refreshRuntime])
 
   const persistFilesManifest = async () => {
     if (!projectId) return
@@ -103,6 +106,8 @@ export default function LibraryOperate({ projectId, displayName }) {
     try {
       await startProject(projectId)
       await refreshRuntime()
+      await queryClient.invalidateQueries({ queryKey: ['organizations'] })
+      await queryClient.invalidateQueries({ queryKey: ['projects-list'] })
     } catch (e) {
       setError(e.message)
     } finally {
@@ -117,6 +122,8 @@ export default function LibraryOperate({ projectId, displayName }) {
     try {
       await stopProject(projectId)
       await refreshRuntime()
+      await queryClient.invalidateQueries({ queryKey: ['organizations'] })
+      await queryClient.invalidateQueries({ queryKey: ['projects-list'] })
     } catch (e) {
       setError(e.message)
     } finally {
@@ -133,6 +140,9 @@ export default function LibraryOperate({ projectId, displayName }) {
       <div className="flex flex-wrap gap-2 items-center">
         <h2 className="text-lg font-semibold text-slate-900">{displayName || projectId}</h2>
         <ProjectStatusBadge status={runtimeRunning ? 'running' : 'stopped'} />
+        <span className="text-xs text-slate-500">
+          This library only. Use organization Start on the dashboard to warm every collection at once.
+        </span>
         {runtimeRunning ? (
           <button
             type="button"
@@ -181,16 +191,19 @@ export default function LibraryOperate({ projectId, displayName }) {
         onPersistManifest={persistFilesManifest}
         onIndexed={refresh}
         onApplyFirst={handleApply}
+        explorerHref={`/app/documents?filter_project_id=${encodeURIComponent(projectId)}`}
       />
-      <StudioTryConnect
-        projectId={projectId}
-        scopeNodeId={scopeNodeId}
-        status={status}
-        corpusTags={corpusTags}
-        busy={busy}
-        setBusy={setBusy}
-        setError={setError}
-      />
+      {includeConnect && (
+        <StudioTryConnect
+          projectId={projectId}
+          scopeNodeId={scopeNodeId}
+          status={status}
+          corpusTags={corpusTags}
+          busy={busy}
+          setBusy={setBusy}
+          setError={setError}
+        />
+      )}
       <OperateGeneratePreview
         projectId={projectId}
         generationEnabled={generationEnabled}
@@ -202,5 +215,6 @@ export default function LibraryOperate({ projectId, displayName }) {
 
 LibraryOperate.propTypes = {
   displayName: PropTypes.string,
+  includeConnect: PropTypes.bool,
   projectId: PropTypes.string,
 }

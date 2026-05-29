@@ -21,3 +21,19 @@ def test_get_db_acquires_manager_cache_lock() -> None:
     ):
         vectorstore.get_db()
     mock_lock.__enter__.assert_called()
+
+
+def test_snapshot_cache_key_requires_snapshot_with_request_manifest() -> None:
+    with patch(
+        "local_rag.runtime_config.snapshot.get_scoped_request_snapshot",
+        return_value=None,
+    ), patch(
+        "local_rag.runtime_config.state.get_request_manifest",
+        return_value=object(),
+    ):
+        try:
+            cache_mod._snapshot_cache_key()
+        except RuntimeError as exc:
+            assert "runtime snapshot" in str(exc).lower()
+        else:
+            raise AssertionError("Expected RuntimeError for missing runtime snapshot scope")

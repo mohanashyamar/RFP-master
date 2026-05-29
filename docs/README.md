@@ -9,7 +9,7 @@
 |------|------------------|---------|
 | **SmartD** | `PRODUCT_VISION.md` | Product vision and roadmap |
 | **RAG Studio** | Product UI (`ui/src/studio/copy.js`) | Shipped operator-facing web app |
-| **RFP Knowledge Base API** | `api/main.py` | FastAPI service title (legacy label) |
+| **SmartD API** | `api/main.py` | FastAPI service title |
 | **`local_rag`** | `src/local_rag/` | Internal retrieval/ingest kernel (not end-user branded) |
 | **Bench** | `ui/src/bench/`, `/api/bench/*` | Developer-only playground (`vector_db/_bench`) |
 | **UI build program** | `docs/UI_BUILD_PLAN.md` | Product UI spec + layers 0–3 |
@@ -23,7 +23,7 @@
 | **Product UI engineers** | [UI_BUILD_PLAN.md](UI_BUILD_PLAN.md) → [UI_IMPLEMENTATION.md](UI_IMPLEMENTATION.md) → [UI_AGENTS.md](../UI_AGENTS.md) |
 | Kernel developers | [FRAMEWORK_REQUIREMENTS.md](FRAMEWORK_REQUIREMENTS.md) → [FRAMEWORK.md](FRAMEWORK.md) → [FRAMEWORK_PRODUCT_ANALYSIS.md](FRAMEWORK_PRODUCT_ANALYSIS.md) → [EXTENDING.md](EXTENDING.md) |
 | API integrators | OpenAPI `http://localhost:8000/docs` + [API_REFERENCE.md](API_REFERENCE.md) |
-| Security / release | [SECURITY_BASELINE.md](SECURITY_BASELINE.md) → [DEPENDENCY_AUDIT.md](DEPENDENCY_AUDIT.md) |
+| Security / release | [SECURITY_BASELINE.md](SECURITY_BASELINE.md) → [MIGRATION_SMARTD.md](MIGRATION_SMARTD.md) → [DEPENDENCY_AUDIT.md](DEPENDENCY_AUDIT.md) |
 
 ## Product & workspace
 

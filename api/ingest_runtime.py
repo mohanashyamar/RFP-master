@@ -39,11 +39,9 @@ def new_job_state() -> dict:
     }
 
 
-def merge_product_ingest_env(env: dict) -> None:
-    from local_rag.project.context import get_active_project_id
+def merge_product_ingest_env(env: dict, project_id: str | None = None) -> None:
     from local_rag.project.loader import load_manifest, manifest_to_env_updates
 
-    project_id = get_active_project_id()
     if project_id:
         manifest = load_manifest(project_id)
         if manifest is not None:
@@ -90,18 +88,47 @@ def _finalize_ingest_job(
         _run_post_success_hook(job, lock, on_success)
     with lock:
         if job.get("finished_at") is None:
-            job.update(running=False, status=final_status, finished_at=time.time())
+            job.update(
+                running=False,
+                status=final_status,
+                finished_at=time.time(),
+                progress=None,
+            )
 
 
 def merge_bench_ingest_env(env: dict) -> None:
     from local_rag.bench.paths import bench_env_overrides
 
-    env["RFP_BENCH_INGEST"] = "true"
+    env["SMARTD_BENCH_INGEST"] = "true"
     for key, value in bench_env_overrides().items():
         env[key] = value
     for key in INGEST_KEYS:
         if key in os.environ:
             env[key] = os.environ[key]
+
+
+def _append_stale_ingest_state_warning(
+    job: dict,
+    result: object,
+    project_id: str | None,
+) -> None:
+    """Surface ingest_state vs empty-index mismatch in the UI job log."""
+    unchanged = int(getattr(result, "unchanged", 0) or 0)
+    added = int(getattr(result, "added", 0) or 0)
+    deleted = int(getattr(result, "deleted", 0) or 0)
+    if not project_id or unchanged <= 0 or added > 0 or deleted > 0:
+        return
+    from local_rag.index.source_catalog import project_indexed_sources
+
+    sources, _ = project_indexed_sources(project_id)
+    if sources:
+        return
+    job["logs"].append(
+        "Warning: file(s) were skipped as unchanged (see ingest_state.json) but the vector "
+        "index has no chunks. Re-run ingest with “Clean first”, or delete "
+        f"projects/{project_id}/ingest_state.json and index again. "
+        "Detailed per-file lines are in logs/app.log.",
+    )
 
 
 def _append_ingest_job_log(job: dict, lock: threading.Lock, msg: str) -> None:
@@ -113,12 +140,22 @@ def _append_ingest_job_log(job: dict, lock: threading.Lock, msg: str) -> None:
     log.info(stripped)
 
 
-def _apply_merge_env(merge_env: Callable[[dict], None] | None) -> None:
+def _apply_merge_env(merge_env: Callable[[dict], None] | None) -> dict[str, str] | None:
     if merge_env is None:
+        return None
+    original_env = dict(os.environ)
+    merged_env = dict(original_env)
+    merge_env(merged_env)
+    os.environ.clear()
+    os.environ.update(merged_env)
+    return original_env
+
+
+def _restore_env(original_env: dict[str, str] | None) -> None:
+    if original_env is None:
         return
-    env = dict(os.environ)
-    merge_env(env)
-    os.environ.update(env)
+    os.environ.clear()
+    os.environ.update(original_env)
 
 
 def _run_pipeline_sync(
@@ -128,6 +165,7 @@ def _run_pipeline_sync(
     clean_first: bool,
     formats: list[str] | None,
     on_progress: Callable[[str, int, int], None] | None = None,
+    on_note: Callable[[str], None] | None = None,
     sweep_removed_sources: bool = False,
     staging_roots: list[str] | None = None,
     cancel_token=None,
@@ -141,35 +179,42 @@ def _run_pipeline_sync(
 
     roots = [Path(r) for r in staging_roots] if staging_roots else None
     if project_id:
-        from local_rag.org.context import set_active_org_id
+        from local_rag.org.context import reset_active_org_id, set_active_org_id
         from local_rag.org.storage import resolve_project_org_context
 
         org_id, _node_id = resolve_project_org_context(project_id)
+        token = None
         if org_id:
-            set_active_org_id(org_id)
-        manifest = load_manifest(project_id)
-        if manifest is None:
-            raise FileNotFoundError(f"Project not found: {project_id}")
-        snapshot = RuntimeSnapshot.from_manifest(manifest)
-        manifest_dict = manifest.to_dict()
-        ctx = RAGContext.for_snapshot(snapshot, manifest_dict)
-        with project_runtime_scope(manifest, snapshot):
-            pipeline = IngestPipeline.from_context(ctx)
-            return pipeline.run(
-                staged_paths,
-                clean_first=clean_first,
-                formats=formats,
-                on_progress=on_progress,
-                sweep_removed_sources=sweep_removed_sources,
-                staging_roots=roots,
-                cancel_token=cancel_token,
-            )
+            token = set_active_org_id(org_id)
+        try:
+            manifest = load_manifest(project_id)
+            if manifest is None:
+                raise FileNotFoundError(f"Project not found: {project_id}")
+            snapshot = RuntimeSnapshot.from_manifest(manifest)
+            manifest_dict = manifest.to_dict()
+            ctx = RAGContext.for_snapshot(snapshot, manifest_dict)
+            with project_runtime_scope(manifest, snapshot):
+                pipeline = IngestPipeline.from_context(ctx)
+                return pipeline.run(
+                    staged_paths,
+                    clean_first=clean_first,
+                    formats=formats,
+                    on_progress=on_progress,
+                    on_note=on_note,
+                    sweep_removed_sources=sweep_removed_sources,
+                    staging_roots=roots,
+                    cancel_token=cancel_token,
+                )
+        finally:
+            if token is not None:
+                reset_active_org_id(token)
     pipeline = IngestPipeline.from_env()
     return pipeline.run(
         staged_paths,
         clean_first=clean_first,
         formats=formats,
         on_progress=on_progress,
+        on_note=on_note,
         sweep_removed_sources=sweep_removed_sources,
         staging_roots=roots,
         cancel_token=cancel_token,
@@ -198,7 +243,7 @@ def run_ingest_job(
                 started_at=time.time(),
                 finished_at=None,
             )
-        _apply_merge_env(merge_env)
+        original_env = _apply_merge_env(merge_env)
         log.info(
             f"INGEST job started | phase={phase} | clean_first={clean_first} | "
             f"sweep_removed_sources={sweep_removed_sources} | "
@@ -230,6 +275,7 @@ def run_ingest_job(
                 job["logs"].append(f"ERROR: {exc}")
             log.error(f"INGEST job exception: {exc}")
         _finalize_ingest_job(job, lock, final_status, staged_paths, on_success)
+        _restore_env(original_env)
 
 
 def merge_project_ingest_env(env: dict, project_id: str) -> None:
@@ -284,6 +330,13 @@ def run_ingest_job_inprocess(
                 }
                 job["logs"].append(f"[{phase_name}] {completed}/{total}")
 
+        def on_note(message: str) -> None:
+            stripped = message.rstrip()
+            if not stripped:
+                return
+            with lock:
+                job["logs"].append(stripped)
+
         final_status = "error"
         try:
             result = _run_pipeline_sync(
@@ -292,6 +345,7 @@ def run_ingest_job_inprocess(
                 clean_first=clean_first,
                 formats=formats,
                 on_progress=on_progress,
+                on_note=on_note,
                 sweep_removed_sources=sweep_removed_sources,
                 cancel_token=cancel_token,
             )
@@ -301,6 +355,7 @@ def run_ingest_job_inprocess(
                     f"unchanged={result.unchanged} quarantined={result.quarantined} "
                     f"bm25_ready={result.bm25_ready}"
                 )
+                _append_stale_ingest_state_warning(job, result, project_id)
             for err in result.errors:
                 with lock:
                     job["logs"].append(f"ERROR: {err}")
@@ -317,18 +372,26 @@ def run_ingest_job_inprocess(
         finally:
             job_store.reset_cancel_token(job_namespace)
             with lock:
-                job.update(running=False, status=final_status, finished_at=time.time())
+                job.update(
+                    running=False,
+                    status=final_status,
+                    finished_at=time.time(),
+                    progress=None,
+                )
         _finalize_ingest_job(job, lock, final_status, staged_paths, on_success)
 
 
 def list_ingest_files(
     uploads_dir: Path,
     *,
+    project_id: str | None = None,
     indexed_sources: dict[str, dict] | None = None,
     indexed_hashes: set[str] | None = None,
 ) -> dict:
-    from local_rag.index.source_catalog import list_upload_catalog
+    from local_rag.index.source_catalog import list_upload_catalog, project_indexed_sources
 
+    if indexed_sources is None and project_id:
+        indexed_sources, indexed_hashes = project_indexed_sources(project_id)
     return list_upload_catalog(
         uploads_dir,
         indexed_sources=indexed_sources,

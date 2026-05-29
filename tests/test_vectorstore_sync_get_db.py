@@ -17,4 +17,4 @@ def test_sync_vectorstore_calls_get_db_load() -> None:
         ok = vectorstore.sync_vectorstore_if_kb_rebuilt_externally()
     assert ok is True
     get_db_mock.assert_called_once()
-    mock_mgr.load.assert_called_once()
+    mock_mgr.load.assert_called_once_with(force=True)

@@ -1,20 +1,13 @@
 import PropTypes from 'prop-types'
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { getActiveOrgId, setActiveOrgIdCache } from '../lib/active-org-id'
 import { activateOrganization, listOrganizations } from '../studio/org-api'
-
-const STORAGE_KEY = 'rag-studio:active-org-id'
 
 const OrgContext = createContext(null)
 
 export const OrgProvider = ({ children }) => {
-  const [activeOrgId, setActiveOrgIdState] = useState(() => {
-    try {
-      return sessionStorage.getItem(STORAGE_KEY) || ''
-    } catch {
-      return ''
-    }
-  })
+  const [activeOrgId, setActiveOrgId] = useState(() => getActiveOrgId())
 
   const { data, refetch, isLoading } = useQuery({
     queryKey: ['organizations'],
@@ -24,43 +17,42 @@ export const OrgProvider = ({ children }) => {
 
   const organizations = data?.organizations || []
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!organizations.length) return
-    const exists = organizations.some((o) => o.id === activeOrgId)
+    const exists = activeOrgId && organizations.some((o) => o.id === activeOrgId)
     const next = exists ? activeOrgId : (data?.active_org_id || organizations[0].id)
-    if (next && next !== activeOrgId) {
-      setActiveOrgIdState(next)
-      try {
-        sessionStorage.setItem(STORAGE_KEY, next)
-      } catch {
-        /* ignore */
-      }
+    if (!next) return
+    if (next !== getActiveOrgId()) {
+      setActiveOrgIdCache(next)
+    }
+    if (next !== activeOrgId) {
+      setActiveOrgId(next)
     }
   }, [organizations, activeOrgId, data?.active_org_id])
 
-  const setActiveOrgId = useCallback(async (orgId) => {
+  const setActiveOrgIdPublic = useCallback(async (orgId) => {
     if (!orgId) return
+    setActiveOrgIdCache(orgId)
+    setActiveOrgId(orgId)
     await activateOrganization(orgId)
-    setActiveOrgIdState(orgId)
-    try {
-      sessionStorage.setItem(STORAGE_KEY, orgId)
-    } catch {
-      /* ignore */
-    }
     await refetch()
   }, [refetch])
 
-  const value = useMemo(
-    () => ({
+  const value = useMemo(() => {
+    const resolved =
+      (activeOrgId && organizations.some((o) => o.id === activeOrgId) && activeOrgId)
+      || data?.active_org_id
+      || organizations[0]?.id
+      || ''
+    return {
       organizations,
-      activeOrgId: activeOrgId || organizations[0]?.id || '',
+      activeOrgId: resolved,
       runningOrgIds: data?.running_org_ids || [],
-      setActiveOrgId,
+      setActiveOrgId: setActiveOrgIdPublic,
       refetchOrganizations: refetch,
       isLoading,
-    }),
-    [organizations, activeOrgId, data?.running_org_ids, setActiveOrgId, refetch, isLoading],
-  )
+    }
+  }, [organizations, activeOrgId, data?.active_org_id, data?.running_org_ids, setActiveOrgIdPublic, refetch, isLoading])
 
   return <OrgContext.Provider value={value}>{children}</OrgContext.Provider>
 }

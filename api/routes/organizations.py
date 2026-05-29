@@ -8,13 +8,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from api.deps.api_key_scope import assert_caller_may_access_org
 from api.openapi_responses import RESPONSE_400, RESPONSE_404, merge_responses
+from api.services.org_connection import build_org_connection_details
 from api.services.org_runtime import get_org_registry_service
 from local_rag.logger import log, log_context
-from local_rag.org.context import get_active_org_id
+from local_rag.security.api_key_registry import get_request_api_key_scope
 from local_rag.workspace.loader import load_workspace
 from local_rag.workspace.org import (
     create_organization,
@@ -27,6 +29,13 @@ from local_rag.org.chunk_stats import org_chunk_stats
 from local_rag.workspace.operations import build_structure_response
 
 router = APIRouter(prefix="/api/organizations", tags=["organizations"])
+
+
+def _is_org_allowed(org_id: str) -> bool:
+    scope = get_request_api_key_scope()
+    if scope is None or "*" in scope:
+        return True
+    return org_id in scope
 
 
 class CreateOrganizationRequest(BaseModel):
@@ -54,6 +63,8 @@ async def list_organizations_api() -> dict[str, Any]:
         statuses = []
         for org in orgs:
             oid = org["id"]
+            if not _is_org_allowed(oid):
+                continue
             st = registry.org_runtime_status(oid)
             chunks = org_chunk_stats(oid)
             statuses.append({
@@ -65,10 +76,15 @@ async def list_organizations_api() -> dict[str, Any]:
                 "collection_count": st.total_collections,
                 "chunk_count": chunks["chunk_count"],
             })
+        allowed_org_ids = {org["id"] for org in statuses}
+        running_org_ids = registry.running_org_ids_for_scope(allowed_org_ids)
+        active_org_id = registry.active_org_id()
+        if active_org_id not in allowed_org_ids:
+            active_org_id = None
         return {
             "organizations": statuses,
-            "running_org_ids": registry.running_org_ids(),
-            "active_org_id": get_active_org_id(),
+            "running_org_ids": running_org_ids,
+            "active_org_id": active_org_id,
         }
 
 
@@ -93,6 +109,7 @@ async def create_organization_api(req: CreateOrganizationRequest) -> dict[str, A
 
 @router.patch("/{org_id}", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def patch_organization_api(org_id: str, req: UpdateOrganizationRequest) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
     with log_context(phase="studio"):
         try:
             record = update_organization_record(
@@ -111,6 +128,7 @@ async def patch_organization_api(org_id: str, req: UpdateOrganizationRequest) ->
 
 @router.delete("/{org_id}", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def delete_organization_api(org_id: str, req: DeleteOrganizationRequest) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
     with log_context(phase="studio"):
         if not req.confirm:
             raise HTTPException(status_code=400, detail="Set confirm=true to delete organization.")
@@ -126,6 +144,7 @@ async def delete_organization_api(org_id: str, req: DeleteOrganizationRequest) -
 
 @router.post("/{org_id}/activate")
 async def activate_organization(org_id: str) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
     registry = get_org_registry_service()
     try:
         registry.activate_org(org_id, stop_previous=False)
@@ -136,6 +155,7 @@ async def activate_organization(org_id: str) -> dict[str, Any]:
 
 @router.post("/{org_id}/start")
 async def start_organization(org_id: str) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
     registry = get_org_registry_service()
     try:
         status = registry.start_org(org_id)
@@ -146,6 +166,7 @@ async def start_organization(org_id: str) -> dict[str, Any]:
 
 @router.post("/{org_id}/stop")
 async def stop_organization(org_id: str) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
     registry = get_org_registry_service()
     try:
         status = registry.stop_org(org_id)
@@ -156,14 +177,29 @@ async def stop_organization(org_id: str) -> dict[str, Any]:
 
 @router.get("/{org_id}/runtime-status")
 async def organization_runtime_status(org_id: str) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
     manifest = load_workspace()
     if manifest.organization_by_id(org_id) is None:
         raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
     return get_org_registry_service().org_runtime_status(org_id).to_dict()
 
 
+@router.get("/{org_id}/connection-details")
+async def organization_connection_details(org_id: str, request: Request) -> dict[str, Any]:
+    """API + MCP connection strings for operators (Dashboard copy panel)."""
+    assert_caller_may_access_org(org_id)
+    if load_workspace().organization_by_id(org_id) is None:
+        raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
+    try:
+        base = str(request.base_url).rstrip("/")
+        return build_org_connection_details(org_id, api_base=base)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.get("/{org_id}/projects")
 async def organization_projects(org_id: str) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
     if load_workspace().organization_by_id(org_id) is None:
         raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
     return {"org_id": org_id, "project_ids": project_ids_for_org(org_id)}
@@ -171,6 +207,7 @@ async def organization_projects(org_id: str) -> dict[str, Any]:
 
 @router.post("/{org_id}/retag")
 async def retag_organization(org_id: str) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
     if load_workspace().organization_by_id(org_id) is None:
         raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
     from local_rag.org.metadata_ops import retag_project_ids
@@ -181,6 +218,7 @@ async def retag_organization(org_id: str) -> dict[str, Any]:
 
 @router.post("/{org_id}/migrate-legacy-index")
 async def migrate_organization_legacy_index(org_id: str) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
     if load_workspace().organization_by_id(org_id) is None:
         raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
     from local_rag.org.migrate import migrate_org_from_legacy

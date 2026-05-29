@@ -98,7 +98,7 @@ def append_tabular_chunk(
     rerank_text = (section_meta.get("rerank_text") or "").strip() or candidate
     output.append({
         "embed_text": candidate,
-        "rerank_text": rerank_text[:1500],
+        "rerank_text": rerank_text[:1800],
         "heading": "",
         "page": section_meta.get("page", 1),
         "total": section_meta.get("total", 1),
@@ -145,7 +145,7 @@ def _prose_chunk_payload(
     embed_text = build_embed_text(cleaned, filepath.name, heading)
     payload: dict = {
         "embed_text": embed_text,
-        "rerank_text": cleaned[:1500],
+        "rerank_text": cleaned[:1800],
         "heading": heading,
         "page": section_meta.get("page", 1),
         "total": section_meta.get("total", 1),

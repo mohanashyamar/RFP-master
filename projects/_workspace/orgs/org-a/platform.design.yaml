@@ -20,7 +20,7 @@ blocks:
     nodes:
     - id: org-root
       type: organization
-      display_name: Org
+      display_name: A
       parent_id: null
       sort_order: 0
   embedding_default:

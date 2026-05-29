@@ -101,6 +101,41 @@ def test_rerank_fallback_propagates_plugin_contract_violation() -> None:
         )
 
 
+def test_vector_only_fallback_accepts_rrf_scores_without_reranker() -> None:
+    """RRF scores (~0.02) must not fail the cross-encoder confidence gate."""
+    from local_rag.retrieval import _resolve_retrieval_status
+
+    reranker = MagicMock()
+    reranker.is_ready.return_value = False
+    hit = SearchResult(
+        document="RFP template section",
+        source="template.xlsx",
+        doc_type="XLSX",
+        page=1,
+        vector_score=0.016,
+    )
+    ranked, reranker_used = _rerank_with_fallback(
+        reranker,
+        query="RFP sections",
+        raw_results=[hit],
+        top_n=1,
+        instruction="",
+        rerank_query=None,
+    )
+    assert reranker_used is False
+    assert ranked
+    diagnostics = MagicMock(variant_count=1, variant_failures=0, candidate_count=1)
+    ctx = _mock_ctx()
+    status, _message = _resolve_retrieval_status(
+        ranked,
+        diagnostics,
+        ctx.config.retrieval.confidence_threshold,
+        ctx.config.retrieval,
+        reranker_used=reranker_used,
+    )
+    assert status == "ok"
+
+
 def test_scoped_search_maps_project_id_from_hit_metadata() -> None:
     hit_a = SearchResult(
         document="a",
@@ -161,6 +196,54 @@ def test_scoped_search_raises_when_projects_span_orgs() -> None:
     ):
         with pytest.raises(OrgIsolationError):
             execute_scoped_search(["p1", "p2"], query="q", max_results=3)
+
+
+def test_scoped_search_passes_project_id_filter_to_retrieval() -> None:
+    manifest = MagicMock()
+    manifest.to_dict.return_value = {"project_id": "p1", "index": {}}
+    captured: dict = {}
+
+    def capture_retrieval(**kwargs):
+        captured.update(kwargs)
+        return RetrievalOutcome(
+            status="no_match",
+            message="none",
+            results=[],
+            metadata=RetrievalMetadata(0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, False),
+        )
+
+    with (
+        patch("local_rag.workspace.scoped_search.require_org_id", return_value="org-1"),
+        patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["p1", "p2"]),
+        patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-1"),
+        patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest),
+        patch("local_rag.workspace.scoped_search.vectorstore.load"),
+        patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.status") as mock_status,
+        patch("local_rag.workspace.scoped_search.execute_retrieval", side_effect=capture_retrieval),
+        patch(
+            "local_rag.workspace.scoped_search.request_manifest_context",
+            return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+        ),
+        patch(
+            "local_rag.workspace.scoped_search.runtime_snapshot_context",
+            return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+        ),
+    ):
+        mock_status.return_value = MagicMock(chunk_count=5)
+        execute_scoped_search(["p1", "p2"], query="policy", max_results=3)
+
+    where = captured.get("where") or {}
+    assert "project_id" in str(where)
+    assert "p1" in str(where) and "p2" in str(where)
+
+
+def test_build_chroma_where_restricts_project_ids() -> None:
+    from local_rag.index.chroma_filters import build_chroma_where
+
+    clause = build_chroma_where(project_ids=["alpha", "beta"])
+    assert clause is not None
+    assert clause == {"project_id": {"$in": ["alpha", "beta"]}}
 
 
 def test_scoped_search_kb_not_ready_status() -> None:

@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from api.deps.api_key_scope import assert_caller_may_access_org
 from api.openapi_responses import RESPONSE_400, RESPONSE_502, RESPONSE_503, merge_responses
 from api.services.org_query import (
     OrgQueryFilters,
@@ -84,31 +85,36 @@ def _question_text(req: OrgQueryRequest) -> str:
 @router.post("/{org_id}/query", responses=merge_responses(RESPONSE_400, RESPONSE_502, RESPONSE_503))
 async def query_organization(org_id: str, req: OrgQueryRequest) -> dict[str, Any]:
     """Primary org query: search by default; set generate=true for a full answer."""
+    assert_caller_may_access_org(org_id)
     scope = _resolve_scope_or_http(org_id, req.scope_node_id)
-    where = build_chroma_where(_filters_from_request(req), scope.project_ids)
-    if req.generate:
-        return await run_org_generate(
+    where = build_chroma_where(_filters_from_request(req), scope.org_id, scope.project_ids)
+    try:
+        if req.generate:
+            return await run_org_generate(
+                scope,
+                question=_question_text(req),
+                max_results=req.max_results,
+                where=where,
+            )
+        return run_org_search(
             scope,
-            question=_question_text(req),
+            query=req.query.strip(),
             max_results=req.max_results,
             where=where,
         )
-    return run_org_search(
-        scope,
-        query=req.query.strip(),
-        max_results=req.max_results,
-        where=where,
-    )
+    except OrgIsolationError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
 @router.post("/{org_id}/query/stream", responses=merge_responses(RESPONSE_400, RESPONSE_503))
 async def query_organization_stream(org_id: str, req: OrgQueryRequest) -> StreamingResponse:
     """SSE stream for org-scoped answer generation (primary generate surface)."""
+    assert_caller_may_access_org(org_id)
 
     async def event_stream():
         try:
             scope = resolve_org_scope(org_id, req.scope_node_id)
-            where = build_chroma_where(_filters_from_request(req), scope.project_ids)
+            where = build_chroma_where(_filters_from_request(req), scope.org_id, scope.project_ids)
             question = _question_text(req)
             ctx = prepare_org_generate(
                 scope,

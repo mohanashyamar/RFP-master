@@ -31,9 +31,24 @@ export function cloudStackLabel(cfg) {
 
 export function activeIndexHint(cfg) {
   return isCloudStack(cfg)
-    ? 'Index: vector_db_cloud / rfp_knowledge_cloud'
-    : 'Index: vector_db / rfp_knowledge'
+    ? 'Index: vector_db_cloud / smartd_kb_cloud'
+    : 'Index: vector_db / smartd_kb'
 }
 
 export const LOCAL_INDEX_NOTE = 'Sensitive / production data — embeddings and rerank stay on this machine.'
 export const CLOUD_INDEX_NOTE = 'Testing only — separate cloud index; re-ingest after enabling cloud mode.'
+
+/** Vendor/tenant product UI — no filesystem paths or BGE stack labels. */
+export function productDeploymentSummary(cfg) {
+  const cloudOn = isCloudStack(cfg)
+  if (cloudOn) {
+    return {
+      title: 'Remote inference',
+      detail: 'Cloud providers enabled for this deployment',
+    }
+  }
+  return {
+    title: 'On-server inference',
+    detail: 'Models run on this deployment',
+  }
+}

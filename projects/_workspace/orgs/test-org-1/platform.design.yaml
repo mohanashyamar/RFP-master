@@ -1,0 +1,32 @@
+design_version: 1
+canvas:
+  nodes: []
+  edges: []
+blocks:
+  vector_store:
+    provider: chroma
+    path_template: projects/_workspace/orgs/{org_id}/vector_db
+  structure:
+    node_types:
+    - organization
+    - division
+    - team
+    - collection
+    - library
+    library_types:
+    - collection
+    - library
+    root_type: organization
+    nodes:
+    - id: org-root
+      type: organization
+      display_name: Test Org 1
+      parent_id: null
+      sort_order: 0
+  embedding_default:
+    model_id: BAAI/bge-small-en-v1.5
+    source: offline_catalog
+  rerank_default:
+    model_id: BAAI/bge-reranker-base
+    source: offline_catalog
+credentials_refs: []

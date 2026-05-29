@@ -1,7 +1,7 @@
 """
 api/main.py
 -----------
-FastAPI application entry-point for the RFP Knowledge Base API.
+FastAPI application entry-point for the SmartD API.
 Run with: uvicorn api.main:app --host 0.0.0.0 --port 8000
 """
 
@@ -27,6 +27,7 @@ from api.routes import (
     logs,
     models,
     organizations,
+    mcp_config,
     org_query,
     project_ingest,
     project_query,
@@ -49,11 +50,11 @@ def _shutdown_runtimes() -> None:
     shutdown_project_registry()
 
 app = create_bench_app(
-    title="RFP Knowledge Base API",
+    title="SmartD API",
     description=(
         "Hybrid RAG retrieval pipeline (Chroma dense + BM25 sparse + CrossEncoder rerank) "
-        "for RFP automation. Returns ranked knowledge-base chunks; answer synthesis is "
-        "delegated to the caller's LLM."
+        "for SmartD knowledge bases. Returns ranked knowledge-base chunks; answer synthesis "
+        "is delegated to the caller's LLM."
     ),
     version="1.0.0",
     routers=[
@@ -77,6 +78,7 @@ app = create_bench_app(
         project_query.router,
         project_ingest.router,
         organizations.router,
+        mcp_config.router,
         org_query.router,
     ],
     on_shutdown=_shutdown_runtimes,

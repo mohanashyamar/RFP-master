@@ -56,18 +56,42 @@ def create_collection_or_open(
         return open_existing_collection(client, name, embedding_fn)
 
 
-def load_embedding_functions(shared_st_model) -> tuple[ChromaEmbeddingFunction, ChromaEmbeddingFunction]:
+def load_embedding_functions(
+    shared_st_model,
+    *,
+    embedding_model: str,
+) -> tuple[ChromaEmbeddingFunction, ChromaEmbeddingFunction]:
     embed_fn_doc = ChromaEmbeddingFunction(
-        config.EMBEDDING_MODEL,
+        embedding_model,
         is_query=False,
         shared_model=shared_st_model,
     )
     embed_fn_query = ChromaEmbeddingFunction(
-        config.EMBEDDING_MODEL,
+        embedding_model,
         is_query=True,
         shared_model=shared_st_model,
     )
     return embed_fn_doc, embed_fn_query
+
+
+def _legacy_collection_owned_by_active_org(collection) -> bool:
+    from local_rag.org.context import get_active_org_id
+
+    active_org_id = (get_active_org_id() or "").strip()
+    if not active_org_id:
+        return True
+    rows = collection.get(limit=20, include=["metadatas"])
+    metadatas = list(rows.get("metadatas") or [])
+    if not metadatas:
+        return False
+    row_org_ids = {
+        str((meta or {}).get("org_id") or "").strip()
+        for meta in metadatas
+        if str((meta or {}).get("org_id") or "").strip()
+    }
+    if not row_org_ids:
+        return False
+    return row_org_ids == {active_org_id}
 
 
 def open_or_create_collection(
@@ -75,9 +99,31 @@ def open_or_create_collection(
     embed_fn_doc: ChromaEmbeddingFunction,
 ):
     name = config.active_collection_name()
+    from local_rag.org.storage import active_collection_name_candidates
     try:
         collection = open_existing_collection(client, name, embed_fn_doc)
     except chromadb.errors.NotFoundError:
+        for legacy_name in active_collection_name_candidates(name):
+            if legacy_name == name:
+                continue
+            try:
+                collection = open_existing_collection(client, legacy_name, embed_fn_doc)
+                if not _legacy_collection_owned_by_active_org(collection):
+                    log.warning(
+                        "[vectorstore] Skipping legacy collection '%s' for '%s' because org ownership "
+                        "metadata does not match current org context.",
+                        legacy_name,
+                        name,
+                    )
+                    continue
+                log.warning(
+                    "[vectorstore] Using legacy org collection '%s' while '%s' is absent.",
+                    legacy_name,
+                    name,
+                )
+                return collection
+            except chromadb.errors.NotFoundError:
+                continue
         log.info(f"[vectorstore] Creating new empty collection '{name}'")
         return create_collection_or_open(
             client,
@@ -110,7 +156,15 @@ def validate_stored_dimensions(collection, embed_fn_query, selected_model: str) 
     count = collection.count()
     if count <= 0:
         return None
-    probe_row = collection.get(limit=1, include=["embeddings"])
+    try:
+        probe_row = collection.get(limit=1, include=["embeddings"])
+    except Exception as exc:
+        log.warning(
+            "[vectorstore] Skipping dimension probe for collection %r due to Chroma read error: %s",
+            config.active_collection_name(),
+            exc,
+        )
+        return None
     stored_embeddings = probe_row.get("embeddings")
     stored_dimension = _first_embedding_length(stored_embeddings)
     if stored_dimension <= 0:
@@ -141,7 +195,7 @@ def warn_hnsw_space(collection) -> None:
             "similarity_from_chroma_cosine_distance may not match retrieval metric."
         )
     elif not has_space:
-        log.warning(
+        log.debug(
             "[vectorstore] Collection metadata has no hnsw:space — "
             "assuming cosine for dense similarity conversion."
         )

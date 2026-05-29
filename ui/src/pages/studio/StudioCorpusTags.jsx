@@ -2,7 +2,13 @@ import { useState } from 'react'
 import { COPY, CORPUS_TAG_FIELDS } from '../../studio/copy'
 import PropTypes from 'prop-types'
 
-export const StudioCorpusTags = ({ tags, onChange, enrichMetadata, onEnrichChange, canEnrich }) => {
+export const StudioCorpusTags = ({
+  tags = {},
+  onChange,
+  enrichMetadata = false,
+  onEnrichChange,
+  canEnrich = false,
+}) => {
   const [open, setOpen] = useState(false)
   const handleTag = (key, value) => {
     onChange({ ...tags, [key]: value })
@@ -56,9 +62,9 @@ export const StudioCorpusTags = ({ tags, onChange, enrichMetadata, onEnrichChang
 }
 
 StudioCorpusTags.propTypes = {
-  canEnrich: PropTypes.any,
-  enrichMetadata: PropTypes.any,
-  onChange: PropTypes.func,
-  onEnrichChange: PropTypes.func,
-  tags: PropTypes.array,
+  canEnrich: PropTypes.bool,
+  enrichMetadata: PropTypes.bool,
+  onChange: PropTypes.func.isRequired,
+  onEnrichChange: PropTypes.func.isRequired,
+  tags: PropTypes.object,
 }

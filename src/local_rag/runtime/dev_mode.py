@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import os
-
-_DEV_MODE_VALUES = frozenset({"1", "true", "yes"})
-
+from local_rag.runtime.security_flags import get_runtime_security_flags
 
 def is_dev_mode() -> bool:
-    return os.environ.get("LOCAL_RAG_DEV_MODE", "").strip().lower() in _DEV_MODE_VALUES
+    return get_runtime_security_flags().dev_mode

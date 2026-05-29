@@ -42,6 +42,7 @@ class KBStatus:
     embedding_model: str
     db_path: str
     message: str = ""
+    collection_name: str = ""
 
 
 def similarity_from_chroma_cosine_distance(distance: float) -> float:

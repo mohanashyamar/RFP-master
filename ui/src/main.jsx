@@ -2,18 +2,27 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { HashRouter } from 'react-router-dom'
 import { InferenceStackProvider } from './context/InferenceStackContext'
+import { LibraryProvider } from './context/LibraryContext'
 import { OrgProvider } from './context/OrgContext'
 import { AppProviders } from './app/AppProviders'
 import ProductApp from './product/ProductApp'
 import './index.css'
 
+/** Opt into React Router v7 behavior early (silences v6 future-flag console warnings). */
+const routerFuture = {
+  v7_startTransition: true,
+  v7_relativeSplatPath: true,
+}
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <AppProviders>
-      <HashRouter>
+      <HashRouter future={routerFuture}>
         <InferenceStackProvider>
           <OrgProvider>
-            <ProductApp />
+            <LibraryProvider>
+              <ProductApp />
+            </LibraryProvider>
           </OrgProvider>
         </InferenceStackProvider>
       </HashRouter>

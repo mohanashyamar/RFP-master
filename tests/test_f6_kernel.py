@@ -38,7 +38,7 @@ def _test_key_b64() -> str:
 def test_delete_credential_removes_entry(cred_store_path) -> None:
     import os
 
-    with patch.dict(os.environ, {"RFP_DB_ENCRYPTION_KEY": _test_key_b64()}):
+    with patch.dict(os.environ, {"SMARTD_DB_ENCRYPTION_KEY": _test_key_b64()}):
         from local_rag.config import reload_runtime_config
         from local_rag.db_crypto import reset_key_cache_for_tests
 
@@ -89,15 +89,37 @@ def test_workspace_loader_uses_mtime_cache(tmp_path, monkeypatch) -> None:
     assert parse_count == 1
 
 
-def test_mcp_snippet_prefers_venv_python(tmp_path, monkeypatch) -> None:
-    venv_py = tmp_path / ".venv" / "Scripts" / "python.exe"
-    venv_py.parent.mkdir(parents=True)
-    venv_py.write_text("", encoding="utf-8")
-    monkeypatch.setattr("local_rag.project.mcp_snippet.config.PROJECT_ROOT", tmp_path)
-    manifest = ProjectManifest(project_id="demo-app", display_name="Demo")
-    snippet = build_mcp_snippet(manifest)
-    server = next(iter(snippet["mcpServers"].values()))
-    assert server["command"] == str(venv_py.resolve())
+def test_mcp_snippet_uses_http_gateway(tmp_path, monkeypatch) -> None:
+    projects = tmp_path / "projects"
+    projects.mkdir()
+    ws = projects / "_workspace"
+    ws.mkdir()
+    monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
+    monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: ws)
+    from local_rag.workspace.loader import clear_workspace_cache, workspace_path
+    from local_rag.workspace.operations import add_node
+    from local_rag.workspace.org import create_organization
+    from local_rag.workspace.schema import NODE_COLLECTION
+    from local_rag.project.loader import save_manifest
+
+    if workspace_path().is_file():
+        workspace_path().unlink()
+    clear_workspace_cache()
+    save_manifest(ProjectManifest(project_id="demo-app", display_name="Demo"))
+    _, _, root = create_organization(display_name="Acme", org_id="acme")
+    add_node(
+        node_type=NODE_COLLECTION,
+        display_name="Demo",
+        parent_id=root.id,
+        project_id="demo-app",
+    )
+    snippet = build_mcp_snippet(ProjectManifest(project_id="demo-app", display_name="Demo"))
+    server_key = snippet["mcp_server_key"]
+    server = snippet["mcpServers"][server_key]
+    assert server["url"].endswith("/mcp")
+    assert server["headers"]["X-Org-Id"] == "acme"
+    assert snippet["org_id"] == "acme"
 
 
 def test_unknown_embedding_dims_block_compare(monkeypatch) -> None:

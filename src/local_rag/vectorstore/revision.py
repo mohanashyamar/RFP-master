@@ -61,4 +61,6 @@ def sync_vectorstore_if_kb_rebuilt_externally() -> bool:
         f"[vectorstore] KB disk revision changed ({previous!r} -> {current!r}); "
         "rebinding Chroma + BM25."
     )
-    return get_db().load()
+    # Incremental ingest updates Chroma on disk; in-place sidecar refresh leaves a
+    # stale collection handle and can cause "Error finding id" on query.
+    return get_db().load(force=True)

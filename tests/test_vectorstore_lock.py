@@ -47,3 +47,9 @@ def test_concurrent_load_and_search_no_crash() -> None:
     for t in threads:
         t.join(timeout=10)
     assert not errors
+
+
+def test_vectorstore_manager_uses_instance_lock() -> None:
+    first = VectorStoreManager()
+    second = VectorStoreManager()
+    assert first._lock is not second._lock

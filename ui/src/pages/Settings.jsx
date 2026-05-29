@@ -1,4 +1,6 @@
+import PropTypes from 'prop-types'
 import { useState, useEffect, useRef } from 'react'
+import { showDevInference } from '../lib/product-mode'
 import { useInferenceStack } from '../context/InferenceStackContext'
 import { buildSavePayloadDirty } from './settings/settings-keys'
 import { toast } from 'sonner'
@@ -9,6 +11,10 @@ import { RetrievalSettingsCard } from './settings/RetrievalSettingsCard'
 import { SETTINGS_NAV_EVENT, consumePendingSwitchToLocal } from './settings/settings-navigation'
 import { activeIndexHint } from './settings/inference-stack'
 import { applyLocalStackPreset } from './settings/inference-presets'
+import {
+  getAnswerGenerationDescription,
+  validateSettingsBeforeSave,
+} from './settings/settings-save-validation'
 
 const PROVIDER_HINTS = {
   openai:    { model: 'gpt-4o',                    baseUrl: '' },
@@ -18,7 +24,9 @@ const PROVIDER_HINTS = {
   ollama:    { model: 'llama3.2',                   baseUrl: 'http://localhost:11434' },
 }
 
-export default function Settings() {
+export default function Settings({ variant = 'dev' }) {
+  const vendorPlatform = variant === 'vendor'
+  const showDevStack = !vendorPlatform && showDevInference
   const {
     cfg: contextCfg,
     loading: contextLoading,
@@ -130,47 +138,10 @@ export default function Settings() {
   }
 
   const handleSave = async () => {
-    const cloudOn = (cfg.CLOUD_INFERENCE_ENABLED || 'false').toLowerCase() === 'true'
-    const llmProvider = (cfg.LLM_PROVIDER || '').toLowerCase()
-    if (llmProvider) {
-      const cloudLlms = ['openai', 'anthropic', 'groq', 'gemini']
-      if (cloudOn && llmProvider === 'ollama') {
-        toast.error('Ollama is not allowed when cloud inference is enabled.')
-        return
-      }
-      if (!cloudOn && cloudLlms.includes(llmProvider)) {
-        toast.error( 'Cloud LLM providers require cloud inference to be enabled. Use Ollama or leave LLM disabled.')
-        return
-      }
-    }
-    if (cloudOn) {
-      const tirOn = (cfg.TIR_ENABLED || 'false').toLowerCase() === 'true'
-      const embed = (cfg.EMBEDDING_PROVIDER || '').toLowerCase()
-      const rerank = (cfg.RERANK_PROVIDER || '').toLowerCase()
-      if (!tirOn && embed !== 'gemini') {
-        toast.error( 'Cloud stack requires TIR or Gemini embedding.')
-        return
-      }
-      if (!tirOn && rerank === 'local') {
-        toast.error( 'Cloud stack requires Gemini or Jina reranking (not local).')
-        return
-      }
-      if (tirOn && !cfg.TIR_API_KEY) {
-        toast.error( 'TIR requires TIR_API_KEY.')
-        return
-      }
-      if (tirOn && !cfg.TIR_EMBED_URL) {
-        toast.error( 'TIR requires TIR_EMBED_URL.')
-        return
-      }
-      if ((embed === 'gemini' || rerank === 'gemini') && !cfg.GEMINI_API_KEY) {
-        toast.error( 'Gemini requires GEMINI_API_KEY.')
-        return
-      }
-      if (rerank === 'jina' && !cfg.JINA_API_KEY) {
-        toast.error( 'Jina rerank requires JINA_API_KEY.')
-        return
-      }
+    const validationError = validateSettingsBeforeSave(cfg)
+    if (validationError) {
+      toast.error(validationError)
+      return
     }
     setSaving(true)
     try {
@@ -335,21 +306,21 @@ export default function Settings() {
         </div>
       )}
 
-      {!shellCloudOn && <InferenceStackBanner cfg={cfg} className="mb-1" />}
+      {showDevStack && !shellCloudOn && <InferenceStackBanner cfg={cfg} className="mb-1" forceDev />}
 
-      <InferenceBackendCard
-        cfg={cfg}
-        setCfg={setCfg}
-        set={set}
-        geminiState={geminiState}
-        stackRef={stackRef}
-      />
+      {showDevStack && (
+        <InferenceBackendCard
+          cfg={cfg}
+          setCfg={setCfg}
+          set={set}
+          geminiState={geminiState}
+          stackRef={stackRef}
+        />
+      )}
 
       <Card
-        title={cloudOn ? 'Answer generation (cloud stack)' : 'Answer generation (local stack)'}
-        description={cloudOn
-          ? 'Cloud LLMs only — OpenAI, Anthropic, Groq, or Gemini. Ollama is not available in cloud mode.'
-          : 'Local LLM only — Ollama or disabled. Cloud LLMs require switching to the cloud stack above.'}
+        title="Answer generation"
+        description={getAnswerGenerationDescription(vendorPlatform, cloudOn)}
       >
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
@@ -414,26 +385,28 @@ export default function Settings() {
         defaultExpanded={!cloudOn && expandRetrieval}
       />
 
-      <Card
-        title="Vector index"
-        description={cloudOn
-          ? 'Cloud mode uses vector_db_cloud / rfp_knowledge_cloud (configured in core/config.py).'
-          : 'Local mode uses vector_db and the collection name below.'}
-      >
-        {cloudOn ? (
-          <p className="text-xs text-slate-600 font-mono bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-            {activeIndexHint(cfg)}
-          </p>
-        ) : (
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <Label>Collection name</Label>
-              <Input value={cfg.COLLECTION_NAME} onChange={v => set('COLLECTION_NAME', v)}
-                placeholder="rfp_knowledge" />
+      {showDevStack && (
+        <Card
+          title="Vector index"
+          description={cloudOn
+            ? 'Cloud mode uses vector_db_cloud / smartd_kb_cloud (configured in core/config.py).'
+            : 'Local mode uses vector_db and the collection name below.'}
+        >
+          {cloudOn ? (
+            <p className="text-xs text-slate-600 font-mono bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+              {activeIndexHint(cfg)}
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label>Collection name</Label>
+                <Input value={cfg.COLLECTION_NAME} onChange={v => set('COLLECTION_NAME', v)}
+                  placeholder="smartd_kb" />
+              </div>
             </div>
-          </div>
-        )}
-      </Card>
+          )}
+        </Card>
+      )}
 
       <div className="flex justify-end gap-3 pt-1 pb-6">
         <p className="text-xs text-slate-400 self-center">
@@ -449,4 +422,8 @@ export default function Settings() {
       </div>
     </div>
   )
+}
+
+Settings.propTypes = {
+  variant: PropTypes.oneOf(['dev', 'vendor']),
 }

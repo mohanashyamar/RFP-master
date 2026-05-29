@@ -18,9 +18,33 @@ Usage:
 
 from __future__ import annotations
 
+import os
+import sys
+
+
+def _bootstrap_stdio() -> None:
+    """Console UTF-8 setup (not MCP transport). MCP uses HTTP gateway only."""
+    if sys.platform == "win32":
+        os.environ.setdefault("PYTHONUTF8", "1")
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
+_bootstrap_stdio()
+
+from app_launcher.python_bootstrap import ensure_project_interpreter
+
+if __name__ == "__main__":
+    ensure_project_interpreter()
+
+from app_launcher.dev_cmd import run_dev
 from app_launcher.runtime import (
     DEFAULT_API_PORT,
     DEFAULT_BENCH_UI_PORT,
+    DEFAULT_MCP_PORT,
     DEFAULT_UI_PORT,
     LABEL_BENCH_UI,
     LABEL_RAG_STUDIO,
@@ -55,31 +79,42 @@ from app_launcher.status_cmd import (
     status_ui_row,
 )
 
-
-import os
+import shutil
 import subprocess
 import sys
 
 import typer
 from rich.table import Table
 
-
-def _bootstrap_stdio() -> None:
-    """Reduce UnicodeEncodeError on legacy Windows consoles when Rich prints."""
-    if sys.platform == "win32":
-        os.environ.setdefault("PYTHONUTF8", "1")
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-
-
-_bootstrap_stdio()
-
 # ── Globals ──────────────────────────────────────────────────────────────────
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
+
+
+def _install_python_dependencies() -> None:
+    """Install kernel deps via uv (when lockfile present) or pip fallback."""
+    py = python_executable()
+    uv_lock = ROOT / "uv.lock"
+    uv_exe = shutil.which("uv")
+    if uv_exe and uv_lock.is_file():
+        console.print("[blue]>[/blue] Installing Python dependencies (uv sync)…")
+        uv_result = subprocess.run(
+            [uv_exe, "sync", "--frozen", "--no-build", "--group", "dev"],
+            cwd=str(ROOT),
+        )
+        if uv_result.returncode == 0:
+            console.print("[green]OK[/green] Python dependencies installed (uv sync)")
+            return
+        console.print("[yellow]![/yellow] uv sync failed; falling back to pip…")
+    console.print("[blue]>[/blue] Installing Python dependencies (pip)…")
+    subprocess.run([py, "-m", "pip", "install", "--upgrade", "pip", "-q"], check=True)
+    subprocess.run(
+        [py, "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")],
+        check=True,
+    )
+    subprocess.run([py, "-m", "pip", "install", "-e", str(ROOT)], check=True)
+    console.print("[green]OK[/green] Python dependencies installed (including local-rag)")
+
 
 # ── Commands ──────────────────────────────────────────────────────────────────
 
@@ -102,20 +137,7 @@ def setup() -> None:
         console.print("[green]OK[/green] Virtual environment already exists")
 
     # 2. Python dependencies
-    console.print("[blue]>[/blue] Installing Python dependencies…")
-    subprocess.run(
-        [python_executable(), "-m", "pip", "install", "--upgrade", "pip", "-q"],
-        check=True,
-    )
-    subprocess.run(
-        [python_executable(), "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")],
-        check=True,
-    )
-    subprocess.run(
-        [python_executable(), "-m", "pip", "install", "-e", str(ROOT)],
-        check=True,
-    )
-    console.print("[green]OK[/green] Python dependencies installed (including local-rag)")
+    _install_python_dependencies()
 
     # 3. Project directories
     for folder in ("knowledge_base", "vector_db", "logs", "projects"):
@@ -160,9 +182,9 @@ def start(
     api: bool = typer.Option(False, "--api", help="Start only the FastAPI server"),
     ui:  bool = typer.Option(False, "--ui",  help="Start only the React UI panel"),
     with_mcp: bool = typer.Option(
-        True,
+        False,
         "--with-mcp/--no-mcp",
-        help="Start MCP bridge for Claude Desktop (default on; use --no-mcp to save RAM).",
+        help="Also start MCP HTTP gateway on port 8081 (use app.py dev for daily MCP work).",
     ),
     open_browser: bool = typer.Option(
         False,
@@ -172,7 +194,7 @@ def start(
     api_port: int = typer.Option(
         DEFAULT_API_PORT,
         "--api-port",
-        help="Port for the FastAPI server (Vite dev proxy uses this via RFP_API_PORT).",
+        help="Port for the FastAPI server (Vite dev proxy uses this via SMARTD_API_PORT).",
     ),
     ui_port: int = typer.Option(
         DEFAULT_UI_PORT,
@@ -284,6 +306,36 @@ def start(
 
 
 @app.command()
+def dev(
+    api_port: int = typer.Option(DEFAULT_API_PORT, "--api-port"),
+    mcp_port: int = typer.Option(DEFAULT_MCP_PORT, "--mcp-port"),
+    ui_port: int = typer.Option(DEFAULT_UI_PORT, "--ui-port"),
+    bench_ui_port: int = typer.Option(DEFAULT_BENCH_UI_PORT, "--bench-ui-port"),
+    no_ui: bool = typer.Option(False, "--no-ui", help="API + MCP only."),
+    no_mcp: bool = typer.Option(False, "--no-mcp", help="Skip MCP gateway."),
+    no_bench_ui: bool = typer.Option(False, "--no-bench-ui"),
+    no_product_ui: bool = typer.Option(False, "--no-product-ui"),
+    bench_ui_only: bool = typer.Option(False, "--bench-ui-only"),
+    install_ui_deps: bool = typer.Option(False, "--install-ui-deps"),
+    open_browser: bool = typer.Option(False, "--open"),
+) -> None:
+    """Dev stack: API reload, Vite HMR, streamable HTTP MCP (http://127.0.0.1:8081/mcp)."""
+    run_dev(
+        api_port=api_port,
+        mcp_port=mcp_port,
+        ui_port=ui_port,
+        bench_ui_port=bench_ui_port,
+        no_ui=no_ui,
+        no_mcp=no_mcp,
+        no_bench_ui=no_bench_ui,
+        no_product_ui=no_product_ui,
+        bench_ui_only=bench_ui_only,
+        install_ui_deps=install_ui_deps,
+        open_browser=open_browser,
+    )
+
+
+@app.command()
 def status(
     api_port: int = typer.Option(DEFAULT_API_PORT, "--api-port", help="API port to probe."),
     ui_port: int = typer.Option(DEFAULT_UI_PORT, "--ui-port", help="RAG Studio UI port to probe."),
@@ -324,22 +376,20 @@ def status(
 
 @app.command()
 def bridge() -> None:
-    """
-    Start the MCP server for Claude Desktop integration.
-    Keep this running while using Claude Desktop with RFP context.
-    """
-    banner()
-    console.print("[blue]>[/blue] Starting MCP bridge for Claude Desktop…")
-    console.print("[dim]Keep this window open while using Claude Desktop.[/dim]")
-    console.print()
+    """Start the MCP HTTP gateway only (streamable HTTP on port 8081)."""
+    import os
 
-    result = subprocess.run(
-        [python_executable(), "mcp_server/server.py"],
-        cwd=str(ROOT),
-    )
-    if result.returncode != 0:
-        console.print("[red]MCP bridge exited with an error.[/red]")
-        raise typer.Exit(result.returncode)
+    from app_launcher.runtime import DEFAULT_MCP_PORT, ensure_port_free, launch_mcp_gateway_proc
+
+    banner()
+    mcp_port = int(os.environ.get("MCP_PORT", str(DEFAULT_MCP_PORT)))
+    ensure_port_free(mcp_port, "MCP gateway")
+    console.print(f"[blue]>[/blue] MCP gateway → http://127.0.0.1:{mcp_port}/mcp")
+    proc = launch_mcp_gateway_proc(mcp_port)
+    try:
+        proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
 
 
 # ── Entry-point ───────────────────────────────────────────────────────────────
@@ -348,9 +398,9 @@ def bridge() -> None:
 def main(
     ctx: typer.Context,
     with_mcp: bool = typer.Option(
-        True,
+        False,
         "--with-mcp/--no-mcp",
-        help="Launch MCP bridge (default on).",
+        help="Also start MCP HTTP gateway (prefer app.py dev).",
     ),
     open_browser: bool = typer.Option(
         False,

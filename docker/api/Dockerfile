@@ -25,6 +25,7 @@ ENV PYTHONPATH=/app/src
 
 COPY api ./api
 COPY apps ./apps
+COPY services ./services
 COPY config ./config
 COPY templates ./templates
 
@@ -33,11 +34,12 @@ RUN useradd --create-home --uid 10001 appuser \
     && chown -R appuser:appuser /app
 
 COPY docker/api/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+COPY docker/api/run-api-mcp.sh /app/docker/api/run-api-mcp.sh
+RUN chmod +x /entrypoint.sh /app/docker/api/run-api-mcp.sh
 
 USER appuser
 
-EXPOSE 8000
+EXPOSE 8000 8081
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
   CMD curl -fsS http://127.0.0.1:8000/api/health || exit 1

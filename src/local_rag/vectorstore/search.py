@@ -97,7 +97,7 @@ def _fused_hits_for_query(
 ) -> list[SearchResult]:
     cfg = retrieval or active_rag_config().retrieval
     dense_hits = _dense_hits_from_collection(store, query, fetch_n, where)
-    sparse_hits = store.search_bm25(query=query, n_results=fetch_n)
+    sparse_hits = store.search_bm25(query=query, n_results=fetch_n, where=where)
     if not store._bm25_payload or not store._bm25_payload.get("ids"):
         _align_sparse_chunk_ids_from_dense(dense_hits, sparse_hits)
     return _weighted_reciprocal_rank_fusion(

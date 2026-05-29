@@ -31,7 +31,7 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
     _put(mod, "LOG_DIR", root / _s(values, "LOG_DIR", "logs"))
     _put(mod, "VECTOR_DB_PATH", root / _s(values, "VECTOR_DB_PATH", "vector_db"))
     _put(mod, "KNOWLEDGE_BASE_PATH", root / _s(values, "KNOWLEDGE_BASE_PATH", "knowledge_base"))
-    _put(mod, "COLLECTION_NAME", _s(values, "COLLECTION_NAME", "kb_default"))
+    _put(mod, "COLLECTION_NAME", _s(values, "COLLECTION_NAME", "smartd_kb"))
     _put(mod, "EMBEDDING_MODEL", _s(values, "EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"))
     _put(mod, "RERANKER_MODEL", _s(values, "RERANKER_MODEL", "BAAI/bge-reranker-base"))
     _put(mod, "RETRIEVAL_PRESET", _s(values, "RETRIEVAL_PRESET", "recommended").lower())
@@ -214,7 +214,7 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
             "Retrieve the most relevant passage for the given question.",
         ),
     )
-    _put(mod, "RFP_DB_ENCRYPTION_KEY", _s(values, "RFP_DB_ENCRYPTION_KEY"))
+    _put(mod, "SMARTD_DB_ENCRYPTION_KEY", _s(values, "SMARTD_DB_ENCRYPTION_KEY"))
     _put(
         mod,
         "MCP_REQUIRE_LOCAL_INFERENCE",

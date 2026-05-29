@@ -29,7 +29,7 @@ ALLOWED_CONFIG_KEYS: frozenset[str] = frozenset({
     "COLLECTION_NAME",
     "MCP_LOG_REDACT",
     "MCP_REQUIRE_LOCAL_INFERENCE",
-    "RFP_DB_ENCRYPTION_KEY",
+    "SMARTD_DB_ENCRYPTION_KEY",
     "RETRIEVAL_AUDIT_ENABLED",
 })
 
@@ -77,9 +77,9 @@ BUILTIN_DEFAULTS: dict[str, str] = {
     "RERANKER_MAX_CONCURRENT": "1",
     "INGEST_BATCH_SIZE": "32",
     "INGEST_PARSE_WORKERS": "2",
-    "COLLECTION_NAME": "kb_default",
+    "COLLECTION_NAME": "smartd_kb",
     "MCP_LOG_REDACT": "true",
     "MCP_REQUIRE_LOCAL_INFERENCE": "true",
-    "RFP_DB_ENCRYPTION_KEY": "",
+    "SMARTD_DB_ENCRYPTION_KEY": "",
     "RETRIEVAL_AUDIT_ENABLED": "false",
 }

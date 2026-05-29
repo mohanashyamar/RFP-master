@@ -32,7 +32,7 @@ def _test_key_b64() -> str:
 
 
 def test_list_never_returns_api_key(cred_store_path) -> None:
-    with patch.dict(os.environ, {"RFP_DB_ENCRYPTION_KEY": _test_key_b64()}):
+    with patch.dict(os.environ, {"SMARTD_DB_ENCRYPTION_KEY": _test_key_b64()}):
         from local_rag.config import reload_runtime_config
 
         reload_runtime_config()
@@ -52,7 +52,7 @@ def test_list_never_returns_api_key(cred_store_path) -> None:
 
 
 def test_round_trip_decrypt(cred_store_path) -> None:
-    with patch.dict(os.environ, {"RFP_DB_ENCRYPTION_KEY": _test_key_b64()}):
+    with patch.dict(os.environ, {"SMARTD_DB_ENCRYPTION_KEY": _test_key_b64()}):
         from local_rag.config import reload_runtime_config
 
         reload_runtime_config()

@@ -1,12 +1,8 @@
 import PropTypes from 'prop-types'
 import { useState } from 'react'
 
-const PROJECT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
-
 export const AddStructureNodeDialog = ({ open, nodeType, onConfirm, onClose }) => {
   const [displayName, setDisplayName] = useState('')
-  const [projectId, setProjectId] = useState('')
-  const [projectError, setProjectError] = useState('')
 
   if (!open) return null
 
@@ -16,25 +12,12 @@ export const AddStructureNodeDialog = ({ open, nodeType, onConfirm, onClose }) =
     e.preventDefault()
     const name = displayName.trim()
     if (!name) return
-    if (isCollection) {
-      const pid = projectId.trim().toLowerCase()
-      if (!PROJECT_ID_RE.test(pid)) {
-        setProjectError('Use lowercase letters, numbers, hyphens (2–64 chars, start with letter or digit).')
-        return
-      }
-      onConfirm({ display_name: name, project_id: pid })
-    } else {
-      onConfirm({ display_name: name })
-    }
+    onConfirm({ display_name: name })
     setDisplayName('')
-    setProjectId('')
-    setProjectError('')
   }
 
   const handleClose = () => {
     setDisplayName('')
-    setProjectId('')
-    setProjectError('')
     onClose()
   }
 
@@ -67,26 +50,10 @@ export const AddStructureNodeDialog = ({ open, nodeType, onConfirm, onClose }) =
           />
         </label>
         {isCollection && (
-          <label className="block text-sm font-medium text-slate-700">
-            <span className="block mb-1">Library ID</span>
-            <input
-              type="text"
-              required
-              value={projectId}
-              onChange={(e) => {
-                setProjectId(e.target.value)
-                setProjectError('')
-              }}
-              placeholder="e.g. proposals"
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"
-            />
-            {projectError && (
-              <p className="text-xs text-red-600 mt-1" role="alert">
-                {projectError}
-              </p>
-            )}
-            <p className="text-xs text-slate-500 mt-1">Folder: projects/&lt;id&gt;/</p>
-          </label>
+          <p className="text-xs text-slate-500">
+            A library folder under <span className="font-mono">projects/</span> is created
+            automatically from the display name (unique if needed).
+          </p>
         )}
         <div className="flex gap-3 justify-end">
           <button

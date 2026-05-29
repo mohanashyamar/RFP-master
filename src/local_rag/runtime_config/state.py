@@ -19,15 +19,21 @@ def get_active_manifest() -> Any:
 
 
 def set_active_manifest(manifest: Any) -> None:
-    """Set process-global manifest (deprecated — prefer ``request_manifest_context``)."""
+    """Set process-global manifest (unsupported in runtime code)."""
+    global _active_manifest
+    if manifest is None:
+        _active_manifest = None
+        return
     warnings.warn(
-        "set_active_manifest() is process-global and not safe for concurrent multi-project "
-        "requests. Use request_manifest_context() or pass manifest into RAGContext.",
+        "set_active_manifest() is process-global and unsupported for concurrent runtime requests. "
+        "Use request_manifest_context() or pass manifest into RAGContext.",
         DeprecationWarning,
         stacklevel=2,
     )
-    global _active_manifest
-    _active_manifest = manifest
+    raise RuntimeError(
+        "set_active_manifest() is disabled to prevent cross-request manifest leakage. "
+        "Use request_manifest_context() instead."
+    )
 
 
 def get_request_manifest() -> Any:

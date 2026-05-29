@@ -104,8 +104,12 @@ class ProjectManifest:
             self.chunking = {"prose": dict(prose), "tabular": dict(tabular)}
 
 
+def is_valid_project_id(project_id: str) -> bool:
+    return bool(_PROJECT_ID_RE.match(project_id))
+
+
 def validate_project_id(project_id: str) -> None:
-    if not _PROJECT_ID_RE.match(project_id):
+    if not is_valid_project_id(project_id):
         raise ValueError(
             "project_id must be lowercase alphanumeric with hyphens/underscores (1–64 chars)."
         )

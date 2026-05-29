@@ -35,9 +35,9 @@ async def test_upload_files_uses_project_id_query_param(tmp_path: Path, monkeypa
         return uploads
 
     monkeypatch.setattr(ingest, "_uploads_dir", fake_uploads_dir)
-    monkeypatch.setattr(ingest, "_active_project_id", lambda: None)
+    monkeypatch.setattr(ingest, "_assert_project_access", lambda project_id, _org_id: project_id)
     file = UploadFile(filename="doc.txt", file=BytesIO(b"hello world"))
-    result = await ingest.upload_files(files=[file], project_id="alpha-kb")
+    result = await ingest.upload_files(files=[file], project_id="alpha-kb", org_id="org-a")
     assert captured["project_id"] == "alpha-kb"
     assert result["staged_count"] == 1
     assert (uploads / "doc.txt").is_file()
@@ -50,7 +50,10 @@ def test_list_files_uses_project_id_query_param(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setattr(
         ingest,
         "list_ingest_files",
-        lambda path: {"files": [{"name": "doc.txt", "path": str(path / "doc.txt")}]},
+        lambda path, project_id=None: {
+            "files": [{"name": "doc.txt", "path": str(path / "doc.txt"), "project_id": project_id}],
+        },
     )
-    result = ingest.list_files(project_id="alpha-kb")
+    monkeypatch.setattr(ingest, "_assert_project_access", lambda project_id, _org_id: project_id)
+    result = ingest.list_files(project_id="alpha-kb", org_id="org-a")
     assert result["files"][0]["name"] == "doc.txt"

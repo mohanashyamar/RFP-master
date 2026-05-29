@@ -1,7 +1,64 @@
 import { requestJson } from '../lib/api-client'
+import {
+  buildCursorMcpConfigClient,
+  buildOrgConnectionDetailsClient,
+  isConnectionDetailsNotFound,
+} from '../lib/org-connection-details'
+import { getMcpSnippet } from './api'
 import { consumeGenerateStream } from './stream-generate'
 
 export const listOrganizations = () => requestJson('/api/organizations')
+
+export const getCursorMcpConfig = () => requestJson('/api/mcp/cursor-config')
+
+export const getOrgConnectionDetails = (orgId) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/connection-details`)
+
+const apiOrigin = () =>
+  globalThis.window === undefined ? '' : globalThis.window.location.origin
+
+/** Load connection details; falls back to client-built payload if API route is missing. */
+export const loadCursorMcpConfig = async (organizations = []) => {
+  try {
+    return await getCursorMcpConfig()
+  } catch (error) {
+    if (!isConnectionDetailsNotFound(error) && error?.status !== 404) throw error
+    return buildCursorMcpConfigClient(organizations)
+  }
+}
+
+export const loadOrgConnectionDetails = async (
+  orgId,
+  { displayName, nodes = [], organizations = [] } = {},
+) => {
+  try {
+    return await getOrgConnectionDetails(orgId)
+  } catch (error) {
+    if (!isConnectionDetailsNotFound(error)) throw error
+    const fallback = buildOrgConnectionDetailsClient({
+      orgId,
+      displayName,
+      nodes,
+      organizations,
+      apiOrigin: apiOrigin(),
+    })
+    const firstProject = fallback.project_ids[0]
+    if (!firstProject) return fallback
+    try {
+      const mcp = await getMcpSnippet(firstProject)
+      if (!mcp?.text) return fallback
+      fallback.mcp_snippet_text = mcp.text
+      try {
+        fallback.mcp_snippet = JSON.parse(mcp.text)
+      } catch {
+        /* keep template */
+      }
+    } catch {
+      /* MCP snippet optional */
+    }
+    return fallback
+  }
+}
 
 export const createOrganization = (body) =>
   requestJson('/api/organizations', { method: 'POST', body: JSON.stringify(body) })

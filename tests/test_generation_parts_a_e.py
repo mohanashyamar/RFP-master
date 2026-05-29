@@ -53,7 +53,7 @@ def test_pipeline_skips_llm_on_kb_not_ready() -> None:
             with patch("local_rag.generation.pipeline.llm.generate_async", new_callable=AsyncMock) as mock_llm:
                 result = await pipeline.retrieve_and_generate(question="hi")
         mock_llm.assert_not_called()
-        assert result.generation_ms == 0.0
+        assert abs(result.generation_ms - 0.0) < 1e-9
         assert "not found" in (result.answer or "").lower()
 
     asyncio.run(_run())
@@ -79,8 +79,9 @@ def test_scoped_stream_yields_generation_failed_on_llm_error() -> None:
         )
 
         async def _fail_stream(*_a, **_k):
+            for _unused in ():
+                yield _unused
             raise RuntimeError("llm down")
-            yield ""  # pragma: no cover
 
         with patch(
             "local_rag.workspace.scoped_generate.llm.generate_stream_async",
@@ -108,3 +109,24 @@ def test_project_generate_payload_uses_generation_error_status() -> None:
         generation_ms=12.0,
     )
     assert payload["status"] == "generation_error"
+
+
+def test_project_generate_where_scopes_project_for_org_store(monkeypatch) -> None:
+    from api.routes.generate import GenerateRequest
+    from api.services.project_generate import _where_from_request_for_project
+
+    captured: dict[str, object] = {}
+
+    def _fake_build_chroma_where(**kwargs):
+        captured.update(kwargs)
+        return {"ok": True}
+
+    monkeypatch.setattr(
+        "local_rag.org.storage.resolve_vector_index_for_project",
+        lambda _project_id, _index: {"path": "projects/_workspace/orgs/org-a/vector_db"},
+    )
+    monkeypatch.setattr("api.services.project_generate.build_chroma_where", _fake_build_chroma_where)
+    req = GenerateRequest(question="q", max_results=3)
+    result = _where_from_request_for_project(req, "project-a", type("M", (), {"index": {}})())
+    assert result == {"ok": True}
+    assert captured["project_id"] == "project-a"

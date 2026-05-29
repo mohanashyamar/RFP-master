@@ -5,9 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from local_rag.core.app import RAGApp
 from local_rag.core.config_builder import from_env
 from local_rag.core.context import RAGContext
+from local_rag.org.context import get_active_org_id, reset_active_org_id, set_active_org_id
 
 
 def test_rag_app_startup_shutdown_hooks() -> None:
@@ -103,3 +106,28 @@ def test_rag_app_ingest_and_search_hooks(tmp_path: Path) -> None:
 
     assert ingest_events == ["before_ingest:1", "after_ingest:3"]
     assert search_events == ["before_search:hello", "after_search:ok"]
+
+
+def test_bootstrap_runtime_does_not_seed_single_org_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    from local_rag.runtime.bootstrap import bootstrap_runtime
+
+    def _raise_skip_active_context() -> None:
+        raise RuntimeError("skip active context")
+
+    monkeypatch.setattr("local_rag.runtime_config.resolver.reload_runtime_config", lambda: {})
+    monkeypatch.setattr("local_rag.core.config_builder.refresh_active_rag_config", lambda: None)
+    monkeypatch.setattr("local_rag.core.active_context.set_active_context", lambda _ctx: None)
+    monkeypatch.setattr("local_rag.core.active_context.clear_active_context", lambda: None)
+    monkeypatch.setattr(
+        "local_rag.core.context_builder.RAGContextBuilder.from_env",
+        _raise_skip_active_context,
+    )
+    monkeypatch.setattr("local_rag.db_crypto.validate_encryption_key_at_startup", lambda: None)
+    monkeypatch.setattr("local_rag.runtime.bootstrap._log_vector_storage_warnings", lambda: None)
+
+    token = set_active_org_id(None)
+    try:
+        bootstrap_runtime(apply_active_project=False)
+        assert get_active_org_id() is None
+    finally:
+        reset_active_org_id(token)

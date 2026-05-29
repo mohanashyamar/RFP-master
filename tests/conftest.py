@@ -19,7 +19,7 @@ def isolated_projects(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _local_rag_dev_mode(monkeypatch):
-    """Allow API routes without RFP_API_KEY in unit tests."""
+    """Allow API routes without SMARTD_API_KEY in unit tests."""
     monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "1")
 
 

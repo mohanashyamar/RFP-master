@@ -24,7 +24,7 @@ using real function and type names found in the codebase.  Update it as gaps clo
 | Section | Capability | Status | Real names / Gap notes |
 |---------|-----------|--------|------------------------|
 | §1 | Ingest pipeline | **Done** (iter 1) | Unified `IngestPipeline` entry; multi-file batch; staging-relative `metadata.source`; file skip + size limits; `sweep_removed_sources` opt-in |
-| §2 | Retrieval | **Done** | `execute_retrieval()` + scoped search; reranker fallback; `scope_not_found` — see `tests/test_retrieval_parts_a_e.py` |
+| §2 | Retrieval | **Done** | `execute_retrieval()` + scoped search; reranker fallback; `scope_not_found`; [`RETRIEVAL_PIPELINE.md`](RETRIEVAL_PIPELINE.md) — `tests/test_retrieval_parts_a_e.py` |
 | §3 | Generation | **Done** | `GenerationPipeline`; `generation_error` status; scoped stream LLM guard — `tests/test_generation_parts_a_e.py` |
 | §4 | Plugin system | **Done** | Idempotent `load_plugins()` / `register_builtin_plugins()`; `DuplicatePluginError`; parser + rerank `PluginContractViolation` |
 | §5 | Project manifest | **Partial** | Round-trip + `validate_project()`; `ManifestVersionTooNew` on load when `schema_version` too high — **gap:** no auto-migration above v1 |
@@ -165,6 +165,8 @@ collection so they become searchable.*
   vector-score ordering (`_rerank_with_fallback` in `retrieval/__init__.py`).
 
 - Have wrong reranker return types raise `PluginContractViolation` at the rerank boundary.
+
+- See [`RETRIEVAL_PIPELINE.md`](RETRIEVAL_PIPELINE.md) for end-to-end search behavior.
 
 *Edge cases: [§11.2](#112-retrieval-edge-cases).*
 
@@ -475,11 +477,9 @@ Cannot delete the org root node.
 | Vector store not loaded | `execute_retrieval()` catches `KBNotReadyError` → `RetrievalOutcome(status="kb_not_ready")`; `execute_retrieval_strict()` re-raises for 503 routing | §2 |
 | Knowledge base empty | `execute_retrieval()` catches `EmptyKBError` → `RetrievalOutcome(status="empty_kb")` | §2 |
 | Reranker model not ready | Fall back to vector-score ordering; no exception to caller | §2 |
-| Empty query string | `no_match` with clear message | §2 |
-| BM25 index absent | Dense-only search; `metadata.bm25_stale=true` when chunks exist | §2 |
-| Query is empty string | Returns `RetrievalOutcome(status="ok", results=[])` — not an error | §2 |
+| Empty query string | `no_match` with message `"Query is empty."` | §2 |
+| BM25 index absent | Vector-only hybrid; `metadata.bm25_stale=true` when chunks exist | §2 |
 | `max_results` exceeds available chunks | Returns all available chunks; no error | §2 |
-| BM25 index absent, hybrid mode requested | Vector-only hybrid; `metadata.bm25_stale` may be true when chunks exist | §2 |
 | Metadata filter matches zero chunks | Returns `RetrievalOutcome(status="no_match", results=[])` | §2 |
 | Scoped search `project_ids` span two orgs | Raises `OrgIsolationError("Scoped search spans multiple organizations.")` | §2, §7 |
 | Scoped search `project_ids` is empty | Returns `ScopedSearchOutcome(status="empty_scope", hits=[])` | §2 |
@@ -648,6 +648,7 @@ Use this when reviewing any framework change.
 
 - [REQUIREMENTS.md](REQUIREMENTS.md) — SmartD product requirements (platform operator, multi-org UI)
 - [AGENTS.md](../AGENTS.md) — framework kernel implementation guidance
-- [FRAMEWORK_GAP_MATRIX.md](FRAMEWORK_GAP_MATRIX.md) — code-derived gap tracker (G01–G15; mitigated vs open)
+- [RETRIEVAL_PIPELINE.md](RETRIEVAL_PIPELINE.md) — kernel search contract (statuses, BM25, scoped search)
+- [FRAMEWORK_GAP_MATRIX.md](FRAMEWORK_GAP_MATRIX.md) — code-derived gap tracker (G01–G40; mitigated vs open)
 - [FRAMEWORK_IMPLEMENTATION.md](FRAMEWORK_IMPLEMENTATION.md) — implementation notes
 - [FRAMEWORK_DEEP_ANALYSIS.md](FRAMEWORK_DEEP_ANALYSIS.md) — historical kernel gap analysis

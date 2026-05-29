@@ -25,14 +25,11 @@ from local_rag.vectorstore.chroma_load import (
 )
 from local_rag.vectorstore.revision import mark_kb_revision_synced
 
-_store_lock = threading.RLock()
-
-
 class VectorStoreManager:
     """Manager for hybrid search (ChromaDB dense + BM25 sparse) for one snapshot binding."""
 
     def __init__(self) -> None:
-        self._lock = _store_lock
+        self._lock = threading.RLock()
         self._collection = None
         self._models_loaded = False
         self._bm25_payload = None
@@ -56,6 +53,14 @@ class VectorStoreManager:
 
     def load(self, *, force: bool = False) -> bool:
         with self._lock:
+            from local_rag.vectorstore.revision import (
+                last_synced_kb_revision,
+                read_kb_revision_marker,
+            )
+
+            disk_revision = read_kb_revision_marker()
+            if not force and disk_revision and disk_revision != last_synced_kb_revision():
+                force = True
             if not force and self._can_refresh_in_place():
                 return self._refresh_sidecars_unlocked()
             self._models_loaded = False
@@ -84,13 +89,16 @@ class VectorStoreManager:
         try:
             from sentence_transformers import SentenceTransformer
             from local_rag.embeddings.registry import effective_embedding_model
-            load_ref = effective_embedding_model(config.EMBEDDING_MODEL)
+            load_ref = effective_embedding_model(selected_model)
             shared_st_model = SentenceTransformer(
                 load_ref, trust_remote_code=True, **hf_model_kwargs(),
             )
-            fam = _resolve_local_embedding_family(config.EMBEDDING_MODEL)
+            fam = _resolve_local_embedding_family(selected_model)
             log.info(f"[vectorstore] Local embedding model loaded (family={fam}).")
-            self._embed_fn_doc, self._embed_fn_query = load_embedding_functions(shared_st_model)
+            self._embed_fn_doc, self._embed_fn_query = load_embedding_functions(
+                shared_st_model,
+                embedding_model=selected_model,
+            )
             client = chromadb.PersistentClient(path=str(config.active_vector_db_path()))
             self._collection = open_or_create_collection(client, self._embed_fn_doc)
             mismatch = validate_stored_dimensions(
@@ -136,6 +144,7 @@ class VectorStoreManager:
                 source_files=[],
                 embedding_model=self._selected_embedding_model,
                 db_path=str(config.active_vector_db_path()),
+                collection_name=config.active_collection_name(),
                 message=self._dimension_mismatch_message or (
                     "Knowledge base not loaded. Upload documents via the UI and run ingest."
                 ),
@@ -147,6 +156,7 @@ class VectorStoreManager:
             source_files=self._source_files,
             embedding_model=self._selected_embedding_model,
             db_path=str(config.active_vector_db_path()),
+            collection_name=config.active_collection_name(),
         )
 
     def search_collection(self, query_texts: list[str], n_results: int,
@@ -166,20 +176,29 @@ class VectorStoreManager:
             kwargs["where"] = where
         try:
             return self._collection.query(**kwargs)
-        except (chromadb.errors.NotFoundError, ValueError) as err:
+        except (
+            chromadb.errors.NotFoundError,
+            chromadb.errors.InternalError,
+            ValueError,
+        ) as err:
             log.warning(
                 f"[vectorstore] Chroma query failed (collection recreated or stale handle?): {err} "
                 "— reloading from disk once."
             )
-            if self.load():
+            if self.load(force=True):
                 query_embeddings = self._embed_fn_query(query_texts)
                 kwargs["query_embeddings"] = query_embeddings
                 return self._collection.query(**kwargs)
             raise
 
-    def search_bm25(self, query: str, n_results: int) -> list[SearchResult]:
+    def search_bm25(
+        self,
+        query: str,
+        n_results: int,
+        where: dict | None = None,
+    ) -> list[SearchResult]:
         with self._lock:
-            return search_bm25_payload(self._bm25_payload, query, n_results)
+            return search_bm25_payload(self._bm25_payload, query, n_results, where=where)
 
     def count(self) -> int:
         with self._lock:
@@ -223,3 +242,11 @@ class VectorStoreManager:
             if self._can_refresh_in_place():
                 return self._refresh_sidecars_unlocked()
             return False
+
+    def list_metadata_values(self, field: str, *, limit: int = 200) -> list[str]:
+        from local_rag.index.metadata_values import list_metadata_field_values
+
+        with self._lock:
+            if not self._models_loaded or self._collection is None:
+                return []
+            return list_metadata_field_values(self._collection, field, limit=limit)

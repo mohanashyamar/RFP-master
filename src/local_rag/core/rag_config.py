@@ -80,7 +80,7 @@ class StorageConfig:
     log_dir: Path
     vector_db_path: Path
     knowledge_base_path: Path
-    collection_name: str = "kb_default"
+    collection_name: str = "smartd_kb"
     db_encryption_key: str = ""
     hf_offline: bool = False
 
@@ -107,4 +107,4 @@ class RAGConfig:
         return self.storage.project_root / path
 
     def active_collection_name(self) -> str:
-        return self.storage.collection_name or "kb_default"
+        return self.storage.collection_name or "smartd_kb"

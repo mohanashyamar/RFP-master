@@ -24,11 +24,8 @@ def _credentials_path() -> Path:
 
 
 def _encryption_required() -> bool:
-    """Credentials must be encrypted when a key is configured."""
-    key = (os.getenv("SMARTD_CREDENTIAL_KEY") or "").strip()
-    if key:
-        return True
-    return bool(runtime_str("RFP_DB_ENCRYPTION_KEY", "").strip())
+    """Credentials must be encrypted when SMARTD_DB_ENCRYPTION_KEY is configured."""
+    return bool(runtime_str("SMARTD_DB_ENCRYPTION_KEY", "").strip())
 
 
 def _load_store() -> dict[str, Any]:

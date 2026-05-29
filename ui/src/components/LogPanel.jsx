@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import PropTypes from 'prop-types'
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -62,6 +62,108 @@ function LogLine({ entry }) {
   )
 }
 
+function formatConsoleArg(value) {
+  if (value instanceof Error) return value.message
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+function formatConsoleMessage(args) {
+  return args.map(formatConsoleArg).join(' ')
+}
+
+function collectLevelCounts(logs) {
+  return logs.reduce((acc, entry) => {
+    const key = entry.level === 'WARNING' ? 'WARN' : entry.level
+    acc[key] = (acc[key] ?? 0) + 1
+    return acc
+  }, {})
+}
+
+function useBackendLogStream(addEntry, setConnected) {
+  useEffect(() => {
+    let es
+    let retryTimer
+
+    const connect = () => {
+      es = new EventSource('/api/logs/stream')
+
+      es.onopen = () => setConnected(true)
+
+      es.onmessage = (event) => {
+        try {
+          addEntry({ ...JSON.parse(event.data), source: 'API' })
+        } catch {
+          /* malformed event — ignore */
+        }
+      }
+
+      es.onerror = () => {
+        setConnected(false)
+        es.close()
+        retryTimer = setTimeout(connect, 3000)
+      }
+    }
+
+    connect()
+    return () => {
+      clearTimeout(retryTimer)
+      es?.close()
+    }
+  }, [addEntry, setConnected])
+}
+
+function useConsoleLogCapture(addEntry) {
+  useEffect(() => {
+    const orig = { error: console.error, warn: console.warn }
+    const ts = () => new Date().toTimeString().slice(0, 8)
+
+    const pushUiLog = (level, args) => {
+      const entry = { time: ts(), level, module: '', message: formatConsoleMessage(args), source: 'UI' }
+      queueMicrotask(() => addEntry(entry))
+    }
+    console.error = (...args) => {
+      orig.error(...args)
+      pushUiLog('ERROR', args)
+    }
+    console.warn = (...args) => {
+      orig.warn(...args)
+      pushUiLog('WARNING', args)
+    }
+
+    return () => {
+      console.error = orig.error
+      console.warn = orig.warn
+    }
+  }, [addEntry])
+}
+
+function useLogPanelView(logs, filterState) {
+  return useMemo(() => {
+    const projectIds = [...new Set(logs.map((entry) => entry.project_id).filter(Boolean))]
+    const phaseIds = [...new Set(logs.map((entry) => entry.phase).filter(Boolean))]
+    const filtered = logs.filter((entry) => matchesLogEntry(entry, filterState))
+    const counts = collectLevelCounts(logs)
+    return { projectIds, phaseIds, filtered, counts }
+  }, [logs, filterState])
+}
+
+function downloadFilteredLogs(filtered) {
+  const lines = filtered.map((entry) => {
+    const parts = [entry.time, entry.source, entry.level, entry.project_id, entry.phase, entry.message].filter(Boolean)
+    return parts.join('\t')
+  })
+  const blob = new Blob([lines.join('\n')], { type: 'text/plain' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `rag-studio-logs-${Date.now()}.txt`
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(url)
+}
+
 function matchesLogEntry(entry, filters) {
   const { filter, projectFilter, phaseFilter, needle, requestNeedle } = filters
   if (requestNeedle && entry.request_id !== requestNeedle) return false
@@ -88,7 +190,6 @@ export default function LogPanel() {
 
   const listRef   = useRef(null)
   const pausedRef = useRef(false)
-  const esRef     = useRef(null)
 
   // ── Sync paused ref ──────────────────────────────────────────────────────────
   useEffect(() => { pausedRef.current = paused }, [paused])
@@ -107,61 +208,8 @@ export default function LogPanel() {
     })
   }, [])
 
-  // ── SSE: backend logs ────────────────────────────────────────────────────────
-  useEffect(() => {
-    let es
-    let retryTimer
-
-    const connect = () => {
-      es = new EventSource('/api/logs/stream')
-      esRef.current = es
-
-      es.onopen = () => setConnected(true)
-
-      es.onmessage = (e) => {
-        try {
-          addEntry({ ...JSON.parse(e.data), source: 'API' })
-        } catch { /* malformed event — ignore */ }
-      }
-
-      es.onerror = () => {
-        setConnected(false)
-        es.close()
-        // EventSource would normally auto-reconnect, but Chrome throttles
-        // reconnects on error; do it ourselves after a brief delay.
-        retryTimer = setTimeout(connect, 3000)
-      }
-    }
-
-    connect()
-    return () => {
-      clearTimeout(retryTimer)
-      es?.close()
-    }
-  }, [addEntry])
-
-  // ── Console intercept: frontend logs ────────────────────────────────────────
-  useEffect(() => {
-    const orig = { error: console.error, warn: console.warn }
-    const ts   = () => new Date().toTimeString().slice(0, 8)
-    const fmt  = (args) => args
-      .map(a => (a instanceof Error ? a.message : typeof a === 'object' ? JSON.stringify(a) : String(a)))
-      .join(' ')
-
-    console.error = (...args) => {
-      orig.error(...args)
-      addEntry({ time: ts(), level: 'ERROR', module: '', message: fmt(args), source: 'UI' })
-    }
-    console.warn = (...args) => {
-      orig.warn(...args)
-      addEntry({ time: ts(), level: 'WARNING', module: '', message: fmt(args), source: 'UI' })
-    }
-
-    return () => {
-      console.error = orig.error
-      console.warn  = orig.warn
-    }
-  }, [addEntry])
+  useBackendLogStream(addEntry, setConnected)
+  useConsoleLogCapture(addEntry)
 
   // ── Auto-scroll ──────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -169,41 +217,162 @@ export default function LogPanel() {
     listRef.current.scrollTop = listRef.current.scrollHeight
   }, [logs, autoScroll])
 
-  // ── Filtered view ────────────────────────────────────────────────────────────
-  const projectIds = [...new Set(logs.map(e => e.project_id).filter(Boolean))]
-  const phaseIds = [...new Set(logs.map(e => e.phase).filter(Boolean))]
+  const filterState = useMemo(
+    () => ({
+      filter,
+      projectFilter,
+      phaseFilter,
+      needle: textFilter.trim().toLowerCase(),
+      requestNeedle: requestFilter.trim(),
+    }),
+    [filter, projectFilter, phaseFilter, textFilter, requestFilter],
+  )
+  const { projectIds, phaseIds, filtered, counts } = useLogPanelView(logs, filterState)
+  const handleDownload = useCallback(() => downloadFilteredLogs(filtered), [filtered])
 
-  const needle = textFilter.trim().toLowerCase()
+  return (
+    <LogPanelShell
+      open={open}
+      setOpen={setOpen}
+      connected={connected}
+      counts={counts}
+      filtered={filtered}
+      logs={logs}
+      filter={filter}
+      setFilter={setFilter}
+      autoScroll={autoScroll}
+      setAutoScroll={setAutoScroll}
+      paused={paused}
+      setPaused={setPaused}
+      textFilter={textFilter}
+      setTextFilter={setTextFilter}
+      requestFilter={requestFilter}
+      setRequestFilter={setRequestFilter}
+      projectFilter={projectFilter}
+      setProjectFilter={setProjectFilter}
+      phaseFilter={phaseFilter}
+      setPhaseFilter={setPhaseFilter}
+      projectIds={projectIds}
+      phaseIds={phaseIds}
+      listRef={listRef}
+      handleDownload={handleDownload}
+      setLogs={setLogs}
+    />
+  )
+}
 
-  const requestNeedle = requestFilter.trim()
+function filterPillStyle(level, active) {
+  if (!active) return 'border-transparent text-slate-500 hover:text-slate-300'
+  if (level === 'ERROR') return 'bg-red-900 text-red-200 border-red-700'
+  if (level === 'WARN') return 'bg-yellow-900 text-yellow-200 border-yellow-700'
+  if (level === 'DEBUG') return 'bg-slate-700 text-slate-200 border-slate-500'
+  return 'bg-indigo-900 text-indigo-100 border-indigo-600'
+}
 
-  const filterState = { filter, projectFilter, phaseFilter, needle, requestNeedle }
-  const filtered = logs.filter((e) => matchesLogEntry(e, filterState))
+function LogPanelFilterBar({
+  filter,
+  setFilter,
+  counts,
+  logs,
+  phaseIds,
+  phaseFilter,
+  setPhaseFilter,
+  projectIds,
+  projectFilter,
+  setProjectFilter,
+}) {
+  return (
+    <div className="flex items-center gap-1 px-3 py-1.5 border-b border-slate-800 flex-shrink-0 bg-slate-900/50">
+      {FILTERS.map((lvl) => {
+        const count = counts[lvl] ?? (lvl === 'ALL' ? logs.length : 0)
+        const active = filter === lvl
+        return (
+          <button
+            key={lvl}
+            onClick={() => setFilter(lvl)}
+            className={`text-[11px] px-2 py-0.5 rounded border font-medium transition-colors ${filterPillStyle(lvl, active)}`}
+          >
+            {lvl}
+            {count > 0 && (
+              <span className="ml-1 opacity-60">{count > 999 ? '999+' : count}</span>
+            )}
+          </button>
+        )
+      })}
+      {phaseIds.length > 0 && (
+        <select
+          value={phaseFilter}
+          onChange={(e) => setPhaseFilter(e.target.value)}
+          className="text-[10px] bg-slate-800 text-slate-300 border border-slate-600 rounded px-1 py-0.5"
+          aria-label="Filter by phase"
+        >
+          <option value="ALL">All phases</option>
+          {phaseIds.map((id) => (
+            <option key={id} value={id}>{id}</option>
+          ))}
+        </select>
+      )}
+      {projectIds.length > 0 && (
+        <select
+          value={projectFilter}
+          onChange={(e) => setProjectFilter(e.target.value)}
+          className="text-[10px] bg-slate-800 text-slate-300 border border-slate-600 rounded px-1 py-0.5"
+          aria-label="Filter by knowledge base"
+        >
+          <option value="ALL">All KBs</option>
+          {projectIds.map((id) => (
+            <option key={id} value={id}>{id}</option>
+          ))}
+        </select>
+      )}
+      <div className={`flex items-center gap-2 text-[10px] ${projectIds.length === 0 && phaseIds.length === 0 ? 'ml-auto' : ''}`}>
+        <span className="text-blue-400 bg-blue-900/50 px-1 rounded">API</span>
+        <span className="text-emerald-400 bg-emerald-900/50 px-1 rounded">UI</span>
+      </div>
+    </div>
+  )
+}
 
-  const handleDownload = () => {
-    const lines = filtered.map((e) => {
-      const parts = [e.time, e.source, e.level, e.project_id, e.phase, e.message].filter(Boolean)
-      return parts.join('\t')
-    })
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `rag-studio-logs-${Date.now()}.txt`
-    document.body.appendChild(anchor)
-    anchor.click()
-    anchor.remove()
-    URL.revokeObjectURL(url)
-  }
+LogPanelFilterBar.propTypes = {
+  filter: PropTypes.string.isRequired,
+  setFilter: PropTypes.func.isRequired,
+  counts: PropTypes.object.isRequired,
+  logs: PropTypes.array.isRequired,
+  phaseIds: PropTypes.array.isRequired,
+  phaseFilter: PropTypes.string.isRequired,
+  setPhaseFilter: PropTypes.func.isRequired,
+  projectIds: PropTypes.array.isRequired,
+  projectFilter: PropTypes.string.isRequired,
+  setProjectFilter: PropTypes.func.isRequired,
+}
 
-  // ── Count badges per level ───────────────────────────────────────────────────
-  const counts = logs.reduce((acc, e) => {
-    const k = e.level === 'WARNING' ? 'WARN' : e.level
-    acc[k] = (acc[k] ?? 0) + 1
-    return acc
-  }, {})
-
-  // ── Render ───────────────────────────────────────────────────────────────────
+function LogPanelShell({
+  open,
+  setOpen,
+  connected,
+  counts,
+  filtered,
+  logs,
+  filter,
+  setFilter,
+  autoScroll,
+  setAutoScroll,
+  paused,
+  setPaused,
+  textFilter,
+  setTextFilter,
+  requestFilter,
+  setRequestFilter,
+  projectFilter,
+  setProjectFilter,
+  phaseFilter,
+  setPhaseFilter,
+  projectIds,
+  phaseIds,
+  listRef,
+  handleDownload,
+  setLogs,
+}) {
   return (
     <div
       className="fixed top-0 right-0 h-screen z-50 flex transition-transform duration-300 ease-in-out"
@@ -311,64 +480,18 @@ export default function LogPanel() {
           />
         </div>
 
-        {/* Filter pills */}
-        <div className="flex items-center gap-1 px-3 py-1.5 border-b border-slate-800 flex-shrink-0 bg-slate-900/50">
-          {FILTERS.map(lvl => {
-            const count = counts[lvl] ?? (lvl === 'ALL' ? logs.length : 0)
-            const active = filter === lvl
-            const activeStyle =
-              lvl === 'ERROR' ? 'bg-red-900 text-red-200 border-red-700' :
-              lvl === 'WARN'  ? 'bg-yellow-900 text-yellow-200 border-yellow-700' :
-              lvl === 'DEBUG' ? 'bg-slate-700 text-slate-200 border-slate-500' :
-              'bg-indigo-900 text-indigo-100 border-indigo-600'
-            return (
-              <button
-                key={lvl}
-                onClick={() => setFilter(lvl)}
-                className={`text-[11px] px-2 py-0.5 rounded border font-medium transition-colors ${
-                  active
-                    ? activeStyle
-                    : 'border-transparent text-slate-500 hover:text-slate-300'
-                }`}
-              >
-                {lvl}
-                {count > 0 && (
-                  <span className="ml-1 opacity-60">{count > 999 ? '999+' : count}</span>
-                )}
-              </button>
-            )
-          })}
-          {phaseIds.length > 0 && (
-            <select
-              value={phaseFilter}
-              onChange={(e) => setPhaseFilter(e.target.value)}
-              className="text-[10px] bg-slate-800 text-slate-300 border border-slate-600 rounded px-1 py-0.5"
-              aria-label="Filter by phase"
-            >
-              <option value="ALL">All phases</option>
-              {phaseIds.map((id) => (
-                <option key={id} value={id}>{id}</option>
-              ))}
-            </select>
-          )}
-          {projectIds.length > 0 && (
-            <select
-              value={projectFilter}
-              onChange={(e) => setProjectFilter(e.target.value)}
-              className="text-[10px] bg-slate-800 text-slate-300 border border-slate-600 rounded px-1 py-0.5"
-              aria-label="Filter by knowledge base"
-            >
-              <option value="ALL">All KBs</option>
-              {projectIds.map((id) => (
-                <option key={id} value={id}>{id}</option>
-              ))}
-            </select>
-          )}
-          <div className={`flex items-center gap-2 text-[10px] ${projectIds.length === 0 && phaseIds.length === 0 ? 'ml-auto' : ''}`}>
-            <span className="text-blue-400 bg-blue-900/50 px-1 rounded">API</span>
-            <span className="text-emerald-400 bg-emerald-900/50 px-1 rounded">UI</span>
-          </div>
-        </div>
+        <LogPanelFilterBar
+          filter={filter}
+          setFilter={setFilter}
+          counts={counts}
+          logs={logs}
+          phaseIds={phaseIds}
+          phaseFilter={phaseFilter}
+          setPhaseFilter={setPhaseFilter}
+          projectIds={projectIds}
+          projectFilter={projectFilter}
+          setProjectFilter={setProjectFilter}
+        />
 
         {/* Log entries */}
         <div
@@ -399,6 +522,34 @@ export default function LogPanel() {
       </div>
     </div>
   )
+}
+
+LogPanelShell.propTypes = {
+  open: PropTypes.bool.isRequired,
+  setOpen: PropTypes.func.isRequired,
+  connected: PropTypes.bool.isRequired,
+  counts: PropTypes.object.isRequired,
+  filtered: PropTypes.array.isRequired,
+  logs: PropTypes.array.isRequired,
+  filter: PropTypes.string.isRequired,
+  setFilter: PropTypes.func.isRequired,
+  autoScroll: PropTypes.bool.isRequired,
+  setAutoScroll: PropTypes.func.isRequired,
+  paused: PropTypes.bool.isRequired,
+  setPaused: PropTypes.func.isRequired,
+  textFilter: PropTypes.string.isRequired,
+  setTextFilter: PropTypes.func.isRequired,
+  requestFilter: PropTypes.string.isRequired,
+  setRequestFilter: PropTypes.func.isRequired,
+  projectFilter: PropTypes.string.isRequired,
+  setProjectFilter: PropTypes.func.isRequired,
+  phaseFilter: PropTypes.string.isRequired,
+  setPhaseFilter: PropTypes.func.isRequired,
+  projectIds: PropTypes.array.isRequired,
+  phaseIds: PropTypes.array.isRequired,
+  listRef: PropTypes.shape({ current: PropTypes.instanceOf(Element) }),
+  handleDownload: PropTypes.func.isRequired,
+  setLogs: PropTypes.func.isRequired,
 }
 
 LogLine.propTypes = {

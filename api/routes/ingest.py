@@ -12,21 +12,23 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, List, Optional
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 from api.openapi_responses import (
     merge_responses,
     RESPONSE_400,
+    RESPONSE_404,
     RESPONSE_409,
     RESPONSE_413,
     RESPONSE_500,
     RESPONSE_503,
 )
 from api.ingest_threads import start_ingest_thread
+from api.deps.org_scope import resolve_authorized_org_id
 from api.upload_limits import MAX_UPLOAD_BYTES
 from api.ingest_jobs import job_store
-from api.services.upload import assert_safe_filename, resolve_unique_dest, resolve_upload_name
+from api.services.upload import resolve_unique_dest, resolve_upload_name
 from api.ingest_runtime import (
     list_ingest_files,
     merge_product_ingest_env,
@@ -42,17 +44,24 @@ ROOT = Path(__file__).parent.parent.parent
 _job, _lock = job_store.namespace("product")
 
 
+def _assert_project_access(project_id: str, org_id: str) -> str:
+    from local_rag.org.context import set_active_org_id
+    from local_rag.org.isolation import OrgIsolationError, assert_project_in_org
+
+    try:
+        assert_project_in_org(project_id, org_id)
+        set_active_org_id(org_id)
+    except OrgIsolationError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return project_id
+
+
 def _uploads_dir(project_id: str | None = None) -> Path:
     from local_rag.project.context import project_uploads_dir, resolve_uploads_dir
 
     if project_id:
         return project_uploads_dir(project_id)
     return resolve_uploads_dir()
-
-
-def _active_project_id() -> str | None:
-    from local_rag.project.context import get_active_project_id
-    return get_active_project_id()
 
 
 def _max_upload_label() -> str:
@@ -68,14 +77,15 @@ def _upload_too_large_detail(size_bytes: int) -> str | None:
 
 
 def _on_product_ingest_success() -> None:
-    from local_rag import vectorstore
-    from local_rag.project.loader import finalize_ingest_for_active_project
+    from local_rag.project.loader import finalize_ingest_for_project
 
     from local_rag.index import operations as index_ops
     index_ops.reload_store()
     with _lock:
         _job["logs"].append("Vectorstore reloaded — new chunks are searchable.")
-    finalize_ingest_for_active_project()
+    project_id = _job.get("project_id")
+    if isinstance(project_id, str) and project_id:
+        finalize_ingest_for_project(project_id)
     with _lock:
         _job["logs"].append("Project index status updated.")
 
@@ -85,6 +95,7 @@ def _run_job(
     formats: list[str] | None,
     staged_paths: list[str],
     sweep_removed_sources: bool,
+    project_id: str,
 ) -> None:
     run_ingest_job(
         job=_job,
@@ -92,9 +103,9 @@ def _run_job(
         staged_paths=staged_paths,
         clean_first=clean_first,
         formats=formats,
-        merge_env=merge_product_ingest_env,
+        merge_env=lambda env: merge_product_ingest_env(env, project_id),
         on_success=_on_product_ingest_success,
-        project_id=_active_project_id(),
+        project_id=project_id,
         phase="ingest",
         sweep_removed_sources=sweep_removed_sources,
     )
@@ -105,6 +116,7 @@ def _run_job_inprocess(
     formats: list[str] | None,
     staged_paths: list[str],
     sweep_removed_sources: bool,
+    project_id: str,
 ) -> None:
     run_ingest_job_inprocess(
         job=_job,
@@ -113,7 +125,7 @@ def _run_job_inprocess(
         clean_first=clean_first,
         formats=formats,
         on_success=_on_product_ingest_success,
-        project_id=_active_project_id(),
+        project_id=project_id,
         phase="ingest",
         job_namespace="product",
         sweep_removed_sources=sweep_removed_sources,
@@ -126,16 +138,12 @@ def _run_job_inprocess(
 )
 async def upload_files(
     files: Annotated[list[UploadFile], File()],
-    project_id: Annotated[str | None, Query()] = None,
+    project_id: Annotated[str, Query()],
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
 ):
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
-    target_project_id = project_id or _active_project_id()
-    if not target_project_id:
-        raise HTTPException(
-            status_code=400,
-            detail="No active library. Apply a project in Libraries → Operate first.",
-        )
+    target_project_id = _assert_project_access(project_id, org_id)
     uploads = _uploads_dir(target_project_id)
     uploads.mkdir(parents=True, exist_ok=True)
     saved = []
@@ -163,11 +171,17 @@ async def upload_files(
 
 
 @router.get("/files")
-def list_files(project_id: Annotated[str | None, Query()] = None):
-    return list_ingest_files(_uploads_dir(project_id))
+def list_files(
+    project_id: Annotated[str, Query()],
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+):
+    scoped_project_id = _assert_project_access(project_id, org_id)
+    return list_ingest_files(_uploads_dir(scoped_project_id), project_id=scoped_project_id)
 
 
 class StartRequest(BaseModel):
+    project_id: str | None = None
+    org_id: str | None = None
     formats: Optional[list[str]] = None
     clean_first: bool = False
     use_inprocess: bool = True
@@ -179,18 +193,18 @@ class StartRequest(BaseModel):
 def start_ingest(req: StartRequest):
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
-    if not _active_project_id():
-        raise HTTPException(
-            status_code=400,
-            detail="No active library. Apply a project in Libraries → Operate before indexing.",
-        )
+    if not req.project_id:
+        raise HTTPException(status_code=400, detail="project_id is required.")
+    if not req.org_id:
+        raise HTTPException(status_code=400, detail="org_id is required.")
+    project_id = _assert_project_access(req.project_id, req.org_id)
     with _lock:
         if _job["running"]:
             raise HTTPException(status_code=409, detail="Ingestion already running.")
-    uploads = _uploads_dir()
+    uploads = _uploads_dir(project_id)
     uploads.mkdir(parents=True, exist_ok=True)
     staged = [
-        str(f) for f in sorted(_uploads_dir().rglob("*"))
+        str(f) for f in sorted(_uploads_dir(project_id).rglob("*"))
         if f.is_file() and f.suffix.lower() in SUPPORTED_EXTENSIONS
     ]
     if not staged and not req.clean_first:
@@ -198,7 +212,6 @@ def start_ingest(req: StartRequest):
             status_code=400,
             detail="No files are staged for ingestion. Upload files first.",
         )
-    project_id = _active_project_id()
     with log_context(phase="ingest", project_id=project_id):
         log.info(
             "Ingest: job started, project=%s, staged=%d files, clean_first=%s sweep=%s",
@@ -207,10 +220,12 @@ def start_ingest(req: StartRequest):
             req.clean_first,
             req.sweep_removed_sources,
         )
+    with _lock:
+        _job["project_id"] = project_id
     target = _run_job_inprocess if req.use_inprocess else _run_job
     start_ingest_thread(
         target,
-        (req.clean_first, req.formats, staged, req.sweep_removed_sources),
+        (req.clean_first, req.formats, staged, req.sweep_removed_sources, project_id),
         name="product-ingest",
     )
     return {
@@ -225,8 +240,15 @@ def start_ingest(req: StartRequest):
 
 
 @router.get("/job")
-def job_status():
+def job_status(
+    project_id: Annotated[str, Query()],
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+):
+    scoped_project_id = _assert_project_access(project_id, org_id)
     with _lock:
+        running_project = _job.get("project_id")
+        if _job.get("running") and running_project and running_project != scoped_project_id:
+            raise HTTPException(status_code=403, detail="Ingest job belongs to a different project.")
         return dict(_job)
 
 
@@ -236,12 +258,12 @@ def dry_run_ingest(req: StartRequest):
     from local_rag.ingest.build_db import build_database
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
-    if not _active_project_id():
-        raise HTTPException(
-            status_code=400,
-            detail="No active library. Apply a project in Libraries → Operate before indexing.",
-        )
-    uploads = _uploads_dir()
+    if not req.project_id:
+        raise HTTPException(status_code=400, detail="project_id is required.")
+    if not req.org_id:
+        raise HTTPException(status_code=400, detail="org_id is required.")
+    project_id = _assert_project_access(req.project_id, req.org_id)
+    uploads = _uploads_dir(project_id)
     staged = [
         str(f) for f in sorted(uploads.rglob("*"))
         if f.is_file() and f.suffix.lower() in SUPPORTED_EXTENSIONS
@@ -272,7 +294,15 @@ def dry_run_ingest(req: StartRequest):
 
 
 @router.post("/cancel", responses=merge_responses(RESPONSE_409))
-def cancel_ingest():
+def cancel_ingest(
+    project_id: Annotated[str, Query()],
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+):
+    scoped_project_id = _assert_project_access(project_id, org_id)
+    with _lock:
+        running_project = _job.get("project_id")
+        if _job.get("running") and running_project and running_project != scoped_project_id:
+            raise HTTPException(status_code=403, detail="Ingest job belongs to a different project.")
     if not job_store.request_cancel("product"):
         raise HTTPException(
             status_code=409,
@@ -283,48 +313,36 @@ def cancel_ingest():
 
 @router.delete(
     "/files/{filename}",
-    responses=merge_responses(RESPONSE_409, RESPONSE_503, RESPONSE_500),
+    responses=merge_responses(RESPONSE_400, RESPONSE_404, RESPONSE_409, RESPONSE_503, RESPONSE_500),
 )
-def delete_file(filename: str):
-    safe_name = assert_safe_filename(filename)
-    with _lock:
-        if _job["running"]:
-            raise HTTPException(
-                status_code=409,
-                detail="Ingestion is running — wait for it to finish first.",
-            )
-    staged_file = _uploads_dir() / safe_name
-    if staged_file.exists():
-        staged_file.unlink()
-        log.info("INGEST delete staged: %s", safe_name)
-        return {"status": "deleted", "from": "staging"}
-    from local_rag import vectorstore
-    from local_rag.index import operations as index_ops
+def delete_file(
+    filename: str,
+    project_id: Annotated[str, Query(description="Collection project id")],
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+):
+    from api.services.ingest_file_delete import delete_ingest_file
 
-    if not vectorstore.is_ready():
-        raise HTTPException(status_code=503, detail="Vector store not ready.")
-    try:
-        index_ops.delete_chunks_by_source(safe_name)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Index delete failed: {exc}") from exc
-    log.info("INGEST delete indexed: %s", safe_name)
-    return {"status": "deleted", "from": "index"}
+    scoped_project_id = _assert_project_access(project_id, org_id)
+    return delete_ingest_file(project_id=scoped_project_id, filename=filename)
 
 
 @router.post("/clean", responses=merge_responses(RESPONSE_409))
-def clean_database():
+def clean_database(
+    project_id: Annotated[str, Query()],
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+):
+    scoped_project_id = _assert_project_access(project_id, org_id)
     with _lock:
         if _job["running"]:
             raise HTTPException(
                 status_code=409,
                 detail="Ingestion is running — wait for it to finish first.",
             )
-    from local_rag import vectorstore
     from local_rag.index import operations as index_ops
     from local_rag.index.wipe import wipe_vector_index
     from local_rag.vectorstore import bump_kb_revision_marker
 
-    uploads = _uploads_dir()
+    uploads = _uploads_dir(scoped_project_id)
     wipe_vector_index(uploads_dir=uploads)
     bump_kb_revision_marker()
     index_ops.reset_store_binding()
@@ -336,7 +354,11 @@ def clean_database():
 
 
 @router.post("/reload")
-def reload_vectorstore():
+def reload_vectorstore(
+    project_id: Annotated[str, Query()],
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+):
+    _assert_project_access(project_id, org_id)
     from local_rag.index import operations as index_ops
 
     ok = index_ops.reload_store()

@@ -18,6 +18,7 @@ from starlette.responses import Response
 from local_rag.core.app import RAGApp
 from local_rag.engine import RetrievalEngine
 from local_rag.logger import log
+from local_rag.runtime.security_flags import freeze_runtime_security_flags
 from local_rag.runtime.dev_mode import is_dev_mode
 
 
@@ -91,7 +92,7 @@ def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -
         allow_origins=cors_origins or _cors_allowed_origins(),
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
-        allow_headers=["Content-Type", "Authorization", "X-API-Key"],
+        allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-Org-Id"],
     )
 
 
@@ -111,6 +112,7 @@ def create_bench_app(
 
     Product teams pass domain routers; the framework owns model preload lifecycle.
     """
+    freeze_runtime_security_flags()
     rag_app = RAGApp() if engine is None else None
     retrieval_engine = engine
 

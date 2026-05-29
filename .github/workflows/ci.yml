@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v5
+      - name: Install dependencies
+        run: uv sync --frozen --no-build --group dev
+      - name: MCP multi-org and kernel tests
+        run: |
+          .venv/bin/pytest -q \
+            tests/test_mcp_multi_org_gateway.py \
+            tests/test_mcp_org_bootstrap.py \
+            tests/test_org_request_scope.py \
+            tests/test_org_connection_details.py \
+            tests/test_mcp_generate_org_answer.py \
+            tests/test_api_key_registry.py \
+            tests/test_api_key_org_routes.py \
+            tests/test_docker_colocated.py
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose file
+        run: docker compose config -q
+      - name: Build and start stack
+        run: |
+          cp .env.docker.example .env
+          docker compose up --build -d
+      - name: Wait for health endpoints
+        run: bash scripts/docker/compose-smoke.sh
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

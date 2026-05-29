@@ -22,9 +22,11 @@ from api.openapi_responses import (
 
 import json
 import time
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from api.deps.api_key_scope import assert_caller_may_access_org
+from api.deps.org_scope import resolve_authorized_org_id
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -48,8 +50,33 @@ from local_rag.workspace.scoped_generate import (
     prepare_scoped_generate,
     stream_scoped_answer,
 )
+from api.routes.workspace_explorer_query import (
+    ExplorerFacetsQuery,
+    ExplorerListQuery,
+    explorer_facets_query,
+    explorer_list_query,
+)
+from local_rag.workspace.explorer import (
+    ExplorerListRequest,
+    delete_scope_document,
+    list_scope_documents,
+    list_scope_facets,
+)
+from local_rag.workspace.org import node_org_id
 
 router = APIRouter(prefix="/api/workspace", tags=["workspace"])
+
+
+def _assert_org_access_for_node(node_id: str) -> str:
+    manifest = load_workspace()
+    node = manifest.node_by_id(node_id)
+    if node is None:
+        raise HTTPException(status_code=404, detail=f"Structure node not found: {node_id}")
+    org_id = node_org_id(node, manifest)
+    if not org_id:
+        raise HTTPException(status_code=400, detail="Cannot resolve organization for structure node.")
+    assert_caller_may_access_org(org_id)
+    return org_id
 
 
 class CreateNodeRequest(BaseModel):
@@ -152,7 +179,7 @@ def _scoped_generate_payload(
 
 @router.post("/structure/sync")
 async def sync_structure_projects(
-    org_id: str = Query(default="default", description="Organization to attach orphan projects under"),
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
     migrate_legacy: bool = Query(
         default=False,
         description="After linking projects, migrate legacy per-project vector stores into the org index",
@@ -172,7 +199,7 @@ async def sync_structure_projects(
 
 @router.get("/structure")
 async def get_structure(
-    org_id: str | None = Query(default=None, description="Filter structure to one organization"),
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
 ) -> dict[str, Any]:
     with log_context(phase="studio"):
         manifest = load_workspace()
@@ -189,6 +216,7 @@ async def get_structure(
 @router.post("/structure/nodes", responses=merge_responses(RESPONSE_400, RESPONSE_409))
 async def create_structure_node(req: CreateNodeRequest) -> dict[str, Any]:
     with log_context(phase="studio"):
+        _assert_org_access_for_node(req.parent_id)
         try:
             _, node = add_node(
                 node_type=req.type,
@@ -211,6 +239,7 @@ async def create_structure_node(req: CreateNodeRequest) -> dict[str, Any]:
 @router.patch("/structure/nodes/{node_id}", responses=RESPONSE_400)
 async def patch_structure_node(node_id: str, req: UpdateNodeRequest) -> dict[str, Any]:
     with log_context(phase="studio"):
+        _assert_org_access_for_node(node_id)
         try:
             node = update_node(
                 node_id,
@@ -228,6 +257,9 @@ async def patch_structure_node(node_id: str, req: UpdateNodeRequest) -> dict[str
 @router.post("/structure/nodes/{node_id}/move", responses=RESPONSE_400)
 async def move_structure_node(node_id: str, req: MoveNodeRequest) -> dict[str, Any]:
     with log_context(phase="studio"):
+        _assert_org_access_for_node(node_id)
+        if req.parent_id:
+            _assert_org_access_for_node(req.parent_id)
         try:
             node = move_node(node_id, parent_id=req.parent_id, sort_order=req.sort_order)
         except ValueError as exc:
@@ -247,6 +279,7 @@ async def remove_structure_node(
     hard_project: bool = False,
 ) -> dict[str, Any]:
     with log_context(phase="studio"):
+        _assert_org_access_for_node(node_id)
         try:
             removed = delete_node(node_id, cascade=cascade, hard_project=hard_project)
         except ValueError as exc:
@@ -279,84 +312,41 @@ async def get_storage_profiles() -> dict[str, Any]:
 
 
 @router.patch("/organization", responses=RESPONSE_400)
-async def patch_organization(req: UpdateOrganizationRequest) -> dict[str, Any]:
+async def patch_organization(
+    req: UpdateOrganizationRequest,
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+) -> dict[str, Any]:
     with log_context(phase="studio"):
         if req.storage_profile is not None and req.storage_profile not in STORAGE_PROFILES:
             raise HTTPException(status_code=400, detail="Unknown storage profile.")
         org = update_organization(
             display_name=req.display_name,
             storage_profile=req.storage_profile,
+            org_id=org_id,
         )
         manifest = load_workspace()
-        return {"organization": org, "structure": build_structure_response(manifest)}
+        return {"organization": org, "structure": build_structure_response(manifest, org_id=org_id)}
 
 
 @router.post("/search", responses=RESPONSE_400)
-async def scoped_search(req: ScopedSearchRequest) -> dict[str, Any]:
+async def scoped_search(
+    req: ScopedSearchRequest,
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+) -> dict[str, Any]:
     """Search across all collection projects under a structure node."""
     from local_rag.index.chroma_filters import build_chroma_where
     from local_rag.workspace.scoped_search import execute_scoped_search
 
     with log_context(phase="studio"):
-        from local_rag.org.context import get_active_org_id
+        from local_rag.org.context import reset_active_org_id, set_active_org_id
         from local_rag.workspace.org import assert_scope_in_org
 
+        token = set_active_org_id(org_id)
         try:
-            assert_scope_in_org(req.scope_node_id, get_active_org_id())
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        project_ids = collection_project_ids_for_scope(req.scope_node_id)
-        if not project_ids:
-            raise HTTPException(status_code=400, detail="No collections in scope for this node.")
-        where = build_chroma_where(
-            filter_source=req.filter_source,
-            filter_doc_type=req.filter_doc_type,
-            filter_team=req.filter_team,
-            filter_doc_year=req.filter_doc_year,
-            filter_corpus_type=req.filter_corpus_type,
-            filter_business_unit=req.filter_business_unit,
-        )
-        outcome = execute_scoped_search(
-            project_ids,
-            query=req.query,
-            max_results=req.max_results,
-            where=where,
-            scope_node_id=req.scope_node_id,
-        )
-        if outcome.status == "scope_not_found":
-            raise HTTPException(status_code=404, detail=outcome.message)
-        from local_rag import vectorstore
-        from local_rag.vectorstore import bm25_index_loaded
-
-        chunk_count = vectorstore.status().chunk_count if vectorstore.is_ready() else 0
-        bm25_stale = chunk_count > 0 and not bm25_index_loaded()
-        return {
-            "query": req.query,
-            "scope_node_id": req.scope_node_id,
-            "project_ids": outcome.project_ids,
-            "status": outcome.status,
-            "message": outcome.message,
-            "total_found": len(outcome.hits),
-            "metadata": {"bm25_stale": bm25_stale},
-            "results": [
-                {
-                    "document": hit.result.document,
-                    "source": hit.result.source,
-                    "score": hit.result.rerank_score,
-                    "project_id": hit.project_id,
-                }
-                for hit in outcome.hits
-            ],
-        }
-
-
-@router.post("/generate/stream", responses=RESPONSE_400)
-async def scoped_generate_stream(req: ScopedGenerateRequest):
-    """Stream generated answer for a structure scope using scoped retrieval."""
-    from local_rag.index.chroma_filters import build_chroma_where
-
-    async def event_stream():
-        try:
+            assert_scope_in_org(req.scope_node_id, org_id)
+            project_ids = collection_project_ids_for_scope(req.scope_node_id)
+            if not project_ids:
+                raise HTTPException(status_code=400, detail="No collections in scope for this node.")
             where = build_chroma_where(
                 filter_source=req.filter_source,
                 filter_doc_type=req.filter_doc_type,
@@ -364,6 +354,156 @@ async def scoped_generate_stream(req: ScopedGenerateRequest):
                 filter_doc_year=req.filter_doc_year,
                 filter_corpus_type=req.filter_corpus_type,
                 filter_business_unit=req.filter_business_unit,
+                org_id=org_id,
+                project_ids=project_ids,
+            )
+            outcome = execute_scoped_search(
+                project_ids,
+                query=req.query,
+                max_results=req.max_results,
+                where=where,
+                scope_node_id=req.scope_node_id,
+            )
+            if outcome.status == "scope_not_found":
+                raise HTTPException(status_code=404, detail=outcome.message)
+            from local_rag import vectorstore
+            from local_rag.vectorstore import bm25_index_loaded
+
+            chunk_count = vectorstore.status().chunk_count if vectorstore.is_ready() else 0
+            bm25_stale = chunk_count > 0 and not bm25_index_loaded()
+            return {
+                "query": req.query,
+                "scope_node_id": req.scope_node_id,
+                "project_ids": outcome.project_ids,
+                "status": outcome.status,
+                "message": outcome.message,
+                "total_found": len(outcome.hits),
+                "metadata": {"bm25_stale": bm25_stale},
+                "results": [
+                    {
+                        "document": hit.result.document,
+                        "source": hit.result.source,
+                        "score": hit.result.rerank_score,
+                        "project_id": hit.project_id,
+                    }
+                    for hit in outcome.hits
+                ],
+            }
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            reset_active_org_id(token)
+
+
+@router.get("/explorer", responses=RESPONSE_400)
+async def workspace_document_explorer(
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+    query: Annotated[ExplorerListQuery, Depends(explorer_list_query)],
+) -> dict[str, Any]:
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+    from local_rag.workspace.org import assert_scope_in_org
+
+    token = set_active_org_id(org_id)
+    try:
+        assert_scope_in_org(query.scope_node_id, org_id)
+        request = ExplorerListRequest(
+            scope_node_id=query.scope_node_id,
+            page=query.page,
+            page_size=query.page_size,
+            sort_by=query.sort_by,
+            sort_order=query.sort_order,
+            filters=query.filters,
+        )
+        return list_scope_documents(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        reset_active_org_id(token)
+
+
+@router.delete("/explorer/documents", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_409))
+async def workspace_delete_explorer_document(
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+    project_id: str = Query(..., description="Collection project id"),
+    source: str = Query(..., description="Indexed source filename"),
+    remove_upload: bool = Query(default=False, description="Also delete staged upload file"),
+) -> dict[str, Any]:
+    from api.ingest_jobs import job_store
+    from api.services.upload import assert_safe_filename
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+    from local_rag.org.isolation import OrgIsolationError, assert_project_in_org
+
+    safe_source = assert_safe_filename(source)
+    token = set_active_org_id(org_id)
+    try:
+        assert_project_in_org(project_id, org_id)
+        job, lock = job_store.namespace(project_id)
+        with lock:
+            if job["running"]:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Ingestion is running for this collection — wait for it to finish first.",
+                )
+        try:
+            return delete_scope_document(
+                org_id=org_id,
+                project_id=project_id,
+                source=safe_source,
+                remove_upload=remove_upload,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except OrgIsolationError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    finally:
+        reset_active_org_id(token)
+
+
+@router.get("/explorer/facets", responses=RESPONSE_400)
+async def workspace_document_explorer_facets(
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+    query: Annotated[ExplorerFacetsQuery, Depends(explorer_facets_query)],
+) -> dict[str, Any]:
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+    from local_rag.workspace.org import assert_scope_in_org
+
+    token = set_active_org_id(org_id)
+    try:
+        assert_scope_in_org(query.scope_node_id, org_id)
+        return list_scope_facets(
+            scope_node_id=query.scope_node_id,
+            filters=query.filters,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        reset_active_org_id(token)
+
+
+@router.post("/generate/stream", responses=RESPONSE_400)
+async def scoped_generate_stream(
+    req: ScopedGenerateRequest,
+    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+):
+    """Stream generated answer for a structure scope using scoped retrieval."""
+    from local_rag.index.chroma_filters import build_chroma_where
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+    from local_rag.workspace.org import assert_scope_in_org
+
+    async def event_stream():
+        org_token = set_active_org_id(org_id)
+        try:
+            assert_scope_in_org(req.scope_node_id, org_id)
+            project_ids = collection_project_ids_for_scope(req.scope_node_id)
+            where = build_chroma_where(
+                filter_source=req.filter_source,
+                filter_doc_type=req.filter_doc_type,
+                filter_team=req.filter_team,
+                filter_doc_year=req.filter_doc_year,
+                filter_corpus_type=req.filter_corpus_type,
+                filter_business_unit=req.filter_business_unit,
+                org_id=org_id,
+                project_ids=project_ids,
             )
             ctx = prepare_scoped_generate(
                 scope_node_id=req.scope_node_id,
@@ -386,9 +526,9 @@ async def scoped_generate_stream(req: ScopedGenerateRequest):
                 raise HTTPException(status_code=400, detail="No collections in scope for this node.")
             started = time.perf_counter()
             answer_parts: list[str] = []
-            async for token in stream_scoped_answer(ctx, question=req.question):
-                answer_parts.append(token)
-                yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
+            async for chunk_text in stream_scoped_answer(ctx, question=req.question):
+                answer_parts.append(chunk_text)
+                yield f"data: {json.dumps({'type': 'token', 'text': chunk_text})}\n\n"
             answer = finalize_scoped_answer(answer_parts)
             generation_ms = (time.perf_counter() - started) * 1000
             payload = _scoped_generate_payload(req, ctx, answer, generation_ms=generation_ms)
@@ -398,6 +538,8 @@ async def scoped_generate_stream(req: ScopedGenerateRequest):
         except Exception as exc:
             log.exception("Scoped generate error scope=%s", req.scope_node_id)
             yield f"data: {json.dumps({'type': 'error', 'error': 'Generation failed. Check server logs.'})}\n\n"
+        finally:
+            reset_active_org_id(org_token)
 
     return StreamingResponse(
         event_stream(),

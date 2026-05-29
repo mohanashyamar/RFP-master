@@ -1,137 +1,95 @@
 """
 api/routes/search.py
 --------------------
-POST /api/search — hybrid search + single-stage reranking
+POST /api/search — org-scoped hybrid search (requires X-Org-Id header).
 
-Returns ranked chunks from the knowledge base.
-The caller (web UI, LLM agent, or any HTTP client) handles
-answer synthesis with their own LLM of choice.
+Prefer POST /api/organizations/{org_id}/search for new integrations.
 """
 
+from __future__ import annotations
+
 from local_rag.logger import log, log_context
-from fastapi import APIRouter, HTTPException
-from local_rag import vectorstore
-from local_rag.retrieval import execute_retrieval_strict
-from local_rag.retrieval.errors import EmptyKBError, KBNotReadyError
+from fastapi import APIRouter, Header, HTTPException
 from api.models import SearchRequest, SearchResponse, ChunkResult
-from api.openapi_responses import (
-    merge_responses,
-    RESPONSE_400,
-    RESPONSE_403,
-    RESPONSE_404,
-    RESPONSE_409,
-    RESPONSE_413,
-    RESPONSE_415,
-    RESPONSE_422,
-    RESPONSE_500,
-    RESPONSE_502,
-    RESPONSE_503,
-)
+from api.openapi_responses import RESPONSE_503
 
-
-# API Route
 router = APIRouter(prefix="/api", tags=["search"])
 
 
-@router.post("/search", response_model=SearchResponse, summary="Search knowledge base", responses=RESPONSE_503)
-async def search(req: SearchRequest):
+@router.post("/search", response_model=SearchResponse, summary="Search knowledge base (org-scoped)", responses=RESPONSE_503)
+async def search(
+    req: SearchRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-Id"),
+):
     """
-    Search the local RFP knowledge base using hybrid retrieval
-    and reranking.
+    Legacy route — requires ``X-Org-Id`` and queries that organization's index only.
 
-    **Pipeline:**
-    1. Query variants (`QUERY_VARIANT_MODE`: minimal vs full templates)
-    2. Dense Chroma search + sparse BM25 per variant; weighted RRF merge; dedupe; cap to `max_results × RERANK_POOL_MULTIPLIER`
-    3. Rerank every candidate in that pool (local `CrossEncoder` or deprecated generative backend)
-    4. Return top `max_results` by `rerank_score` (subject to `RETRIEVAL_CONFIDENCE_THRESHOLD` and optional rescue in `core/retrieval.py`)
-
-    **Designed for LLM tool use:** pass the returned `document` fields
-    as context to any LLM (cloud or local) to synthesize an answer.
+    Prefer ``POST /api/organizations/{org_id}/search`` or workspace scoped search.
     """
-    if not vectorstore.is_ready():
+    org_id = (x_org_id or "").strip()
+    if not org_id:
         raise HTTPException(
-            status_code=503,
+            status_code=410,
             detail=(
-                "Knowledge base is not ready. Index documents in the product UI "
-                "(Libraries → Operate) or use the bench playground at /api/bench."
+                "Global search without organization scope is removed. "
+                "Use POST /api/organizations/{org_id}/search or send header X-Org-Id."
             ),
         )
+    from api.deps.api_key_scope import assert_caller_may_access_org
+    from api.services.org_query import (
+        OrgQueryFilters,
+        build_chroma_where,
+        resolve_org_scope,
+        run_org_search,
+    )
+    from local_rag.org.isolation import OrgIsolationError
 
-    from local_rag.index.chroma_filters import build_chroma_where
-
-    filter_info = ""
-    if req.filter_source:
-        filter_info += f" | source={req.filter_source}"
-    if req.filter_doc_type:
-        filter_info += f" | type={req.filter_doc_type}"
-    if req.filter_team:
-        filter_info += f" | team={req.filter_team}"
-    if req.filter_doc_year:
-        filter_info += f" | doc_year={req.filter_doc_year}"
+    try:
+        assert_caller_may_access_org(org_id)
+        scope = resolve_org_scope(org_id, None)
+    except OrgIsolationError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    filters = OrgQueryFilters(
+        filter_source=req.filter_source,
+        filter_doc_type=req.filter_doc_type,
+        filter_team=req.filter_team,
+        filter_doc_year=req.filter_doc_year,
+        filter_corpus_type=req.filter_corpus_type,
+        filter_business_unit=req.filter_business_unit,
+    )
+    where = build_chroma_where(filters, org_id, scope.project_ids)
     with log_context(phase="search"):
-        log.info(
-            "Search: q=%d chars, max_results=%d%s",
-            len(req.query),
-            req.max_results,
-            filter_info,
+        log.info("Org-scoped search (legacy /api/search): org_id=%s", org_id)
+        payload = run_org_search(
+            scope,
+            query=req.query.strip(),
+            max_results=req.max_results,
+            where=where,
         )
-        where = build_chroma_where(
-            filter_source=req.filter_source,
-            filter_doc_type=req.filter_doc_type,
-            filter_team=req.filter_team,
-            filter_doc_year=req.filter_doc_year,
-            filter_corpus_type=req.filter_corpus_type,
-            filter_business_unit=req.filter_business_unit,
+    results = payload.get("results") or []
+    chunks = [
+        ChunkResult(
+            document=r.get("document", ""),
+            source=r.get("source", ""),
+            doc_type="",
+            page="",
+            vector_score=float(r.get("score") or 0.0),
+            rerank_score=float(r.get("score") or 0.0),
         )
-        try:
-            outcome = execute_retrieval_strict(
-                query=req.query,
-                max_results=req.max_results,
-                where=where,
-                query_variants=req.query_variants or None,
-            )
-        except KBNotReadyError:
-            raise HTTPException(
-                status_code=503,
-                detail="Knowledge base is not ready. Run ingest first.",
-            ) from None
-        except EmptyKBError:
-            raise HTTPException(
-                status_code=503,
-                detail="Knowledge base is empty. Upload documents first.",
-            ) from None
-        except Exception:
-            log.exception("Search failed (q=%d chars)", len(req.query))
-            raise
-        top_score = outcome.metadata.top_score
-        log.info(
-            "Search: returned %d chunks (top score=%.3f, status=%s)",
-            len(outcome.results),
-            top_score if top_score is not None else 0.0,
-            outcome.status,
-        )
-        display_results = outcome.results if outcome.status == "ok" else []
-        debug_results = outcome.results if outcome.status != "ok" else []
-        chunks = [ChunkResult.from_search_result(r) for r in display_results]
-        debug_chunks = [ChunkResult.from_search_result(r) for r in debug_results]
-        return SearchResponse(
-            query=req.query,
-            status=outcome.status,
-            message=outcome.message,
-            results=chunks,
-            total_found=len(chunks),
-            metadata={
-                "variant_count": outcome.metadata.variant_count,
-                "variant_failures": outcome.metadata.variant_failures,
-                "candidate_count": outcome.metadata.candidate_count,
-                "rerank_count": outcome.metadata.rerank_count,
-                "source_count": outcome.metadata.source_count,
-                "retrieval_ms": outcome.metadata.retrieval_ms,
-                "rerank_ms": outcome.metadata.rerank_ms,
-                "total_ms": outcome.metadata.total_ms,
-                "top_score": outcome.metadata.top_score,
-                "used_rescue": outcome.metadata.used_rescue,
-                "bm25_stale": outcome.metadata.bm25_stale,
-            },
-            debug_results=[c.model_dump() for c in debug_chunks],
-        )
+        for r in results
+    ]
+    meta = payload.get("metadata") or {}
+    return SearchResponse(
+        query=req.query,
+        status=str(payload.get("status") or "ok"),
+        message=str(payload.get("message") or ""),
+        results=chunks,
+        total_found=len(chunks),
+        metadata={
+            "org_id": org_id,
+            "bm25_stale": meta.get("bm25_stale", False),
+        },
+        debug_results=[],
+    )

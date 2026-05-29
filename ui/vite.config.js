@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { resolve } from 'path'
 
-const apiPort = process.env.RFP_API_PORT ?? '8000'
+const apiPort = process.env.SMARTD_API_PORT ?? '8000'
 const buildTarget = process.env.VITE_BUILD_TARGET ?? 'product'
 
 const htmlInputs = {

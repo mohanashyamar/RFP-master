@@ -1,17 +1,19 @@
 """
-Thin entrypoint — delegates to apps/rfp reference MCP server.
+Deprecated stdio entrypoint — use the HTTP MCP gateway instead.
+
+  python -m services.mcp_gateway
+  python app.py dev
 """
 
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from apps.rfp.mcp_server import run
-
-if __name__ == "__main__":
-    run()
+print(
+    "stdio MCP was removed. Start the HTTP gateway:\n"
+    "  python app.py dev\n"
+    "  python -m services.mcp_gateway\n"
+    "Then point Cursor at http://127.0.0.1:8081/mcp",
+    file=sys.stderr,
+)
+sys.exit(1)

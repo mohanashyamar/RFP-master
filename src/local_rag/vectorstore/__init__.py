@@ -96,6 +96,7 @@ def peek_kb_disk_summary() -> KBStatus:
             source_files=[],
             embedding_model=cfg.models.embedding_model,
             db_path=str(db_path),
+            collection_name=cfg.active_collection_name(),
             message=hint,
         )
     except Exception as err:
@@ -107,5 +108,6 @@ def peek_kb_disk_summary() -> KBStatus:
             source_files=[],
             embedding_model=fallback_cfg.models.embedding_model,
             db_path=str(fallback_path),
+            collection_name=fallback_cfg.active_collection_name(),
             message=f"Disk peek failed ({err}). Collection may not exist until first ingest.",
         )

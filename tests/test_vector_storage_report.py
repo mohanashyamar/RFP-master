@@ -41,7 +41,7 @@ def test_vector_storage_report_linked_collection(storage_env: tuple[str, str]) -
     org_id, project_id = storage_env
     report = vector_storage_report(project_id, org_id=org_id)
     assert report.org_id == org_id
-    assert report.mode in {"org_unified", "legacy_per_project"}
+    assert report.mode == "org_unified"
 
 
 def test_warn_mixed_org_storage_empty_when_unified(storage_env: tuple[str, str]) -> None:

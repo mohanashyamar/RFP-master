@@ -1,9 +1,11 @@
 import PropTypes from 'prop-types'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { COPY, FILE_GROUPS } from '../../studio/copy'
 import { IngestLogLine } from '../../studio/ingest-log'
 import {
   cancelProjectIngest,
+  deleteProjectIngestFile,
   getIngestJob,
   getProjectIngestJob,
   listIngestFiles,
@@ -13,8 +15,8 @@ import {
   syncFolderConnector,
   uploadIngestFiles,
 } from '../../studio/api'
+import { ConfirmModal, IngestBm25Notice } from '../knowledge-base-parts'
 import { ingestBm25WarningFromJob } from '../../lib/retrieval-status'
-import { IngestBm25Notice } from '../knowledge-base-parts'
 import { IngestProgressBar } from '../../components/IngestProgressBar'
 import { StudioCorpusTags } from './StudioCorpusTags'
 
@@ -30,6 +32,7 @@ export const StudioFilesStep = ({
   onEnrichMetadataChange,
   canEnrich,
   onPersistManifest,
+  explorerHref = '',
 }) => {
   const [files, setFiles] = useState([])
   const [previews, setPreviews] = useState([])
@@ -39,6 +42,10 @@ export const StudioFilesStep = ({
   const [folderPath, setFolderPath] = useState('')
   const [folderOpen, setFolderOpen] = useState(false)
   const [bm25Warning, setBm25Warning] = useState(false)
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [sourceQuery, setSourceQuery] = useState('')
+  const [sortBy, setSortBy] = useState('source')
+  const [confirmRemove, setConfirmRemove] = useState(null)
   const pollRef = useRef(null)
   const inputRef = useRef(null)
 
@@ -137,6 +144,25 @@ export const StudioFilesStep = ({
     }
   }
 
+  const handleRemoveConfirmed = async () => {
+    const target = confirmRemove
+    if (!projectId || !target?.name) return
+    setConfirmRemove(null)
+    setBusy(true)
+    setError('')
+    try {
+      const result = await deleteProjectIngestFile(projectId, target.name)
+      if (result.from === 'staging') {
+        setFiles((prev) => prev.filter((file) => file.name !== target.name))
+      }
+      await loadFiles()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const handleFolderSync = async () => {
     if (!projectId || !folderPath.trim()) return
     setBusy(true)
@@ -155,6 +181,18 @@ export const StudioFilesStep = ({
 
   const pending = files.filter((f) => f.status === 'pending')
   const indexed = files.filter((f) => f.status === 'indexed')
+  const visibleFiles = files
+    .filter((file) => statusFilter === 'all' || file.status === statusFilter)
+    .filter((file) => {
+      const text = sourceQuery.trim().toLowerCase()
+      if (!text) return true
+      return String(file.name || '').toLowerCase().includes(text)
+    })
+    .sort((a, b) => {
+      if (sortBy === 'status') return String(a.status || '').localeCompare(String(b.status || ''))
+      if (sortBy === 'chunks') return Number(b.chunk_count || 0) - Number(a.chunk_count || 0)
+      return String(a.name || '').localeCompare(String(b.name || ''))
+    })
 
   return (
     <section className="space-y-4">
@@ -251,6 +289,85 @@ export const StudioFilesStep = ({
       {indexed.length > 0 && (
         <p className="text-sm text-emerald-700">{indexed.length} file(s) indexed</p>
       )}
+      {explorerHref && (
+        <div className="text-sm">
+          <Link to={explorerHref} className="text-indigo-600 hover:underline">
+            Open in Documents explorer
+          </Link>
+        </div>
+      )}
+      {files.length > 0 && (
+        <div className="space-y-2 border border-slate-200 rounded-lg p-3">
+          <div className="flex flex-wrap gap-2">
+            <label className="text-xs text-slate-600">
+              <span>Status</span>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="ml-1 border border-slate-300 rounded px-1.5 py-0.5 text-xs"
+              >
+                <option value="all">All</option>
+                <option value="indexed">Indexed</option>
+                <option value="pending">Pending</option>
+              </select>
+            </label>
+            <label className="text-xs text-slate-600">
+              <span>Sort</span>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="ml-1 border border-slate-300 rounded px-1.5 py-0.5 text-xs"
+              >
+                <option value="source">Source</option>
+                <option value="status">Status</option>
+                <option value="chunks">Chunks</option>
+              </select>
+            </label>
+            <label className="text-xs text-slate-600">
+              <span>Source</span>
+              <input
+                type="text"
+                value={sourceQuery}
+                onChange={(e) => setSourceQuery(e.target.value)}
+                placeholder="file name"
+                className="ml-1 border border-slate-300 rounded px-1.5 py-0.5 text-xs"
+              />
+            </label>
+          </div>
+          <div className="max-h-48 overflow-y-auto border border-slate-200 rounded">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200">
+                <tr>
+                  <th className="text-left px-2 py-1">Source</th>
+                  <th className="text-left px-2 py-1">Status</th>
+                  <th className="text-right px-2 py-1">Chunks</th>
+                  <th className="text-right px-2 py-1">Remove</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleFiles.map((file) => (
+                  <tr key={`${file.name}:${file.status}`} className="border-b border-slate-100">
+                    <td className="px-2 py-1">{file.name}</td>
+                    <td className="px-2 py-1">{file.status}</td>
+                    <td className="px-2 py-1 text-right">{file.chunk_count ?? '—'}</td>
+                    <td className="px-2 py-1 text-right">
+                      <button
+                        type="button"
+                        title={file.status === 'pending' ? 'Remove from upload queue' : 'Remove from index'}
+                        disabled={busy || job?.running}
+                        onClick={() => setConfirmRemove(file)}
+                        className="text-red-700 hover:underline text-xs disabled:opacity-40"
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
       <IngestBm25Notice show={bm25Warning && !job?.running} />
       <div className="flex flex-wrap gap-2">
         <button
@@ -302,7 +419,7 @@ export const StudioFilesStep = ({
           ))}
         </ul>
       )}
-      {(job?.running || job?.progress) && (
+      {job?.running && (
         <div className="space-y-2">
           <output className="block text-sm text-indigo-700 font-medium">Indexing in progress…</output>
           <IngestProgressBar progress={job.progress} />
@@ -316,6 +433,17 @@ export const StudioFilesStep = ({
         </pre>
       )}
       {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+      {confirmRemove && (
+        <ConfirmModal
+          message={
+            confirmRemove.status === 'pending'
+              ? `Remove "${confirmRemove.name}" from the upload queue? It will not be indexed when you click Index now.`
+              : `Remove "${confirmRemove.name}" from the search index? This deletes its indexed chunks.`
+          }
+          onConfirm={handleRemoveConfirmed}
+          onCancel={() => setConfirmRemove(null)}
+        />
+      )}
     </section>
   )
 }
@@ -332,4 +460,5 @@ StudioFilesStep.propTypes = {
   onEnrichMetadataChange: PropTypes.func,
   canEnrich: PropTypes.bool,
   onPersistManifest: PropTypes.func,
+  explorerHref: PropTypes.string,
 }

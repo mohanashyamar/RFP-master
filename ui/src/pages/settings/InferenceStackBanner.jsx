@@ -1,9 +1,25 @@
-import { isCloudStack, localStackLabel, cloudStackLabel, activeIndexHint } from './inference-stack'
 import PropTypes from 'prop-types'
+import { showDevInference } from '../../lib/product-mode'
+import { isCloudStack, localStackLabel, cloudStackLabel, activeIndexHint, productDeploymentSummary } from './inference-stack'
 
-export function InferenceStackBanner({ cfg, className = '' }) {
+export function InferenceStackBanner({ cfg, className = '', forceDev = false }) {
   if (!cfg || Object.keys(cfg).length === 0) return null
+  const dev = forceDev || showDevInference
   const cloudOn = isCloudStack(cfg)
+
+  if (!dev) {
+    const summary = productDeploymentSummary(cfg)
+    return (
+      <div className={`rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 ${className}`}>
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+          Deployment
+        </p>
+        <p className="text-sm font-semibold text-slate-900 mt-0.5">{summary.title}</p>
+        <p className="text-xs text-slate-600 mt-0.5">{summary.detail}</p>
+      </div>
+    )
+  }
+
   const label = cloudOn ? cloudStackLabel(cfg) : localStackLabel(cfg)
   const indexHint = activeIndexHint(cfg)
   const boxClass = cloudOn
@@ -26,4 +42,5 @@ export function InferenceStackBanner({ cfg, className = '' }) {
 InferenceStackBanner.propTypes = {
   cfg: PropTypes.object,
   className: PropTypes.string,
+  forceDev: PropTypes.bool,
 }

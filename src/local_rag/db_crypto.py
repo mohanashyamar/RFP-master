@@ -30,7 +30,7 @@ class DbEncryptionError(RuntimeError):
 
 
 def is_db_encryption_enabled() -> bool:
-    return bool((getattr(config, "RFP_DB_ENCRYPTION_KEY", "") or "").strip())
+    return bool((getattr(config, "SMARTD_DB_ENCRYPTION_KEY", "") or "").strip())
 
 
 def reset_key_cache_for_tests() -> None:
@@ -63,7 +63,7 @@ def _load_key() -> bytes | None:
     if _key_load_attempted:
         return _cached_key
     _key_load_attempted = True
-    raw = (getattr(config, "RFP_DB_ENCRYPTION_KEY", "") or "").strip()
+    raw = (getattr(config, "SMARTD_DB_ENCRYPTION_KEY", "") or "").strip()
     _cached_key_source = raw
     if not raw:
         _cached_key = None
@@ -72,11 +72,11 @@ def _load_key() -> bytes | None:
         key = base64.b64decode(raw, validate=True)
     except Exception as exc:
         raise DbEncryptionError(
-            "RFP_DB_ENCRYPTION_KEY must be standard base64 encoding 32 raw bytes."
+            "SMARTD_DB_ENCRYPTION_KEY must be standard base64 encoding 32 raw bytes."
         ) from exc
     if len(key) != _KEY_BYTES:
         raise DbEncryptionError(
-            f"RFP_DB_ENCRYPTION_KEY must decode to {_KEY_BYTES} bytes (got {len(key)})."
+            f"SMARTD_DB_ENCRYPTION_KEY must decode to {_KEY_BYTES} bytes (got {len(key)})."
         )
     _cached_key = key
     return _cached_key
@@ -104,7 +104,7 @@ def decrypt_text(stored: str) -> str:
     key = _load_key()
     if key is None:
         raise DbEncryptionError(
-            "Encrypted chunks are present but RFP_DB_ENCRYPTION_KEY is not set."
+            "Encrypted chunks are present but SMARTD_DB_ENCRYPTION_KEY is not set."
         )
     payload = stored[len(ENC_PREFIX) :]
     try:

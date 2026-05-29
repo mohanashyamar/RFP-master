@@ -1,31 +1,19 @@
 schema_version: 3
 structure:
   nodes:
-  - id: org-company-1-root
+  - id: node-a861170c5c28
     type: organization
-    display_name: Company 1
+    display_name: RFP
     parent_id: null
     sort_order: 0
-    org_id: company-1
-  - id: node-3e049ac4f470
-    type: division
-    display_name: Test
-    parent_id: org-company-1-root
-    sort_order: 0
-    org_id: company-1
-  - id: node-03d742c921fd
-    type: team
-    display_name: Test
-    parent_id: node-3e049ac4f470
-    sort_order: 0
-    org_id: company-1
-  - id: node-5f15691499fa
+    org_id: rfp
+  - id: node-810d4770a5df
     type: collection
-    display_name: Proposals
-    parent_id: node-03d742c921fd
+    display_name: RFP
+    parent_id: node-a861170c5c28
     sort_order: 0
-    org_id: company-1
-    project_id: proposals
+    org_id: rfp
+    project_id: rfp
   schema:
     node_types:
     - organization
@@ -38,9 +26,9 @@ structure:
     - library
     root_type: organization
 organizations:
-- id: company-1
-  display_name: Company 1
+- id: rfp
+  display_name: RFP
   storage_profile: local
 organization:
-  display_name: Company 1
+  display_name: RFP
   storage_profile: local

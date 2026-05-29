@@ -38,27 +38,20 @@ def reload_store(*, force: bool = False) -> bool:
 
 def reset_store_binding_for_path(db_path: str, collection_name: str) -> None:
     """Reset in-process binding when path and collection match the active store."""
-    from local_rag import config
-    active = str(config.active_vector_db_path().resolve())
+    from local_rag.runtime_config.access import active_rag_config
+
+    cfg = active_rag_config()
+    active = str(cfg.active_vector_db_path().resolve())
     if active != str(db_path):
         return
-    if config.active_collection_name() != collection_name:
+    if cfg.active_collection_name() != collection_name:
         return
     get_db().reset_binding()
 
 
 def list_metadata_values(field: str, *, limit: int = 200) -> list[str]:
     """Distinct metadata values for the active project's Chroma collection."""
-    from local_rag import config
-    from local_rag.index.metadata_values import list_metadata_field_values
-
-    import chromadb
-
-    if not get_db().is_ready():
+    manager = get_db()
+    if not manager.is_ready():
         return []
-    client = chromadb.PersistentClient(path=str(config.active_vector_db_path()))
-    try:
-        collection = client.get_collection(name=config.active_collection_name())
-    except Exception:
-        return []
-    return list_metadata_field_values(collection, field, limit=limit)
+    return manager.list_metadata_values(field, limit=limit)

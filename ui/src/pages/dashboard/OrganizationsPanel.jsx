@@ -1,13 +1,16 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
+import { TENANT_ROUTES } from '../../components/navigation/nav-routes'
 import { useOrg } from '../../context/OrgContext'
-import { StructureEditorPanel } from '../builder/StructureEditorPanel'
+import { OrgConnectionDetails } from './OrgConnectionDetails'
+import { OrgStructureSummary } from './OrgStructureSummary'
 import {
   createOrganization,
   deleteOrganizationApi,
+  loadCursorMcpConfig,
   migrateOrgLegacyIndex,
   retagOrganization,
   startOrganization,
@@ -16,7 +19,15 @@ import {
   updateOrganizationApi,
 } from '../../studio/org-api'
 
+function orgWarmLabel(org, running) {
+  if (org.warm_mode === 'full') return 'running'
+  if (org.warm_mode === 'partial') return 'partial'
+  if (running) return 'running'
+  return 'stopped'
+}
+
 export const OrganizationsPanel = () => {
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const {
     organizations,
@@ -28,10 +39,23 @@ export const OrganizationsPanel = () => {
   } = useOrg()
   const [busyOrg, setBusyOrg] = useState('')
   const [newOrgName, setNewOrgName] = useState('')
-  const [structureError, setStructureError] = useState('')
+  const [connectionOrgId, setConnectionOrgId] = useState(null)
+  const [copyingMcpAll, setCopyingMcpAll] = useState(false)
 
   const activeOrg = organizations.find((o) => o.id === activeOrgId)
   const runningSet = new Set(runningOrgIds)
+
+  const handleOpenOrg = async (orgId) => {
+    setBusyOrg(orgId)
+    try {
+      await setActiveOrgId(orgId)
+      navigate(TENANT_ROUTES.organizationStructure)
+    } catch (err) {
+      toast.error(err.message)
+    } finally {
+      setBusyOrg('')
+    }
+  }
 
   const handleStartOrg = async (orgId) => {
     setBusyOrg(orgId)
@@ -73,6 +97,7 @@ export const OrganizationsPanel = () => {
       await refetchOrganizations()
       if (res.organization?.id) {
         await setActiveOrgId(res.organization.id)
+        navigate(TENANT_ROUTES.organizationStructure)
       }
       toast.success('Organization created')
     } catch (err) {
@@ -83,7 +108,7 @@ export const OrganizationsPanel = () => {
   }
 
   const handleDeleteOrg = async (orgId) => {
-    if (!window.confirm(`Delete organization "${orgId}"? This cannot be undone.`)) return
+    if (!globalThis.confirm(`Delete organization "${orgId}"? This cannot be undone.`)) return
     setBusyOrg(orgId)
     try {
       await deleteOrganizationApi(orgId)
@@ -98,7 +123,7 @@ export const OrganizationsPanel = () => {
   }
 
   const handleRenameOrg = async (orgId, displayName) => {
-    const name = window.prompt('Organization display name', displayName)?.trim()
+    const name = globalThis.prompt('Organization display name', displayName)?.trim()
     if (!name) return
     setBusyOrg(orgId)
     try {
@@ -138,6 +163,22 @@ export const OrganizationsPanel = () => {
     }
   }
 
+  const handleCopyCursorMcpAll = async () => {
+    setCopyingMcpAll(true)
+    try {
+      const config = await loadCursorMcpConfig(organizations)
+      const text = JSON.stringify(config, null, 2)
+      await globalThis.navigator.clipboard.writeText(text)
+      toast.success(
+        'Copied MCP JSON for all organizations. Merge into ~/.cursor/mcp.json (keep other servers).',
+      )
+    } catch (err) {
+      toast.error(err.message || 'Could not copy MCP config')
+    } finally {
+      setCopyingMcpAll(false)
+    }
+  }
+
   const handleSync = async () => {
     if (!activeOrgId) return
     setBusyOrg('sync')
@@ -161,7 +202,15 @@ export const OrganizationsPanel = () => {
       <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Organizations</p>
-          <div className="flex gap-2 items-center">
+          <div className="flex flex-wrap gap-2 items-center">
+            <button
+              type="button"
+              disabled={copyingMcpAll || !organizations.length}
+              onClick={handleCopyCursorMcpAll}
+              className="text-xs px-2 py-1 border border-slate-200 rounded-md text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {copyingMcpAll ? 'Copying…' : 'Copy Cursor MCP (all orgs)'}
+            </button>
             <input
               type="text"
               value={newOrgName}
@@ -182,7 +231,8 @@ export const OrganizationsPanel = () => {
         </div>
         <ul className="space-y-2">
           {organizations.map((org) => {
-            const running = runningSet.has(org.id)
+            const running = runningSet.has(org.id) || (org.warmed_count ?? 0) > 0
+            const warmLabel = orgWarmLabel(org, running)
             const isActive = org.id === activeOrgId
             return (
               <li
@@ -192,7 +242,10 @@ export const OrganizationsPanel = () => {
                 }`}
               >
                 <span className="font-medium text-slate-800">{org.display_name}</span>
-                <ProjectStatusBadge status={running ? 'running' : 'stopped'} />
+                <ProjectStatusBadge status={warmLabel === 'partial' ? 'stopped' : warmLabel} />
+                {warmLabel === 'partial' && (
+                  <span className="text-xs text-amber-700 font-medium">partial warm</span>
+                )}
                 {org.cache_warning && (
                   <span className="text-xs text-amber-700">cache limit</span>
                 )}
@@ -206,8 +259,8 @@ export const OrganizationsPanel = () => {
                   <button
                     type="button"
                     disabled={busyOrg === org.id}
-                    onClick={() => setActiveOrgId(org.id)}
-                    className="text-xs px-2 py-1 border border-slate-300 rounded-md"
+                    onClick={() => handleOpenOrg(org.id)}
+                    className="text-xs px-2 py-1 bg-indigo-600 text-white rounded-md disabled:opacity-50"
                   >
                     Open
                   </button>
@@ -235,9 +288,17 @@ export const OrganizationsPanel = () => {
                     disabled={busyOrg === org.id}
                     onClick={() => handleRenameOrg(org.id, org.display_name)}
                     className="text-xs px-2 py-1 border border-slate-300 rounded-md"
-                    title="Rename (prompt uses current display name)"
                   >
                     Rename
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyOrg === org.id}
+                    onClick={() => setConnectionOrgId((prev) => (prev === org.id ? null : org.id))}
+                    className="text-xs px-2 py-1 border border-indigo-300 text-indigo-800 rounded-md"
+                    aria-expanded={connectionOrgId === org.id}
+                  >
+                    Connection
                   </button>
                   <button
                     type="button"
@@ -248,6 +309,17 @@ export const OrganizationsPanel = () => {
                     Delete
                   </button>
                 </div>
+                {connectionOrgId === org.id && (
+                  <div className="w-full basis-full pt-2">
+                    <OrgConnectionDetails
+                      key={org.id}
+                      orgId={org.id}
+                      orgDisplayName={org.display_name}
+                      organizations={organizations}
+                      defaultOpen
+                    />
+                  </div>
+                )}
               </li>
             )
           })}
@@ -258,10 +330,10 @@ export const OrganizationsPanel = () => {
         <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Structure</p>
+              <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Active organization</p>
               <h3 className="text-sm font-semibold text-slate-900">{activeOrg.display_name}</h3>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={handleSync}
@@ -286,20 +358,15 @@ export const OrganizationsPanel = () => {
               >
                 Re-tag chunks
               </button>
-              <Link
-                to={`/builder?org=${encodeURIComponent(activeOrgId)}`}
-                className="text-xs text-indigo-600 hover:text-indigo-800"
-              >
-                Platform builder
-              </Link>
             </div>
           </div>
-          {structureError && (
-            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-2 py-1">
-              {structureError}
-            </p>
-          )}
-          <StructureEditorPanel compact showHeader={false} setError={setStructureError} />
+          <OrgStructureSummary orgId={activeOrgId} orgDisplayName={activeOrg.display_name} />
+          <OrgConnectionDetails
+            orgId={activeOrgId}
+            orgDisplayName={activeOrg.display_name}
+            organizations={organizations}
+            defaultOpen={false}
+          />
         </div>
       )}
     </div>

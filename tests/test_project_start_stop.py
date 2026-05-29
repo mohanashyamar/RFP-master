@@ -2,17 +2,30 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from unittest.mock import MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
+from api.deps.org_scope import require_project_in_org
 from api.main import app
-
 
 client = TestClient(app)
 
 
-def test_start_returns_200() -> None:
+def _allow_project(project_id: str) -> str:
+    return project_id
+
+
+@pytest.fixture
+def allow_project_in_org() -> Iterator[None]:
+    app.dependency_overrides[require_project_in_org] = _allow_project
+    yield
+    app.dependency_overrides.pop(require_project_in_org, None)
+
+
+def test_start_returns_200(allow_project_in_org: None) -> None:
     mock_registry = MagicMock()
     mock_registry.is_running.return_value = False
     mock_registry.start.return_value = True
@@ -26,7 +39,7 @@ def test_start_returns_200() -> None:
     assert r.json()["project_id"] == "demo"
 
 
-def test_start_already_running_returns_409() -> None:
+def test_start_already_running_returns_409(allow_project_in_org: None) -> None:
     mock_registry = MagicMock()
     mock_registry.is_running.return_value = True
     with patch("api.routes.project_runtime.load_manifest", return_value=MagicMock()), patch(
@@ -37,7 +50,7 @@ def test_start_already_running_returns_409() -> None:
     assert r.status_code == 409
 
 
-def test_stop_not_running_returns_404() -> None:
+def test_stop_not_running_returns_404(allow_project_in_org: None) -> None:
     mock_registry = MagicMock()
     mock_registry.stop.return_value = False
     with patch("api.routes.project_runtime.get_registry", return_value=mock_registry):
@@ -45,7 +58,7 @@ def test_stop_not_running_returns_404() -> None:
     assert r.status_code == 404
 
 
-def test_runtime_status_running() -> None:
+def test_runtime_status_running(allow_project_in_org: None) -> None:
     mock_registry = MagicMock()
     mock_registry.runtime_status.return_value = {
         "running": True,

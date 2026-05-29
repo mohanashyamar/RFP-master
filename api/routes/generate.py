@@ -37,6 +37,7 @@ from local_rag.logger import log, log_context
 from local_rag.index.chroma_filters import build_chroma_where
 from local_rag.retrieval import execute_retrieval_strict
 from local_rag.retrieval.errors import EmptyKBError, KBNotReadyError
+from local_rag.security.api_key_registry import get_request_api_key_scope
 from local_rag.tool_output_sanitize import sanitize_generation_answer
 from api.models import ChunkResult
 
@@ -69,6 +70,19 @@ def _where_from_request(req: GenerateRequest) -> dict | None:
         filter_doc_year=req.filter_doc_year,
         filter_corpus_type=req.filter_corpus_type,
         filter_business_unit=req.filter_business_unit,
+    )
+
+
+def _assert_legacy_generate_allowed() -> None:
+    scope = get_request_api_key_scope()
+    if scope is None or "*" in scope:
+        return
+    raise HTTPException(
+        status_code=403,
+        detail=(
+            "Legacy /api/generate endpoints are disabled for org-scoped API keys. "
+            "Use /api/projects/{project_id}/generate or /api/organizations/{org_id}/query."
+        ),
     )
 
 
@@ -131,6 +145,7 @@ def _results_payload(
 
 @router.post("/generate", responses=merge_responses(RESPONSE_400, RESPONSE_502, RESPONSE_503))
 async def generate_answer(req: GenerateRequest):
+    _assert_legacy_generate_allowed()
     with log_context(phase="generate"):
         log.info("Generate: q=%d chars", len(req.question))
         t0 = time.perf_counter()
@@ -170,6 +185,7 @@ async def generate_answer(req: GenerateRequest):
 
 @router.post("/generate/stream", responses=RESPONSE_503)
 async def generate_answer_stream(req: GenerateRequest):
+    _assert_legacy_generate_allowed()
     log.info("Generate stream: q=%d chars", len(req.question))
     if not vectorstore.is_ready():
         raise HTTPException(

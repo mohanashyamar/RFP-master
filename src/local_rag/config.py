@@ -8,10 +8,8 @@ and applied to this module via ``reload_runtime_config()``.
 from __future__ import annotations
 
 from pathlib import Path
-
-from dotenv import load_dotenv
-
-load_dotenv()
+import sys
+import types
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -24,7 +22,7 @@ HF_OFFLINE: bool = False
 LOG_DIR: Path = PROJECT_ROOT / "logs"
 VECTOR_DB_PATH: Path = PROJECT_ROOT / "vector_db"
 KNOWLEDGE_BASE_PATH: Path = PROJECT_ROOT / "knowledge_base"
-COLLECTION_NAME: str = "kb_default"
+COLLECTION_NAME: str = "smartd_kb"
 EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
 RERANKER_MODEL: str = "BAAI/bge-reranker-base"
 RETRIEVAL_PRESET: str = "recommended"
@@ -60,7 +58,7 @@ INGEST_ANCHOR_COLUMN: str | None = None
 INGEST_ANCHOR_COLUMN_INDEX: int = 0
 CROSS_ENCODER_LOGIT_BIAS: float = 0.25
 RERANK_INSTRUCTION: str = "Retrieve the most relevant passage for the given question."
-RFP_DB_ENCRYPTION_KEY: str = ""
+SMARTD_DB_ENCRYPTION_KEY: str = ""
 MCP_REQUIRE_LOCAL_INFERENCE: bool = True
 RETRIEVAL_AUDIT_ENABLED: bool = False
 INGEST_QUARANTINE_SUSPICIOUS: bool = False
@@ -142,23 +140,16 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-def __setattr__(name: str, value: object) -> None:
-    """Warn on external runtime mutation (when CPython routes assignment through this hook)."""
-    import warnings
-    from local_rag.core.config_builder import RUNTIME_CONFIG_KEYS
-    if name in RUNTIME_CONFIG_KEYS:
-        import os
-
-        if os.environ.get("RFP_STRICT_CONFIG", "").strip().lower() in ("1", "true", "yes"):
+class _ConfigModule(types.ModuleType):
+    def __setattr__(self, name: str, value: object) -> None:
+        from local_rag.core.config_builder import RUNTIME_CONFIG_KEYS
+        if name in RUNTIME_CONFIG_KEYS:
             raise AttributeError(
                 f"Direct mutation of config.{name} is disabled. "
                 "Update env/manifest and call reload_runtime_config()."
             )
-        warnings.warn(
-            f"Mutating config.{name} directly is deprecated. "
-            "Update env/manifest and call reload_runtime_config() or RAGApp.startup().",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-    globals()[name] = value
+        super().__setattr__(name, value)
+
+
+sys.modules[__name__].__class__ = _ConfigModule
 

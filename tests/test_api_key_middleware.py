@@ -1,4 +1,4 @@
-"""Optional RFP_API_KEY middleware."""
+"""Optional SMARTD_API_KEY middleware."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from api.middleware.api_key import ApiKeyMiddleware, _api_keys_match
+from api.middleware.api_key import ApiKeyMiddleware
+from local_rag.security.api_key_registry import _keys_match as _api_keys_match
 
 
 def _client() -> TestClient:
@@ -32,26 +33,26 @@ def test_no_key_required_when_unset() -> None:
         {"LOCAL_RAG_DEV_MODE": "1"},
         clear=False,
     ):
-        os.environ.pop("RFP_API_KEY", None)
+        os.environ.pop("SMARTD_API_KEY", None)
         client = _client()
         assert client.get("/api/search").status_code == 200
 
 
 def test_missing_key_returns_401() -> None:
-    with patch.dict(os.environ, {"RFP_API_KEY": "secret"}, clear=False):
+    with patch.dict(os.environ, {"SMARTD_API_KEY": "secret"}, clear=False):
         client = _client()
         assert client.get("/api/search").status_code == 401
         assert client.get("/api/search", headers={"X-API-Key": "secret"}).status_code == 200
 
 
 def test_health_exempt() -> None:
-    with patch.dict(os.environ, {"RFP_API_KEY": "secret"}, clear=False):
+    with patch.dict(os.environ, {"SMARTD_API_KEY": "secret"}, clear=False):
         client = _client()
         assert client.get("/api/health").status_code == 200
 
 
 def test_wrong_key_same_length_returns_401() -> None:
-    with patch.dict(os.environ, {"RFP_API_KEY": "secret-key-12"}, clear=False):
+    with patch.dict(os.environ, {"SMARTD_API_KEY": "secret-key-12"}, clear=False):
         client = _client()
         assert (
             client.get("/api/search", headers={"X-API-Key": "secret-key-99"}).status_code
@@ -60,7 +61,7 @@ def test_wrong_key_same_length_returns_401() -> None:
 
 
 def test_wrong_key_different_length_returns_401() -> None:
-    with patch.dict(os.environ, {"RFP_API_KEY": "secret"}, clear=False):
+    with patch.dict(os.environ, {"SMARTD_API_KEY": "secret"}, clear=False):
         client = _client()
         assert client.get("/api/search", headers={"X-API-Key": "x"}).status_code == 401
 
