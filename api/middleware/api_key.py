@@ -19,7 +19,7 @@ from local_rag.security.api_key_registry import (
 
 def _exempt_paths() -> frozenset[str]:
     return frozenset(
-        {"/api/health", "/api/status"}
+        {"/api/health", "/api/health/live", "/api/health/ready", "/api/status", "/metrics"}
         | ({"/docs", "/redoc", "/openapi.json"} if is_dev_mode() else set())
     )
 

@@ -96,7 +96,7 @@ def test_request_logging_middleware_logs_latency() -> None:
 
 def test_factory_registers_exception_handler() -> None:
     from fastapi import APIRouter
-    from local_rag.adapters.fastapi.factory import create_bench_app
+    from local_rag.adapters.fastapi.factory import create_api_app
 
     router = APIRouter()
 
@@ -108,7 +108,7 @@ def test_factory_registers_exception_handler() -> None:
         instance = mock_rag.return_value
         instance.startup.return_value = True
         instance.retrieval_engine.return_value = None
-        app = create_bench_app(
+        app = create_api_app(
             title="Test",
             description="Test",
             version="0",

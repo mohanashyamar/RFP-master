@@ -11,6 +11,7 @@ from typing import Any
 
 from local_rag.org.isolation import OrgIsolationError
 from local_rag.runtime.security_flags import get_runtime_security_flags
+from local_rag.security.api_key_hash import hash_api_key_secret
 
 _API_KEY_HEADER = "X-API-Key"
 _ADMIN_SCOPE = frozenset({"*"})
@@ -47,9 +48,17 @@ def _parse_scoped_keys(raw: str) -> dict[str, frozenset[str]]:
 
 def load_scoped_api_keys() -> dict[str, frozenset[str]]:
     raw = os.getenv("SMARTD_API_KEYS", "").strip()
-    if not raw:
-        return {}
-    return _parse_scoped_keys(raw)
+    registry: dict[str, frozenset[str]] = {}
+    if raw:
+        registry.update(_parse_scoped_keys(raw))
+    if os.getenv("PROJECT_STORE", "").strip().lower() == "postgres":
+        from local_rag.db.postgres import is_postgres_store_enabled
+        from local_rag.security.api_key_cache import load_cached_postgres_api_keys
+        from local_rag.security.postgres_api_keys import load_postgres_api_keys
+
+        if is_postgres_store_enabled():
+            registry.update(load_cached_postgres_api_keys(load_postgres_api_keys))
+    return registry
 
 
 def legacy_admin_key() -> str:
@@ -79,6 +88,8 @@ def authenticate_api_key_with_registry(
         return None
     if registry:
         scope = registry.get(provided)
+        if scope is None:
+            scope = registry.get(hash_api_key_secret(provided))
         if scope is None:
             return None
         return ApiKeyAuthResult(org_scope=scope)

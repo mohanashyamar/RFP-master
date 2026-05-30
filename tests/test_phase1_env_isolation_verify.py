@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import importlib
 import sys
-import threading
 import warnings
 
 import pytest
@@ -97,42 +96,12 @@ def test_f2_unfrozen_flags_resolve_fresh_on_each_call(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# F3 — _runtime_cache is now request-scoped; bench context does not bleed
+# F3 — _runtime_cache is now request-scoped via ContextVar
 # ---------------------------------------------------------------------------
 
-def test_f3_bench_cache_does_not_contaminate_concurrent_product_request():
+def test_f3_scoped_runtime_cache_is_contextvar():
     """
-    A product-context thread calling get_runtime_config() while a bench
-    request holds _runtime_cache_scoped must see product paths, not bench paths.
-    """
-    from local_rag.bench.context import bench_runtime_context
-    from local_rag.bench.paths import BENCH_VECTOR_DB_REL
-    from local_rag.runtime_config.resolver import get_runtime_config, reload_runtime_config
-
-    reload_runtime_config()
-    product_path = get_runtime_config()["VECTOR_DB_PATH"]
-    assert product_path != BENCH_VECTOR_DB_REL
-
-    product_saw: list[str] = []
-
-    def product_thread():
-        # No bench context — pure product-context read
-        product_saw.append(get_runtime_config()["VECTOR_DB_PATH"])
-
-    with bench_runtime_context():
-        t = threading.Thread(target=product_thread)
-        t.start()
-        t.join()
-
-    assert product_saw[0] == product_path, (
-        f"Product thread saw '{product_saw[0]}' (bench path) instead of '{product_path}' "
-        "— _runtime_cache is still shared across contexts"
-    )
-
-
-def test_f3_bench_context_scoped_cache_is_contextvar():
-    """
-    The scoped cache used inside bench_runtime_context is a ContextVar,
+    The scoped cache used inside manifest request context is a ContextVar,
     not the module-level _runtime_cache dict.
     """
     from local_rag.runtime_config import resolver
@@ -150,26 +119,19 @@ def test_f3_bench_context_scoped_cache_is_contextvar():
 # F4 — SMARTD_BENCH_INGEST removed from config resolver
 # ---------------------------------------------------------------------------
 
-def test_f4_smartd_bench_ingest_no_longer_overrides_config_resolver(monkeypatch):
+def test_f4_legacy_bench_ingest_env_ignored(monkeypatch):
     """
-    Setting SMARTD_BENCH_INGEST=1 must NOT cause build_effective_values()
-    to apply bench path overrides. The env var was removed from the resolver.
-    We verify the path layer only (before the manifest layer) to avoid requiring
-    a fully org-linked project.
+    Setting SMARTD_BENCH_INGEST=1 must NOT change build_effective_values().
+    The legacy env var was removed from the resolver.
     """
     from local_rag.runtime_config.resolver import build_effective_values
-    from local_rag.bench.paths import BENCH_VECTOR_DB_REL
 
-    # No bench context active — SMARTD_BENCH_INGEST=1 in env
     monkeypatch.setenv("SMARTD_BENCH_INGEST", "1")
     monkeypatch.delenv("VECTOR_DB_PATH", raising=False)
 
     values = build_effective_values()
 
-    assert values["VECTOR_DB_PATH"] != BENCH_VECTOR_DB_REL, (
-        "SMARTD_BENCH_INGEST=1 still forces bench path in build_effective_values() — "
-        "the env var was not fully removed from the resolver"
-    )
+    assert values["VECTOR_DB_PATH"] == "vector_db"
 
 
 # ---------------------------------------------------------------------------

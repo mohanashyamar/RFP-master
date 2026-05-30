@@ -1,4 +1,4 @@
-/** Highlight ingest log lines surfaced in Studio and bench. */
+/** Highlight ingest log lines surfaced in Studio. */
 import PropTypes from 'prop-types'
 
 export const classifyIngestLogLine = (line) => {

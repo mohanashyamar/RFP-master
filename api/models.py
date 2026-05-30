@@ -95,16 +95,6 @@ class ProviderModelsRequest(BaseModel):
     )
 
 
-class GeminiModelsRequest(BaseModel):
-    """POST /api/providers/gemini-models — fetch Gemini models by section."""
-
-    api_key: str = Field(default="", description="Gemini API key.")
-    kind: str = Field(
-        default="chat",
-        description="Requested section kind: embedding | reranking | chat",
-    )
-
-
 # ── Response schemas ───────────────────────────────────────────────────────────
 
 class SearchMetadata(BaseModel):
@@ -213,10 +203,3 @@ class ProviderModelsResponse(BaseModel):
     error         : str | None = None
 
 
-class GeminiModelsResponse(BaseModel):
-    """Response for POST /api/providers/gemini-models."""
-
-    kind: str
-    models: list[str]
-    reachable: bool
-    error: str | None = None

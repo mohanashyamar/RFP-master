@@ -159,13 +159,31 @@ def prepare_clean_rebuild(
     db_path: Path | None = None,
 ) -> CleanFirstGuard:
     """Backup existing collection (if any), then delete and return a guard for rollback."""
+    import os
+
+    skip_backup = False
+    max_chunks = int(os.getenv("CLEAN_REBUILD_MAX_CHUNKS", "0") or "0")
+    if max_chunks > 0:
+        try:
+            coll = open_existing_collection(client, collection_name, embedding_fn)
+            if int(coll.count()) > max_chunks:
+                skip_backup = True
+                log.warning(
+                    "Skipping clean_first backup: collection has %s chunks (> %s)",
+                    coll.count(),
+                    max_chunks,
+                )
+        except Exception:
+            pass
     backup_name = f"{collection_name}{BACKUP_SUFFIX}"
-    had_prior = _copy_collection_to_backup(
-        client,
-        source_name=collection_name,
-        backup_name=backup_name,
-        embedding_fn=embedding_fn,
-    )
+    had_prior = False
+    if not skip_backup:
+        had_prior = _copy_collection_to_backup(
+            client,
+            source_name=collection_name,
+            backup_name=backup_name,
+            embedding_fn=embedding_fn,
+        )
     try:
         client.delete_collection(collection_name)
         log.info("[2/5] Cleared existing collection (clean rebuild).")

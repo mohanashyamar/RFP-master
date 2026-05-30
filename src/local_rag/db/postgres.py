@@ -1,0 +1,108 @@
+"""Shared psycopg connection pool and one-time schema ensure."""
+
+from __future__ import annotations
+
+import os
+import threading
+from contextlib import contextmanager
+from typing import Any, Generator
+
+_pool: Any = None
+_pool_lock = threading.Lock()
+_schema_ready = False
+_schema_lock = threading.Lock()
+
+
+def is_postgres_store_enabled() -> bool:
+    return (
+        os.getenv("PROJECT_STORE", "").strip().lower() == "postgres"
+        and bool(os.getenv("DATABASE_URL", "").strip())
+    )
+
+
+def _database_url() -> str:
+    dsn = os.getenv("DATABASE_URL", "").strip()
+    if not dsn:
+        raise RuntimeError("DATABASE_URL is required when PROJECT_STORE=postgres")
+    return dsn
+
+
+def _pool_min_size() -> int:
+    raw = os.getenv("POSTGRES_POOL_MIN_SIZE", "1").strip()
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return 1
+
+
+def _pool_max_size() -> int:
+    raw = os.getenv("POSTGRES_POOL_MAX_SIZE", "10").strip()
+    try:
+        return max(_pool_min_size(), int(raw))
+    except ValueError:
+        return 10
+
+
+def _get_pool() -> Any:
+    global _pool
+    if _pool is not None:
+        return _pool
+    with _pool_lock:
+        if _pool is not None:
+            return _pool
+        from psycopg_pool import ConnectionPool
+
+        _pool = ConnectionPool(
+            conninfo=_database_url(),
+            min_size=_pool_min_size(),
+            max_size=_pool_max_size(),
+            open=True,
+        )
+        return _pool
+
+
+@contextmanager
+def get_postgres_connection() -> Generator[Any, None, None]:
+    """Borrow a connection from the shared pool."""
+    pool = _get_pool()
+    with pool.connection() as conn:
+        yield conn
+
+
+def ensure_schema(conn: Any) -> None:
+    """Run DDL once per process (idempotent)."""
+    global _schema_ready
+    if _schema_ready:
+        return
+    with _schema_lock:
+        if _schema_ready:
+            return
+        from local_rag.db.schema_sql import ALL_DDL_STATEMENTS
+        from local_rag.db.migrate_legacy import migrate_legacy_api_keys, migrate_legacy_workspace_nodes
+
+        for statement in ALL_DDL_STATEMENTS:
+            conn.execute(statement)
+        conn.commit()
+        migrate_legacy_api_keys(conn)
+        migrate_legacy_workspace_nodes(conn)
+        conn.commit()
+        _schema_ready = True
+
+
+def init_postgres_at_startup() -> None:
+    """Open pool and ensure schema when postgres store is enabled."""
+    if not is_postgres_store_enabled():
+        return
+    with get_postgres_connection() as conn:
+        ensure_schema(conn)
+
+
+def close_postgres_pool() -> None:
+    """Close pool on application shutdown."""
+    global _pool, _schema_ready
+    with _pool_lock:
+        if _pool is not None:
+            _pool.close()
+            _pool = None
+    with _schema_lock:
+        _schema_ready = False

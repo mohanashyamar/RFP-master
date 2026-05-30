@@ -17,11 +17,16 @@ if (-not $Token) { throw "Set SONAR_TOKEN or run scripts/sonar/bootstrap-local.p
 if (-not (Test-Path $McpJsonPath)) { throw "mcp.json not found: $McpJsonPath" }
 $config = Get-Content $McpJsonPath -Raw | ConvertFrom-Json
 if (-not $config.mcpServers.sonarqube) { throw "mcpServers.sonarqube missing in mcp.json" }
-$config.mcpServers.sonarqube.env.SONARQUBE_URL = $SonarUrl
-$config.mcpServers.sonarqube.env.SONARQUBE_TOKEN = $Token
-if ($config.mcpServers.sonarqube.env.PSObject.Properties.Name -contains "SONARQUBE_ORG") {
-    $config.mcpServers.sonarqube.env.PSObject.Properties.Remove("SONARQUBE_ORG")
+$idePort = $null
+if ($config.mcpServers.sonarqube.env -and $config.mcpServers.sonarqube.env.SONARQUBE_IDE_PORT) {
+    $idePort = $config.mcpServers.sonarqube.env.SONARQUBE_IDE_PORT
 }
+$envMap = [ordered]@{
+    SONARQUBE_URL = $SonarUrl
+    SONARQUBE_TOKEN = $Token
+}
+if ($idePort) { $envMap["SONARQUBE_IDE_PORT"] = $idePort }
+$config.mcpServers.sonarqube | Add-Member -NotePropertyName env -NotePropertyValue ([pscustomobject]$envMap) -Force
 $config | ConvertTo-Json -Depth 10 | Set-Content $McpJsonPath
 Write-Host "Updated sonarqube MCP in $McpJsonPath"
 Write-Host "Restart the sonarqube MCP server in Cursor Settings -> MCP."

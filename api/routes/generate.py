@@ -180,6 +180,14 @@ async def generate_answer(req: GenerateRequest):
             len({r.source for r in ranked}),
             time.perf_counter() - t0,
         )
+        from api.middleware.usage_metering import emit_usage_event
+        from local_rag.org.context import get_active_org_id
+
+        emit_usage_event(
+            org_id=get_active_org_id(),
+            event_type="generate",
+            metadata={"route": "legacy"},
+        )
         return _results_payload(req, outcome, result.answer, generation_ms=result.generation_ms)
 
 

@@ -16,9 +16,10 @@ if str(_ROOT / "src") not in sys.path:
 
 import apps.rfp  # noqa: F401 — registers RFP domain synonym variants
 
-from local_rag.adapters.fastapi.factory import create_bench_app
+from local_rag.adapters.fastapi.factory import create_api_app
 from api.routes import (
-    bench,
+    admin_keys,
+    admin_ops,
     config,
     environment,
     generate,
@@ -49,7 +50,7 @@ def _shutdown_runtimes() -> None:
     shutdown_org_registry()
     shutdown_project_registry()
 
-app = create_bench_app(
+app = create_api_app(
     title="SmartD API",
     description=(
         "Hybrid RAG retrieval pipeline (Chroma dense + BM25 sparse + CrossEncoder rerank) "
@@ -60,7 +61,6 @@ app = create_bench_app(
     routers=[
         v1.router,
         health.router,
-        bench.router,
         search.router,
         ingest.router,
         config.router,
@@ -80,6 +80,8 @@ app = create_bench_app(
         organizations.router,
         mcp_config.router,
         org_query.router,
+        admin_keys.router,
+        admin_ops.router,
     ],
     on_shutdown=_shutdown_runtimes,
 )

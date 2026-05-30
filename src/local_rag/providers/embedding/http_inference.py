@@ -1,0 +1,51 @@
+"""HTTP embedding provider for remote model servers."""
+
+from __future__ import annotations
+
+import os
+
+import httpx
+
+from local_rag.models.routing import resolve_embedding_server_url
+
+
+class HttpEmbeddingProvider:
+    """EmbeddingProvider backed by a remote inference server."""
+
+    def __init__(self, model_id: str) -> None:
+        self._model_id = model_id
+        self._base_url = resolve_embedding_server_url(model_id)
+        self._dimension: int | None = None
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return self._post_embed(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        rows = self._post_embed([text])
+        return rows[0] if rows else []
+
+    def dimension(self) -> int:
+        if self._dimension is not None:
+            return self._dimension
+        probe = self.embed_query("dimension probe")
+        self._dimension = len(probe)
+        return self._dimension
+
+    def model_name(self) -> str:
+        return self._model_id
+
+    def _post_embed(self, texts: list[str]) -> list[list[float]]:
+        if not self._base_url:
+            raise RuntimeError("EMBEDDING_SERVER_URL or catalog server routing is not configured")
+        endpoint = os.getenv("EMBEDDING_SERVER_ENDPOINT", "/embed").strip() or "/embed"
+        url = f"{self._base_url.rstrip('/')}{endpoint}"
+        payload = {"inputs": texts, "model": self._model_id}
+        with httpx.Client(timeout=120.0) as client:
+            response = client.post(url, json=payload)
+            response.raise_for_status()
+            data = response.json()
+        if isinstance(data, dict) and "embeddings" in data:
+            return [[float(v) for v in row] for row in data["embeddings"]]
+        if isinstance(data, list):
+            return [[float(v) for v in row] for row in data]
+        raise RuntimeError("Unexpected embedding server response shape")

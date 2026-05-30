@@ -2,8 +2,6 @@ import PropTypes from 'prop-types'
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react'
 import { showDevInference } from '../lib/product-mode'
 import {
-  isCloudStack,
-  cloudStackLabel,
   localStackLabel,
   activeIndexHint,
   productDeploymentSummary,
@@ -33,13 +31,12 @@ export function InferenceStackProvider({ children }) {
     refreshConfig()
   }, [refreshConfig])
 
-  const cloudOn = useMemo(() => isCloudStack(cfg), [cfg])
   const stackLabel = useMemo(() => {
     if (!showDevInference) {
       return productDeploymentSummary(cfg).title
     }
-    return cloudOn ? cloudStackLabel(cfg) : localStackLabel(cfg)
-  }, [cfg, cloudOn])
+    return localStackLabel(cfg)
+  }, [cfg])
   const indexHint = useMemo(
     () => (showDevInference ? activeIndexHint(cfg) : ''),
     [cfg],
@@ -50,12 +47,11 @@ export function InferenceStackProvider({ children }) {
       cfg,
       loading,
       loadError,
-      isCloudStack: cloudOn,
       stackLabel,
       indexHint,
       refreshConfig,
     }),
-    [cfg, loading, loadError, cloudOn, stackLabel, indexHint, refreshConfig],
+    [cfg, loading, loadError, stackLabel, indexHint, refreshConfig],
   )
 
   return (

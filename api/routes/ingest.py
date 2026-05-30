@@ -24,7 +24,7 @@ from api.openapi_responses import (
     RESPONSE_500,
     RESPONSE_503,
 )
-from api.ingest_threads import start_ingest_thread
+from api.ingest_dispatch import dispatch_ingest, get_job_snapshot
 from api.deps.org_scope import resolve_authorized_org_id
 from api.upload_limits import MAX_UPLOAD_BYTES
 from api.ingest_jobs import job_store
@@ -76,7 +76,7 @@ def _upload_too_large_detail(size_bytes: int) -> str | None:
     return None
 
 
-def _on_product_ingest_success() -> None:
+def on_product_ingest_success() -> None:
     from local_rag.project.loader import finalize_ingest_for_project
 
     from local_rag.index import operations as index_ops
@@ -104,7 +104,7 @@ def _run_job(
         clean_first=clean_first,
         formats=formats,
         merge_env=lambda env: merge_product_ingest_env(env, project_id),
-        on_success=_on_product_ingest_success,
+        on_success=on_product_ingest_success,
         project_id=project_id,
         phase="ingest",
         sweep_removed_sources=sweep_removed_sources,
@@ -124,7 +124,7 @@ def _run_job_inprocess(
         staged_paths=staged_paths,
         clean_first=clean_first,
         formats=formats,
-        on_success=_on_product_ingest_success,
+        on_success=on_product_ingest_success,
         project_id=project_id,
         phase="ingest",
         job_namespace="product",
@@ -154,13 +154,14 @@ async def upload_files(
             rejected.append(reject_reason)
             continue
         dest = resolve_unique_dest(uploads, safe_name)
-        content = await upload.read()
-        too_large = _upload_too_large_detail(len(content))
+        from api.services.streaming_upload import write_upload_stream
+
+        size = await write_upload_stream(upload, dest)
+        too_large = _upload_too_large_detail(size)
         if too_large:
             raise HTTPException(status_code=413, detail=too_large)
-        dest.write_bytes(content)
         with log_context(phase="ingest"):
-            log.info("Ingest: upload received — %s (%d bytes)", dest.name, len(content))
+            log.info("Ingest: upload received — %s (%d bytes)", dest.name, size)
         saved.append({"original_filename": upload.filename, "saved_as": dest.name})
     return {
         "flow": "product_library",
@@ -220,19 +221,40 @@ def start_ingest(req: StartRequest):
             req.clean_first,
             req.sweep_removed_sources,
         )
+    from api.middleware.usage_metering import emit_usage_event
+
+    emit_usage_event(
+        org_id=req.org_id,
+        event_type="ingest",
+        metadata={"project_id": project_id, "file_count": len(staged)},
+    )
     with _lock:
         _job["project_id"] = project_id
     target = _run_job_inprocess if req.use_inprocess else _run_job
-    start_ingest_thread(
-        target,
-        (req.clean_first, req.formats, staged, req.sweep_removed_sources, project_id),
-        name="product-ingest",
+    from api.ingest_hooks import HOOK_PRODUCT
+
+    result = dispatch_ingest(
+        namespace="product",
+        thread_target=target,
+        thread_args=(req.clean_first, req.formats, staged, req.sweep_removed_sources, project_id),
+        thread_name="product-ingest",
+        queue_payload={
+            "project_id": project_id,
+            "org_id": req.org_id,
+            "staged_paths": staged,
+            "clean_first": req.clean_first,
+            "formats": req.formats,
+            "sweep_removed_sources": req.sweep_removed_sources,
+            "phase": "ingest",
+            "success_hook": HOOK_PRODUCT,
+        },
     )
     return {
-        "status": "started",
+        "status": result.get("status", "started"),
         "flow": "product_library",
-        "inprocess": req.use_inprocess,
+        "inprocess": req.use_inprocess and not result.get("queue", False),
         "file_count": len(staged),
+        "job_id": result.get("job_id"),
         "sweep_removed_sources": req.sweep_removed_sources,
         "cleanup_on_success": True,
         "keep_on_failure": True,

@@ -25,10 +25,10 @@ def migrate_org_from_legacy(org_id: str) -> dict[str, int]:
 
     Idempotent for chunks already present in the org store (skips duplicate ids).
     """
-    import chromadb
+    from local_rag.vectorstore.chroma_client import create_chroma_client
 
     ensure_org_vector_store(org_id)
-    org_client = chromadb.PersistentClient(path=str(org_vector_db_path(org_id)))
+    org_client = create_chroma_client(path=str(org_vector_db_path(org_id)))
     org_name = org_collection_name(org_id)
     try:
         org_coll = org_client.get_collection(org_name)
@@ -50,7 +50,7 @@ def migrate_org_from_legacy(org_id: str) -> dict[str, int]:
         if manifest is None:
             continue
         legacy_name = str((manifest.index or {}).get("collection", f"{project_id}_kb"))
-        legacy_client = chromadb.PersistentClient(path=str(legacy_path))
+        legacy_client = create_chroma_client(path=str(legacy_path))
         try:
             legacy_coll = legacy_client.get_collection(legacy_name)
         except Exception:

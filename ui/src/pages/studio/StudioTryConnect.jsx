@@ -44,14 +44,18 @@ export const StudioTryConnect = ({
   )
 
   const loadSources = useCallback(async () => {
+    if (!projectId) {
+      setSourceOptions([])
+      return
+    }
     try {
-      const d = await listIngestFiles()
+      const d = await listIngestFiles(projectId)
       const names = (d.files || []).map((f) => f.name).filter(Boolean)
       setSourceOptions([...new Set(names)].sort((a, b) => a.localeCompare(b)))
     } catch {
       setSourceOptions([])
     }
-  }, [])
+  }, [projectId])
 
   useEffect(() => {
     loadSources()

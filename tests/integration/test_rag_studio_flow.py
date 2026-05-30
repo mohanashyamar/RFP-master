@@ -32,7 +32,7 @@ def studio_project(tmp_path, monkeypatch):
 def test_create_apply_validate(studio_project: str) -> None:
     manifest = load_manifest(studio_project)
     assert manifest is not None
-    issues = apply_project(manifest, activate_bench=False)
+    issues = apply_project(manifest, sync_process_runtime=False)
     assert resolve_user_status(issues) in ("ready", "restart_required", "rebuild_required")
 
 

@@ -52,8 +52,8 @@ def test_apps_test_matches_exported_scaffold(relative: str) -> None:
     text = path.read_text(encoding="utf-8")
     assert APP_PLACEHOLDER not in text
     if relative.endswith("mcp_server.py"):
-        assert 'APP_ID = "test"' in text
-        assert "create_mcp_server(APP_ID" in text
+        assert "stdio MCP" in text or "deprecated" in text.lower()
+        assert "sys.exit(1)" in text
     if relative.endswith("config.py"):
         assert 'APP_ID = "test"' in text
         assert 'COLLECTION_NAME = f"{APP_ID}_kb"' in text

@@ -59,7 +59,7 @@ def run_folder_connector(
         raise HTTPException(status_code=400, detail="Source path is not a directory.")
     if not path_under_connector_root(source):
         raise HTTPException(status_code=403, detail="Source path is outside allowed connector roots.")
-    apply_project(manifest, activate_bench=True)
+    apply_project(manifest, sync_process_runtime=True)
     exts_raw = (manifest.corpus or {}).get("allowed_extensions") or []
     extensions = (
         frozenset(f".{str(e).lower().lstrip('.')}" for e in exts_raw)

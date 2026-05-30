@@ -40,6 +40,16 @@ def ensure_local_models(
 
     Raises RuntimeError with download instructions when a required model is missing.
     """
+    from local_rag.models.routing import resolve_embedding_server_url, resolve_reranker_server_url
+
+    if resolve_embedding_server_url(embedding_model) or os.getenv("EMBEDDING_SERVER_URL", "").strip():
+        return {
+            "embedding_installed": True,
+            "reranker_installed": bool(
+                resolve_reranker_server_url(reranker_model)
+                or os.getenv("RERANKER_SERVER_URL", "").strip()
+            ),
+        }
     try:
         local_models_root().mkdir(parents=True, exist_ok=True)
     except OSError:

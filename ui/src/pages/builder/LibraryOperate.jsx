@@ -168,7 +168,7 @@ export default function LibraryOperate({ projectId, displayName, includeConnect 
           type="button"
           disabled={busy}
           onClick={handleApply}
-          title="Set as default library for global /api/search and legacy ingest"
+          title="Apply library configuration and activate runtime for this project"
           className="ml-auto px-3 py-1.5 text-sm bg-slate-800 text-white rounded-lg disabled:opacity-50"
         >
           {COPY.applyCta}

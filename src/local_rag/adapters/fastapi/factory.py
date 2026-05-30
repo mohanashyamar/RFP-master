@@ -1,19 +1,17 @@
-"""FastAPI factory for benchmark / REST surfaces."""
+"""FastAPI factory for the SmartD REST API."""
 
 from __future__ import annotations
 
 import importlib
 import os
 import traceback
+import warnings
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response
 
 from local_rag.core.app import RAGApp
 from local_rag.engine import RetrievalEngine
@@ -33,7 +31,7 @@ def _cors_allowed_origins() -> list[str]:
     if raw:
         return [origin.strip() for origin in raw.split(",") if origin.strip()]
     if is_dev_mode():
-        return ["http://localhost:3000", "http://localhost:3001"]
+        return ["http://localhost:3000"]
     return []
 
 
@@ -73,20 +71,10 @@ def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -
         "api.middleware.api_key.ApiKeyMiddleware",
     )
     application.add_middleware(_load_middleware_class(middleware_path))
+    application.add_middleware(_load_middleware_class("api.middleware.rate_limit.RateLimitMiddleware"))
     from api.middleware.request_log import RequestLoggingMiddleware
 
     application.add_middleware(RequestLoggingMiddleware)
-
-    class _ApiDeprecationMiddleware(BaseHTTPMiddleware):
-        async def dispatch(self, request: Request, call_next):
-            response: Response = await call_next(request)
-            path = request.url.path
-            if path.startswith("/api/") and not path.startswith("/api/v1"):
-                response.headers["Deprecation"] = "true"
-                response.headers["Sunset"] = "2027-01-01"
-            return response
-
-    application.add_middleware(_ApiDeprecationMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins or _cors_allowed_origins(),
@@ -96,7 +84,7 @@ def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -
     )
 
 
-def create_bench_app(
+def create_api_app(
     *,
     title: str,
     description: str,
@@ -122,10 +110,16 @@ def create_bench_app(
         log.info(f"  {title} — starting up")
         log.info("=" * 55)
         _bootstrap_retrieval_engine(app, rag_app, retrieval_engine)
+        from local_rag.db.alembic_runner import run_alembic_upgrade
+        from local_rag.db.postgres import close_postgres_pool, init_postgres_at_startup
+
+        run_alembic_upgrade()
+        init_postgres_at_startup()
         if on_startup is not None:
             on_startup()
         log.info("All models loaded. API is ready.")
         yield
+        close_postgres_pool()
         if on_shutdown is not None:
             on_shutdown()
         from api.ingest_threads import join_active_ingest_threads
@@ -165,4 +159,18 @@ def create_bench_app(
 
     for router in routers:
         application.include_router(router)
+    from local_rag.telemetry.setup import setup_prometheus, setup_telemetry
+
+    setup_telemetry(application)
+    setup_prometheus(application)
     return application
+
+
+def create_bench_app(*args, **kwargs) -> FastAPI:
+    """Deprecated alias for :func:`create_api_app`."""
+    warnings.warn(
+        "create_bench_app is deprecated; use create_api_app",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return create_api_app(*args, **kwargs)

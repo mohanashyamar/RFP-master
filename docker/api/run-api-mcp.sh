@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Colocated API + MCP gateway (one model load). Used by compose profile "single".
 set -eu
 

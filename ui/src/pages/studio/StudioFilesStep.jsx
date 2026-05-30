@@ -6,11 +6,9 @@ import { IngestLogLine } from '../../studio/ingest-log'
 import {
   cancelProjectIngest,
   deleteProjectIngestFile,
-  getIngestJob,
   getProjectIngestJob,
   listIngestFiles,
   previewFile,
-  startIngest,
   startProjectIngest,
   syncFolderConnector,
   uploadIngestFiles,
@@ -72,7 +70,8 @@ export const StudioFilesStep = ({
   const pollJob = () => {
     if (pollRef.current) return
     pollRef.current = setInterval(async () => {
-      const d = projectId ? await getProjectIngestJob(projectId) : await getIngestJob()
+      if (!projectId) return
+      const d = await getProjectIngestJob(projectId)
       setJob(d)
       if (!d.running) {
         clearInterval(pollRef.current)

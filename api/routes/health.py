@@ -24,6 +24,34 @@ def _kernel_health(request: Request) -> dict:
     return probe_health(use_active_context=True).to_dict()
 
 
+@router.get("/health/live", summary="Liveness probe")
+async def health_live():
+    return {"status": "ok"}
+
+
+@router.get("/health/ready", summary="Readiness probe")
+async def health_ready(request: Request):
+    from local_rag import config
+    from local_rag.health import chroma_reachable, disk_usage_for_path, model_server_reachable
+
+    kb = vectorstore.status()
+    kernel = _kernel_health(request)
+    chroma_ok = chroma_reachable()
+    model_ok = model_server_reachable()
+    disk = disk_usage_for_path(config.active_vector_db_path())
+    ready = bool(kb.ready and kernel.get("started") and chroma_ok)
+    if model_ok is False:
+        ready = False
+    return {
+        "status": "ok" if ready else "degraded",
+        "db_ready": kb.ready,
+        "kernel_started": bool(kernel.get("started", False)),
+        "chroma_reachable": chroma_ok,
+        "model_server_reachable": model_ok,
+        "disk": disk,
+    }
+
+
 @router.get("/health", response_model=HealthResponse, summary="Health check")
 async def health(request: Request):
     """

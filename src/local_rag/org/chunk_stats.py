@@ -11,8 +11,9 @@ def count_org_chunks(org_id: str) -> int:
     if not org_vector_db_path(org_id).is_dir():
         return 0
     try:
-        import chromadb
-        client = chromadb.PersistentClient(path=str(org_vector_db_path(org_id)))
+        from local_rag.vectorstore.chroma_client import create_chroma_client
+
+        client = create_chroma_client(path=str(org_vector_db_path(org_id)))
         coll = client.get_collection(org_collection_name(org_id))
         return int(coll.count())
     except Exception:

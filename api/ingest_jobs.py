@@ -1,4 +1,4 @@
-"""Shared ingest job state for product, bench, and per-project namespaces."""
+"""Shared ingest job state for product and per-project namespaces."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Literal
 from api.ingest_runtime import new_job_state
 from local_rag.ingest.cancel import IngestCancelToken
 
-IngestNamespace = Literal["product", "bench"] | str
+IngestNamespace = Literal["product"] | str
 
 
 class IngestJobStore:
@@ -16,7 +16,6 @@ class IngestJobStore:
         self._lock = threading.Lock()
         self._jobs: dict[str, dict] = {
             "product": new_job_state(),
-            "bench": new_job_state(),
         }
         self._cancel_tokens: dict[str, IngestCancelToken] = {}
 

@@ -122,12 +122,6 @@ def generate_hyde_passage(question: str) -> str:
     )
 
 
-def _gemini_model_if_needed(provider: str, model: str) -> str:
-    if provider == "gemini" and not model:
-        return os.getenv("GEMINI_CHAT_MODEL", "").strip()
-    return model
-
-
 def _openai_compatible_base_url(provider: str, base_url: str) -> str:
     effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, OPENAI_DEFAULT_BASE_URL)
     effective_base = effective_base.rstrip("/")
@@ -187,7 +181,6 @@ async def generate_stream_async(
 ) -> AsyncIterator[str]:
     """Stream LLM answer tokens (OpenAI-compatible SSE; Anthropic yields one block)."""
     provider, api_key, model, base_url = _resolve_llm_connection()
-    model = _gemini_model_if_needed(provider, model)
     if not provider or not model:
         raise ValueError(ERR_LLM_NOT_CONFIGURED)
     effective_user = user_message if user_message is not None else f"{context}\n\nQuestion: {question}"
@@ -232,8 +225,6 @@ async def generate_async(
 ) -> str:
     """Async LLM answer generation."""
     provider, api_key, model, base_url = _resolve_llm_connection()
-    if provider == "gemini" and not model:
-        model = os.getenv("GEMINI_CHAT_MODEL", "").strip()
     if not provider or not model:
         raise ValueError(ERR_LLM_NOT_CONFIGURED)
     effective_user = user_message if user_message is not None else f"{context}\n\nQuestion: {question}"
@@ -259,8 +250,6 @@ async def generate_async(
 def generate(question: str, context: str) -> str:
     """Retrieved context + question → LLM answer string."""
     provider, api_key, model, base_url = _resolve_llm_connection()
-    if provider == "gemini" and not model:
-        model = os.getenv("GEMINI_CHAT_MODEL", "").strip()
 
     if not provider or not model:
         log.warning("[llm] Not configured — set LLM_PROVIDER and LLM_MODEL in Settings.")
@@ -293,8 +282,6 @@ def complete_task(*, system: str, user: str, max_tokens: int = 512) -> str:
     api_key = os.getenv("LLM_API_KEY", models.llm_api_key or "").strip()
     model = os.getenv("LLM_MODEL", models.llm_model or "").strip()
     base_url = os.getenv("LLM_BASE_URL", models.llm_base_url or "").strip()
-    if provider == "gemini" and not model:
-        model = os.getenv("GEMINI_CHAT_MODEL", "").strip()
     if not provider or not model:
         raise ValueError(ERR_LLM_NOT_CONFIGURED)
     cap = max(64, min(max_tokens, 4096))

@@ -1,4 +1,4 @@
-"""Shared upload filename validation and staging helpers (product + bench)."""
+"""Shared upload filename validation and staging helpers."""
 
 from __future__ import annotations
 

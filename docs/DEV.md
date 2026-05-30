@@ -151,7 +151,7 @@ from local_rag.ingest.build_db import build_database
 from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
 set_active_project_id('rfp')
-apply_project(load_manifest('rfp'), activate_bench=True)
+apply_project(load_manifest('rfp'), sync_process_runtime=True)
 set_active_org_id('rfp')
 uploads = Path('projects/rfp/uploads')
 files = [str(p) for p in uploads.rglob('*') if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS]

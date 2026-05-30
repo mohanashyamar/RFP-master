@@ -1,4 +1,4 @@
-# Deployment profile: single developer laptop (bench + product UI).
+# Deployment profile: single developer laptop (local dev + product UI).
 # Activate with CONFIG_PROFILE=workstation in root .env
 #
 # Does not replace kb.project.yaml — only host-wide defaults.

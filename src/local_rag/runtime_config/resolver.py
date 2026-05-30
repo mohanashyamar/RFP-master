@@ -12,7 +12,7 @@ from local_rag.settings_schema import ALLOWED_CONFIG_KEYS, BUILTIN_DEFAULTS
 # ``local_rag/config.py`` lives at ``src/local_rag/`` — repo root is one level above ``src/``.
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 
-# Keys beyond bench ALLOWED_CONFIG_KEYS that the kernel reads from env/manifest.
+# Keys beyond ALLOWED_CONFIG_KEYS that the kernel reads from env/manifest.
 _EXTRA_RUNTIME_KEYS: frozenset[str] = frozenset({
     "PROJECT_ROOT",
     "HF_OFFLINE",
@@ -76,7 +76,7 @@ def resolved_project_root(values: dict[str, str] | None = None) -> Path:
 
 
 def build_effective_values() -> dict[str, str]:
-    """Merge defaults → profile → env → active manifest (or bench path overrides)."""
+    """Merge defaults → profile → env → active manifest."""
     from local_rag.runtime_config.profile import load_deployment_profile
     from local_rag.runtime_config.state import get_request_manifest
     from local_rag.project.loader import manifest_to_env_updates
@@ -89,14 +89,6 @@ def build_effective_values() -> dict[str, str]:
         raw = os.environ.get(key)
         if raw is not None and str(raw).strip() != "":
             merged[key] = str(raw).strip()
-
-    from local_rag.bench.context import is_bench_runtime
-    from local_rag.bench.paths import bench_env_overrides
-
-    bench_runtime_active = is_bench_runtime()
-    if bench_runtime_active:
-        merged.update(bench_env_overrides())
-        return merged
 
     request_manifest = get_request_manifest()
     if request_manifest is not None:
@@ -124,10 +116,9 @@ def reload_runtime_config() -> dict[str, str]:
     """Rebuild merge layers and sync ``local_rag.config`` module."""
     global _runtime_cache
     values = build_effective_values()
-    from local_rag.bench.context import is_bench_runtime
     from local_rag.runtime_config.state import get_request_manifest
 
-    scoped_context = is_bench_runtime() or get_request_manifest() is not None
+    scoped_context = get_request_manifest() is not None
     if scoped_context:
         _runtime_cache_scoped.set(dict(values))
     else:
@@ -169,5 +160,5 @@ def reload_runtime_config() -> dict[str, str]:
 
 
 def reload_from_env() -> dict[str, str]:
-    """Bench hot reload after .env PUT (same as full reload)."""
+    """Hot reload after .env PUT (same as full reload)."""
     return reload_runtime_config()

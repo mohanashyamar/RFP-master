@@ -1,4 +1,4 @@
-"""Active KB project context for bench API and ingest."""
+"""Active KB project context for API and ingest."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from pathlib import Path
 from local_rag.project.manifest import validate_project_id
 from local_rag.project.loader import projects_root
 from local_rag.runtime_config.paths import active_project_root
+
 
 def _active_file() -> Path:
     return projects_root() / ".active_project"

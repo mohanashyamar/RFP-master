@@ -43,6 +43,29 @@ def align_sparse_chunk_ids_from_dense(
             h.chunk_id = cid
 
 
+def weighted_rrf_fusion_multi(
+    ranked_lists: list[tuple[list[SearchResult], float]],
+    *,
+    k: int,
+) -> list[SearchResult]:
+    scores: dict[str, float] = {}
+    items: dict[str, SearchResult] = {}
+    for hits, weight in ranked_lists:
+        if weight <= 0:
+            continue
+        for rank, hit in enumerate(hits):
+            key = result_fusion_key(hit)
+            scores[key] = scores.get(key, 0.0) + weight * (1.0 / (k + rank))
+            items[key] = merge_rrf_candidate(items.get(key), hit)
+    ranked_keys = sorted(scores.keys(), key=lambda x: scores[x], reverse=True)
+    final_results: list[SearchResult] = []
+    for key in ranked_keys:
+        res = items[key]
+        res.vector_score = round(scores[key], 4)
+        final_results.append(res)
+    return final_results
+
+
 def weighted_reciprocal_rank_fusion(
     dense_hits: list[SearchResult],
     sparse_hits: list[SearchResult],
@@ -51,20 +74,7 @@ def weighted_reciprocal_rank_fusion(
     weight_dense: float,
     weight_sparse: float,
 ) -> list[SearchResult]:
-    scores: dict[str, float] = {}
-    items: dict[str, SearchResult] = {}
-    for rank, hit in enumerate(dense_hits):
-        key = result_fusion_key(hit)
-        scores[key] = scores.get(key, 0.0) + weight_dense * (1.0 / (k + rank))
-        items[key] = merge_rrf_candidate(items.get(key), hit)
-    for rank, hit in enumerate(sparse_hits):
-        key = result_fusion_key(hit)
-        scores[key] = scores.get(key, 0.0) + weight_sparse * (1.0 / (k + rank))
-        items[key] = merge_rrf_candidate(items.get(key), hit)
-    ranked_keys = sorted(scores.keys(), key=lambda x: scores[x], reverse=True)
-    final_results: list[SearchResult] = []
-    for key in ranked_keys:
-        res = items[key]
-        res.vector_score = round(scores[key], 4)
-        final_results.append(res)
-    return final_results
+    return weighted_rrf_fusion_multi(
+        [(dense_hits, weight_dense), (sparse_hits, weight_sparse)],
+        k=k,
+    )

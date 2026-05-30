@@ -1,12 +1,9 @@
 import PropTypes from 'prop-types'
-import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { BENCH_INGEST_DONE_EVENT } from '../bench/events'
 import { useInferenceStack } from '../context/InferenceStackContext'
 import { HomeOnboardingChecklist } from '../components/HomeOnboardingChecklist'
 import {
   DashboardIndexedDocuments,
-  DashboardPlaygroundAlerts,
   DashboardStatGrid,
 } from './dashboard/DashboardSections'
 import {
@@ -23,7 +20,7 @@ function DashboardApiOfflineAlert({ show }) {
     <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 text-sm text-amber-800">
       <p className="font-semibold mb-1">API server is not running</p>
       <p className="text-xs">
-        Run <code className="font-mono bg-amber-100 px-1 rounded">python app.py start</code> from
+        Run <code className="font-mono bg-amber-100 px-1 rounded">uvicorn api.main:app --host 0.0.0.0 --port 8000</code> from
         the project root, then refresh.
       </p>
     </div>
@@ -34,12 +31,12 @@ DashboardApiOfflineAlert.propTypes = {
   show: PropTypes.bool.isRequired,
 }
 
-function Dashboard({ playgroundMode = false, vendorMode = false }) {
+function Dashboard({ vendorMode = false }) {
   const { cfg: config } = useInferenceStack()
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['dashboard-status', playgroundMode, vendorMode],
-    queryFn: () => fetchDashboardStatus(playgroundMode, vendorMode),
+    queryKey: ['dashboard-status', vendorMode],
+    queryFn: () => fetchDashboardStatus(vendorMode),
     refetchInterval: 30_000,
   })
 
@@ -47,26 +44,19 @@ function Dashboard({ playgroundMode = false, vendorMode = false }) {
   const status = data?.status ?? null
   const loading = isLoading
   const loadError = error
-    ? 'Cannot reach API. Make sure the server is running: python app.py start'
+    ? 'Cannot reach API. Start the server with: uvicorn api.main:app --host 0.0.0.0 --port 8000'
     : null
-
-  useEffect(() => {
-    if (!playgroundMode) return undefined
-    const onIngestDone = () => refetch()
-    globalThis.addEventListener(BENCH_INGEST_DONE_EVENT, onIngestDone)
-    return () => globalThis.removeEventListener(BENCH_INGEST_DONE_EVENT, onIngestDone)
-  }, [playgroundMode, refetch])
 
   const apiOk = isApiReachable(health)
   const dbOk = Boolean(health?.db_ready)
   const llmSet = Boolean(config?.LLM_PROVIDER && config?.LLM_MODEL)
-  const showApiOffline = !loading && !apiOk && !playgroundMode
+  const showApiOffline = !loading && !apiOk
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold text-slate-800">
-          {dashboardTitle(playgroundMode, vendorMode)}
+          {dashboardTitle(vendorMode)}
         </h2>
         <button
           type="button"
@@ -105,7 +95,6 @@ function Dashboard({ playgroundMode = false, vendorMode = false }) {
         />
       ) : (
         <DashboardStatGrid
-          playgroundMode={playgroundMode}
           health={health}
           status={status}
           apiOk={apiOk}
@@ -114,27 +103,18 @@ function Dashboard({ playgroundMode = false, vendorMode = false }) {
         />
       )}
 
-      {!playgroundMode && vendorMode && <HomeOnboardingChecklist />}
+      {vendorMode && <HomeOnboardingChecklist />}
 
       {vendorMode && <OrganizationsPanel />}
 
       {!vendorMode && <DashboardIndexedDocuments sourceFiles={status?.source_files} />}
 
       <DashboardApiOfflineAlert show={showApiOffline} />
-
-      <DashboardPlaygroundAlerts
-        loading={loading}
-        apiOk={apiOk}
-        dbOk={dbOk}
-        playgroundMode={playgroundMode}
-        chunkCount={status?.chunk_count}
-      />
     </div>
   )
 }
 
 Dashboard.propTypes = {
-  playgroundMode: PropTypes.bool,
   vendorMode: PropTypes.bool,
 }
 

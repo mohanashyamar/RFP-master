@@ -138,6 +138,7 @@ class WorkspaceManifest:
     nodes: list[StructureNode] = field(default_factory=list)
     structure_schema: dict[str, Any] | None = None
     metadata_stale_projects: list[str] = field(default_factory=list)
+    db_version: int | None = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
         structure: dict[str, Any] = {"nodes": [n.to_dict() for n in self.nodes]}

@@ -1,5 +1,5 @@
 """
-Shared ingest job runner for product (/api/ingest) and bench (/api/bench/ingest).
+Shared ingest job runner for product (/api/ingest).
 """
 
 from __future__ import annotations
@@ -94,17 +94,6 @@ def _finalize_ingest_job(
                 finished_at=time.time(),
                 progress=None,
             )
-
-
-def merge_bench_ingest_env(env: dict) -> None:
-    from local_rag.bench.paths import bench_env_overrides
-
-    env["SMARTD_BENCH_INGEST"] = "true"
-    for key, value in bench_env_overrides().items():
-        env[key] = value
-    for key in INGEST_KEYS:
-        if key in os.environ:
-            env[key] = os.environ[key]
 
 
 def _append_stale_ingest_state_warning(

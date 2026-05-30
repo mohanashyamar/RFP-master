@@ -90,18 +90,26 @@ async def query_organization(org_id: str, req: OrgQueryRequest) -> dict[str, Any
     where = build_chroma_where(_filters_from_request(req), scope.org_id, scope.project_ids)
     try:
         if req.generate:
-            return await run_org_generate(
+            payload = await run_org_generate(
                 scope,
                 question=_question_text(req),
                 max_results=req.max_results,
                 where=where,
             )
-        return run_org_search(
+            from api.middleware.usage_metering import emit_usage_event
+
+            emit_usage_event(org_id=org_id, event_type="generate", metadata={"max_results": req.max_results})
+            return payload
+        payload = run_org_search(
             scope,
             query=req.query.strip(),
             max_results=req.max_results,
             where=where,
         )
+        from api.middleware.usage_metering import emit_usage_event
+
+        emit_usage_event(org_id=org_id, event_type="search", metadata={"max_results": req.max_results})
+        return payload
     except OrgIsolationError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
@@ -151,6 +159,13 @@ async def query_organization_stream(org_id: str, req: OrgQueryRequest) -> Stream
                 scope_node_id=scope.scope_node_id,
             )
             yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+            from api.middleware.usage_metering import emit_usage_event
+
+            emit_usage_event(
+                org_id=scope.org_id,
+                event_type="generate",
+                metadata={"route": "org_stream", "max_results": req.max_results},
+            )
         except OrgIsolationError as exc:
             yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
         except ValueError as exc:

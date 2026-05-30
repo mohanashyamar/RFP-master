@@ -56,7 +56,7 @@ function TuningPresetButton({ preset, selected, onClick }) {
   )
 }
 
-export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = false, cloudMode = false }) {
+export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = false }) {
   const [cardOpen, setCardOpen] = useState(defaultExpanded)
   const [breadthOpen, setBreadthOpen] = useState(false)
   const [expertOpen, setExpertOpen] = useState(false)
@@ -76,7 +76,7 @@ export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = fals
         <div>
           <span className="text-sm font-semibold text-slate-900">Retrieval Settings</span>
           <span className="text-xs text-slate-400 ml-2">
-            {cloudMode ? 'Shared tuning (both stacks)' : 'Fine-tune search results and confidence'}
+            Fine-tune search results and confidence
           </span>
         </div>
         <svg className={`w-4 h-4 text-slate-400 transition-transform ${cardOpen ? 'rotate-180' : ''}`}
@@ -303,7 +303,6 @@ export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = fals
 
 RetrievalSettingsCard.propTypes = {
   cfg: PropTypes.object.isRequired,
-  cloudMode: PropTypes.bool,
   defaultExpanded: PropTypes.bool,
   set: PropTypes.func.isRequired,
   setCfg: PropTypes.func.isRequired,

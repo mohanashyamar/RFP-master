@@ -81,6 +81,9 @@ async def search(
         for r in results
     ]
     meta = payload.get("metadata") or {}
+    from api.middleware.usage_metering import emit_usage_event
+
+    emit_usage_event(org_id=org_id, event_type="search", metadata={"route": "legacy"})
     return SearchResponse(
         query=req.query,
         status=str(payload.get("status") or "ok"),

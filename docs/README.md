@@ -11,7 +11,7 @@
 | **RAG Studio** | Product UI (`ui/src/studio/copy.js`) | Shipped operator-facing web app |
 | **SmartD API** | `api/main.py` | FastAPI service title |
 | **`local_rag`** | `src/local_rag/` | Internal retrieval/ingest kernel (not end-user branded) |
-| **Bench** | `ui/src/bench/`, `/api/bench/*` | Developer-only playground (`vector_db/_bench`) |
+| **Product UI** | `ui/src/product/`, port 3000 | RAG Studio wizard and tenant admin |
 | **UI build program** | `docs/UI_BUILD_PLAN.md` | Product UI spec + layers 0–3 |
 
 ## Start here

@@ -5,11 +5,10 @@ import { useInferenceStack } from '../context/InferenceStackContext'
 import { buildSavePayloadDirty } from './settings/settings-keys'
 import { toast } from 'sonner'
 import { Card, Label, Input, Select } from './settings/settings-ui'
-import { InferenceBackendCard } from './settings/InferenceBackendCard'
+import { LocalInferencePanel } from './settings/LocalInferencePanel'
 import { InferenceStackBanner } from './settings/InferenceStackBanner'
 import { RetrievalSettingsCard } from './settings/RetrievalSettingsCard'
 import { SETTINGS_NAV_EVENT, consumePendingSwitchToLocal } from './settings/settings-navigation'
-import { activeIndexHint } from './settings/inference-stack'
 import { applyLocalStackPreset } from './settings/inference-presets'
 import {
   getAnswerGenerationDescription,
@@ -31,7 +30,6 @@ export default function Settings({ variant = 'dev' }) {
     cfg: contextCfg,
     loading: contextLoading,
     loadError: contextLoadError,
-    isCloudStack: shellCloudOn,
     refreshConfig,
   } = useInferenceStack()
   const stackRef = useRef(null)
@@ -43,11 +41,6 @@ export default function Settings({ variant = 'dev' }) {
   const [expandRetrieval, setExpandRetrieval] = useState(false)
   const [restartRequired, setRestartRequired] = useState(false)
   const [restarting, setRestarting]     = useState(false)
-  const [geminiEmbeddingModels, setGeminiEmbeddingModels] = useState([])
-  const [geminiRerankModels, setGeminiRerankModels] = useState([])
-  const [geminiChatModels, setGeminiChatModels] = useState([])
-  const [loadingGeminiModels, setLoadingGeminiModels] = useState(false)
-  const [geminiModelError, setGeminiModelError] = useState('')
   const [saveInfo, setSaveInfo] = useState(null)
 
   useEffect(() => {
@@ -85,44 +78,6 @@ export default function Settings({ variant = 'dev' }) {
     setLoading(false)
   }, [contextLoading, contextLoadError, contextCfg])
 
-  const fetchGeminiModels = async () => {
-    const cloudOn = (cfg.CLOUD_INFERENCE_ENABLED || 'false').toLowerCase() === 'true'
-    const isDemoEnabled = (cfg.GEMINI_ENABLE_DEMO || 'false').toLowerCase() === 'true'
-    if (!cloudOn || !isDemoEnabled || !cfg.GEMINI_API_KEY) {
-      setGeminiEmbeddingModels([])
-      setGeminiRerankModels([])
-      setGeminiChatModels([])
-      setGeminiModelError('')
-      return
-    }
-    setLoadingGeminiModels(true)
-    setGeminiModelError('')
-    try {
-      const kinds = ['embedding', 'reranking', 'chat']
-      const responses = await Promise.all(
-        kinds.map(kind => fetch('/api/providers/gemini-models', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ api_key: cfg.GEMINI_API_KEY, kind }),
-        }).then(res => res.json()))
-      )
-      const [embeddingData, rerankData, chatData] = responses
-      setGeminiEmbeddingModels(embeddingData.models || [])
-      setGeminiRerankModels(rerankData.models || [])
-      setGeminiChatModels(chatData.models || [])
-      const errors = [embeddingData.error, rerankData.error, chatData.error].filter(Boolean)
-      setGeminiModelError(errors[0] || '')
-    } catch (err) {
-      setGeminiModelError(String(err))
-    }
-    setLoadingGeminiModels(false)
-  }
-
-  useEffect(() => {
-    fetchGeminiModels()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg.CLOUD_INFERENCE_ENABLED, cfg.GEMINI_ENABLE_DEMO, cfg.GEMINI_API_KEY])
-
   const set = (key, val) => setCfg(prev => ({ ...prev, [key]: val }))
 
   const handleProviderChange = (provider) => {
@@ -130,9 +85,7 @@ export default function Settings({ variant = 'dev' }) {
     setCfg(prev => ({
       ...prev,
       LLM_PROVIDER: provider,
-      LLM_MODEL: provider === 'gemini'
-        ? (prev.GEMINI_CHAT_MODEL || prev.LLM_MODEL || (hint?.model ?? ''))
-        : (prev.LLM_MODEL || (hint?.model ?? '')),
+      LLM_MODEL: prev.LLM_MODEL || (hint?.model ?? ''),
       LLM_BASE_URL: prev.LLM_BASE_URL || (hint?.baseUrl ?? ''),
     }))
   }
@@ -223,28 +176,16 @@ export default function Settings({ variant = 'dev' }) {
     )
   }
 
-  const cloudOn = (cfg.CLOUD_INFERENCE_ENABLED || 'false').toLowerCase() === 'true'
   const provider = cfg.LLM_PROVIDER || ''
-  const llmProviderOptions = cloudOn
-    ? [
-        { value: '', label: 'Disabled (retrieval only)' },
-        { value: 'openai', label: 'OpenAI' },
-        { value: 'anthropic', label: 'Anthropic' },
-        { value: 'groq', label: 'Groq' },
-        { value: 'gemini', label: 'Google Gemini' },
-      ]
-    : [
-        { value: '', label: 'Disabled (search only)' },
-        { value: 'ollama', label: 'Ollama (local)' },
-      ]
+  const llmProviderOptions = [
+    { value: '', label: 'Disabled (search only)' },
+    { value: 'openai', label: 'OpenAI' },
+    { value: 'anthropic', label: 'Anthropic' },
+    { value: 'groq', label: 'Groq' },
+    { value: 'gemini', label: 'Google Gemini' },
+    { value: 'ollama', label: 'Ollama (local)' },
+  ]
   const showBaseUrl = provider === 'ollama' || cfg.LLM_BASE_URL
-  const geminiState = {
-    geminiDemoEnabled: (cfg.GEMINI_ENABLE_DEMO || 'false').toLowerCase() === 'true',
-    geminiEmbeddingModels,
-    geminiRerankModels,
-    loadingGeminiModels,
-    geminiModelError,
-  }
 
   return (
     <div className="space-y-5">
@@ -306,21 +247,19 @@ export default function Settings({ variant = 'dev' }) {
         </div>
       )}
 
-      {showDevStack && !shellCloudOn && <InferenceStackBanner cfg={cfg} className="mb-1" forceDev />}
+      {showDevStack && <InferenceStackBanner cfg={cfg} className="mb-1" forceDev />}
 
       {showDevStack && (
-        <InferenceBackendCard
-          cfg={cfg}
-          setCfg={setCfg}
-          set={set}
-          geminiState={geminiState}
-          stackRef={stackRef}
-        />
+        <div ref={stackRef} id="inference-stack-card" className="scroll-mt-24">
+          <Card title="Inference stack" description="On-server BGE embeddings and CrossEncoder rerank.">
+            <LocalInferencePanel cfg={cfg} setCfg={setCfg} set={set} />
+          </Card>
+        </div>
       )}
 
       <Card
         title="Answer generation"
-        description={getAnswerGenerationDescription(vendorPlatform, cloudOn)}
+        description={getAnswerGenerationDescription(vendorPlatform)}
       >
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
@@ -334,21 +273,8 @@ export default function Settings({ variant = 'dev' }) {
             </div>
             <div>
               <Label>Model</Label>
-              {provider === 'gemini' ? (
-                <Select
-                  value={cfg.GEMINI_CHAT_MODEL || cfg.LLM_MODEL}
-                  onChange={v => {
-                    set('GEMINI_CHAT_MODEL', v)
-                    set('LLM_MODEL', v)
-                  }}
-                  options={(geminiChatModels.length ? geminiChatModels : [cfg.GEMINI_CHAT_MODEL || 'gemini-1.5-flash']).map(modelName => ({
-                    value: modelName, label: modelName,
-                  }))}
-                />
-              ) : (
-                <Input value={cfg.LLM_MODEL} onChange={v => set('LLM_MODEL', v)}
-                  placeholder={PROVIDER_HINTS[provider]?.model || 'model-name'} />
-              )}
+              <Input value={cfg.LLM_MODEL} onChange={v => set('LLM_MODEL', v)}
+                placeholder={PROVIDER_HINTS[provider]?.model || 'model-name'} />
             </div>
           </div>
           <div>
@@ -381,30 +307,21 @@ export default function Settings({ variant = 'dev' }) {
         cfg={cfg}
         setCfg={setCfg}
         set={set}
-        cloudMode={cloudOn}
-        defaultExpanded={!cloudOn && expandRetrieval}
+        defaultExpanded={expandRetrieval}
       />
 
       {showDevStack && (
         <Card
           title="Vector index"
-          description={cloudOn
-            ? 'Cloud mode uses vector_db_cloud / smartd_kb_cloud (configured in core/config.py).'
-            : 'Local mode uses vector_db and the collection name below.'}
+          description="Local mode uses vector_db and the collection name below."
         >
-          {cloudOn ? (
-            <p className="text-xs text-slate-600 font-mono bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-              {activeIndexHint(cfg)}
-            </p>
-          ) : (
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label>Collection name</Label>
-                <Input value={cfg.COLLECTION_NAME} onChange={v => set('COLLECTION_NAME', v)}
-                  placeholder="smartd_kb" />
-              </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label>Collection name</Label>
+              <Input value={cfg.COLLECTION_NAME} onChange={v => set('COLLECTION_NAME', v)}
+                placeholder="smartd_kb" />
             </div>
-          )}
+          </div>
         </Card>
       )}
 

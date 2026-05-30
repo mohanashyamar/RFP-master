@@ -12,11 +12,11 @@ from local_rag.vectorstore.chroma_binding import VectorStoreManager
 from local_rag.vectorstore.chroma_load import open_or_create_collection
 
 
-def test_prepare_ingest_org_context_requires_org_when_not_in_bench(
+def test_prepare_ingest_org_context_sets_org_for_project(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("SMARTD_BENCH_INGEST", "1")
-    with patch("local_rag.bench.context.is_bench_runtime", return_value=False), patch(
+    with patch(
         "local_rag.ingest.build_db_flow.resolve_ingest_project_id",
         return_value="proj-a",
     ), patch(
@@ -29,14 +29,6 @@ def test_prepare_ingest_org_context_requires_org_when_not_in_bench(
         prepare_ingest_org_context(ctx=object())
     require_org_mock.assert_called_once_with("proj-a")
     set_org_mock.assert_called_once_with("org-a")
-
-
-def test_prepare_ingest_org_context_skips_only_bench_runtime() -> None:
-    with patch("local_rag.bench.context.is_bench_runtime", return_value=True), patch(
-        "local_rag.org.isolation.require_org_for_ingest",
-    ) as require_org_mock:
-        prepare_ingest_org_context(ctx=object())
-    require_org_mock.assert_not_called()
 
 
 def test_list_metadata_values_uses_manager_binding() -> None:

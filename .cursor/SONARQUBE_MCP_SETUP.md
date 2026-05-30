@@ -1,6 +1,9 @@
 # SonarQube MCP (Docker) — setup
 
-The SonarQube MCP server runs via Docker (`mcp/sonarqube`). Configuration lives in **global** Cursor settings:
+The SonarQube MCP server runs via Docker (`mcp/sonarqube`). It is a **bridge** to an existing
+SonarQube instance — it does **not** run SonarQube Community Edition itself.
+
+Configuration lives in **global** Cursor settings:
 
 `%USERPROFILE%\.cursor\mcp.json` → `mcpServers.sonarqube`
 
@@ -8,9 +11,9 @@ The SonarQube MCP server runs via Docker (`mcp/sonarqube`). Configuration lives 
 
 | Variable | Purpose |
 |----------|---------|
-| `SONARQUBE_TOKEN` | SonarCloud **user** token (not project token) |
-| `SONARQUBE_ORG` | Organization key (`mohanashyamar`) |
-| `SONARQUBE_URL` | `https://sonarcloud.io` (EU) or `https://sonarqube.us` (US) |
+| `SONARQUBE_TOKEN` | SonarQube **user** token (not project token) |
+| `SONARQUBE_URL` | SonarQube server URL (see below) |
+| `SONARQUBE_ORG` | SonarCloud org only — **omit for local CE** |
 | `SONARQUBE_IDE_PORT` | Optional — SonarLint bridge (64120–64130) |
 
 **Do not use** `SONARQUBE_CLOUD_URL` — the Docker image does not read it.
@@ -21,23 +24,11 @@ The SonarQube MCP server runs via Docker (`mcp/sonarqube`). Configuration lives 
 2. Find **sonarqube** → **Restart** (or disable → enable)
 3. Confirm status is green, not “errored”
 
-## Verify Docker locally
-
-```powershell
-docker pull mcp/sonarqube
-# Should print: "SonarQube MCP Server - Backend service initialized"
-docker run --rm -i -e SONARQUBE_TOKEN=<token> -e SONARQUBE_ORG=mohanashyamar -e SONARQUBE_URL=https://sonarcloud.io mcp/sonarqube
-```
-
-Press Ctrl+C to stop (stdio MCP waits for JSON-RPC on stdin).
-
-## SonarCloud project key (this repo)
-
-- **SonarCloud:** `mohanashyamar_RFP-master` (see `.vscode/settings.json` / `.sonarlint/connectedMode.json`)
-
-## Local SonarQube CE (this machine)
+## Local SonarQube CE (recommended on this machine)
 
 Full steps: [`docs/SONARQUBE_LOCAL.md`](../docs/SONARQUBE_LOCAL.md).
+
+SonarQube CE runs from a **ZIP install** on the host — there is no CE server Docker image.
 
 | Variable | Local value |
 |----------|-------------|
@@ -46,13 +37,33 @@ Full steps: [`docs/SONARQUBE_LOCAL.md`](../docs/SONARQUBE_LOCAL.md).
 | `SONARQUBE_ORG` | Omit for local CE |
 
 ```powershell
+.\scripts\sonar\start-local.ps1
 .\scripts\sonar\bootstrap-local.ps1
 .\scripts\sonar\configure-cursor-mcp.ps1
 ```
 
 Project key: **`rfp-master`**.
 
+## SonarCloud (optional alternative)
+
+| Variable | Value |
+|----------|-------|
+| `SONARQUBE_URL` | `https://sonarcloud.io` (EU) or `https://sonarqube.us` (US) |
+| `SONARQUBE_ORG` | `mohanashyamar` |
+| `SONARQUBE_TOKEN` | SonarCloud user token |
+
+SonarCloud project key: **`mohanashyamar_RFP-master`**.
+
+## Verify Docker MCP locally
+
+```powershell
+docker pull mcp/sonarqube
+docker run --rm -i -e SONARQUBE_TOKEN=<token> -e SONARQUBE_URL=http://host.docker.internal:9005 mcp/sonarqube
+```
+
+Press Ctrl+C to stop (stdio MCP waits for JSON-RPC on stdin).
+
 ## Security
 
-- Keep the token only in `mcp.json` or OS env — never commit it to git.
-- Rotate the token on SonarCloud if it was ever shared or logged.
+- Keep the token only in `mcp.json` or `.env.sonar` — never commit it to git.
+- Rotate the token if it was ever shared or logged.

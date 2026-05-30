@@ -56,19 +56,14 @@ export const fetchMetadataValues = (projectId, field) =>
     `/api/projects/${encodeURIComponent(projectId)}/metadata-values?field=${encodeURIComponent(field)}`,
   )
 
-export const uploadIngestFiles = async (files, projectId = '') => {
+export const uploadIngestFiles = async (files, projectId) => {
+  if (!projectId) {
+    throw new Error('projectId is required for ingest upload')
+  }
   const form = new FormData()
   files.forEach((f) => form.append('files', f))
-  const params = new URLSearchParams()
-  if (projectId) params.set('project_id', projectId)
-  const suffix = params.toString() ? `?${params}` : ''
-  return requestForm(`/api/ingest/upload${suffix}`, form)
+  return requestForm(`/api/projects/${encodeURIComponent(projectId)}/ingest/upload`, form)
 }
-
-export const startIngest = (clean_first = false, formats = null) => requestJson('/api/ingest/start', {
-  method: 'POST',
-  body: JSON.stringify({ clean_first, formats }),
-})
 
 export const startProjectIngest = (
   projectId,
@@ -81,39 +76,26 @@ export const startProjectIngest = (
     body: JSON.stringify({ clean_first, formats, sweep_removed_sources }),
   })
 
-export const cancelIngest = () =>
-  requestJson('/api/ingest/cancel', { method: 'POST' })
-
 export const cancelProjectIngest = (projectId) =>
   requestJson(`/api/projects/${encodeURIComponent(projectId)}/ingest/cancel`, {
     method: 'POST',
   })
 
-export const getIngestJob = () => requestJson('/api/ingest/job')
-
 export const getProjectIngestJob = (projectId) =>
   requestJson(`/api/projects/${encodeURIComponent(projectId)}/ingest/job`)
 
-export const listIngestFiles = (projectId = '') => {
-  const params = new URLSearchParams()
-  if (projectId) params.set('project_id', projectId)
-  const query = params.toString()
-  const suffix = query ? `?${query}` : ''
-  return requestJson(`/api/ingest/files${suffix}`)
+export const listIngestFiles = (projectId) => {
+  if (!projectId) {
+    return Promise.resolve({ files: [] })
+  }
+  return requestJson(`/api/projects/${encodeURIComponent(projectId)}/ingest/files`)
 }
 
-export const deleteProjectIngestFile = (projectId, filename) => {
-  const params = new URLSearchParams()
-  if (projectId) {
-    params.set('project_id', projectId)
-  }
-  const query = params.toString()
-  const suffix = query ? `?${query}` : ''
-  return requestJson(
-    `/api/ingest/files/${encodeURIComponent(filename)}${suffix}`,
+export const deleteProjectIngestFile = (projectId, filename) =>
+  requestJson(
+    `/api/projects/${encodeURIComponent(projectId)}/ingest/files/${encodeURIComponent(filename)}`,
     { method: 'DELETE' },
   )
-}
 
 export const previewFile = async (projectId, file) => {
   const form = new FormData()

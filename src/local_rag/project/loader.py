@@ -65,6 +65,23 @@ def _manifest_from_text(text: str) -> ProjectManifest:
 
 
 def save_manifest(manifest: ProjectManifest) -> Path:
+    import os
+
+    if os.getenv("PROJECT_STORE", "").strip().lower() == "postgres":
+        from local_rag.project.store import resolve_project_store
+
+        store = resolve_project_store()
+        try:
+            store.save(manifest, expected_version=manifest.db_version)
+        except Exception as exc:
+            from local_rag.db.errors import ConcurrentUpdateError
+
+            if isinstance(exc, ConcurrentUpdateError):
+                raise ValueError(str(exc)) from exc
+            raise
+        with _manifest_cache_lock:
+            _manifest_cache[manifest.project_id] = manifest
+        return manifest_path(manifest.project_id)
     path = manifest_path(manifest.project_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_manifest_to_text(manifest), encoding="utf-8")
@@ -74,6 +91,12 @@ def save_manifest(manifest: ProjectManifest) -> Path:
 
 
 def load_manifest(project_id: str) -> ProjectManifest | None:
+    import os
+
+    if os.getenv("PROJECT_STORE", "").strip().lower() == "postgres":
+        from local_rag.project.store import resolve_project_store
+
+        return resolve_project_store().load(project_id)
     path = manifest_path(project_id)
     if not path.is_file():
         with _manifest_cache_lock:
@@ -98,6 +121,12 @@ def clear_manifest_cache(project_id: str | None = None) -> None:
 
 
 def list_projects() -> list[str]:
+    import os
+
+    if os.getenv("PROJECT_STORE", "").strip().lower() == "postgres":
+        from local_rag.project.store import resolve_project_store
+
+        return resolve_project_store().list_ids()
     from local_rag.project.manifest import is_valid_project_id
 
     if not projects_root().is_dir():
@@ -230,7 +259,7 @@ def _retrieval_env_updates(retrieval: dict[str, Any]) -> dict[str, str]:
 
 
 def manifest_to_env_updates(manifest: ProjectManifest) -> dict[str, str]:
-    """Map manifest fields to bench .env keys."""
+    """Map manifest fields to runtime .env keys."""
     updates = _core_manifest_env_updates(manifest)
     generation = manifest.generation if isinstance(manifest.generation, dict) else {}
     updates.update(_generation_env_updates(generation))
@@ -251,26 +280,57 @@ def write_project_env(manifest: ProjectManifest) -> Path:
     return env_path
 
 
+_INDEX_CONFLICT_CODES = frozenset({"DIMENSION_MISMATCH", "REINGEST_REQUIRED", "STACK_SWITCH"})
+
+
 def apply_project(
     manifest: ProjectManifest,
     *,
-    activate_bench: bool = True,
+    sync_process_runtime: bool = True,
 ) -> list[CompatibilityIssue]:
     """
-    Persist manifest, write project .env, optionally sync repo root .env for bench API.
+    Persist manifest, write project .env, optionally sync process runtime and root .env.
+
+    Index-incompatibility blocks (model/stack change) auto-clear the vector store and
+    reset the fingerprint so the user can re-ingest without a hard error.
+    Config errors and MODEL_LOCKED remain hard blocks.
     """
     issues = validate_project(manifest.to_dict())
     blocking = [i for i in issues if i.severity == "block"]
-    if blocking:
+    hard_blocks = [i for i in blocking if i.code not in _INDEX_CONFLICT_CODES]
+    if hard_blocks:
         return list(blocking)
+
+    index_cleared = False
+    if blocking:  # only index-conflict codes — clear and apply fresh
+        manifest.index_fingerprint = None
+        index_cleared = True
+        issues = validate_project(manifest.to_dict())
+        # Surface any config errors that were masked by the old fingerprint
+        new_hard = [i for i in issues if i.severity == "block" and i.code not in _INDEX_CONFLICT_CODES]
+        if new_hard:
+            return [i for i in issues if i.severity == "block"]
+
     with _apply_lock:
+        if index_cleared:
+            from local_rag.runtime_config.snapshot import RuntimeSnapshot
+            from local_rag.index.wipe import wipe_vector_index
+            from local_rag.index.operations import reset_store_binding_for_path
+
+            snapshot = RuntimeSnapshot.from_manifest(manifest)
+            db_path = snapshot.active_vector_db_path(active_project_root())
+            col_name = snapshot.active_collection_name()
+            wipe_vector_index(db_path=db_path, collection_name=col_name)
+            reset_store_binding_for_path(str(db_path.resolve()), col_name)
+            log.info("Index cleared for project %s due to model change", manifest.project_id)
+
         save_manifest(manifest)
         write_project_env(manifest)
         data_dir = project_dir(manifest.project_id) / "data"
         data_dir.mkdir(parents=True, exist_ok=True)
         vector_dir = active_project_root() / str(manifest.index.get("path", ""))
         vector_dir.mkdir(parents=True, exist_ok=True)
-        if activate_bench:
+        if sync_process_runtime:
             from local_rag import config as _cfg
             from local_rag.runtime_config.keys import ROOT_ENV_ON_APPLY_KEYS
             from local_rag.runtime_config.state import request_manifest_context
@@ -292,7 +352,16 @@ def apply_project(
                 if key in ROOT_ENV_ON_APPLY_KEYS:
                     set_key(str(root_env), key, value)
             set_active_project_id(manifest.project_id)
-    return [i for i in issues if i.severity != "block"]
+
+    result = [i for i in issues if i.severity != "block"]
+    if index_cleared:
+        result.append(CompatibilityIssue(
+            code="INDEX_CLEARED",
+            severity="warn",
+            message="Embedding model changed — index was cleared. Re-ingest your documents.",
+            remediation="Upload and run ingest to rebuild the knowledge base with the new model.",
+        ))
+    return result
 
 
 def set_search_stack(manifest: ProjectManifest, stack_id: str) -> ProjectManifest:
@@ -318,7 +387,7 @@ def export_to_app(manifest: ProjectManifest, app_name: str | None = None) -> Pat
     shutil.copytree(template, dest)
     substitute_app_placeholders(dest, safe_name)
     assert_scaffold_fully_substituted(dest)
-    apply_project(manifest, activate_bench=False)
+    apply_project(manifest, sync_process_runtime=False)
     project_env = write_project_env(manifest)
     target_env = dest / ".env"
     shutil.copy(project_env, target_env)
@@ -328,6 +397,8 @@ def export_to_app(manifest: ProjectManifest, app_name: str | None = None) -> Pat
 
 def record_ingest_complete(manifest: ProjectManifest, chunk_count: int) -> None:
     update_index_fingerprint(manifest, chunk_count=chunk_count)
+    if os.environ.get("RAG_LOCK_MODELS_AFTER_INGEST", "").lower() == "true":
+        manifest.model_locked = True
     save_manifest(manifest)
 
 

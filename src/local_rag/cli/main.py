@@ -216,6 +216,51 @@ project_app = typer.Typer(help="Project manifest operations.")
 app.add_typer(project_app, name="project")
 
 
+@app.command("migrate-config")
+def migrate_config_cmd(
+    to_postgres: bool = typer.Option(True, "--to-postgres/--from-postgres", help="Direction of migration"),
+) -> None:
+    """Migrate project and workspace manifests between YAML files and Postgres."""
+    import os
+
+    from local_rag.project.loader import list_projects, load_manifest, save_manifest
+    from local_rag.workspace.loader import load_workspace, save_workspace
+
+    if to_postgres:
+        if not os.getenv("DATABASE_URL", "").strip():
+            typer.echo("DATABASE_URL is required for --to-postgres", err=True)
+            raise typer.Exit(1)
+        ws = load_workspace(create_if_missing=True)
+        projects: list[str] = list(list_projects())
+        manifests = [(pid, load_manifest(pid)) for pid in projects]
+        os.environ["PROJECT_STORE"] = "postgres"
+        save_workspace(ws)
+        count = 0
+        for project_id, manifest in manifests:
+            if manifest is None:
+                continue
+            save_manifest(manifest)
+            count += 1
+        typer.echo(f"Migrated workspace + {count} project manifest(s) to Postgres.")
+        return
+    if not os.getenv("DATABASE_URL", "").strip():
+        typer.echo("DATABASE_URL is required for --from-postgres", err=True)
+        raise typer.Exit(1)
+    os.environ["PROJECT_STORE"] = "postgres"
+    ws = load_workspace(create_if_missing=True)
+    projects = list(list_projects())
+    manifests = [(pid, load_manifest(pid)) for pid in projects]
+    os.environ["PROJECT_STORE"] = "yaml"
+    save_workspace(ws)
+    count = 0
+    for project_id, manifest in manifests:
+        if manifest is None:
+            continue
+        save_manifest(manifest)
+        count += 1
+    typer.echo(f"Wrote workspace + {count} project manifest(s) to YAML.")
+
+
 @project_app.command("list")
 def project_list_cmd(
     as_json: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),

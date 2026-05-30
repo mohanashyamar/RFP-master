@@ -233,37 +233,35 @@ if not log.handlers:
     log.addHandler(_rich_handler)
     log.addHandler(_file_handler)
     log.addHandler(_mem_handler)
+    if os.getenv("LOG_FORMAT", "").strip().lower() == "json":
+        import json
+        import sys
+
+        class JsonStdoutHandler(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                payload = {
+                    "time": datetime.now().isoformat(),
+                    "level": record.levelname,
+                    "logger": record.name,
+                    "message": record.getMessage(),
+                    "project_id": getattr(record, "project_id", "") or log_project_id.get() or "",
+                    "phase": getattr(record, "phase", "") or log_phase.get() or "",
+                }
+                sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+
+        _json_handler = JsonStdoutHandler()
+        _json_handler.setLevel(_console_level)
+        _json_handler.addFilter(_ctx_filter)
+        log.addHandler(_json_handler)
     log.propagate = False
 
-launcher_log = logging.getLogger("app_launcher")
-launcher_log.setLevel(logging.DEBUG)
-if not launcher_log.handlers:
-    _launcher_handler = RotatingFileHandler(
-        LOG_FILE,
-        maxBytes=5 * 1024 * 1024,
-        backupCount=3,
-        encoding="utf-8",
-    )
-    _launcher_handler.setFormatter(ProjectPhaseFormatter(
-        fmt=(
-            "%(asctime)s [%(levelname)-8s] %(name)s"
-            "%(project_id_fmt)s%(phase_fmt)s%(request_id_fmt)s - %(message)s"
-        ),
-        datefmt="%Y-%m-%d %H:%M:%S",
-    ))
-    _launcher_handler.addFilter(ContextInjectingFilter())
-    launcher_log.addHandler(_launcher_handler)
-    launcher_log.propagate = False
-
-
 def _handlers_for_app_log() -> list[RotatingFileHandler]:
-    """All rotating handlers writing to ``LOG_FILE`` (rfp_system + launcher)."""
+    """All rotating handlers writing to ``LOG_FILE``."""
     target = LOG_FILE.resolve()
     found: list[RotatingFileHandler] = []
-    for logger in (log, launcher_log):
-        for handler in logger.handlers:
-            if isinstance(handler, RotatingFileHandler) and Path(handler.baseFilename).resolve() == target:
-                found.append(handler)
+    for handler in log.handlers:
+        if isinstance(handler, RotatingFileHandler) and Path(handler.baseFilename).resolve() == target:
+            found.append(handler)
     return found
 
 

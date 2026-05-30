@@ -1,4 +1,4 @@
-# Bootstrap local SonarQube CE: validate auth, ensure project exists, optional scan via Docker.
+# Bootstrap local SonarQube CE: validate auth, ensure project exists, optional scan.
 param(
     [string]$SonarHostUrl = "http://localhost:9005",
     [string]$ProjectKey = "rfp-master",
@@ -47,18 +47,22 @@ if ($hasToken) {
     $token = $tokenResp.token
 }
 $envPath = Join-Path $PSScriptRoot "..\..\.env.sonar"
-@(
+$existingEnv = @{}
+if (Test-Path $envPath) {
+    Get-Content $envPath | ForEach-Object {
+        if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') { $existingEnv[$matches[1]] = $matches[2].Trim() }
+    }
+}
+$lines = @(
     "SONAR_HOST_URL=$SonarHostUrl",
     "SONAR_PROJECT_KEY=$ProjectKey",
     "SONAR_TOKEN=$token",
     "SONAR_ADMIN_USER=$AdminUser"
-) | Set-Content -Path $envPath
+)
+if ($existingEnv["SONAR_HOME"]) { $lines += "SONAR_HOME=$($existingEnv['SONAR_HOME'])" }
+if ($existingEnv["SONAR_ADMIN_PASSWORD"]) { $lines += "SONAR_ADMIN_PASSWORD=$($existingEnv['SONAR_ADMIN_PASSWORD'])" }
+if ($existingEnv["SONAR_SCANNER_HOME"]) { $lines += "SONAR_SCANNER_HOME=$($existingEnv['SONAR_SCANNER_HOME'])" }
+$lines | Set-Content -Path $envPath
 Write-Host "Wrote token to $envPath (gitignored). Use SONAR_TOKEN for scanner and Cursor MCP."
 if (-not $RunScan) { return }
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
-docker run --rm `
-    -e "SONAR_HOST_URL=http://host.docker.internal:9005" `
-    -e "SONAR_TOKEN=$token" `
-    -v "${repoRoot}:/usr/src" `
-    sonarsource/sonar-scanner-cli:latest
-Write-Host "Scan submitted. Check $SonarHostUrl/dashboard?id=$ProjectKey"
+& (Join-Path $PSScriptRoot "run-scan.ps1")

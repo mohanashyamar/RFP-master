@@ -16,9 +16,6 @@ const SHARED_TUNING = {
   RETRIEVAL_ENABLE_RESCUE: 'false',
   RETRIEVAL_CONFIDENCE_THRESHOLD: '0.55',
   CROSS_ENCODER_LOGIT_BIAS: '0.5',
-  CLOUD_INFERENCE_ENABLED: 'false',
-  TIR_ENABLED: 'false',
-  GEMINI_ENABLE_DEMO: 'false',
   EMBEDDING_PROVIDER: 'local',
   RERANK_PROVIDER: 'local',
   LOCAL_EMBEDDING_FAMILY: 'bge',
@@ -62,45 +59,7 @@ export function activeStackSummary(cfg) {
   return `${cfg.EMBEDDING_MODEL || '—'} · ${cfg.RERANKER_MODEL || '—'} · ${variant}`
 }
 
-const CLOUD_LLM_PROVIDERS = ['openai', 'anthropic', 'groq', 'gemini']
-
-function clearCloudLlmFields(cfg) {
-  return {
-    ...cfg,
-    LLM_PROVIDER: '',
-    LLM_API_KEY: '',
-    LLM_MODEL: '',
-    LLM_BASE_URL: '',
-  }
-}
-
-/** Defaults when switching UI to local / production stack. */
+/** Defaults when resetting retrieval stack to on-server BGE. */
 export function applyLocalStackPreset(prev) {
-  const next = applyRecommendedPreset({
-    ...prev,
-    CLOUD_INFERENCE_ENABLED: 'false',
-  })
-  if (CLOUD_LLM_PROVIDERS.includes((prev.LLM_PROVIDER || '').toLowerCase())) {
-    return clearCloudLlmFields(next)
-  }
-  return next
-}
-
-/** Defaults when switching UI to cloud testing mode. */
-export function applyCloudTestingPreset(prev) {
-  return {
-    ...prev,
-    CLOUD_INFERENCE_ENABLED: 'true',
-    TIR_ENABLED: 'false',
-    GEMINI_ENABLE_DEMO: 'true',
-    EMBEDDING_PROVIDER: 'gemini',
-    RERANK_PROVIDER: 'gemini',
-    GEMINI_EMBEDDING_MODEL: prev.GEMINI_EMBEDDING_MODEL || 'gemini-embedding-2',
-    GEMINI_RERANK_MODEL: prev.GEMINI_RERANK_MODEL || 'gemini-1.5-flash',
-    EMBEDDING_MODEL: prev.GEMINI_EMBEDDING_MODEL || 'gemini-embedding-2',
-    RERANKER_MODEL: prev.GEMINI_RERANK_MODEL || 'gemini-1.5-flash',
-    LLM_PROVIDER: CLOUD_LLM_PROVIDERS.includes((prev.LLM_PROVIDER || '').toLowerCase())
-      ? prev.LLM_PROVIDER
-      : '',
-  }
+  return applyRecommendedPreset(prev)
 }

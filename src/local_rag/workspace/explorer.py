@@ -55,7 +55,9 @@ def _clean(value: str | None) -> str:
 
 
 def _open_org_collection(org_id: str):
-    client = chromadb.PersistentClient(path=str(org_vector_db_path(org_id)))
+    from local_rag.vectorstore.chroma_client import create_chroma_client
+
+    client = create_chroma_client(path=str(org_vector_db_path(org_id)))
     return client.get_collection(name=org_collection_name(org_id))
 
 

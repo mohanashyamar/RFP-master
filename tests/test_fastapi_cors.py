@@ -19,7 +19,6 @@ def test_cors_defaults_to_local_studio_ports_in_dev_mode() -> None:
         with patch("local_rag.adapters.fastapi.factory.is_dev_mode", return_value=True):
             origins = _cors_allowed_origins()
     assert "http://localhost:3000" in origins
-    assert "http://localhost:3001" in origins
     assert "*" not in origins
 
 

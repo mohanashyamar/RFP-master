@@ -3,9 +3,6 @@ api/routes/providers.py
 -----------------------
 POST /api/providers/models — fetch available models live from any LLM endpoint
 
-This endpoint is future-ready for the LLM router phase.
-It detects the provider type from the base URL and fetches models live.
-
 Supports:
   - Ollama          (http://localhost:11434)
   - LM Studio       (http://localhost:1234)
@@ -18,11 +15,8 @@ Supports:
 
 from local_rag.logger import log
 import httpx
-from fastapi import APIRouter, HTTPException
-from api.models import (
-    ProviderModelsRequest, ProviderModelsResponse,
-    GeminiModelsRequest, GeminiModelsResponse,
-)
+from fastapi import APIRouter
+from api.models import ProviderModelsRequest, ProviderModelsResponse
 
 # API Route
 router = APIRouter(prefix="/api/providers", tags=["providers"])
@@ -106,36 +100,6 @@ async def _fetch_gemini_models(api_key: str) -> list[str]:
         return sorted(models)
 
 
-async def _fetch_gemini_models_by_kind(api_key: str, kind: str) -> list[str]:
-    """
-    Fetch Gemini models and filter by section kind:
-    - embedding: embedContent capable
-    - reranking: generation-capable models (used for demo LLM scoring rerank)
-    - chat: generation-capable models
-    """
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-        resp = await client.get(
-            f"https://generativelanguage.googleapis.com/v1/models?key={api_key}",
-        )
-        resp.raise_for_status()
-        rows = resp.json().get("models", [])
-        models: list[str] = []
-        for row in rows:
-            name = row.get("name", "").replace("models/", "")
-            methods = set(row.get("supportedGenerationMethods", []))
-            if kind == "embedding":
-                if "embedContent" in methods or "batchEmbedContents" in methods:
-                    models.append(name)
-            elif kind in {"chat", "reranking"} and "generateContent" in methods:
-                models.append(name)
-        models = sorted(set(models))
-        if kind == "reranking":
-            prioritized = [m for m in models if "flash" in m.lower() or "pro" in m.lower()]
-            if prioritized:
-                models = prioritized
-        return models
-
-
 @router.post(
     "/models",
     response_model=ProviderModelsResponse,
@@ -187,39 +151,3 @@ async def get_provider_models(req: ProviderModelsRequest):
     )
 
 
-@router.post(
-    "/gemini-models",
-    response_model=GeminiModelsResponse,
-    summary="Fetch Gemini models filtered by section kind",
-)
-async def get_gemini_models(req: GeminiModelsRequest):
-    kind = (req.kind or "chat").strip().lower()
-    if kind not in {"embedding", "reranking", "chat"}:
-        return GeminiModelsResponse(
-            kind=kind,
-            models=[],
-            reachable=False,
-            error="kind must be one of: embedding, reranking, chat",
-        )
-    if not req.api_key:
-        return GeminiModelsResponse(
-            kind=kind,
-            models=[],
-            reachable=False,
-            error="Gemini API key is required.",
-        )
-    try:
-        models = await _fetch_gemini_models_by_kind(req.api_key, kind)
-        return GeminiModelsResponse(
-            kind=kind,
-            models=models,
-            reachable=True,
-            error=None,
-        )
-    except Exception as exc:
-        return GeminiModelsResponse(
-            kind=kind,
-            models=[],
-            reachable=False,
-            error=str(exc),
-        )

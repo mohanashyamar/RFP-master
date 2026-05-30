@@ -19,6 +19,7 @@ from local_rag.logger import log
 from local_rag.vectorstore.chroma_load import (
     list_source_files,
     load_embedding_functions,
+    load_provider_embedding_functions,
     open_or_create_collection,
     validate_stored_dimensions,
     warn_hnsw_space,
@@ -75,7 +76,11 @@ class VectorStoreManager:
         )
 
     def _refresh_sidecars_unlocked(self) -> bool:
-        self._bm25_payload = load_bm25_payload(config.active_vector_db_path())
+        from local_rag.index.bm25_store_backend import resolve_bm25_store
+
+        self._bm25_payload = resolve_bm25_store().load_payload(config.active_vector_db_path())
+        if self._bm25_payload is None:
+            self._bm25_payload = load_bm25_payload(config.active_vector_db_path())
         self._source_files = list_source_files(self._collection)
         mark_kb_revision_synced()
         return True
@@ -85,21 +90,43 @@ class VectorStoreManager:
         selected_model = get_selected_embedding_model()
         self._selected_embedding_model = selected_model
         self._dimension_mismatch_message = ""
-        log.info(f"[vectorstore] Loading embedding model: {selected_model}")
+        from local_rag.index.bm25_store_backend import resolve_bm25_store
+        from local_rag.models.routing import resolve_embedding_server_url
+
+        import os
+
+        use_http = bool(
+            resolve_embedding_server_url(selected_model)
+            or os.getenv("EMBEDDING_SERVER_URL", "").strip()
+        )
+        log.info(f"[vectorstore] Loading embedding model: {selected_model} (http={use_http})")
         try:
-            from sentence_transformers import SentenceTransformer
-            from local_rag.embeddings.registry import effective_embedding_model
-            load_ref = effective_embedding_model(selected_model)
-            shared_st_model = SentenceTransformer(
-                load_ref, trust_remote_code=True, **hf_model_kwargs(),
-            )
-            fam = _resolve_local_embedding_family(selected_model)
-            log.info(f"[vectorstore] Local embedding model loaded (family={fam}).")
-            self._embed_fn_doc, self._embed_fn_query = load_embedding_functions(
-                shared_st_model,
-                embedding_model=selected_model,
-            )
-            client = chromadb.PersistentClient(path=str(config.active_vector_db_path()))
+            if use_http:
+                from local_rag.providers.embedding.http_inference import HttpEmbeddingProvider
+
+                provider = HttpEmbeddingProvider(selected_model)
+                self._embed_fn_doc, self._embed_fn_query = load_provider_embedding_functions(
+                    provider,
+                    embedding_model=selected_model,
+                )
+                log.info("[vectorstore] HTTP embedding provider configured (no local torch load).")
+            else:
+                from sentence_transformers import SentenceTransformer
+                from local_rag.embeddings.registry import effective_embedding_model
+
+                load_ref = effective_embedding_model(selected_model)
+                shared_st_model = SentenceTransformer(
+                    load_ref, trust_remote_code=True, **hf_model_kwargs(),
+                )
+                fam = _resolve_local_embedding_family(selected_model)
+                log.info(f"[vectorstore] Local embedding model loaded (family={fam}).")
+                self._embed_fn_doc, self._embed_fn_query = load_embedding_functions(
+                    shared_st_model,
+                    embedding_model=selected_model,
+                )
+            from local_rag.vectorstore.chroma_client import create_chroma_client
+
+            client = create_chroma_client(path=str(config.active_vector_db_path()))
             self._collection = open_or_create_collection(client, self._embed_fn_doc)
             mismatch = validate_stored_dimensions(
                 self._collection,
@@ -113,7 +140,9 @@ class VectorStoreManager:
                 self._models_loaded = False
                 raise DimensionMismatch(mismatch)
             warn_hnsw_space(self._collection)
-            self._bm25_payload = load_bm25_payload(config.active_vector_db_path())
+            self._bm25_payload = resolve_bm25_store().load_payload(config.active_vector_db_path())
+            if self._bm25_payload is None:
+                self._bm25_payload = load_bm25_payload(config.active_vector_db_path())
             if self._bm25_payload:
                 log.info("[vectorstore] Loaded BM25 sparse index.")
             else:

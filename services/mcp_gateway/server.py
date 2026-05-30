@@ -100,10 +100,21 @@ def _validate_workspace_org_storage() -> None:
         )
 
 
+def _thin_proxy_mode() -> bool:
+    if os.getenv("MCP_THIN_PROXY", "").strip().lower() in {"1", "true", "yes"}:
+        return True
+    return bool(os.getenv("EMBEDDING_SERVER_URL", "").strip())
+
+
 def _preload() -> None:
     global _rag_app
     configure_hf_offline()
     require_streamable_http_transport()
+    if _thin_proxy_mode():
+        _validate_workspace_org_storage()
+        log.info("MCP gateway ready (thin proxy — search delegated to API).")
+        _startup_done.set()
+        return
     assert_mcp_local_inference_stack()
     _validate_workspace_org_storage()
     _rag_app = RAGApp()

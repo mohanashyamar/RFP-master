@@ -1,4 +1,4 @@
-"""Path traversal guards on ingest/bench delete routes."""
+"""Path traversal guards on ingest delete routes."""
 
 from __future__ import annotations
 

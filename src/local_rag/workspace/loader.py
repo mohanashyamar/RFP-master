@@ -53,6 +53,16 @@ def _ensure_structure_schema(manifest: WorkspaceManifest) -> bool:
 
 
 def load_workspace(*, create_if_missing: bool = True) -> WorkspaceManifest:
+    import os
+
+    if os.getenv("PROJECT_STORE", "").strip().lower() == "postgres":
+        from local_rag.workspace.store import resolve_workspace_store
+
+        return resolve_workspace_store().load(create_if_missing=create_if_missing)
+    return _load_workspace_yaml(create_if_missing=create_if_missing)
+
+
+def _load_workspace_yaml(*, create_if_missing: bool = True) -> WorkspaceManifest:
     global _workspace_cache, _workspace_cache_fingerprint
     path = workspace_path()
     if not path.is_file():
@@ -90,6 +100,29 @@ def load_workspace(*, create_if_missing: bool = True) -> WorkspaceManifest:
 
 
 def save_workspace(manifest: WorkspaceManifest) -> Path:
+    global _workspace_cache, _workspace_cache_fingerprint
+    import os
+
+    if os.getenv("PROJECT_STORE", "").strip().lower() == "postgres":
+        from local_rag.workspace.store import resolve_workspace_store
+
+        issues = validate_workspace(manifest)
+        blocking = [i for i in issues if i.severity == "block"]
+        if blocking:
+            raise ValueError(blocking[0].message)
+        store = resolve_workspace_store()
+        try:
+            store.save(manifest, expected_version=manifest.db_version)
+        except Exception as exc:
+            from local_rag.db.errors import ConcurrentUpdateError
+
+            if isinstance(exc, ConcurrentUpdateError):
+                raise ValueError(str(exc)) from exc
+            raise
+        with _workspace_cache_lock:
+            _workspace_cache = manifest
+            _workspace_cache_fingerprint = ""
+        return workspace_path()
     issues = validate_workspace(manifest)
     blocking = [i for i in issues if i.severity == "block"]
     if blocking:
@@ -97,7 +130,6 @@ def save_workspace(manifest: WorkspaceManifest) -> Path:
     path = workspace_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(dumps_manifest(manifest.to_dict()), encoding="utf-8")
-    global _workspace_cache, _workspace_cache_fingerprint
     with _workspace_cache_lock:
         _workspace_cache = manifest
         _workspace_cache_fingerprint = _workspace_file_fingerprint(path)

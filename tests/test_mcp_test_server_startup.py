@@ -1,20 +1,12 @@
-"""Test MCP scaffold startup guard."""
+"""Deprecated apps/test MCP stub exits with guidance."""
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
-
-import pytest
-
-import apps.test.mcp_server as mcp_mod
+from pathlib import Path
 
 
-def test_startup_guard_exits_when_bootstrap_fails() -> None:
-    engine = MagicMock()
-    engine.is_ready.return_value = False
-    engine.bootstrap.return_value = False
-    with patch.object(mcp_mod.sys, "exit", side_effect=SystemExit(1)) as exit_mock:
-        with pytest.raises(SystemExit):
-            if not engine.is_ready() and not engine.bootstrap():
-                mcp_mod.sys.exit(1)
-    exit_mock.assert_called_once_with(1)
+def test_apps_test_mcp_server_is_deprecated_stub() -> None:
+    path = Path(__file__).resolve().parent.parent / "apps" / "test" / "mcp_server.py"
+    text = path.read_text(encoding="utf-8")
+    assert "stdio MCP" in text or "deprecated" in text.lower()
+    assert "sys.exit(1)" in text

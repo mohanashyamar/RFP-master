@@ -8,11 +8,13 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
 from api.deps.org_scope import require_project_in_org
+from api.middleware.usage_metering import emit_usage_event
 from api.models import SearchRequest
 from api.openapi_responses import RESPONSE_404, RESPONSE_503, merge_responses
 from api.routes.generate import GenerateRequest
 from api.services.project_generate import project_generate_event_stream, run_project_generate
 from api.services.project_search import run_project_search
+from local_rag.org.context import get_active_org_id
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -25,7 +27,13 @@ async def search_project(
     project_id: Annotated[str, Depends(require_project_in_org)],
     req: SearchRequest,
 ) -> dict:
-    return run_project_search(project_id, req)
+    payload = run_project_search(project_id, req)
+    emit_usage_event(
+        org_id=get_active_org_id(),
+        event_type="search",
+        metadata={"project_id": project_id, "route": "project"},
+    )
+    return payload
 
 
 @router.post(
@@ -36,7 +44,13 @@ async def generate_project(
     project_id: Annotated[str, Depends(require_project_in_org)],
     req: GenerateRequest,
 ) -> dict:
-    return await run_project_generate(project_id, req)
+    payload = await run_project_generate(project_id, req)
+    emit_usage_event(
+        org_id=get_active_org_id(),
+        event_type="generate",
+        metadata={"project_id": project_id, "route": "project"},
+    )
+    return payload
 
 
 @router.post(
@@ -47,8 +61,19 @@ async def generate_project_stream(
     project_id: Annotated[str, Depends(require_project_in_org)],
     req: GenerateRequest,
 ) -> StreamingResponse:
+    org_id = get_active_org_id()
+
+    async def metered_stream():
+        async for chunk in project_generate_event_stream(project_id, req):
+            yield chunk
+        emit_usage_event(
+            org_id=org_id,
+            event_type="generate",
+            metadata={"project_id": project_id, "route": "project_stream"},
+        )
+
     return StreamingResponse(
-        project_generate_event_stream(project_id, req),
+        metered_stream(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

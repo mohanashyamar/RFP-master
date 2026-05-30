@@ -42,6 +42,8 @@
       "recommended_overlap_tokens": 64,
       "rerank_passage_tokens": 512,
       "compatible_rerankers": ["BAAI/bge-reranker-base", "BAAI/bge-reranker-v2-m3"],
+      "server": "model-server-bge",
+      "endpoint": "/embed",
       "min_recommended_ram_gb": 16,
       "block_on_insufficient_hardware": false
     },
@@ -57,7 +59,9 @@
       "recommended_overlap_tokens": 64,
       "rerank_passage_tokens": 512,
       "compatible_rerankers": ["jinaai/jina-reranker-v3"],
-      "min_recommended_ram_gb": 16,
+      "server": "model-server-jina",
+      "endpoint": "/embed",
+      "min_recommended_ram_gb": 4,
       "block_on_insufficient_hardware": false
     },
     {
@@ -67,6 +71,8 @@
       "role": "rerank",
       "max_input_tokens": 512,
       "rerank_passage_tokens": 512,
+      "server": "model-server-bge",
+      "endpoint": "/rerank",
       "min_recommended_ram_gb": 4,
       "block_on_insufficient_hardware": false
     },
@@ -77,6 +83,8 @@
       "role": "rerank",
       "max_input_tokens": 8192,
       "rerank_passage_tokens": 512,
+      "server": "model-server-bge",
+      "endpoint": "/rerank",
       "min_recommended_ram_gb": 8,
       "block_on_insufficient_hardware": false
     },
@@ -87,7 +95,9 @@
       "role": "rerank",
       "max_input_tokens": 8192,
       "rerank_passage_tokens": 512,
-      "min_recommended_ram_gb": 16,
+      "server": "model-server-jina",
+      "endpoint": "/rerank",
+      "min_recommended_ram_gb": 2,
       "block_on_insufficient_hardware": false
     }
   ]

@@ -302,7 +302,7 @@ async def apply_project_route(project_id: ScopedProjectId) -> dict[str, Any]:
         manifest = load_manifest(project_id)
         if manifest is None:
             raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
-        issues = apply_project(manifest, activate_bench=True)
+        issues = apply_project(manifest, sync_process_runtime=True)
         blocking = [i for i in issues if i.severity == "block"]
         if blocking:
             codes = [i.code for i in blocking]
@@ -328,6 +328,7 @@ async def apply_project_route(project_id: ScopedProjectId) -> dict[str, Any]:
             "status": resolve_user_status(issues),
             "issues": [_issue_to_response(i) for i in issues],
             "restart_required": resolve_user_status(issues) == "restart_required",
+            "index_cleared": any(i.code == "INDEX_CLEARED" for i in issues),
         }
 
 

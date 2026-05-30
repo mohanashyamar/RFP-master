@@ -80,7 +80,9 @@ def peek_kb_disk_summary() -> KBStatus:
     try:
         cfg = active_rag_config()
         db_path = cfg.active_vector_db_path()
-        client = chromadb.PersistentClient(path=str(db_path))
+        from local_rag.vectorstore.chroma_client import create_chroma_client
+
+        client = create_chroma_client(path=str(db_path))
         coll = client.get_collection(name=cfg.active_collection_name())
         count = int(coll.count())
         bm25_path = db_path / "bm25_index.pkl"

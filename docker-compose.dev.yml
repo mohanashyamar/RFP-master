@@ -1,11 +1,12 @@
 # Development overlay — bind-mounts source so code changes take effect without rebuilding.
 # UI runs Vite dev server with HMR instead of the production nginx build.
 #
-# Usage (colocated, default):
-#   docker compose -f docker-compose.yml -f docker-compose.colocated.yml -f docker-compose.dev.yml up -d
+# Usage (RaaS split services — standard):
+#   docker compose -f docker-compose.yml -f docker-compose.raas.yml -f docker-compose.dev.yml up
+#   or: make dev
 #
-# Usage (split services):
-#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+# Usage (colocated single container):
+#   docker compose -f docker-compose.yml -f docker-compose.colocated.yml -f docker-compose.dev.yml up
 #
 # Rebuild only when: requirements.lock, Dockerfile, or entrypoint.sh change.
 
@@ -22,19 +23,19 @@ services:
   # Split mode: API with --reload
   api:
     command: ["python", "-m", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    environment:
+      LOCAL_RAG_DEV_MODE: "1"
+      HF_OFFLINE: "false"
     volumes: *app-volumes
 
   # Split mode: MCP gateway (no reload — it's a long-lived process)
   mcp-gateway:
+    environment:
+      LOCAL_RAG_DEV_MODE: "1"
     volumes:
       - ./src:/app/src
       - ./services:/app/services
       - ./apps:/app/apps
-
-  # Colocated mode: API + MCP in one container, API gets --reload
-  worker:
-    command: ["/app/docker/api/run-api-mcp-dev.sh"]
-    volumes: *app-volumes
 
   # UI: Vite dev server with HMR replaces the production nginx build
   ui:

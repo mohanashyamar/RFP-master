@@ -46,10 +46,12 @@ class ProjectManifest:
     retrieval: dict[str, Any] = field(default_factory=dict)
     generation: dict[str, Any] = field(default_factory=dict)
     index_fingerprint: dict[str, Any] | None = None
+    model_locked: bool = False
     security: dict[str, Any] = field(default_factory=lambda: {
         "mcp_local_only": True,
         "db_encryption": False,
     })
+    db_version: int | None = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -68,6 +70,8 @@ class ProjectManifest:
         }
         if self.index_fingerprint is not None:
             out["index_fingerprint"] = self.index_fingerprint
+        if self.model_locked:
+            out["model_locked"] = True
         return out
 
     @classmethod
@@ -85,6 +89,7 @@ class ProjectManifest:
             retrieval=dict(raw.get("retrieval") or {}),
             generation=dict(raw.get("generation") or {}),
             index_fingerprint=dict(raw["index_fingerprint"]) if raw.get("index_fingerprint") else None,
+            model_locked=bool(raw.get("model_locked", False)),
             security=dict(raw.get("security") or {"mcp_local_only": True, "db_encryption": False}),
         )
 

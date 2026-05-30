@@ -224,3 +224,35 @@ async def migrate_organization_legacy_index(org_id: str) -> dict[str, Any]:
     from local_rag.org.migrate import migrate_org_from_legacy
     result = migrate_org_from_legacy(org_id)
     return {"org_id": org_id, **result}
+
+
+@router.get("/{org_id}/stats", responses=merge_responses(RESPONSE_404))
+async def organization_stats(org_id: str) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
+    if load_workspace().organization_by_id(org_id) is None:
+        raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
+    return {"org_id": org_id, **org_chunk_stats(org_id)}
+
+
+@router.get("/{org_id}/kb-revision", responses=merge_responses(RESPONSE_404))
+async def organization_kb_revision(org_id: str) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
+    if load_workspace().organization_by_id(org_id) is None:
+        raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
+    from local_rag.vectorstore.revision import read_kb_revision_marker
+
+    return {"org_id": org_id, "kb_revision": read_kb_revision_marker()}
+
+
+@router.get("/{org_id}/troubleshoot", responses=merge_responses(RESPONSE_404))
+async def troubleshoot_organization(
+    org_id: str,
+    q: str = "",
+    project_id: str | None = None,
+) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
+    if load_workspace().organization_by_id(org_id) is None:
+        raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
+    from api.services.org_troubleshoot import troubleshoot_org_search
+
+    return troubleshoot_org_search(org_id, q, project_id=project_id)

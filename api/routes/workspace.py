@@ -371,6 +371,13 @@ async def scoped_search(
 
             chunk_count = vectorstore.status().chunk_count if vectorstore.is_ready() else 0
             bm25_stale = chunk_count > 0 and not bm25_index_loaded()
+            from api.middleware.usage_metering import emit_usage_event
+
+            emit_usage_event(
+                org_id=org_id,
+                event_type="search",
+                metadata={"route": "workspace", "scope_node_id": req.scope_node_id},
+            )
             return {
                 "query": req.query,
                 "scope_node_id": req.scope_node_id,
@@ -533,6 +540,13 @@ async def scoped_generate_stream(
             generation_ms = (time.perf_counter() - started) * 1000
             payload = _scoped_generate_payload(req, ctx, answer, generation_ms=generation_ms)
             yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+            from api.middleware.usage_metering import emit_usage_event
+
+            emit_usage_event(
+                org_id=org_id,
+                event_type="generate",
+                metadata={"route": "workspace_stream", "scope_node_id": req.scope_node_id},
+            )
         except HTTPException as exc:
             yield f"data: {json.dumps({'type': 'error', 'error': str(exc.detail)})}\n\n"
         except Exception as exc:

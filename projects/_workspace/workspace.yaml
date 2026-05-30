@@ -14,6 +14,12 @@ structure:
     sort_order: 0
     org_id: rfp
     project_id: rfp
+  - id: node-ce2444080057
+    type: organization
+    display_name: Org A
+    parent_id: null
+    sort_order: 1
+    org_id: org-a
   schema:
     node_types:
     - organization
@@ -28,6 +34,9 @@ structure:
 organizations:
 - id: rfp
   display_name: RFP
+  storage_profile: local
+- id: org-a
+  display_name: Org A
   storage_profile: local
 organization:
   display_name: RFP

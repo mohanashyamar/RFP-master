@@ -16,7 +16,9 @@ def _collection_for_org(org_id: str):
     from local_rag.runtime_config.access import active_rag_config
 
     cfg = active_rag_config()
-    client = chromadb.PersistentClient(path=str(org_vector_db_path(org_id)))
+    from local_rag.vectorstore.chroma_client import create_chroma_client
+
+    client = create_chroma_client(path=str(org_vector_db_path(org_id)))
     embed_fn = ChromaEmbeddingFunction(cfg.models.embedding_model, is_query=False)
     return client.get_collection(name=org_collection_name(org_id), embedding_function=embed_fn)
 

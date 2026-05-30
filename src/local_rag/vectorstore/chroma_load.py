@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import chromadb
 
 from local_rag import config
@@ -14,7 +16,7 @@ def _collection_already_exists(exc: BaseException) -> bool:
 
 
 def open_existing_collection(
-    client: chromadb.PersistentClient,
+    client: Any,
     name: str,
     embedding_fn: ChromaEmbeddingFunction | None = None,
 ):
@@ -32,7 +34,7 @@ def open_existing_collection(
 
 
 def create_collection_or_open(
-    client: chromadb.PersistentClient,
+    client: Any,
     name: str,
     *,
     embedding_fn: ChromaEmbeddingFunction | None = None,
@@ -74,6 +76,26 @@ def load_embedding_functions(
     return embed_fn_doc, embed_fn_query
 
 
+def load_provider_embedding_functions(
+    provider,
+    *,
+    embedding_model: str,
+) -> tuple[ChromaEmbeddingFunction, ChromaEmbeddingFunction]:
+    from local_rag.index.embedding_functions import ProviderBackedEmbeddingFunction
+
+    embed_fn_doc = ProviderBackedEmbeddingFunction(
+        embedding_model,
+        provider,
+        is_query=False,
+    )
+    embed_fn_query = ProviderBackedEmbeddingFunction(
+        embedding_model,
+        provider,
+        is_query=True,
+    )
+    return embed_fn_doc, embed_fn_query
+
+
 def _legacy_collection_owned_by_active_org(collection) -> bool:
     from local_rag.org.context import get_active_org_id
 
@@ -95,7 +117,7 @@ def _legacy_collection_owned_by_active_org(collection) -> bool:
 
 
 def open_or_create_collection(
-    client: chromadb.PersistentClient,
+    client: Any,
     embed_fn_doc: ChromaEmbeddingFunction,
 ):
     name = config.active_collection_name()

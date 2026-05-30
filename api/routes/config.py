@@ -183,8 +183,7 @@ def update_config(body: ConfigUpdate):
 def restart_api():
     """
     Gracefully exit with sentinel code 3.
-    app.py detects this exit code and relaunches the API process so the
-    new .env values are picked up from disk.
+    Under Docker/K8s the orchestrator should restart the container so new .env values load.
     """
     log.info("API restart triggered via UI — exiting with restart sentinel")
     request_restart(RestartKind.API)
@@ -195,7 +194,7 @@ def restart_api():
 def restart_all_services():
     """
     Gracefully exit with sentinel code 4.
-    app.py can detect this code and relaunch API + MCP (when managed by the same app.py session).
+    Under Docker/K8s the orchestrator should restart API and MCP services.
     """
     log.info("Full restart triggered via UI — exiting with restart-all sentinel")
     request_restart(RestartKind.API_AND_MCP)

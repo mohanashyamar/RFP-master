@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: smartd-ingest-worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: smartd-ingest-worker
+  template:
+    metadata:
+      labels:
+        app: smartd-ingest-worker
+    spec:
+      containers:
+        - name: ingest-worker
+          image: smartd-api:local
+          command: ["python", "-m", "api.workers.ingest_worker"]
+          env:
+            - name: REDIS_URL
+              value: redis://redis:6379/0
+            - name: INGEST_QUEUE_ENABLED
+              value: "1"
+            - name: CHROMA_HOST
+              value: chroma

@@ -39,7 +39,6 @@ StatCard.propTypes = {
 }
 
 export const DashboardStatGrid = ({
-  playgroundMode,
   health,
   status,
   apiOk,
@@ -49,14 +48,14 @@ export const DashboardStatGrid = ({
   <div className="grid grid-cols-2 gap-4">
     <StatCard label="API Server" value={health?.status ?? 'offline'} ok={apiOk} />
     <StatCard
-      label={playgroundMode ? 'Playground index' : 'Search index'}
+      label="Search index"
       value={health?.db_ready ? 'ready' : 'not loaded'}
       ok={dbOk}
     />
     <StatCard
-      label={playgroundMode ? 'Playground chunks' : 'Indexed content'}
+      label="Indexed content"
       value={formatChunkCount(status?.chunk_count)}
-      sub={playgroundMode ? 'bench playground' : 'chunks across deployment'}
+      sub="chunks across deployment"
       ok={dbOk && (status?.chunk_count ?? 0) > 0}
     />
     <StatCard
@@ -69,7 +68,6 @@ export const DashboardStatGrid = ({
 )
 
 DashboardStatGrid.propTypes = {
-  playgroundMode: PropTypes.bool.isRequired,
   health: PropTypes.object,
   status: PropTypes.object,
   apiOk: PropTypes.bool.isRequired,
@@ -110,49 +108,4 @@ export const DashboardIndexedDocuments = ({ sourceFiles }) => {
 
 DashboardIndexedDocuments.propTypes = {
   sourceFiles: PropTypes.arrayOf(PropTypes.string),
-}
-
-export const DashboardPlaygroundAlerts = ({ loading, apiOk, dbOk, playgroundMode, chunkCount }) => {
-  if (loading || !playgroundMode) return null
-  if (!apiOk) {
-    return (
-      <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 text-sm text-amber-800">
-        <p className="font-semibold mb-1">API server is not running</p>
-        <p className="text-xs">
-          Run <code className="font-mono bg-amber-100 px-1 rounded">python app.py start</code> from
-          the project root, then refresh.
-        </p>
-      </div>
-    )
-  }
-  if (!dbOk) {
-    return (
-      <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 text-sm text-amber-800">
-        <p className="font-semibold mb-1">Playground vector store not loaded</p>
-        <p className="text-xs">
-          Check API logs or restart the server. After models load, use{' '}
-          <strong>Playground corpus</strong> to upload and Ingest.
-        </p>
-      </div>
-    )
-  }
-  if ((chunkCount ?? 0) === 0) {
-    return (
-      <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 text-sm text-amber-800">
-        <p className="font-semibold mb-1">Playground index is empty</p>
-        <p className="text-xs">
-          Upload sample files on <strong>Playground corpus</strong>, then click <strong>Ingest</strong>.
-        </p>
-      </div>
-    )
-  }
-  return null
-}
-
-DashboardPlaygroundAlerts.propTypes = {
-  loading: PropTypes.bool.isRequired,
-  apiOk: PropTypes.bool.isRequired,
-  dbOk: PropTypes.bool.isRequired,
-  playgroundMode: PropTypes.bool.isRequired,
-  chunkCount: PropTypes.number,
 }

@@ -136,7 +136,6 @@ FileListBody.propTypes = {
 }
 
 export function UploadSection({
-  playgroundMode,
   dragOver,
   uploadBusy,
   isRunning,
@@ -150,11 +149,9 @@ export function UploadSection({
   return (
     <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
       <div className="px-5 py-4 border-b border-slate-100">
-        <h2 className="text-sm font-semibold text-slate-900">
-          {playgroundMode ? 'Upload sample documents' : 'Upload documents'}
-        </h2>
+        <h2 className="text-sm font-semibold text-slate-900">Upload documents</h2>
         <p className="text-xs text-slate-400 mt-0.5">
-          Files are staged temporarily. Click <strong>Ingest</strong> to index the playground.
+          Files are staged temporarily. Click <strong>Ingest</strong> to index them.
           Successful ingest removes staged files.
         </p>
       </div>
@@ -200,7 +197,6 @@ export function UploadSection({
 }
 
 UploadSection.propTypes = {
-  playgroundMode: PropTypes.bool.isRequired,
   dragOver: PropTypes.bool.isRequired,
   uploadBusy: PropTypes.bool.isRequired,
   isRunning: PropTypes.bool.isRequired,

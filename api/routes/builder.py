@@ -276,7 +276,7 @@ async def post_apply_library(
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail="Project not found. Save and compile first.")
-    issues = apply_project(manifest, activate_bench=True)
+    issues = apply_project(manifest, sync_process_runtime=True)
     blocking = [i for i in issues if i.severity == "block"]
     if blocking:
         raise HTTPException(

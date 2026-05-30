@@ -24,14 +24,11 @@ _PROGRESS_TOTAL = 5
 
 
 def prepare_ingest_org_context(ctx: object | None) -> None:
-    """Set active org for ingest when not in bench mode."""
-    from local_rag.bench.context import is_bench_runtime
+    """Set active org for ingest."""
     from local_rag.org.context import get_active_org_id, set_active_org_id
     from local_rag.org.isolation import require_org_for_ingest
 
     ingest_project_id = resolve_ingest_project_id(ctx)
-    if is_bench_runtime():
-        return
     org_id = require_org_for_ingest(ingest_project_id)
     if get_active_org_id() is None:
         set_active_org_id(org_id)

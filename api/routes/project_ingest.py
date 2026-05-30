@@ -10,7 +10,7 @@ from api.constants import PROJECT_NOT_FOUND_DETAIL
 from api.deps.org_scope import require_project_in_org
 from api.ingest_jobs import job_store
 from api.ingest_runtime import list_ingest_files, run_ingest_job_inprocess
-from api.ingest_threads import start_ingest_thread
+from api.ingest_dispatch import dispatch_ingest, get_job_snapshot
 from api.openapi_responses import (
     RESPONSE_400,
     RESPONSE_404,
@@ -33,7 +33,7 @@ def _job_namespace(project_id: str) -> str:
     return project_id
 
 
-def _on_ingest_success(project_id: str):
+def on_project_ingest_success(project_id: str):
     def _hook() -> None:
         from local_rag.index import operations as index_ops
         from local_rag.project_scope import project_runtime_scope
@@ -71,10 +71,11 @@ async def upload_project_files(
     for upload in files:
         safe_name = assert_safe_filename(upload.filename or "upload")
         dest = resolve_unique_dest(uploads, safe_name)
-        content = await upload.read()
-        if detail := _upload_too_large_detail(len(content)):
+        from api.services.streaming_upload import write_upload_stream
+
+        size = await write_upload_stream(upload, dest)
+        if detail := _upload_too_large_detail(size):
             raise HTTPException(status_code=413, detail=detail)
-        dest.write_bytes(content)
         saved.append(resolve_upload_name(dest))
     return {"status": "ok", "files": saved, "project_id": project_id}
 
@@ -129,7 +130,7 @@ def start_project_ingest(
             staged_paths=paths,
             clean_first=clean_first,
             formats=formats,
-            on_success=_on_ingest_success(project_id),
+            on_success=on_project_ingest_success(project_id),
             project_id=project_id,
             phase=f"ingest:{project_id}",
             job_namespace=project_id,
@@ -144,17 +145,75 @@ def start_project_ingest(
             req.clean_first,
             req.sweep_removed_sources,
         )
-    start_ingest_thread(
-        _run,
-        (req.clean_first, req.formats, staged, req.sweep_removed_sources),
-        name=f"ingest-{project_id}",
+    from api.ingest_hooks import HOOK_PROJECT
+
+    result = dispatch_ingest(
+        namespace=ns,
+        thread_target=_run,
+        thread_args=(req.clean_first, req.formats, staged, req.sweep_removed_sources),
+        thread_name=f"ingest-{project_id}",
+        queue_payload={
+            "project_id": project_id,
+            "staged_paths": staged,
+            "clean_first": req.clean_first,
+            "formats": req.formats,
+            "sweep_removed_sources": req.sweep_removed_sources,
+            "phase": f"ingest:{project_id}",
+            "success_hook": HOOK_PROJECT,
+        },
     )
     return {
-        "status": "started",
+        "status": result.get("status", "started"),
         "project_id": project_id,
         "file_count": len(staged),
-        "inprocess": True,
+        "inprocess": not result.get("queue", False),
+        "job_id": result.get("job_id"),
         "sweep_removed_sources": req.sweep_removed_sources,
+    }
+
+
+@router.post(
+    "/{project_id}/ingest/dry-run",
+    responses=merge_responses(RESPONSE_400, RESPONSE_404),
+)
+def dry_run_project_ingest(
+    project_id: Annotated[str, Depends(require_project_in_org)],
+    req: StartRequest,
+):
+    """Parse and diff staged files without writing to Chroma or BM25."""
+    from local_rag.ingest.build_db import build_database
+    from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
+
+    if load_manifest(project_id) is None:
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
+    uploads = project_uploads_dir(project_id)
+    staged = [
+        str(f) for f in sorted(uploads.rglob("*"))
+        if f.is_file() and f.suffix.lower() in SUPPORTED_EXTENSIONS
+    ]
+    if not staged and not req.clean_first:
+        raise HTTPException(status_code=400, detail="No files are staged for ingestion.")
+    from local_rag.core.active_context import get_active_context
+
+    ctx = get_active_context()
+    result = build_database(
+        staged,
+        clean_first=req.clean_first,
+        formats=req.formats,
+        ctx=ctx,
+        sweep_removed_sources_flag=req.sweep_removed_sources,
+        staging_roots=[uploads.resolve()],
+        dry_run=True,
+    )
+    return {
+        "dry_run": True,
+        "project_id": project_id,
+        "added": result.added,
+        "deleted": result.deleted,
+        "unchanged": result.unchanged,
+        "quarantined": result.quarantined,
+        "errors": result.errors,
+        "elapsed_ms": result.elapsed_ms,
     }
 
 
@@ -182,8 +241,7 @@ def project_ingest_job_status(
     if load_manifest(project_id) is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     job, lock = job_store.namespace(_job_namespace(project_id))
-    with lock:
-        return dict(job)
+    return get_job_snapshot(_job_namespace(project_id), job, lock)
 
 
 @router.delete(

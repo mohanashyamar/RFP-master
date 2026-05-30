@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from fastapi import APIRouter
 
-from local_rag.adapters.fastapi.factory import create_bench_app
+from local_rag.adapters.fastapi.factory import create_api_app
 
 
 def test_openapi_disabled_when_not_dev_mode() -> None:
@@ -27,7 +27,7 @@ def test_openapi_disabled_when_not_dev_mode() -> None:
         patch("local_rag.adapters.fastapi.factory.FastAPI", side_effect=fake_fastapi),
         patch("api.middleware.api_key.ApiKeyMiddleware", MagicMock()),
     ):
-        create_bench_app(
+        create_api_app(
             title="Test",
             description="Test",
             version="0.0.1",
@@ -57,7 +57,7 @@ def test_openapi_enabled_in_dev_mode() -> None:
         patch("local_rag.adapters.fastapi.factory.FastAPI", side_effect=fake_fastapi),
         patch("api.middleware.api_key.ApiKeyMiddleware", MagicMock()),
     ):
-        create_bench_app(
+        create_api_app(
             title="Test",
             description="Test",
             version="0.0.1",

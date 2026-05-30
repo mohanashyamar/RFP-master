@@ -1,5 +1,5 @@
-"""Cloud retrieval providers (TIR, Gemini, Jina) — archived for future re-integration.
+"""LLM provider gate — see ``local_rag.cloud.gate``.
 
-The active pipeline is local-only (SentenceTransformer + CrossEncoder).
-Import from ``local_rag.cloud`` when wiring a Provider interface later.
+Cloud retrieval providers (TIR, Gemini embed/rerank, Jina) have been removed.
+The retrieval stack is always local (model-server-bge or on-device SentenceTransformer).
 """

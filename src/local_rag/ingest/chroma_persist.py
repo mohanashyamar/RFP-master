@@ -67,7 +67,9 @@ def open_chroma_collection(
     cfg = active_rag_config()
     db_path = cfg.active_vector_db_path()
     collection_name = cfg.active_collection_name()
-    client = chromadb.PersistentClient(path=str(db_path))
+    from local_rag.vectorstore.chroma_client import create_chroma_client
+
+    client = create_chroma_client(path=str(db_path))
     meta = _collection_metadata()
     if clean_first and not dry_run:
         guard = prepare_clean_rebuild(

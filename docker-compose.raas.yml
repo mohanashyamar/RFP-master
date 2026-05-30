@@ -1,0 +1,177 @@
+# RaaS overlay — remote Chroma, Redis, Postgres, ingest workers, model servers.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.raas.yml up --build
+#   docker compose -f docker-compose.yml -f docker-compose.raas.yml up --scale api=2 --scale ingest-worker=2
+
+services:
+  chroma:
+    image: chromadb/chroma:latest
+    environment:
+      IS_PERSISTENT: "TRUE"
+      ANONYMIZED_TELEMETRY: "FALSE"
+    volumes:
+      - smartd-chroma-data:/chroma/chroma
+    expose:
+      - "8000"
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    expose:
+      - "6379"
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-smartd}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smartd}
+      POSTGRES_DB: ${POSTGRES_DB:-smartd}
+    volumes:
+      - smartd-postgres-data:/var/lib/postgresql/data
+    expose:
+      - "5432"
+    restart: unless-stopped
+
+  mcp-gateway:
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
+      args:
+        INFERENCE_MODE: cpu
+    image: smartd-api-cpu:local
+    environment:
+      MCP_THIN_PROXY: ${MCP_THIN_PROXY:-1}
+      EMBEDDING_SERVER_URL: ${EMBEDDING_SERVER_URL:-http://model-server-bge:8002}
+      RERANKER_SERVER_URL: ${RERANKER_SERVER_URL:-http://model-server-bge:8002}
+      SMARTD_REQUIRE_LOCAL_MODELS: "0"
+      SMARTD_AUTO_DOWNLOAD_MODELS: "0"
+      LOCAL_RAG_DEV_MODE: "0"
+      HF_OFFLINE: "true"
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
+      args:
+        INFERENCE_MODE: cpu
+    image: smartd-api-cpu:local
+    ports:
+      - "${SMARTD_API_PORT:-8000}:8000"
+    environment:
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-smartd}:${POSTGRES_PASSWORD:-smartd}@postgres:5432/${POSTGRES_DB:-smartd}
+      PROJECT_STORE: ${PROJECT_STORE:-yaml}
+      INGEST_QUEUE_ENABLED: ${INGEST_QUEUE_ENABLED:-1}
+      EMBEDDING_SERVER_URL: ${EMBEDDING_SERVER_URL:-http://model-server-bge:8002}
+      RERANKER_SERVER_URL: ${RERANKER_SERVER_URL:-http://model-server-bge:8002}
+      SMARTD_REQUIRE_LOCAL_MODELS: "0"
+      SMARTD_AUTO_DOWNLOAD_MODELS: "0"
+      LOCAL_RAG_DEV_MODE: "0"
+      HF_OFFLINE: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+    depends_on:
+      - chroma
+      - redis
+      - postgres
+      - model-server-bge
+
+  ingest-worker:
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
+      args:
+        INFERENCE_MODE: cpu
+    image: smartd-api-cpu:local
+    command: ["python", "-m", "api.workers.ingest_worker"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-smartd}:${POSTGRES_PASSWORD:-smartd}@postgres:5432/${POSTGRES_DB:-smartd}
+      INGEST_QUEUE_ENABLED: "1"
+      EMBEDDING_SERVER_URL: ${EMBEDDING_SERVER_URL:-http://model-server-bge:8002}
+      RERANKER_SERVER_URL: ${RERANKER_SERVER_URL:-http://model-server-bge:8002}
+      SMARTD_REQUIRE_LOCAL_MODELS: "0"
+      SMARTD_AUTO_DOWNLOAD_MODELS: "0"
+      LOCAL_RAG_DEV_MODE: "0"
+      HF_OFFLINE: "true"
+    volumes:
+      - smartd-projects:/app/projects
+      - ./models/local:/app/models/local:ro
+      - smartd-vector-db:/app/vector_db
+      - smartd-knowledge-base:/app/knowledge_base
+      - smartd-logs:/app/logs
+      - smartd-model-registry:/app/.cache/model-registry
+    depends_on:
+      - redis
+      - chroma
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+
+  model-server-bge:
+    build:
+      context: .
+      dockerfile: docker/model-server/bge/Dockerfile
+    image: smartd-model-server-bge:local
+    environment:
+      MODEL_FAMILY: bge
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
+      RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}
+      LOCAL_MODELS_DIR: /app/models/local
+      HF_HOME: /app/.cache/huggingface
+      TRANSFORMERS_CACHE: /app/.cache/huggingface
+      HF_HUB_OFFLINE: ${HF_OFFLINE:-true}
+      TRANSFORMERS_OFFLINE: ${HF_OFFLINE:-true}
+    volumes:
+      - ./models/local:/app/models/local:ro
+      - smartd-model-server-bge-cache:/app/.cache/huggingface
+    expose:
+      - "8002"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 16G
+
+  model-server-jina:
+    profiles: ["model-jina"]
+    build:
+      context: .
+      dockerfile: docker/model-server/jina/Dockerfile
+    image: smartd-model-server-jina:local
+    environment:
+      MODEL_FAMILY: jina
+      EMBEDDING_MODEL: jinaai/jina-embeddings-v3
+      RERANKER_MODEL: jinaai/jina-reranker-v3
+      LOCAL_MODELS_DIR: /app/models/local
+      HF_HOME: /app/.cache/huggingface
+      TRANSFORMERS_CACHE: /app/.cache/huggingface
+      HF_HUB_OFFLINE: ${HF_OFFLINE:-true}
+      TRANSFORMERS_OFFLINE: ${HF_OFFLINE:-true}
+    volumes:
+      - ./models/local:/app/models/local:ro
+      - smartd-model-server-jina-cache:/app/.cache/huggingface
+    expose:
+      - "8001"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 16G
+
+volumes:
+  smartd-chroma-data:
+  smartd-postgres-data:
+  smartd-model-server-bge-cache:
+  smartd-model-server-jina-cache:

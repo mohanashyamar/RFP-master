@@ -3,16 +3,10 @@
 from __future__ import annotations
 
 from local_rag.core.rag_config import RetrievalConfig
-from local_rag.index.bm25_store import decode_stored_hit as _decode_stored_hit
 from local_rag.runtime_config.access import active_rag_config
-from local_rag.index.fusion import (
-    align_sparse_chunk_ids_from_dense as _align_sparse_chunk_ids_from_dense,
-    result_fusion_key as _result_fusion_key,
-    weighted_reciprocal_rank_fusion as _weighted_reciprocal_rank_fusion,
-)
-from local_rag.index.parent_child import search_result_from_stored_hit
+from local_rag.index.fusion import result_fusion_key as _result_fusion_key
+from local_rag.retrieval.search_orchestrator import SearchOrchestrator
 from local_rag.index.types import DEFAULT_TOP_N, SearchDiagnostics, SearchResult
-from local_rag.index.types import similarity_from_chroma_cosine_distance
 from local_rag.logger import log
 from local_rag.vectorstore.cache import get_db
 from local_rag.vectorstore.revision import sync_vectorstore_if_kb_rebuilt_externally
@@ -62,32 +56,6 @@ def make_query_variants(
     return expand_query_for_search(query, extra, mode).search_variants
 
 
-def _dense_hits_from_collection(
-    store,
-    query: str,
-    fetch_n: int,
-    where: dict | None,
-) -> list[SearchResult]:
-    res = store.search_collection(query_texts=[query], n_results=fetch_n, where=where)
-    docs = res["documents"][0]
-    metas = res["metadatas"][0]
-    dists = res["distances"][0]
-    id_rows = (res.get("ids") or [[]])[0]
-    dense_hits: list[SearchResult] = []
-    for index, doc in enumerate(docs):
-        meta = metas[index]
-        dist = dists[index]
-        chunk_id = id_rows[index] if index < len(id_rows) else ""
-        doc, meta = _decode_stored_hit(doc, meta)
-        dense_hits.append(search_result_from_stored_hit(
-            doc,
-            meta,
-            chunk_id=chunk_id or "",
-            vector_score=round(similarity_from_chroma_cosine_distance(dist), 4),
-        ))
-    return dense_hits
-
-
 def _fused_hits_for_query(
     store,
     query: str,
@@ -96,17 +64,8 @@ def _fused_hits_for_query(
     retrieval: RetrievalConfig | None = None,
 ) -> list[SearchResult]:
     cfg = retrieval or active_rag_config().retrieval
-    dense_hits = _dense_hits_from_collection(store, query, fetch_n, where)
-    sparse_hits = store.search_bm25(query=query, n_results=fetch_n, where=where)
-    if not store._bm25_payload or not store._bm25_payload.get("ids"):
-        _align_sparse_chunk_ids_from_dense(dense_hits, sparse_hits)
-    return _weighted_reciprocal_rank_fusion(
-        dense_hits,
-        sparse_hits,
-        k=cfg.rrf_k,
-        weight_dense=cfg.rrf_weight_dense,
-        weight_sparse=cfg.rrf_weight_sparse,
-    )
+    orchestrator = SearchOrchestrator(retrieval=cfg)
+    return orchestrator.search(query, fetch_n, where)
 
 
 def _collect_variant_hits(

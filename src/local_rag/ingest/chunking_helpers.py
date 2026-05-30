@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
-
-from langchain_text_splitters import SentenceTransformersTokenTextSplitter
+from typing import Any, Protocol
 
 from local_rag.ingest.content_safety import (
     content_hash_for_chunk,
@@ -13,10 +13,35 @@ from local_rag.ingest.content_safety import (
 )
 from local_rag.runtime_config.access import active_rag_config
 from local_rag.index.parent_child import cap_parent_text, make_section_id
-from local_rag.inference.hf_offline import hf_model_kwargs
 from local_rag.logger import log
 
-_splitter_cache: dict[tuple[str, int, int], SentenceTransformersTokenTextSplitter] = {}
+
+class _TextSplitter(Protocol):
+    def split_text(self, text: str) -> list[str]: ...
+
+
+_splitter_cache: dict[tuple[str, int, int], _TextSplitter] = {}
+
+
+def _uses_remote_embedding() -> bool:
+    if os.getenv("EMBEDDING_SERVER_URL", "").strip():
+        return True
+    if os.getenv("CHROMA_HOST", "").strip():
+        return True
+    return False
+
+
+def _make_character_splitter(chunk_size_tokens: int, chunk_overlap_tokens: int) -> _TextSplitter:
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+    chars_per_token = 4
+    chunk_size = max(256, chunk_size_tokens * chars_per_token)
+    overlap = max(0, chunk_overlap_tokens * chars_per_token)
+    return RecursiveCharacterTextSplitter(
+        chunk_size=chunk_size,
+        chunk_overlap=overlap,
+        length_function=len,
+    )
 
 
 def build_heading(chunk_meta: dict) -> str:
@@ -30,7 +55,7 @@ def build_embed_text(chunk_text: str, source: str, heading: str) -> str:
     return f"[Source: {source}]\n{chunk_text}"
 
 
-def make_token_splitter() -> SentenceTransformersTokenTextSplitter:
+def make_token_splitter() -> _TextSplitter:
     cfg = active_rag_config()
     cache_key = (
         cfg.models.embedding_model,
@@ -40,6 +65,25 @@ def make_token_splitter() -> SentenceTransformersTokenTextSplitter:
     cached = _splitter_cache.get(cache_key)
     if cached is not None:
         return cached
+    if _uses_remote_embedding():
+        splitter = _make_character_splitter(
+            cfg.ingest.chunk_size_tokens,
+            cfg.ingest.chunk_overlap_tokens,
+        )
+        _splitter_cache[cache_key] = splitter
+        return splitter
+    try:
+        from langchain_text_splitters import SentenceTransformersTokenTextSplitter
+
+        from local_rag.inference.hf_offline import hf_model_kwargs
+    except ImportError:
+        log.warning("sentence-transformers unavailable; using character-based chunking")
+        splitter = _make_character_splitter(
+            cfg.ingest.chunk_size_tokens,
+            cfg.ingest.chunk_overlap_tokens,
+        )
+        _splitter_cache[cache_key] = splitter
+        return splitter
     fallback_tokenizer = "sentence-transformers/all-MiniLM-L6-v2"
     splitter_kw = {"model_kwargs": hf_model_kwargs()}
     try:
@@ -113,7 +157,7 @@ def _split_prose_section(
     parent_doc,
     header_docs: list,
     filepath: Path,
-    token_splitter: SentenceTransformersTokenTextSplitter,
+    token_splitter: _TextSplitter,
 ) -> tuple[list, str | None, str | None]:
     if not use_parent_child:
         return token_splitter.split_documents(header_docs), None, None
@@ -164,7 +208,7 @@ def append_prose_chunks(
     filepath: Path,
     section_meta: dict,
     header_docs: list,
-    token_splitter: SentenceTransformersTokenTextSplitter,
+    token_splitter: _TextSplitter,
     ingest_source: str,
 ) -> None:
     use_parent_child = bool(active_rag_config().ingest.parent_child_rollup)

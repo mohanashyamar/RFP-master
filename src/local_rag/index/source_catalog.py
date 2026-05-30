@@ -40,7 +40,9 @@ def chroma_indexed_sources(
 
     Returns (indexed_sources, doc_hashes).
     """
-    client = chromadb.PersistentClient(path=str(db_path.resolve()))
+    from local_rag.vectorstore.chroma_client import create_chroma_client
+
+    client = create_chroma_client(path=str(db_path.resolve()))
     collection_names = [collection_name] if isinstance(collection_name, str) else list(collection_name)
     collection = None
     for name in collection_names:
@@ -184,7 +186,7 @@ def list_upload_catalog(
 
     When ``indexed_sources`` is omitted and vectorstore is ready, uses the in-process
     collection. Pass precomputed summaries from ``chroma_indexed_sources`` to avoid
-    loading embedding models (bench file list / delete refresh).
+    loading embedding models (ingest file list / delete refresh).
     """
     uploads_dir.mkdir(parents=True, exist_ok=True)
     if indexed_sources is None:

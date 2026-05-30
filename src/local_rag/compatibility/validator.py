@@ -127,11 +127,38 @@ def validate_generation(manifest: dict[str, Any]) -> list[CompatibilityIssue]:
     return issues
 
 
+def validate_model_lock(manifest: dict[str, Any]) -> list[CompatibilityIssue]:
+    if not manifest.get("model_locked"):
+        return []
+    fp_raw = manifest.get("index_fingerprint")
+    if not fp_raw:
+        return []
+    stored_embed = str(fp_raw.get("embedding_model", ""))
+    stored_chunks = int(fp_raw.get("chunk_tokens", 512))
+    stored_overlap = int(fp_raw.get("overlap_tokens", 64))
+    embedding = manifest.get("embedding") or {}
+    current_embed = str(embedding.get("model", ""))
+    prose = ((manifest.get("chunking") or {}).get("prose")) or {}
+    current_chunks = int(prose.get("chunk_tokens", 512))
+    current_overlap = int(prose.get("overlap_tokens", 64))
+    if stored_embed != current_embed or stored_chunks != current_chunks or stored_overlap != current_overlap:
+        return [
+            CompatibilityIssue(
+                code="MODEL_LOCKED",
+                severity="block",
+                message="Embedding model and chunking are locked after first ingest. Create a new collection to use a different model.",
+                remediation="Create a new collection configured with the desired model, then ingest your documents there.",
+            )
+        ]
+    return []
+
+
 def validate_project(manifest: dict[str, Any]) -> list[CompatibilityIssue]:
     """Return all compatibility issues for a manifest (no side effects)."""
     issues: list[CompatibilityIssue] = []
     issues.extend(validate_chunking(manifest))
     issues.extend(validate_generation(manifest))
+    issues.extend(validate_model_lock(manifest))
     embedding = manifest.get("embedding") or {}
     retrieval = manifest.get("retrieval") or {}
     rerank = retrieval.get("rerank") or {}

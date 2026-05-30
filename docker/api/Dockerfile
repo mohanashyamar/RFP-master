@@ -1,9 +1,8 @@
-# SmartD / RFP Knowledge Base — API (FastAPI + local inference)
+# SmartD / RFP Knowledge Base — API (CPU by default; GPU lock for model servers)
 FROM python:3.11-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
     LOCAL_RAG_DEV_MODE=0 \
     HF_HOME=/app/.cache/huggingface
 
@@ -17,13 +16,22 @@ RUN apt-get update \
         gosu \
     && rm -rf /var/lib/apt/lists/*
 
-COPY docker/api/requirements.lock ./requirements.txt
-COPY src ./src
+ARG INFERENCE_MODE=cpu
+# CPU API/worker (RaaS): INFERENCE_MODE=cpu — no torch/CUDA in image.
+# Legacy colocated GPU: INFERENCE_MODE=gpu
 
-RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt
+COPY docker/api/requirements-${INFERENCE_MODE}.lock ./requirements.txt
+
+RUN --mount=type=cache,target=/root/.cache/pip \
+    if [ "$INFERENCE_MODE" = "cpu" ]; then \
+      pip install -r requirements.txt; \
+    else \
+      pip install --require-hashes --only-binary :all: -r requirements.txt; \
+    fi
 
 ENV PYTHONPATH=/app/src
 
+COPY src ./src
 COPY api ./api
 COPY apps ./apps
 COPY services ./services

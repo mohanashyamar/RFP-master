@@ -1,4 +1,4 @@
-"""Upload size limits for product and bench routes."""
+"""Upload size limits for API ingest routes."""
 
 from __future__ import annotations
 

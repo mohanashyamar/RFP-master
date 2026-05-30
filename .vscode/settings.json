@@ -1,4 +1,10 @@
 {
+    "sonarlint.connectedMode.connections.sonarqube": [
+        {
+            "connectionId": "local-sonarqube",
+            "serverUrl": "http://localhost:9005"
+        }
+    ],
     "sonarlint.connectedMode.project": {
         "connectionId": "mohanashyamar",
         "projectKey": "mohanashyamar_RFP-master"

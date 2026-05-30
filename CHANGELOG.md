@@ -13,7 +13,7 @@
 ### Changed
 
 - `import local_rag.config` no longer reloads env/manifest automatically
-- FastAPI `create_bench_app` uses `RAGApp.startup()` / `shutdown()`
+- FastAPI `create_api_app` (formerly `create_bench_app`) uses `RAGApp.startup()` / `shutdown()`
 - `RetrievalEngine`, `IngestPipeline`, `GenerationPipeline` accept injectable `RAGContext`
 - `vectorstore.db` is a deprecated proxy over `get_db()`
 

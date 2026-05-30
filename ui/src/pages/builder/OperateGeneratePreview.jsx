@@ -53,7 +53,7 @@ export function OperateGeneratePreview({ projectId, generationEnabled, llmConfig
     setSources([])
     try {
       await consumeGenerateStream(
-        '/api/generate/stream',
+        `/api/projects/${encodeURIComponent(projectId)}/generate/stream`,
         { question: question.trim(), max_results: 5 },
         {
           onToken: (token) => setAnswer((prev) => prev + token),
