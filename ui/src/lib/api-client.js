@@ -1,7 +1,7 @@
 import { parseApiDetail } from '../studio/api-errors'
 import { getActiveOrgId } from './active-org-id'
 
-const buildHeaders = (headers = {}, includeJson = true) => {
+export const buildApiHeaders = (headers = {}, includeJson = true) => {
   const next = { ...headers }
   const orgId = getActiveOrgId()
   if (orgId && !next['X-Org-Id']) {
@@ -24,7 +24,7 @@ const parseErrorResponse = async (res) => {
 export const requestJson = async (path, options = {}) => {
   const res = await fetch(path, {
     ...options,
-    headers: buildHeaders(options.headers || {}),
+    headers: buildApiHeaders(options.headers || {}),
   })
   if (!res.ok) {
     await parseErrorResponse(res)
@@ -42,7 +42,7 @@ export const requestForm = async (path, formData, options = {}) => {
   const res = await fetch(path, {
     method: 'POST',
     ...options,
-    headers: buildHeaders(options.headers || {}, false),
+    headers: buildApiHeaders(options.headers || {}, false),
     body: formData,
   })
   if (!res.ok) {

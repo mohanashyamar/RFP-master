@@ -66,7 +66,7 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             self.assertTrue(mocked_reload.called)
             self.assertIn("QUERY_VARIANT_MODE", result["applied_live_keys"])
 
-    def test_update_config_flags_reingest_for_chunk_keys(self) -> None:
+    def test_update_config_chunk_keys_never_trigger_reingest_prompt(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_dir:
             env_path = Path(temporary_dir) / ".env"
             env_path.write_text("INGEST_CHUNK_SIZE_TOKENS=512\n", encoding="utf-8")
@@ -74,8 +74,8 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
                 config_route, "_reload_config_only", return_value=None
             ):
                 result = config_route.update_config(DummyBody({"INGEST_CHUNK_SIZE_TOKENS": "256"}))
-            self.assertTrue(result["reingest_recommended"])
-            self.assertIn("INGEST_CHUNK_SIZE_TOKENS", result["reingest_recommended_keys"])
+            self.assertFalse(result["reingest_recommended"])
+            self.assertEqual(result["reingest_recommended_keys"], [])
             self.assertFalse(result["restart_required"])
 
     def test_update_config_skips_write_when_values_unchanged(self) -> None:

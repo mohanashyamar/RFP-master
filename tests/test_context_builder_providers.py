@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
 from local_rag.core.context_builder import RAGContextBuilder
 from local_rag.core.rag_config import RAGConfig, ModelConfig, RetrievalConfig, IngestConfig, StorageConfig
 from local_rag.providers.llm.anthropic import AnthropicLLM
-from local_rag.providers.reranker.cross_encoder import CrossEncoderReranker
+from local_rag.providers.reranker.http_cross_encoder import HttpCrossEncoderReranker
 from pathlib import Path
 from unittest.mock import patch
 
@@ -25,27 +26,29 @@ def _minimal_config() -> RAGConfig:
     )
 
 
-def test_builds_local_reranker_by_default() -> None:
+def test_builds_http_reranker_when_server_url_set() -> None:
     manifest = {
-        "retrieval": {"rerank": {"provider": "local", "model": "BAAI/bge-reranker-base"}},
+        "retrieval": {"rerank": {"provider": "local", "model": "BAAI/bge-reranker-v2-m3"}},
     }
     with (
+        patch("local_rag.providers.factory.resolve_reranker_server_url", return_value="http://model-server:8002"),
         patch("local_rag.plugins.discovery.load_plugins", lambda: None),
         patch("local_rag.plugins.discovery.register_builtin_plugins", lambda: None),
     ):
         ctx = RAGContextBuilder.from_config(_minimal_config(), manifest=manifest)
-    assert isinstance(ctx.reranker, CrossEncoderReranker)
+    assert isinstance(ctx.reranker, HttpCrossEncoderReranker)
 
 
-def test_builds_local_reranker_when_manifest_says_cloud() -> None:
-    """Any non-local manifest rerank provider falls back to CrossEncoder (cloud rerankers removed)."""
-    manifest = {"retrieval": {"rerank": {"provider": "cloud"}}}
+def test_raises_when_reranker_server_not_configured() -> None:
+    manifest = {"retrieval": {"rerank": {"provider": "local"}}}
     with (
+        patch("local_rag.providers.factory.resolve_reranker_server_url", return_value=None),
+        patch("os.getenv", return_value=""),
         patch("local_rag.plugins.discovery.load_plugins", lambda: None),
         patch("local_rag.plugins.discovery.register_builtin_plugins", lambda: None),
     ):
-        ctx = RAGContextBuilder.from_config(_minimal_config(), manifest=manifest)
-    assert isinstance(ctx.reranker, CrossEncoderReranker)
+        with pytest.raises(RuntimeError, match="RERANKER_SERVER_URL"):
+            RAGContextBuilder.from_config(_minimal_config(), manifest=manifest)
 
 
 def test_builds_anthropic_llm_from_config() -> None:
@@ -57,6 +60,7 @@ def test_builds_anthropic_llm_from_config() -> None:
         storage=base.storage,
     )
     with (
+        patch("local_rag.providers.factory.resolve_reranker_server_url", return_value="http://model-server:8002"),
         patch("local_rag.plugins.discovery.load_plugins", lambda: None),
         patch("local_rag.plugins.discovery.register_builtin_plugins", lambda: None),
     ):

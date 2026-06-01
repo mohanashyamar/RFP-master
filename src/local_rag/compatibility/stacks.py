@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from local_rag.compatibility.types import SearchStackSpec
-from local_rag.runtime_config.paths import active_project_root
+from local_rag.models.product_data import search_stacks_json_path
 
 
 def _stacks_path() -> Path:
-    return active_project_root() / "models" / "search_stacks.json"
+    return search_stacks_json_path()
 
 
 @lru_cache(maxsize=1)
@@ -51,13 +51,17 @@ def get_search_stack(stack_id: str) -> SearchStackSpec | None:
 
 
 def list_stacks_for_ui() -> list[dict[str, Any]]:
-    """Public stack metadata for RAG Studio (no raw HF ids)."""
+    """Public stack metadata for RAG Studio and Settings presets."""
     return [
         {
             "id": spec.id,
             "label": spec.label,
             "description": spec.description,
             "min_recommended_ram_gb": spec.min_recommended_ram_gb,
+            "embedding_model": spec.embedding_model,
+            "reranker_model": spec.reranker_model,
+            "chunk_tokens": spec.chunk_tokens,
+            "overlap_tokens": spec.overlap_tokens,
         }
         for spec in load_search_stacks().values()
     ]
@@ -69,24 +73,23 @@ def apply_stack_to_manifest_slice(stack_id: str) -> dict[str, Any]:
     if stack is None:
         raise ValueError(f"Unknown search stack: {stack_id}")
     from local_rag.compatibility.catalog import get_model_spec
-    from local_rag.index.embedding_functions import resolve_local_embedding_family
+    from local_rag.index.embedding_functions import resolve_embedding_query_family
 
     embed = get_model_spec(stack.embedding_model)
-    family = resolve_local_embedding_family(stack.embedding_model)
+    family = resolve_embedding_query_family(stack.embedding_model)
     return {
         "search_stack": stack_id,
         "embedding": {
-            "provider": "local",
+            "provider": "model_server",
             "model": stack.embedding_model,
             "family": family,
             "tier": embed.tier if embed else "curated",
         },
         "retrieval": {
             "mode": "hybrid",
-            "profile": stack.retrieval_profile,
             "variant_mode": "smart",
             "rerank": {
-                "provider": "local",
+                "provider": "model_server",
                 "model": stack.reranker_model,
             },
         },

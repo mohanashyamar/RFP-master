@@ -51,22 +51,6 @@ class RAGApp:
         self._fire("before_startup")
         bootstrap_runtime(apply_active_project=apply_active_project)
         cfg = self._config or get_active_rag_config()
-        from local_rag.models.startup import ensure_local_models
-        from local_rag.runtime_config.state import get_active_manifest
-        active = get_active_manifest()
-        manifest_dict = active.to_dict() if active is not None else {}
-        try:
-            ensure_local_models(
-                manifest_dict,
-                embedding_model=cfg.models.embedding_model,
-                reranker_model=cfg.models.reranker_model,
-            )
-        except RuntimeError as exc:
-            from local_rag.logger import log
-            log.error(f"[RAGApp] {exc}")
-            self._started = False
-            self._fire("after_startup", False)
-            return False
         self._context = RAGContextBuilder.from_config(cfg)
         set_active_context(self._context)
         self._engine = RetrievalEngine.from_context(self._context)

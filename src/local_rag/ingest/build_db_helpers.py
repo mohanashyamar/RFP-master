@@ -5,31 +5,34 @@ from __future__ import annotations
 from pathlib import Path
 
 from local_rag.ingest.corpus_tags import load_corpus_tags
-from local_rag.ingest.doc_enricher import is_enrich_metadata_enabled
 from local_rag.ingest.limits import check_file_size_limit
 from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 from local_rag.ingest.types import IngestResult
 from local_rag.logger import log
 
 
-def log_ingest_banner(*, clean_first: bool, allowed_exts: set[str] | None) -> None:
-    log.info("=" * 60)
-    log.info("  Knowledge base — document ingestion")
-    log.info(f"  Mode             : {'clean rebuild' if clean_first else 'additive'}")
+def log_ingest_banner(
+    *,
+    clean_first: bool,
+    allowed_exts: set[str] | None,
+    project_id: str | None = None,
+) -> None:
+    from local_rag.ingest.pipeline_log import log_ingest_pipeline_start
     from local_rag.runtime_config.access import active_rag_config
 
     cfg = active_rag_config()
-    log.info(f"  Embedding model  : {cfg.models.embedding_model}")
-    log.info(f"  Chunk size       : {cfg.ingest.chunk_size_tokens} tokens")
-    log.info(f"  Chunk overlap    : {cfg.ingest.chunk_overlap_tokens} tokens")
-    if allowed_exts:
-        log.info(f"  Format filter    : {', '.join(sorted(allowed_exts))}")
     corpus_tags = load_corpus_tags()
-    if corpus_tags:
-        log.info(f"  Corpus tags      : {', '.join(f'{k}={v}' for k, v in corpus_tags.items())}")
-    if is_enrich_metadata_enabled():
-        log.info("  Doc enrich       : INGEST_ENRICH_METADATA=true (LLM tags per file)")
-    log.info("=" * 60)
+    if corpus_tags and not cfg.ingest.corpus_tags:
+        log.info(
+            "  Corpus tags (env)  : %s",
+            ", ".join(f"{k}={v}" for k, v in corpus_tags.items()),
+        )
+    log_ingest_pipeline_start(
+        cfg,
+        clean_first=clean_first,
+        allowed_exts=allowed_exts,
+        project_id=project_id,
+    )
 
 
 def collect_source_files(

@@ -290,6 +290,12 @@ def move_node(
             clear_metadata_stale(unique)
         except Exception:
             mark_metadata_stale(unique)
+        from local_rag.project.loader import apply_project, load_manifest
+
+        for project_id in unique:
+            proj_manifest = load_manifest(project_id)
+            if proj_manifest is not None:
+                apply_project(proj_manifest, sync_process_runtime=True)
     return node
 
 

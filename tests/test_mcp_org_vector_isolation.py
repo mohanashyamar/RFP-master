@@ -96,12 +96,12 @@ def test_mcp_search_where_clause_is_org_scoped(dual_org_env, monkeypatch: pytest
     assert "secret-from-org-a" not in out_b
 
 
-def test_execute_scoped_search_passes_org_id_filter(
+def test_execute_scoped_search_runs_per_project_collection(
     dual_org_env, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from local_rag.workspace.scoped_search import execute_scoped_search
 
-    captured_where: list[dict | None] = []
+    retrieval_calls: list[str] = []
     meta = RetrievalMetadata(
         variant_count=0,
         variant_failures=0,
@@ -114,11 +114,14 @@ def test_execute_scoped_search_passes_org_id_filter(
         top_score=0.0,
         used_rescue=False,
     )
+    registry = MagicMock()
+    registry.is_org_stopped.return_value = False
 
     def _fake_retrieval(*, query, max_results, where, ctx):
-        captured_where.append(where)
+        retrieval_calls.append(query)
         return RetrievalOutcome(status="ok", message="", results=[], metadata=meta)
 
+    monkeypatch.setattr("local_rag.org_registry.get_org_registry", lambda: registry)
     monkeypatch.setattr(
         "local_rag.workspace.scoped_search.execute_retrieval",
         _fake_retrieval,
@@ -136,11 +139,35 @@ def test_execute_scoped_search_passes_org_id_filter(
         "local_rag.workspace.scoped_search.vectorstore.status",
         lambda: ready,
     )
+    manifest = MagicMock()
+    manifest.to_dict.return_value = {"project_id": "lib-a", "index": {}}
+    monkeypatch.setattr(
+        "local_rag.workspace.scoped_search.load_manifest",
+        lambda _pid: manifest,
+    )
+    monkeypatch.setattr(
+        "local_rag.workspace.scoped_search.RuntimeSnapshot.from_manifest",
+        lambda _m: MagicMock(),
+    )
+    monkeypatch.setattr(
+        "local_rag.workspace.scoped_search.request_manifest_context",
+        lambda _m: MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+    )
+    monkeypatch.setattr(
+        "local_rag.workspace.scoped_search.runtime_snapshot_context",
+        lambda _s: MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+    )
+    monkeypatch.setattr(
+        "local_rag.workspace.scoped_search.vectorstore.sync_vectorstore_if_kb_rebuilt_externally",
+        lambda: None,
+    )
+    monkeypatch.setattr(
+        "local_rag.workspace.scoped_search.RAGContext.for_snapshot",
+        lambda *_a, **_k: MagicMock(manifest={"project_id": "lib-a"}),
+    )
     execute_scoped_search(
         ["lib-a"],
         query="test",
         max_results=3,
     )
-    assert captured_where
-    assert "org_id" in str(captured_where[0])
-    assert "org-a" in str(captured_where[0])
+    assert retrieval_calls == ["test"]

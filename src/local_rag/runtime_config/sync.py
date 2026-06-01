@@ -35,12 +35,8 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
     _put(mod, "EMBEDDING_MODEL", _s(values, "EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"))
     _put(mod, "RERANKER_MODEL", _s(values, "RERANKER_MODEL", "BAAI/bge-reranker-base"))
     _put(mod, "RETRIEVAL_PRESET", _s(values, "RETRIEVAL_PRESET", "recommended").lower())
-    _put(mod, "RERANKER_LOAD_IN_4BIT", parse_bool_env(values.get("RERANKER_LOAD_IN_4BIT")))
-    _put(mod, "RERANKER_LOAD_IN_8BIT", parse_bool_env(values.get("RERANKER_LOAD_IN_8BIT")))
-    _put(mod, "RERANKER_QUANT_TYPE", _s(values, "RERANKER_QUANT_TYPE", "nf4"))
-    _put(mod, "RERANKER_DEVICE_MAP", _s(values, "RERANKER_DEVICE_MAP", "auto"))
-    _put(mod, "LOCAL_EMBEDDING_FAMILY", _s(values, "LOCAL_EMBEDDING_FAMILY", "bge").lower())
-    _put(mod, "LOCAL_RERANKER_BACKEND", _s(values, "LOCAL_RERANKER_BACKEND", "cross_encoder").lower())
+    family_raw = _s(values, "EMBEDDING_QUERY_FAMILY") or _s(values, "LOCAL_EMBEDDING_FAMILY", "bge")
+    _put(mod, "EMBEDDING_QUERY_FAMILY", family_raw.lower())
     _put(
         mod,
         "VECTOR_FETCH_PER_QUERY",
@@ -156,13 +152,6 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
     )
     _put(
         mod,
-        "RERANKER_MICRO_BATCH_SIZE",
-        parse_positive_int_env(
-            "RERANKER_MICRO_BATCH_SIZE", values.get("RERANKER_MICRO_BATCH_SIZE"), 8,
-        ),
-    )
-    _put(
-        mod,
         "RERANKER_MAX_CONCURRENT",
         parse_positive_int_env(
             "RERANKER_MAX_CONCURRENT", values.get("RERANKER_MAX_CONCURRENT"), 1,
@@ -204,7 +193,6 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
             stacklevel=2,
         )
         _put(mod, "INGEST_ANCHOR_COLUMN_INDEX", 0)
-    _put(mod, "CROSS_ENCODER_LOGIT_BIAS", float(_s(values, "CROSS_ENCODER_LOGIT_BIAS", "0.25")))
     _put(
         mod,
         "RERANK_INSTRUCTION",

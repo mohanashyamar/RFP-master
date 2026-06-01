@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Annotated, List
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -10,7 +11,8 @@ from api.constants import PROJECT_NOT_FOUND_DETAIL
 from api.deps.org_scope import require_project_in_org
 from api.ingest_jobs import job_store
 from api.ingest_runtime import list_ingest_files, run_ingest_job_inprocess
-from api.ingest_dispatch import dispatch_ingest, get_job_snapshot
+from api.ingest_dispatch import dispatch_ingest, get_job_snapshot, ingest_job_is_running
+from api.services.ingest_readiness import require_embedding_ready_for_ingest
 from api.openapi_responses import (
     RESPONSE_400,
     RESPONSE_404,
@@ -19,9 +21,8 @@ from api.openapi_responses import (
     RESPONSE_503,
     merge_responses,
 )
-from api.routes.ingest import StartRequest, _upload_too_large_detail
-from api.services.upload import assert_safe_filename, resolve_unique_dest, resolve_upload_name
-from api.upload_limits import MAX_UPLOAD_BYTES
+from api.ingest_contract import StartRequest, upload_too_large_detail
+from api.services.upload import resolve_unique_dest, resolve_upload_name
 from local_rag.logger import log, log_context
 from local_rag.project.context import project_uploads_dir
 from local_rag.project.loader import finalize_ingest_for_project, load_manifest
@@ -31,6 +32,33 @@ router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 def _job_namespace(project_id: str) -> str:
     return project_id
+
+
+def project_folder_ingest_runner(project_id: str):
+    """Return (job, lock, run_ingest) for folder connector staging + ingest."""
+    ns = _job_namespace(project_id)
+    job, lock = job_store.namespace(ns)
+
+    def _run(
+        clean_first: bool,
+        formats: list[str] | None,
+        staged_paths: list[str],
+        sweep_removed_sources: bool,
+    ) -> None:
+        run_ingest_job_inprocess(
+            job=job,
+            lock=lock,
+            staged_paths=staged_paths,
+            clean_first=clean_first,
+            formats=formats,
+            on_success=on_project_ingest_success(project_id),
+            project_id=project_id,
+            phase=f"ingest:{project_id}",
+            job_namespace=project_id,
+            sweep_removed_sources=sweep_removed_sources,
+        )
+
+    return job, lock, _run
 
 
 def on_project_ingest_success(project_id: str):
@@ -62,22 +90,35 @@ async def upload_project_files(
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     ns = _job_namespace(project_id)
     job, lock = job_store.namespace(ns)
-    with lock:
-        if job["running"]:
-            raise HTTPException(status_code=409, detail="Ingestion already running for this project.")
+    if ingest_job_is_running(ns, job, lock):
+        raise HTTPException(status_code=409, detail="Ingestion already running for this project.")
+    from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
+
     uploads = project_uploads_dir(project_id)
     uploads.mkdir(parents=True, exist_ok=True)
     saved: list[str] = []
+    rejected: list[str] = []
     for upload in files:
-        safe_name = assert_safe_filename(upload.filename or "upload")
+        safe_name, reject_reason = resolve_upload_name(
+            upload.filename,
+            SUPPORTED_EXTENSIONS,
+        )
+        if reject_reason:
+            rejected.append(reject_reason)
+            continue
         dest = resolve_unique_dest(uploads, safe_name)
         from api.services.streaming_upload import write_upload_stream
 
         size = await write_upload_stream(upload, dest)
-        if detail := _upload_too_large_detail(size):
+        if detail := upload_too_large_detail(size):
             raise HTTPException(status_code=413, detail=detail)
-        saved.append(resolve_upload_name(dest))
-    return {"status": "ok", "files": saved, "project_id": project_id}
+        saved.append(dest.name)
+    return {
+        "status": "ok",
+        "files": saved,
+        "rejected": rejected,
+        "project_id": project_id,
+    }
 
 
 @router.get("/{project_id}/ingest/files")
@@ -91,7 +132,7 @@ def list_project_ingest_files(
 
 @router.post(
     "/{project_id}/ingest/start",
-    responses=merge_responses(RESPONSE_400, RESPONSE_409),
+    responses=merge_responses(RESPONSE_400, RESPONSE_409, RESPONSE_503),
 )
 def start_project_ingest(
     project_id: Annotated[str, Depends(require_project_in_org)],
@@ -101,11 +142,11 @@ def start_project_ingest(
 
     if load_manifest(project_id) is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
+    require_embedding_ready_for_ingest(project_id)
     ns = _job_namespace(project_id)
     job, lock = job_store.namespace(ns)
-    with lock:
-        if job["running"]:
-            raise HTTPException(status_code=409, detail="Ingestion already running for this project.")
+    if ingest_job_is_running(ns, job, lock):
+        raise HTTPException(status_code=409, detail="Ingestion already running for this project.")
     uploads = project_uploads_dir(project_id)
     uploads.mkdir(parents=True, exist_ok=True)
     staged = [
@@ -162,6 +203,16 @@ def start_project_ingest(
             "success_hook": HOOK_PROJECT,
         },
     )
+    with lock:
+        if result.get("queue"):
+            job.update(
+                running=True,
+                status="queued",
+                logs=[],
+                progress={"phase": "queued", "completed": 0, "total": 0},
+                started_at=time.time(),
+                finished_at=None,
+            )
     return {
         "status": result.get("status", "started"),
         "project_id": project_id,
@@ -214,6 +265,74 @@ def dry_run_project_ingest(
         "quarantined": result.quarantined,
         "errors": result.errors,
         "elapsed_ms": result.elapsed_ms,
+    }
+
+
+@router.post(
+    "/{project_id}/ingest/clean",
+    responses=merge_responses(RESPONSE_409),
+)
+def clean_project_ingest(
+    project_id: Annotated[str, Depends(require_project_in_org)],
+):
+    """Wipe vector index, BM25 artifacts, and staging for this project."""
+    if load_manifest(project_id) is None:
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
+    ns = _job_namespace(project_id)
+    job, lock = job_store.namespace(ns)
+    if ingest_job_is_running(ns, job, lock):
+        raise HTTPException(
+            status_code=409,
+            detail="Ingestion is running — wait for it to finish first.",
+        )
+    from local_rag.index import operations as index_ops
+    from local_rag.index.wipe import wipe_vector_index
+    from local_rag.project_scope import project_runtime_scope
+    from local_rag.runtime_config.paths import active_project_root
+    from local_rag.runtime_config.snapshot import RuntimeSnapshot
+    from local_rag.vectorstore import bump_kb_revision_marker
+
+    manifest = load_manifest(project_id)
+    snapshot = RuntimeSnapshot.from_manifest(manifest)
+    uploads = project_uploads_dir(project_id)
+    with project_runtime_scope(manifest, snapshot):
+        db_path = snapshot.active_vector_db_path(active_project_root())
+        wipe_vector_index(
+            uploads_dir=uploads,
+            db_path=db_path,
+            collection_name=snapshot.active_collection_name(),
+            tenant=snapshot.active_tenant(),
+            database=snapshot.active_database(),
+        )
+        bump_kb_revision_marker()
+        index_ops.reset_store_binding()
+        index_ops.reload_store()
+    with lock:
+        job.update(status="idle", logs=[], started_at=None, finished_at=None)
+    log.info("Project ingest clean done: project=%s", project_id)
+    return {"status": "cleaned", "project_id": project_id}
+
+
+@router.post("/{project_id}/ingest/reload")
+def reload_project_vectorstore(
+    project_id: Annotated[str, Depends(require_project_in_org)],
+):
+    """Reload the vectorstore binding for the active project context."""
+    if load_manifest(project_id) is None:
+        raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
+    from local_rag.index import operations as index_ops
+    from local_rag.project_scope import project_runtime_scope
+    from local_rag.runtime_config.snapshot import RuntimeSnapshot
+
+    manifest = load_manifest(project_id)
+    snapshot = RuntimeSnapshot.from_manifest(manifest)
+    with project_runtime_scope(manifest, snapshot):
+        ok = index_ops.reload_store()
+        chunks = index_ops.get_chunk_count()
+    return {
+        "status": "ok" if ok else "error",
+        "chunks": chunks,
+        "project_id": project_id,
     }
 
 

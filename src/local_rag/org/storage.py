@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 import shutil
 from pathlib import Path
@@ -13,8 +12,7 @@ from local_rag.workspace.org import node_org_id
 from local_rag.workspace.schema import WorkspaceManifest
 
 ORG_VECTOR_PATH_TEMPLATE = "projects/_workspace/orgs/{org_id}/vector_db"
-# Used only by migrate CLI (`local_rag.cli` migrate-org), not runtime retrieval.
-LEGACY_VECTOR_PATH_TEMPLATE = "projects/{project_id}/vector_db"
+ORG_DEFAULT_DATABASE_SUFFIX = "_db"
 _VALID_ORG_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -36,37 +34,65 @@ def org_vector_db_path_relative(org_id: str) -> str:
     return ORG_VECTOR_PATH_TEMPLATE.replace("{org_id}", org_id)
 
 
-def org_collection_name(org_id: str) -> str:
+def org_tenant(org_id: str) -> str:
+    """Chroma tenant name for an organisation (HTTP / RaaS)."""
     validate_org_id_segment(org_id)
-    digest = hashlib.sha256(org_id.encode("utf-8")).hexdigest()[:24]
-    return f"org_{digest}_kb"
+    return org_id
 
 
-def org_collection_legacy_candidates(org_id: str) -> list[str]:
+def org_database(org_id: str, database_name: str | None = None) -> str:
+    """Chroma database name for an organisation (defaults to ``{org_id}_db``)."""
     validate_org_id_segment(org_id)
-    legacy = f"{org_id.replace('-', '_')}_kb"
-    primary = org_collection_name(org_id)
-    if legacy == primary:
-        return []
-    return [legacy]
+    if database_name:
+        return database_name
+    return f"{org_id}{ORG_DEFAULT_DATABASE_SUFFIX}"
 
 
-def active_collection_name_candidates(active_collection: str) -> list[str]:
-    """Return collection fallback candidates for current org context."""
-    from local_rag.org.context import get_active_org_id
+def project_collection_name(project_id: str, *, manifest_collection: str | None = None) -> str:
+    """Chroma collection name for a project."""
+    if manifest_collection and str(manifest_collection).strip():
+        return str(manifest_collection).strip()
+    return f"{project_id.replace('-', '_')}_kb"
 
-    org_id = get_active_org_id()
-    if not org_id:
-        return [active_collection]
-    candidates = [active_collection]
-    for legacy in org_collection_legacy_candidates(org_id):
-        if legacy not in candidates:
-            candidates.append(legacy)
-    return candidates
+
+def project_bm25_path(org_id: str, project_id: str) -> Path:
+    """Filesystem path for this project's BM25 index files."""
+    return org_workspace_dir(org_id) / "bm25" / project_id
+
+
+def project_bm25_path_relative(org_id: str, project_id: str) -> str:
+    validate_org_id_segment(org_id)
+    return f"projects/_workspace/orgs/{org_id}/bm25/{project_id}"
+
+
+def project_index_block(
+    org_id: str,
+    project_id: str,
+    *,
+    provider: str = "chroma",
+    database_name: str | None = None,
+    collection_name: str | None = None,
+) -> dict[str, str]:
+    """Index block for a project — org tenant/database, per-project collection and BM25."""
+    coll = project_collection_name(project_id, manifest_collection=collection_name)
+    return {
+        "backend": provider,
+        "tenant": org_tenant(org_id),
+        "database": org_database(org_id, database_name),
+        "path": org_vector_db_path_relative(org_id),
+        "collection": coll,
+        "bm25_path": project_bm25_path_relative(org_id, project_id),
+    }
 
 
 def ensure_org_vector_store(org_id: str) -> Path:
     path = org_vector_db_path(org_id)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def ensure_project_bm25_dir(org_id: str, project_id: str) -> Path:
+    path = project_bm25_path(org_id, project_id)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -92,14 +118,6 @@ def structure_node_for_project(
 
 def resolve_project_org_context(project_id: str) -> tuple[str | None, str | None]:
     return structure_node_for_project(project_id)
-
-
-def org_index_block(org_id: str, *, provider: str = "chroma") -> dict[str, str]:
-    return {
-        "backend": provider,
-        "path": org_vector_db_path_relative(org_id),
-        "collection": org_collection_name(org_id),
-    }
 
 
 def validate_org_id_segment(org_id: str) -> None:
@@ -133,8 +151,19 @@ def resolve_vector_index_for_project(
     project_id: str,
     manifest_index: dict | None = None,
 ) -> dict[str, str]:
-    """Return org-unified index block for a workspace-linked collection."""
+    """Return per-project index block for a workspace-linked collection."""
     org_id = require_project_org_id(project_id)
     index = manifest_index if isinstance(manifest_index, dict) else {}
     ensure_org_vector_store(org_id)
-    return org_index_block(org_id, provider=str(index.get("backend", "chroma")))
+    provider = str(index.get("backend", "chroma"))
+    database_name = index.get("database")
+    db_name = str(database_name).strip() if database_name else None
+    manifest_coll = index.get("collection")
+    coll_override = str(manifest_coll).strip() if manifest_coll else None
+    return project_index_block(
+        org_id,
+        project_id,
+        provider=provider,
+        database_name=db_name,
+        collection_name=coll_override,
+    )

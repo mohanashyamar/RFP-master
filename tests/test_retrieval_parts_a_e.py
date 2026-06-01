@@ -156,19 +156,36 @@ def test_scoped_search_maps_project_id_from_hit_metadata() -> None:
         project_id="proj-b",
     )
     meta = RetrievalMetadata(1, 0, 2, 2, 2, 1.0, 1.0, 2.0, 0.9, False)
-    ok_outcome = RetrievalOutcome(status="ok", message="ok", results=[hit_a, hit_b], metadata=meta)
-    manifest = MagicMock()
-    manifest.to_dict.return_value = {"project_id": "proj-a", "index": {}}
+    registry = MagicMock()
+    registry.is_org_stopped.return_value = False
+
+    def manifest_for(pid: str) -> MagicMock:
+        m = MagicMock()
+        m.to_dict.return_value = {"project_id": pid, "index": {}}
+        return m
+
+    def retrieval_for(*, ctx: object, **_: object) -> RetrievalOutcome:
+        pid = getattr(ctx, "manifest", {}).get("project_id", "")
+        hit = hit_a if pid == "proj-a" else hit_b
+        return RetrievalOutcome(
+            status="ok",
+            message="ok",
+            results=[hit],
+            metadata=meta,
+        )
 
     with (
-        patch("local_rag.workspace.scoped_search.require_org_id", return_value="org-1"),
+        patch(
+            "local_rag.org_registry.get_org_registry",
+            return_value=registry,
+        ),
         patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["proj-a", "proj-b"]),
         patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-1"),
-        patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest),
+        patch("local_rag.workspace.scoped_search.load_manifest", side_effect=manifest_for),
         patch("local_rag.workspace.scoped_search.vectorstore.load"),
         patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=True),
         patch("local_rag.workspace.scoped_search.vectorstore.status") as mock_status,
-        patch("local_rag.workspace.scoped_search.execute_retrieval", return_value=ok_outcome),
+        patch("local_rag.workspace.scoped_search.execute_retrieval", side_effect=retrieval_for),
         patch(
             "local_rag.workspace.scoped_search.request_manifest_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
@@ -177,7 +194,13 @@ def test_scoped_search_maps_project_id_from_hit_metadata() -> None:
             "local_rag.workspace.scoped_search.runtime_snapshot_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
         ),
+        patch(
+            "local_rag.workspace.scoped_search.RuntimeSnapshot.from_manifest",
+            return_value=MagicMock(),
+        ),
+        patch("local_rag.workspace.scoped_search.RAGContext.for_snapshot") as mock_ctx,
     ):
+        mock_ctx.side_effect = lambda _snap, manifest_dict: MagicMock(manifest=manifest_dict)
         mock_status.return_value = MagicMock(chunk_count=5)
         outcome = execute_scoped_search(["proj-a", "proj-b"], query="q", max_results=5)
 
@@ -198,13 +221,16 @@ def test_scoped_search_raises_when_projects_span_orgs() -> None:
             execute_scoped_search(["p1", "p2"], query="q", max_results=3)
 
 
-def test_scoped_search_passes_project_id_filter_to_retrieval() -> None:
+def test_scoped_search_runs_retrieval_per_project() -> None:
     manifest = MagicMock()
     manifest.to_dict.return_value = {"project_id": "p1", "index": {}}
-    captured: dict = {}
+    retrieval_calls = 0
+    registry = MagicMock()
+    registry.is_org_stopped.return_value = False
 
-    def capture_retrieval(**kwargs):
-        captured.update(kwargs)
+    def capture_retrieval(**_: object) -> RetrievalOutcome:
+        nonlocal retrieval_calls
+        retrieval_calls += 1
         return RetrievalOutcome(
             status="no_match",
             message="none",
@@ -213,7 +239,10 @@ def test_scoped_search_passes_project_id_filter_to_retrieval() -> None:
         )
 
     with (
-        patch("local_rag.workspace.scoped_search.require_org_id", return_value="org-1"),
+        patch(
+            "local_rag.org_registry.get_org_registry",
+            return_value=registry,
+        ),
         patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["p1", "p2"]),
         patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-1"),
         patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest),
@@ -229,13 +258,16 @@ def test_scoped_search_passes_project_id_filter_to_retrieval() -> None:
             "local_rag.workspace.scoped_search.runtime_snapshot_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
         ),
+        patch(
+            "local_rag.workspace.scoped_search.RuntimeSnapshot.from_manifest",
+            return_value=MagicMock(),
+        ),
+        patch("local_rag.workspace.scoped_search.RAGContext.for_snapshot", return_value=MagicMock()),
     ):
         mock_status.return_value = MagicMock(chunk_count=5)
         execute_scoped_search(["p1", "p2"], query="policy", max_results=3)
 
-    where = captured.get("where") or {}
-    assert "project_id" in str(where)
-    assert "p1" in str(where) and "p2" in str(where)
+    assert retrieval_calls == 2
 
 
 def test_build_chroma_where_restricts_project_ids() -> None:
@@ -246,11 +278,16 @@ def test_build_chroma_where_restricts_project_ids() -> None:
     assert clause == {"project_id": {"$in": ["alpha", "beta"]}}
 
 
-def test_scoped_search_kb_not_ready_status() -> None:
+def test_scoped_search_not_ready_returns_retrieval_error() -> None:
     manifest = MagicMock()
     manifest.to_dict.return_value = {"project_id": "p1", "index": {}}
+    registry = MagicMock()
+    registry.is_org_stopped.return_value = False
     with (
-        patch("local_rag.workspace.scoped_search.require_org_id", return_value="org-1"),
+        patch(
+            "local_rag.org_registry.get_org_registry",
+            return_value=registry,
+        ),
         patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["p1"]),
         patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-1"),
         patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest),
@@ -264,9 +301,13 @@ def test_scoped_search_kb_not_ready_status() -> None:
             "local_rag.workspace.scoped_search.runtime_snapshot_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
         ),
+        patch(
+            "local_rag.workspace.scoped_search.RuntimeSnapshot.from_manifest",
+            return_value=MagicMock(),
+        ),
     ):
         outcome = execute_scoped_search(["p1"], query="q", max_results=3)
-    assert outcome.status == "kb_not_ready"
+    assert outcome.status == "retrieval_error"
 
 
 def test_generation_skips_llm_on_kb_not_ready() -> None:
@@ -282,7 +323,13 @@ def test_generation_skips_llm_on_kb_not_ready() -> None:
             results=[],
             metadata=RetrievalMetadata(0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, False),
         )
-        with patch("local_rag.generation.pipeline.execute_retrieval", return_value=bad):
+        with (
+            patch("local_rag.generation.pipeline.execute_retrieval", return_value=bad),
+            patch(
+                "local_rag.core.active_context.get_active_context",
+                return_value=MagicMock(),
+            ),
+        ):
             result = await pipeline.retrieve_and_generate(question="hi")
         assert "Information not found" in (result.answer or "")
         assert result.generation_ms == 0

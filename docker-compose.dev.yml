@@ -1,44 +1,190 @@
-# Development overlay — bind-mounts source so code changes take effect without rebuilding.
-# UI runs Vite dev server with HMR instead of the production nginx build.
+# Development overlay — host bind-mounts + auto-restart on code/registry/config changes.
+# UI: Vite HMR. API / worker / MCP / model-server: watchfiles (default filter).
 #
-# Usage (RaaS split services — standard):
-#   docker compose -f docker-compose.yml -f docker-compose.raas.yml -f docker-compose.dev.yml up
-#   or: make dev
+# Usage: make dev  or  .\run-docker-dev.ps1
 #
-# Usage (colocated single container):
-#   docker compose -f docker-compose.yml -f docker-compose.colocated.yml -f docker-compose.dev.yml up
-#
-# Rebuild only when: requirements.lock, Dockerfile, or entrypoint.sh change.
+# Rebuild images only when: requirements.lock, Dockerfile, or entrypoint.sh change.
+# projects/ is bind-mounted for live manifests; not in watch paths (ingest writes often).
 
-x-app-volumes: &app-volumes
-  - ./src:/app/src
-  - ./api:/app/api
-  - ./apps:/app/apps
-  - ./services:/app/services
-  - ./config:/app/config
-  - ./templates:/app/templates
-  - ./.env:/app/.env
+x-dev-watch-env: &dev-watch-env
+  WATCHFILES_FORCE_POLLING: "true"
 
 services:
-  # Split mode: API with --reload
+  chroma:
+    ports:
+      - "${CHROMA_HOST_PORT:-8100}:8000"
+
   api:
-    command: ["python", "-m", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+    command:
+      - python
+      - -m
+      - watchfiles
+      - --filter
+      - default
+      - python -m uvicorn api.main:app --host 0.0.0.0 --port 8000
+      - /app/src
+      - /app/api
+      - /app/apps
+      - /app/services
+      - /app/config
+      - /app/templates
+      - /app/models
+      - /app/.env
+      - /app/.env.local
     environment:
+      <<: *dev-watch-env
       LOCAL_RAG_DEV_MODE: "1"
       HF_OFFLINE: "false"
-    volumes: *app-volumes
+      RATE_LIMIT_ENABLED: "0"
+    volumes:
+      - ./src:/app/src
+      - ./api:/app/api
+      - ./apps:/app/apps
+      - ./services:/app/services
+      - ./config:/app/config
+      - ./templates:/app/templates
+      - ./models:/app/models
+      - ./.env:/app/.env
+      - ./.env.local:/app/.env.local
+      - ./projects:/app/projects
+      - ./knowledge_base:/app/knowledge_base
+      - ./logs:/app/logs
 
-  # Split mode: MCP gateway (no reload — it's a long-lived process)
   mcp-gateway:
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+    command:
+      - python
+      - -m
+      - watchfiles
+      - --filter
+      - default
+      - python -m services.mcp_gateway
+      - /app/src
+      - /app/api
+      - /app/apps
+      - /app/services
+      - /app/config
+      - /app/templates
+      - /app/models
+      - /app/.env
+      - /app/.env.local
     environment:
+      <<: *dev-watch-env
       LOCAL_RAG_DEV_MODE: "1"
     volumes:
       - ./src:/app/src
-      - ./services:/app/services
+      - ./api:/app/api
       - ./apps:/app/apps
+      - ./services:/app/services
+      - ./config:/app/config
+      - ./templates:/app/templates
+      - ./models:/app/models
+      - ./.env:/app/.env
+      - ./.env.local:/app/.env.local
+      - ./projects:/app/projects
+      - ./knowledge_base:/app/knowledge_base
+      - ./logs:/app/logs
 
-  # UI: Vite dev server with HMR replaces the production nginx build
+  ingest-worker:
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+    command:
+      - python
+      - -m
+      - watchfiles
+      - --filter
+      - default
+      - python -m api.workers.ingest_worker
+      - /app/src
+      - /app/api
+      - /app/apps
+      - /app/services
+      - /app/config
+      - /app/templates
+      - /app/models
+      - /app/.env
+      - /app/.env.local
+    environment:
+      <<: *dev-watch-env
+      LOCAL_RAG_DEV_MODE: "1"
+      HF_OFFLINE: "false"
+    volumes:
+      - ./src:/app/src
+      - ./api:/app/api
+      - ./apps:/app/apps
+      - ./services:/app/services
+      - ./config:/app/config
+      - ./templates:/app/templates
+      - ./models:/app/models
+      - ./.env:/app/.env
+      - ./.env.local:/app/.env.local
+      - ./projects:/app/projects
+      - ./knowledge_base:/app/knowledge_base
+      - ./logs:/app/logs
+
+  model-server-bge:
+    command:
+      - python
+      - -m
+      - uvicorn
+      - app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8002"
+      - --reload
+      - --reload-dir
+      - /app
+      - --reload-delay
+      - "1"
+    environment:
+      <<: *dev-watch-env
+    volumes:
+      - ./docker/model-server/app.py:/app/app.py
+      - ./models:/app/models
+      - ./.data/model-server-bge-hf:/app/.cache/huggingface
+
+  model-server-jina:
+    profiles: ["model-jina"]
+    command:
+      - python
+      - -m
+      - uvicorn
+      - app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8001"
+      - --reload
+      - --reload-dir
+      - /app
+      - --reload-delay
+      - "1"
+    environment:
+      <<: *dev-watch-env
+    volumes:
+      - ./docker/model-server/app.py:/app/app.py
+      - ./models:/app/models
+      - ./.data/model-server-jina-hf:/app/.cache/huggingface
+
   ui:
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
     image: node:20-alpine
     working_dir: /ui
     command: ["sh", "-c", "npm install --prefer-offline && npx vite --host 0.0.0.0 --port 8080"]

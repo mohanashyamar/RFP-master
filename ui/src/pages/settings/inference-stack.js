@@ -2,20 +2,21 @@
 
 export function localStackLabel(cfg) {
   const preset = (cfg?.RETRIEVAL_PRESET || '').toLowerCase()
-  if (preset === 'higher_accuracy') return 'On-server · Higher-accuracy BGE'
-  if (preset === 'recommended') return 'On-server · Recommended BGE'
-  return 'On-server · BGE'
+  if (preset === 'higher_accuracy') return 'Model-server · Higher-accuracy'
+  if (preset === 'recommended') return 'Model-server · Recommended BGE'
+  return 'Model-server · BGE'
 }
 
 export function activeIndexHint(_cfg) {
   return 'Index: vector_db / smartd_kb'
 }
 
-export const LOCAL_INDEX_NOTE = 'Embeddings and rerank run on this server.'
+export const LOCAL_INDEX_NOTE =
+  'Embeddings and rerank call dedicated model-server containers (EMBEDDING_SERVER_URL / RERANKER_SERVER_URL).'
 
 export function productDeploymentSummary(_cfg) {
   return {
-    title: 'On-server inference',
-    detail: 'Models run on this deployment',
+    title: 'Model-server inference',
+    detail: 'Embed and rerank via HTTP model-server',
   }
 }

@@ -45,6 +45,14 @@ from local_rag.generation.prompts import load_prompt_file, save_prompt_file
 from local_rag.generation.template_registry import get_template_registry
 from local_rag.project.loader import apply_project, load_manifest
 
+from api.services.builder_save import (
+    reset_library_settings,
+    reset_platform_settings,
+    resolved_models_payload,
+    save_library_settings,
+    save_platform_settings,
+)
+
 router = APIRouter(prefix="/api/builder", tags=["builder"])
 
 PROMPT_ANSWER_SYSTEM_FILE = "answer_system.md"
@@ -180,19 +188,27 @@ async def get_platform_design(
 @router.put("/platform/design")
 async def put_platform_design(
     body: PlatformDesignBody,
-    compile_after: Annotated[bool, Query(alias="compile")] = False,
+    compile_after: Annotated[bool, Query(alias="compile")] = True,
     org_id: Annotated[str | None, Query(description="Organization id for platform design")] = None,
 ) -> dict[str, Any]:
     design = PlatformDesign.from_dict(body.design)
+    if compile_after:
+        return save_platform_settings(design, org_id=org_id)
     save_platform_design(design, org_id=org_id)
     issues = validate_platform_design(design)
-    result: dict[str, Any] = {
+    return {
         "saved": True,
+        "applied": False,
         "issues": [{"code": i.code, "severity": i.severity, "message": i.message} for i in issues],
+        "post_save_hint": "ready",
     }
-    if compile_after and not any(i.severity == "block" for i in issues):
-        result["compile"] = compile_all(design, org_id=org_id)
-    return result
+
+
+@router.post("/platform/design/reset")
+async def post_reset_platform_design(
+    org_id: Annotated[str | None, Query(description="Organization id for platform design")] = None,
+) -> dict[str, Any]:
+    return reset_platform_settings(org_id=org_id)
 
 
 @router.post("/platform/design/compile")
@@ -218,6 +234,7 @@ async def get_library_design(
     issues = validate_library_design(design, platform)
     return {
         "design": design.to_dict(),
+        "active": resolved_models_payload(design, platform),
         "issues": [{"code": i.code, "severity": i.severity, "message": i.message} for i in issues],
     }
 
@@ -226,29 +243,30 @@ async def get_library_design(
 async def put_library_design(
     project_id: Annotated[str, Depends(require_project_in_org)],
     body: LibraryDesignBody,
-    compile_after: Annotated[bool, Query(alias="compile")] = False,
+    compile_after: Annotated[bool, Query(alias="compile")] = True,
 ) -> dict[str, Any]:
     design = LibraryDesign.from_dict(body.design)
-    design.project_id = project_id
-    save_library_design(design)
-    platform = _platform_for_library(project_id)
-    issues = validate_library_design(design, platform)
-    result: dict[str, Any] = {
-        "saved": True,
-        "issues": [{"code": i.code, "severity": i.severity, "message": i.message} for i in issues],
-    }
-    if compile_after and not any(i.severity == "block" for i in issues):
-        from local_rag.org.storage import resolve_project_org_context
-        oid, _ = resolve_project_org_context(project_id)
-        manifest, lib_issues = compile_library(design, platform=platform, org_id=oid)
-        result["compile"] = {
-            "project_id": manifest.project_id,
-            "issues": [
-                {"code": i.code, "severity": i.severity, "message": i.message}
-                for i in lib_issues
-            ],
+    if not compile_after:
+        design.project_id = project_id
+        save_library_design(design)
+        platform = _platform_for_library(project_id)
+        issues = validate_library_design(design, platform)
+        return {
+            "saved": True,
+            "applied": False,
+            "project_id": project_id,
+            "active": resolved_models_payload(design, platform),
+            "issues": [{"code": i.code, "severity": i.severity, "message": i.message} for i in issues],
+            "post_save_hint": "ready",
         }
-    return result
+    return save_library_settings(project_id, design)
+
+
+@router.post("/libraries/{project_id}/design/reset", responses=RESPONSE_404)
+async def post_reset_library_design(
+    project_id: Annotated[str, Depends(require_project_in_org)],
+) -> dict[str, Any]:
+    return reset_library_settings(project_id)
 
 
 @router.post("/libraries/{project_id}/design/compile")
@@ -335,6 +353,7 @@ async def put_library_prompts(
         manifest.generation = gen
         from local_rag.project.loader import save_manifest
         save_manifest(manifest)
+        apply_project(manifest, sync_process_runtime=True)
     return {"saved": True}
 
 
@@ -359,6 +378,9 @@ async def assign_library_prompt_template(
     save_library_design(design)
     save_prompt_file(project_id, PROMPT_ANSWER_SYSTEM_FILE, template.answer_system)
     save_prompt_file(project_id, PROMPT_USER_TEMPLATE_FILE, template.user_template)
+    manifest = load_manifest(project_id)
+    if manifest is not None:
+        apply_project(manifest, sync_process_runtime=True)
     return {
         "assigned": True,
         "project_id": project_id,

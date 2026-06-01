@@ -24,6 +24,9 @@ class ModelSpec:
     provider: str
     role: str = "embedding"
     embedding_family: str | None = None
+    query_style: str | None = None
+    server: str | None = None
+    endpoint: str | None = None
     dimensions: int | None = None
     max_input_tokens: int | None = None
     recommended_chunk_tokens: int | None = None
@@ -42,6 +45,9 @@ class ModelSpec:
             provider=str(raw.get("provider", "local")),
             role=str(raw.get("role", "embedding")),
             embedding_family=raw.get("embedding_family"),
+            query_style=raw.get("query_style"),
+            server=raw.get("server"),
+            endpoint=raw.get("endpoint"),
             dimensions=raw.get("dimensions"),
             max_input_tokens=raw.get("max_input_tokens"),
             recommended_chunk_tokens=raw.get("recommended_chunk_tokens"),
@@ -62,7 +68,6 @@ class SearchStackSpec:
     reranker_model: str
     chunk_tokens: int
     overlap_tokens: int
-    retrieval_profile: str
     min_recommended_ram_gb: float | None = None
     requires_rebuild_on_switch_from: tuple[str, ...] = field(default_factory=tuple)
 
@@ -77,7 +82,6 @@ class SearchStackSpec:
             reranker_model=str(raw["reranker_model"]),
             chunk_tokens=int(raw["chunk_tokens"]),
             overlap_tokens=int(raw["overlap_tokens"]),
-            retrieval_profile=str(raw.get("retrieval_profile", "balanced")),
             min_recommended_ram_gb=raw.get("min_recommended_ram_gb"),
             requires_rebuild_on_switch_from=tuple(str(x) for x in rebuild_from),
         )

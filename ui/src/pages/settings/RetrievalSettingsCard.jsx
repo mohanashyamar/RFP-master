@@ -87,8 +87,8 @@ export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = fals
       {cardOpen && (
         <div className="px-6 pb-6 border-t border-slate-100 pt-4 space-y-4">
           <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 leading-relaxed">
-            Threshold, bias, pool, and RRF changes apply on your next search after Save — no API restart needed.
-            Chunk size changes only apply after you re-ingest documents.
+            All changes apply on your next search after Save — no API restart needed.
+            Chunk size changes take effect on your next ingest.
           </p>
           <div className="space-y-2">
             <p className="text-xs font-semibold text-slate-800">Quick tuning presets</p>
@@ -119,22 +119,6 @@ export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = fals
               />
               <p className="text-[11px] text-slate-500 mt-1">
                 If Search says no match but snippets look good, try Permissive or lower this number.
-              </p>
-            </div>
-            <div>
-              <Label hint="Local BGE CrossEncoder only — lower allows more matches">
-                CrossEncoder score adjustment
-              </Label>
-              <Input
-                type="number"
-                value={cfg.CROSS_ENCODER_LOGIT_BIAS}
-                onChange={v => set('CROSS_ENCODER_LOGIT_BIAS', v)}
-                step="0.25"
-                min="-3"
-                max="6"
-              />
-              <p className="text-[11px] text-slate-500 mt-1">
-                Only applies with local BGE reranker. Lower = more results; higher = stricter.
               </p>
             </div>
           </div>

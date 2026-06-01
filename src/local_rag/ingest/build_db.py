@@ -203,6 +203,13 @@ def build_database(
 
     prepare_ingest_org_context(ctx)
 
+    from local_rag.runtime_config.access import active_rag_config
+    from local_rag.models.routing import validate_embedding_route_for_ingest
+
+    route_err = validate_embedding_route_for_ingest(active_rag_config().models.embedding_model)
+    if route_err:
+        setup_errors.append(route_err)
+
 
 
     from local_rag.security.manifest_policy import enforce_manifest_db_encryption
@@ -228,18 +235,18 @@ def build_database(
 
 
     effective_sweep = sweep_removed_sources_flag or clean_first
+    project_id = resolve_ingest_project_id(ctx)  # type: ignore[arg-type]
+    roots = staging_roots
 
-    log_ingest_banner(clean_first=clean_first, allowed_exts=allowed_exts)
+    log_ingest_banner(
+        clean_first=clean_first,
+        allowed_exts=allowed_exts,
+        project_id=project_id,
+    )
 
     all_files, skipped_paths = collect_source_files_with_skips(file_paths, allowed_exts)
-
     setup_errors.extend(skipped_paths)
-
     log.info(f"  Source           : staging uploads ({len(all_files)} file(s))")
-
-    project_id = resolve_ingest_project_id(ctx)  # type: ignore[arg-type]
-
-    roots = staging_roots
 
 
 
@@ -265,17 +272,17 @@ def build_database(
 
     _emit_progress("load_model", 0, _PROGRESS_TOTAL)
 
-    log.info("[1/5] Loading embedding model…")
-
-    from local_rag.index.embedding_functions import ChromaEmbeddingFunction
-
     from local_rag.runtime_config.access import active_rag_config
-
-
+    from local_rag.providers.embedding.http_inference import HttpEmbeddingProvider
+    from local_rag.index.embedding_functions import ProviderBackedEmbeddingFunction
+    from local_rag.ingest.pipeline_log import log_step1_embedding_provider
 
     cfg = active_rag_config()
-
-    embedding_fn = ChromaEmbeddingFunction(cfg.models.embedding_model, is_query=False)
+    _model_id = cfg.models.embedding_model
+    embedding_fn = ProviderBackedEmbeddingFunction(
+        _model_id, HttpEmbeddingProvider(_model_id), is_query=False
+    )
+    log_step1_embedding_provider(cfg, embedding_fn)
 
 
 

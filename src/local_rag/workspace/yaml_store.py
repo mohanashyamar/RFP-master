@@ -10,5 +10,11 @@ class YamlWorkspaceStore:
     def load(self, *, create_if_missing: bool = True) -> WorkspaceManifest:
         return _load_workspace_yaml(create_if_missing=create_if_missing)
 
-    def save(self, manifest: WorkspaceManifest) -> None:
+    def save(
+        self,
+        manifest: WorkspaceManifest,
+        *,
+        expected_version: int | None = None,
+    ) -> None:
+        _ = expected_version
         save_workspace(manifest)

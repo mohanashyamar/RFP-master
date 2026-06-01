@@ -1,4 +1,4 @@
-"""Runtime model probing for unknown HF ids."""
+"""Runtime model probing for unknown HF ids (catalog/heuristics only — no in-API weights)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from local_rag.compatibility.catalog import get_model_spec
-from local_rag.index.embedding_functions import resolve_local_embedding_family
+from local_rag.index.embedding_functions import resolve_embedding_query_family
 
 
 @dataclass(frozen=True)
@@ -44,19 +44,14 @@ def _infer_dimensions_from_name(model_id: str) -> int | None:
     return None
 
 
-def probe_model(model_id: str, *, load_weights: bool = False) -> ProbeResult:
-    """
-    Resolve dimensions for a model id.
-
-    Curated models use catalog.json. Unknown ids use name heuristics;
-    optional ``load_weights`` loads SentenceTransformer briefly (expensive).
-    """
+def probe_model(model_id: str) -> ProbeResult:
+    """Resolve dimensions for a model id from catalog or name heuristics."""
     curated = get_model_spec(model_id)
     if curated and curated.dimensions is not None:
         return ProbeResult(
             model_id=model_id,
             dimensions=curated.dimensions,
-            embedding_family=curated.embedding_family or resolve_local_embedding_family(model_id),
+            embedding_family=curated.embedding_family or resolve_embedding_query_family(model_id),
             tier=curated.tier,
             max_input_tokens=curated.max_input_tokens,
             probed=False,
@@ -66,30 +61,15 @@ def probe_model(model_id: str, *, load_weights: bool = False) -> ProbeResult:
         return ProbeResult(
             model_id=model_id,
             dimensions=dims,
-            embedding_family=resolve_local_embedding_family(model_id),
+            embedding_family=resolve_embedding_query_family(model_id),
             tier="probed",
             max_input_tokens=512,
             probed=True,
         )
-    if load_weights:
-        try:
-            from sentence_transformers import SentenceTransformer
-            model = SentenceTransformer(model_id)
-            dim = int(model.get_sentence_embedding_dimension())
-            return ProbeResult(
-                model_id=model_id,
-                dimensions=dim,
-                embedding_family=resolve_local_embedding_family(model_id),
-                tier="probed",
-                max_input_tokens=512,
-                probed=True,
-            )
-        except Exception:
-            pass
     return ProbeResult(
         model_id=model_id,
         dimensions=None,
-        embedding_family=resolve_local_embedding_family(model_id),
+        embedding_family=resolve_embedding_query_family(model_id),
         tier="probed",
         max_input_tokens=None,
         probed=False,

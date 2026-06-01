@@ -9,9 +9,10 @@ from typing import Any
 from local_rag import vectorstore
 from local_rag.org.context import get_active_org_id
 from local_rag.project.loader import load_manifest
-from local_rag.org.runtime import OrgWarmState, build_org_snapshot, manifest_with_org_index
+from local_rag.org.runtime import OrgWarmState, manifest_with_resolved_index, reference_org_snapshot
 from local_rag.project_scope import project_runtime_scope
 from local_rag.project_registry import get_project_registry
+from local_rag.runtime_config.snapshot import RuntimeSnapshot
 from local_rag.vectorstore.cache import MANAGER_CACHE_MAX
 from local_rag.workspace.org import project_ids_for_org
 from local_rag.workspace.loader import load_workspace
@@ -63,27 +64,28 @@ class OrgRegistry:
             log.warning("[OrgRegistry.start_org] %s", message)
         with self._lock:
             self._stopped_orgs.discard(org_id)
-            snapshot, ref_manifest = build_org_snapshot(org_id, project_ids)
-            with project_runtime_scope(ref_manifest, snapshot):
-                vectorstore.load()
-            warm = OrgWarmState(
-                org_id=org_id,
-                snapshot=snapshot,
-                reference_project_id=project_ids[0],
-                project_ids=tuple(project_ids),
-            )
-            self._org_warm[org_id] = warm
+            ref_snapshot, _ref_manifest = reference_org_snapshot(org_id, project_ids)
             for pid in project_ids:
                 manifest = load_manifest(pid)
                 if manifest is None:
                     continue
-                scoped = manifest_with_org_index(manifest, org_id)
+                scoped = manifest_with_resolved_index(manifest, org_id)
+                snapshot = RuntimeSnapshot.from_manifest(scoped)
+                with project_runtime_scope(scoped, snapshot):
+                    vectorstore.load()
                 registry.start(
                     pid,
                     preload_vectorstore=False,
                     snapshot=snapshot,
                     manifest=scoped,
                 )
+            warm = OrgWarmState(
+                org_id=org_id,
+                snapshot=ref_snapshot,
+                reference_project_id=project_ids[0],
+                project_ids=tuple(project_ids),
+            )
+            self._org_warm[org_id] = warm
             self._running_orgs.add(org_id)
         return self.org_runtime_status(org_id)
 

@@ -186,7 +186,10 @@ def prepare_clean_rebuild(
         )
     try:
         client.delete_collection(collection_name)
-        log.info("[2/5] Cleared existing collection (clean rebuild).")
+        from local_rag.runtime_config.access import active_rag_config
+        from local_rag.ingest.pipeline_log import log_step2_collection
+
+        log_step2_collection(active_rag_config(), None, cleared=True)
     except Exception as exc:
         if had_prior:
             try:

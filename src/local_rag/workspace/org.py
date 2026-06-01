@@ -157,6 +157,9 @@ def delete_organization(
     if any(i.severity == "block" for i in issues):
         raise ValueError(issues[0].message)
     save_workspace(manifest)
+    from local_rag.vectorstore.chroma_client import purge_org_chroma
+
+    purge_org_chroma(org_id)
     from local_rag.org.storage import remove_org_workspace
 
     remove_org_workspace(org_id)

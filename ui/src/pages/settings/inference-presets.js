@@ -1,65 +1,82 @@
-/** Local BGE retrieval presets (mirrors core/inference/presets.py). */
+/**
+ * Settings retrieval presets — loaded from GET /api/projects/inference-presets
+ * (models/search_stacks.json via API; not hardcoded model ids).
+ */
+
+import { requestJson } from '../../lib/api-client'
 
 export const PRESET_RECOMMENDED = 'recommended'
 export const PRESET_HIGHER_ACCURACY = 'higher_accuracy'
 
-const BGE_SMALL = 'BAAI/bge-small-en-v1.5'
-const BGE_BASE = 'BAAI/bge-base-en-v1.5'
-const BGE_RERANKER = 'BAAI/bge-reranker-base'
-
 const SHARED_TUNING = {
   VECTOR_FETCH_PER_QUERY: '10',
   RERANK_POOL_MULTIPLIER: '4',
-  INGEST_CHUNK_SIZE_TOKENS: '512',
-  INGEST_CHUNK_OVERLAP_TOKENS: '50',
-  QUERY_VARIANT_MODE: 'minimal',
+  QUERY_VARIANT_MODE: 'smart',
   RETRIEVAL_ENABLE_RESCUE: 'false',
-  RETRIEVAL_CONFIDENCE_THRESHOLD: '0.55',
-  CROSS_ENCODER_LOGIT_BIAS: '0.5',
-  EMBEDDING_PROVIDER: 'local',
-  RERANK_PROVIDER: 'local',
-  LOCAL_EMBEDDING_FAMILY: 'bge',
-  LOCAL_RERANKER_BACKEND: 'cross_encoder',
+  RETRIEVAL_CONFIDENCE_THRESHOLD: '0.45',
 }
 
-export function applyRecommendedPreset(prev) {
+let cachedPresets = null
+
+export async function loadInferencePresets() {
+  if (cachedPresets) {
+    return cachedPresets
+  }
+  const data = await requestJson('/api/projects/inference-presets')
+  const byId = {}
+  for (const row of data.presets || []) {
+    byId[row.preset_id] = row
+  }
+  cachedPresets = byId
+  return byId
+}
+
+export function applyPresetToCfg(prev, presetRow) {
   return {
     ...prev,
     ...SHARED_TUNING,
-    RETRIEVAL_PRESET: PRESET_RECOMMENDED,
-    EMBEDDING_MODEL: BGE_SMALL,
-    RERANKER_MODEL: BGE_RERANKER,
+    RETRIEVAL_PRESET: presetRow.preset_id,
+    EMBEDDING_MODEL: presetRow.embedding_model,
+    RERANKER_MODEL: presetRow.reranker_model,
+    EMBEDDING_QUERY_FAMILY: presetRow.embedding_query_family,
+    INGEST_CHUNK_SIZE_TOKENS: String(presetRow.chunk_tokens),
+    INGEST_CHUNK_OVERLAP_TOKENS: String(presetRow.overlap_tokens),
   }
 }
 
-export function applyHigherAccuracyPreset(prev) {
-  return {
-    ...prev,
-    ...SHARED_TUNING,
-    RETRIEVAL_PRESET: PRESET_HIGHER_ACCURACY,
-    QUERY_VARIANT_MODE: 'full',
-    EMBEDDING_MODEL: BGE_BASE,
-    RERANKER_MODEL: BGE_RERANKER,
+export async function applyRecommendedPreset(prev) {
+  const presets = await loadInferencePresets()
+  const row = presets[PRESET_RECOMMENDED]
+  if (!row) {
+    throw new Error('Recommended preset missing from API')
   }
+  return applyPresetToCfg(prev, row)
 }
 
-export function inferPresetLabel(cfg) {
+export async function applyHigherAccuracyPreset(prev) {
+  const presets = await loadInferencePresets()
+  const row = presets[PRESET_HIGHER_ACCURACY]
+  if (!row) {
+    throw new Error('Higher-accuracy preset missing from API')
+  }
+  return applyPresetToCfg(prev, row)
+}
+
+export function inferPresetLabel(cfg, presetsById) {
   const preset = (cfg.RETRIEVAL_PRESET || '').toLowerCase()
+  if (presetsById?.[preset]?.label) {
+    return presetsById[preset].label
+  }
   if (preset === PRESET_HIGHER_ACCURACY) return 'Higher-accuracy'
   if (preset === PRESET_RECOMMENDED) return 'Recommended'
-  const model = (cfg.EMBEDDING_MODEL || '').toLowerCase()
-  if (model.includes('bge-base')) return 'Higher-accuracy'
-  if (model.includes('bge-small')) return 'Recommended'
-  if ((cfg.QUERY_VARIANT_MODE || '').toLowerCase() === 'full') return 'Higher-accuracy'
-  return 'Recommended'
+  return 'Custom'
 }
 
 export function activeStackSummary(cfg) {
-  const variant = (cfg.QUERY_VARIANT_MODE || 'minimal').toLowerCase() === 'full' ? 'full variants' : 'minimal variants'
-  return `${cfg.EMBEDDING_MODEL || '—'} · ${cfg.RERANKER_MODEL || '—'} · ${variant}`
+  const variant = (cfg.QUERY_VARIANT_MODE || 'smart').toLowerCase()
+  return `${cfg.EMBEDDING_MODEL || '—'} · ${cfg.RERANKER_MODEL || '—'} · ${variant} variants`
 }
 
-/** Defaults when resetting retrieval stack to on-server BGE. */
-export function applyLocalStackPreset(prev) {
+export async function applyLocalStackPreset(prev) {
   return applyRecommendedPreset(prev)
 }

@@ -3,9 +3,49 @@
 from __future__ import annotations
 
 import importlib
+import os
 from collections.abc import Iterator
 
 import pytest
+
+pytest_plugins = ["tests.fixtures.workspace"]
+
+_ORG_CLEANUP_IDS: list[str] = []
+
+
+def register_org_for_cleanup(org_id: str) -> None:
+    if org_id and org_id not in _ORG_CLEANUP_IDS:
+        _ORG_CLEANUP_IDS.append(org_id)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "chroma: tests that require a live Chroma HTTP server (CHROMA_HOST set)",
+    )
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    if not _ORG_CLEANUP_IDS:
+        return
+    from local_rag.workspace.org import delete_organization
+
+    for org_id in _ORG_CLEANUP_IDS:
+        try:
+            delete_organization(org_id, hard_projects=True)
+        except ValueError:
+            pass
+        if os.getenv("CHROMA_HOST", "").strip():
+            from local_rag.vectorstore.chroma_client import purge_org_chroma
+
+            purge_org_chroma(org_id)
+    _ORG_CLEANUP_IDS.clear()
+
+
+@pytest.fixture
+def chroma_http_required() -> None:
+    if not os.getenv("CHROMA_HOST", "").strip():
+        pytest.skip("CHROMA_HOST not set — start RaaS stack (make dev) for Chroma HTTP tests")
 
 
 @pytest.fixture
@@ -20,7 +60,10 @@ def isolated_projects(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def _local_rag_dev_mode(monkeypatch):
     """Allow API routes without SMARTD_API_KEY in unit tests."""
+    from local_rag.runtime.security_flags import reset_runtime_security_flags_for_tests
+
     monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "1")
+    reset_runtime_security_flags_for_tests()
 
 
 @pytest.fixture(autouse=True)

@@ -34,15 +34,29 @@ def aggregate_indexed_sources(metadatas: list[dict[str, Any]]) -> dict[str, dict
 def chroma_indexed_sources(
     db_path: Path,
     collection_name: str | list[str],
+    *,
+    tenant: str | None = None,
+    database: str | None = None,
 ) -> tuple[dict[str, dict[str, Any]], set[str]]:
     """
-    Read indexed source summary via PersistentClient (no SentenceTransformer load).
+    Read indexed source summary without loading embedding models.
+
+    Local mode: ``db_path`` is the PersistentClient directory.
+    HTTP/RaaS: pass ``tenant`` and ``database`` from the project index block (path ignored).
 
     Returns (indexed_sources, doc_hashes).
     """
-    from local_rag.vectorstore.chroma_client import create_chroma_client
+    from local_rag.vectorstore.chroma_client import open_chroma_for_index
 
-    client = create_chroma_client(path=str(db_path.resolve()))
+    try:
+        client = open_chroma_for_index(
+            path=db_path,
+            tenant=tenant,
+            database=database,
+        )
+    except ValueError as exc:
+        _log.warning("Indexed source lookup skipped: %s", exc)
+        return {}, set()
     collection_names = [collection_name] if isinstance(collection_name, str) else list(collection_name)
     collection = None
     for name in collection_names:
@@ -82,11 +96,7 @@ def project_indexed_sources(project_id: str) -> tuple[dict[str, dict[str, Any]],
     a library that is not the globally applied project.
     """
     from local_rag.org.isolation import OrgIsolationError
-    from local_rag.org.storage import (
-        org_collection_legacy_candidates,
-        resolve_project_org_context,
-        resolve_vector_index_for_project,
-    )
+    from local_rag.org.storage import resolve_vector_index_for_project
     from local_rag.project.loader import load_manifest
     from local_rag.runtime_config.paths import active_project_root
 
@@ -108,13 +118,14 @@ def project_indexed_sources(project_id: str) -> tuple[dict[str, dict[str, Any]],
     if not path_rel:
         return {}, set()
     db_path = active_project_root() / path_rel
-    org_id, _node_id = resolve_project_org_context(project_id)
-    collection_names = [collection]
-    if org_id:
-        for legacy_name in org_collection_legacy_candidates(org_id):
-            if legacy_name not in collection_names:
-                collection_names.append(legacy_name)
-    return chroma_indexed_sources(db_path, collection_names)
+    tenant = str(index_block.get("tenant", "")).strip() or None
+    database = str(index_block.get("database", "")).strip() or None
+    return chroma_indexed_sources(
+        db_path,
+        collection,
+        tenant=tenant,
+        database=database,
+    )
 
 
 def _load_indexed_sources_from_vectorstore() -> tuple[dict[str, dict[str, Any]], set[str]]:
@@ -153,16 +164,63 @@ def _indexed_catalog_entries(sources: dict[str, dict[str, Any]]) -> list[dict[st
     return entries
 
 
-def _staged_catalog_entries(uploads_dir: Path, hashes: set[str]) -> list[dict[str, Any]]:
+def _indexed_source_basenames(indexed_sources: dict[str, dict[str, Any]]) -> set[str]:
+    names: set[str] = set()
+    for key in indexed_sources:
+        names.add(key)
+        base = Path(key).name
+        if base:
+            names.add(base)
+    return names
+
+
+def _staged_file_already_indexed(
+    path: Path,
+    *,
+    indexed_sources: dict[str, dict[str, Any]],
+    indexed_hashes: set[str],
+) -> bool:
+    """True when this staged upload is already represented in the vector index."""
+    if path.name in _indexed_source_basenames(indexed_sources):
+        return True
+    if not indexed_hashes:
+        return False
+    try:
+        from local_rag.ingest.chunking import file_hash
+
+        return file_hash(path) in indexed_hashes
+    except OSError:
+        return False
+
+
+def _remove_staged_upload(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        _log.warning("Could not remove staged upload %s: %s", path, exc)
+
+
+def _staged_catalog_entries(
+    uploads_dir: Path,
+    indexed_hashes: set[str],
+    indexed_sources: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for f in sorted(uploads_dir.rglob("*")):
         if not f.is_file():
             continue
         if f.suffix.lower() not in SUPPORTED_EXTENSIONS:
             continue
+        if _staged_file_already_indexed(
+            f,
+            indexed_sources=indexed_sources,
+            indexed_hashes=indexed_hashes,
+        ):
+            _remove_staged_upload(f)
+            continue
         fp = staging_fingerprint(f)
-        if fp in hashes:
-            f.unlink(missing_ok=True)
+        if fp in indexed_hashes:
+            _remove_staged_upload(f)
             continue
         entries.append({
             "name": f.name,
@@ -173,6 +231,17 @@ def _staged_catalog_entries(uploads_dir: Path, hashes: set[str]) -> list[dict[st
             "status": "pending",
         })
     return entries
+
+
+def _dedupe_catalog_entries(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per filename; indexed wins over pending when both exist."""
+    by_name: dict[str, dict[str, Any]] = {}
+    for entry in files:
+        name = entry["name"]
+        prior = by_name.get(name)
+        if prior is None or entry.get("status") == "indexed":
+            by_name[name] = entry
+    return sorted(by_name.values(), key=lambda row: row["name"].lower())
 
 
 def list_upload_catalog(
@@ -195,8 +264,8 @@ def list_upload_catalog(
         sources = indexed_sources
         hashes = indexed_hashes or set()
     files = _indexed_catalog_entries(sources)
-    files.extend(_staged_catalog_entries(uploads_dir, hashes))
-    return {"files": files}
+    files.extend(_staged_catalog_entries(uploads_dir, hashes, sources))
+    return {"files": _dedupe_catalog_entries(files)}
 
 
 def refresh_vectorstore_sidecars() -> None:

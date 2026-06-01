@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from api.constants import PROJECT_NOT_FOUND_DETAIL
+from api.ingest_dispatch import ingest_job_is_running
 from api.ingest_jobs import job_store
 from api.services.upload import assert_safe_filename
 from local_rag.logger import log
@@ -38,12 +39,11 @@ def delete_ingest_file(*, project_id: str, filename: str) -> dict:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     safe_name = assert_safe_filename(filename)
     job, lock = job_store.namespace(project_id)
-    with lock:
-        if job["running"]:
-            raise HTTPException(
-                status_code=409,
-                detail="Ingestion is running for this collection — wait for it to finish first.",
-            )
+    if ingest_job_is_running(project_id, job, lock):
+        raise HTTPException(
+            status_code=409,
+            detail="Ingestion is running for this collection — wait for it to finish first.",
+        )
     uploads = project_uploads_dir(project_id)
     staged = _find_staged_file(uploads, safe_name)
     if staged is not None:

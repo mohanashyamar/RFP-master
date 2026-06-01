@@ -131,18 +131,21 @@ def new_project_manifest(
 
     validate_project_id(project_id)
     stack = search_stack or default_stack_id()
-    from local_rag.org.storage import org_index_block, resolve_project_org_context
+    from local_rag.org.storage import project_index_block, resolve_project_org_context
 
     resolved_org = org_id
     if not resolved_org:
         resolved_org, _ = resolve_project_org_context(project_id)
     if resolved_org:
-        index = org_index_block(resolved_org)
+        index = project_index_block(resolved_org, project_id)
     else:
         index = {
             "backend": "chroma",
+            "tenant": "",
+            "database": "",
             "path": f"projects/{project_id}/vector_db",
             "collection": f"{project_id.replace('-', '_')}_kb",
+            "bm25_path": f"projects/{project_id}/bm25",
         }
     manifest = ProjectManifest(
         project_id=project_id,

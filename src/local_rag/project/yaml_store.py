@@ -10,7 +10,13 @@ class YamlProjectStore:
     def load(self, project_id: str) -> ProjectManifest | None:
         return loader.load_manifest(project_id)
 
-    def save(self, manifest: ProjectManifest) -> None:
+    def save(
+        self,
+        manifest: ProjectManifest,
+        *,
+        expected_version: int | None = None,
+    ) -> None:
+        _ = expected_version
         loader.save_manifest(manifest)
 
     def list_ids(self) -> list[str]:

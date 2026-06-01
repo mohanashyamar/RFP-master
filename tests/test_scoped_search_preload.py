@@ -1,4 +1,4 @@
-"""Scoped search loads vectorstore once per org-unified query (H-09)."""
+"""Scoped search loads vectorstore once per project in scope (fan-out)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,13 @@ from local_rag.retrieval import RetrievalMetadata, RetrievalOutcome
 from local_rag.workspace.scoped_search import execute_scoped_search
 
 
-def test_execute_scoped_search_calls_vectorstore_load_once() -> None:
+def _org_registry_mock() -> MagicMock:
+    registry = MagicMock()
+    registry.is_org_stopped.return_value = False
+    return registry
+
+
+def test_execute_scoped_search_calls_vectorstore_load_per_project() -> None:
     meta = RetrievalMetadata(0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, False)
     ok_outcome = RetrievalOutcome(status="ok", message="ok", results=[], metadata=meta)
     manifest = MagicMock()
@@ -19,7 +25,10 @@ def test_execute_scoped_search_calls_vectorstore_load_once() -> None:
         load_calls.append("load")
 
     with (
-        patch("local_rag.workspace.scoped_search.require_org_id", return_value="org-a"),
+        patch(
+            "local_rag.org_registry.get_org_registry",
+            return_value=_org_registry_mock(),
+        ),
         patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["a", "b"]),
         patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-a"),
         patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest),
@@ -35,7 +44,12 @@ def test_execute_scoped_search_calls_vectorstore_load_once() -> None:
             "local_rag.workspace.scoped_search.runtime_snapshot_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
         ),
+        patch(
+            "local_rag.workspace.scoped_search.RuntimeSnapshot.from_manifest",
+            return_value=MagicMock(),
+        ),
+        patch("local_rag.workspace.scoped_search.RAGContext.for_snapshot", return_value=MagicMock()),
     ):
         mock_status.return_value = MagicMock(chunk_count=5)
         execute_scoped_search(["a", "b"], query="q", max_results=3)
-    assert len(load_calls) == 1
+    assert len(load_calls) == 2

@@ -10,7 +10,16 @@ import chromadb
 from chromadb.errors import NotFoundError
 
 from local_rag.index.chroma_filters import build_chroma_where
-from local_rag.org.storage import org_collection_name, org_vector_db_path, resolve_project_org_context
+from local_rag.org.storage import (
+    ensure_project_bm25_dir,
+    org_database,
+    org_tenant,
+    org_vector_db_path,
+    project_collection_name,
+    resolve_project_org_context,
+    resolve_vector_index_for_project,
+)
+from local_rag.project.loader import load_manifest
 from local_rag.workspace import collection_project_ids_for_scope, load_workspace
 from local_rag.workspace.org import node_org_id
 
@@ -54,11 +63,25 @@ def _clean(value: str | None) -> str:
     return str(value or "").strip()
 
 
-def _open_org_collection(org_id: str):
+def _chroma_client_for_org(org_id: str):
     from local_rag.vectorstore.chroma_client import create_chroma_client
 
-    client = create_chroma_client(path=str(org_vector_db_path(org_id)))
-    return client.get_collection(name=org_collection_name(org_id))
+    return create_chroma_client(
+        path=str(org_vector_db_path(org_id)),
+        tenant=org_tenant(org_id),
+        database=org_database(org_id),
+    )
+
+
+def _open_project_collection(org_id: str, project_id: str):
+    client = _chroma_client_for_org(org_id)
+    manifest = load_manifest(project_id)
+    index = resolve_vector_index_for_project(
+        project_id,
+        manifest.index if manifest else None,
+    )
+    coll_name = str(index.get("collection", project_collection_name(project_id)))
+    return client.get_collection(name=coll_name)
 
 
 def _project_name_map(project_ids: list[str]) -> dict[str, str]:
@@ -227,17 +250,24 @@ def _scoped_grouped_rows(scope_node_id: str, filters: ExplorerFilters) -> list[d
     org_id = _org_id_from_scope(scope_node_id, project_ids)
     if not org_id:
         return None
-    try:
-        collection = _open_org_collection(org_id)
-    except NotFoundError:
-        return None
-    rows = _scan_grouped_rows(
-        collection=collection,
-        where=_chroma_where_for_scope(project_ids, filters),
-        project_names=_project_name_map(project_ids),
-        source_query=filters.filter_source_query,
-    )
-    return rows
+    project_names = _project_name_map(project_ids)
+    source_query = filters.filter_source_query
+    merged: list[dict[str, Any]] = []
+    for project_id in project_ids:
+        try:
+            collection = _open_project_collection(org_id, project_id)
+        except NotFoundError:
+            continue
+        where = _chroma_where_for_scope([project_id], filters)
+        merged.extend(
+            _scan_grouped_rows(
+                collection=collection,
+                where=where,
+                project_names=project_names,
+                source_query=source_query,
+            ),
+        )
+    return merged
 
 
 def list_scope_documents(request: ExplorerListRequest) -> dict[str, Any]:
@@ -274,21 +304,13 @@ def _remove_staged_upload(project_id: str, source: str) -> bool:
     return True
 
 
-def _source_chunk_ids(collection: Any, project_id: str, source: str) -> list[str]:
-    where: dict[str, Any] = {
-        "$and": [
-            {"source": {"$eq": source}},
-            {"project_id": {"$eq": project_id}},
-        ],
-    }
-    batch = collection.get(where=where, include=[])
-    return list(batch.get("ids") or [])
-
-
-def _rebuild_org_bm25(collection: Any, org_id: str) -> None:
+def _rebuild_project_bm25(collection: Any, org_id: str, project_id: str) -> None:
     from local_rag.index.bm25_store import rebuild_bm25_from_collection
 
-    rebuild_bm25_from_collection(collection, db_path=org_vector_db_path(org_id))
+    rebuild_bm25_from_collection(
+        collection,
+        db_path=ensure_project_bm25_dir(org_id, project_id),
+    )
 
 
 def _parse_delete_scope_args(project_id: str, source: str) -> tuple[str, str]:
@@ -301,14 +323,15 @@ def _parse_delete_scope_args(project_id: str, source: str) -> tuple[str, str]:
 
 def _delete_chunks_for_source(org_id: str, project_id: str, source: str) -> int:
     try:
-        collection = _open_org_collection(org_id)
+        collection = _open_project_collection(org_id, project_id)
     except NotFoundError as exc:
         raise ValueError("Organization index not found.") from exc
-    chunk_ids = _source_chunk_ids(collection, project_id, source)
+    batch = collection.get(where={"source": {"$eq": source}}, include=[])
+    chunk_ids = list(batch.get("ids") or [])
     if not chunk_ids:
         raise ValueError(f"Document not found in index: {source}")
     collection.delete(ids=chunk_ids)
-    _rebuild_org_bm25(collection, org_id)
+    _rebuild_project_bm25(collection, org_id, project_id)
     return len(chunk_ids)
 
 

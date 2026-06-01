@@ -11,7 +11,6 @@ export const TUNING_PRESET_OPTIONS = [
     description: 'Fewer results — only very confident matches',
     updates: {
       RETRIEVAL_CONFIDENCE_THRESHOLD: '0.65',
-      CROSS_ENCODER_LOGIT_BIAS: '1.0',
       RERANK_POOL_MULTIPLIER: '3',
       VECTOR_FETCH_PER_QUERY: '8',
       RETRIEVAL_ENABLE_RESCUE: 'false',
@@ -23,7 +22,6 @@ export const TUNING_PRESET_OPTIONS = [
     description: 'Default — good starting point for most queries',
     updates: {
       RETRIEVAL_CONFIDENCE_THRESHOLD: '0.55',
-      CROSS_ENCODER_LOGIT_BIAS: '0.5',
       RERANK_POOL_MULTIPLIER: '4',
       VECTOR_FETCH_PER_QUERY: '10',
       RETRIEVAL_ENABLE_RESCUE: 'false',
@@ -35,7 +33,6 @@ export const TUNING_PRESET_OPTIONS = [
     description: 'More results — may include weaker matches',
     updates: {
       RETRIEVAL_CONFIDENCE_THRESHOLD: '0.45',
-      CROSS_ENCODER_LOGIT_BIAS: '0.25',
       RERANK_POOL_MULTIPLIER: '5',
       VECTOR_FETCH_PER_QUERY: '12',
       RETRIEVAL_ENABLE_RESCUE: 'true',

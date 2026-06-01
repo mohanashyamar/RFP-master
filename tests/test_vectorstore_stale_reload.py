@@ -9,6 +9,22 @@ import chromadb.errors
 from local_rag.vectorstore import VectorStoreManager
 
 
+def test_stale_chroma_status_returns_not_ready_after_reload_fails() -> None:
+    mgr = VectorStoreManager.__new__(VectorStoreManager)
+    mgr._lock = __import__("threading").RLock()
+    mgr._models_loaded = True
+    mgr._collection = MagicMock()
+    mgr._source_files = []
+    mgr._selected_embedding_model = "BAAI/bge-m3"
+    mgr._dimension_mismatch_message = ""
+    mgr._collection.count.side_effect = chromadb.errors.NotFoundError("missing")
+    with patch.object(mgr, "_load_unlocked", return_value=False):
+        kb = mgr.status()
+    assert kb.ready is False
+    assert kb.chunk_count == 0
+    assert "missing" in (kb.message or "").lower() or "ingest" in (kb.message or "").lower()
+
+
 def test_stale_chroma_query_calls_self_load() -> None:
     mgr = VectorStoreManager.__new__(VectorStoreManager)
     mgr._lock = MagicMock()

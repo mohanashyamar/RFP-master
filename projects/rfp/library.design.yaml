@@ -34,5 +34,9 @@ blocks:
   connect:
     mcp: true
 overrides:
-  embedding: null
-  rerank: null
+  embedding:
+    model_id: jinaai/jina-embeddings-v3
+    source: offline_catalog
+  rerank:
+    model_id: jinaai/jina-reranker-v3
+    source: offline_catalog

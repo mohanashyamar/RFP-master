@@ -9,6 +9,8 @@ from typing import Any, Callable
 
 from fastapi import HTTPException
 
+from api.ingest_dispatch import ingest_job_is_running
+from api.services.ingest_readiness import require_embedding_ready_for_ingest
 from local_rag.ingest.connectors.local_folder import stage_folder_to_staging
 from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 from local_rag.logger import log
@@ -71,9 +73,9 @@ def run_folder_connector(
     staged_paths = [str(p) for p in staged]
     if not staged_paths and not clean_first:
         raise HTTPException(status_code=400, detail="No supported files found in source folder.")
-    with job_lock:
-        if job_state["running"]:
-            raise HTTPException(status_code=409, detail="Ingestion already running.")
+    require_embedding_ready_for_ingest(project_id)
+    if ingest_job_is_running(project_id, job_state, job_lock):
+        raise HTTPException(status_code=409, detail="Ingestion already running.")
     fmts = [e.lstrip(".") for e in (extensions or SUPPORTED_EXTENSIONS)]
     thread = threading.Thread(
         target=run_ingest,

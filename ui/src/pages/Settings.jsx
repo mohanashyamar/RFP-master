@@ -44,16 +44,20 @@ export default function Settings({ variant = 'dev' }) {
   const [saveInfo, setSaveInfo] = useState(null)
 
   useEffect(() => {
-    if (consumePendingSwitchToLocal()) {
-      setCfg((prev) => applyLocalStackPreset(prev))
-    }
-  }, [])
+    if (!consumePendingSwitchToLocal()) return
+    const base = Object.keys(contextCfg).length ? contextCfg : cfg
+    applyLocalStackPreset(base).then(setCfg).catch((err) => {
+      toast.error(err?.message || 'Failed to load local inference preset')
+    })
+  }, [contextCfg])
 
   useEffect(() => {
     const onSettingsNav = (e) => {
       if (e.detail?.expandRetrieval) setExpandRetrieval(true)
       if (e.detail?.switchToLocal) {
-        setCfg((prev) => applyLocalStackPreset(prev))
+        applyLocalStackPreset(cfg).then(setCfg).catch((err) => {
+          toast.error(err?.message || 'Failed to load local inference preset')
+        })
       }
       if (e.detail?.openInferenceStack) {
         stackRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -61,7 +65,7 @@ export default function Settings({ variant = 'dev' }) {
     }
     globalThis.addEventListener(SETTINGS_NAV_EVENT, onSettingsNav)
     return () => globalThis.removeEventListener(SETTINGS_NAV_EVENT, onSettingsNav)
-  }, [])
+  }, [cfg])
 
   useEffect(() => {
     if (contextLoading) return
@@ -111,10 +115,6 @@ export default function Settings({ variant = 'dev' }) {
         if (data.restart_required) {
           setRestartRequired(true)
           toast.success( `Settings saved — restart required (${(data.restart_required_keys || []).join(', ') || 'model settings'}).`)
-        } else if (data.reingest_recommended) {
-          toast.success( data.applied_live
-            ? 'Settings saved and applied live. Re-run ingest for chunk changes to take effect.'
-            : 'Settings saved. Re-run ingest for chunk changes to take effect.')
         } else if (data.applied_live) {
           toast.success( 'Settings saved and applied live.')
         } else if ((data.changed_keys || []).length === 0) {
@@ -230,11 +230,6 @@ export default function Settings({ variant = 'dev' }) {
               Restart required keys: {(saveInfo.restart_required_keys || []).join(', ')}
             </p>
           )}
-          {saveInfo.reingest_recommended && (
-            <p className="text-xs text-indigo-700 mt-1">
-              Re-ingest recommended: {(saveInfo.reingest_recommended_keys || []).join(', ')}
-            </p>
-          )}
         </div>
       )}
 
@@ -251,8 +246,8 @@ export default function Settings({ variant = 'dev' }) {
 
       {showDevStack && (
         <div ref={stackRef} id="inference-stack-card" className="scroll-mt-24">
-          <Card title="Inference stack" description="On-server BGE embeddings and CrossEncoder rerank.">
-            <LocalInferencePanel cfg={cfg} setCfg={setCfg} set={set} />
+          <Card title="Inference stack" description="Model-server HTTP for embeddings and rerank.">
+            <LocalInferencePanel cfg={cfg} setCfg={setCfg} />
           </Card>
         </div>
       )}

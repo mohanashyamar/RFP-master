@@ -31,11 +31,13 @@ RUNTIME_CONFIG_KEYS: frozenset[str] = frozenset({
     "VECTOR_DB_PATH",
     "KNOWLEDGE_BASE_PATH",
     "COLLECTION_NAME",
+    "CHROMA_TENANT",
+    "CHROMA_DATABASE",
+    "BM25_PATH",
     "EMBEDDING_MODEL",
     "RERANKER_MODEL",
     "RETRIEVAL_PRESET",
-    "LOCAL_EMBEDDING_FAMILY",
-    "LOCAL_RERANKER_BACKEND",
+    "EMBEDDING_QUERY_FAMILY",
     "VECTOR_FETCH_PER_QUERY",
     "RERANK_POOL_MULTIPLIER",
     "RRF_K",
@@ -52,7 +54,6 @@ RUNTIME_CONFIG_KEYS: frozenset[str] = frozenset({
     "RETRIEVAL_LOG_NO_MATCH_CANDIDATES",
     "RETRIEVAL_LOG_NO_MATCH_TOP_K",
     "RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS",
-    "RERANKER_MICRO_BATCH_SIZE",
     "RERANKER_MAX_CONCURRENT",
     "INGEST_BATCH_SIZE",
     "INGEST_PARSE_WORKERS",
@@ -60,7 +61,6 @@ RUNTIME_CONFIG_KEYS: frozenset[str] = frozenset({
     "INGEST_EXCEL_FLATTEN_MERGES",
     "INGEST_ANCHOR_COLUMN",
     "INGEST_ANCHOR_COLUMN_INDEX",
-    "CROSS_ENCODER_LOGIT_BIAS",
     "RERANK_INSTRUCTION",
     "SMARTD_DB_ENCRYPTION_KEY",
     "MCP_REQUIRE_LOCAL_INFERENCE",
@@ -80,10 +80,6 @@ RUNTIME_CONFIG_KEYS: frozenset[str] = frozenset({
     "INGEST_PDF_TABLE_MODE",
     "INGEST_ENRICH_METADATA",
     "INGEST_CORPUS_TAGS",
-    "RERANKER_LOAD_IN_4BIT",
-    "RERANKER_LOAD_IN_8BIT",
-    "RERANKER_QUANT_TYPE",
-    "RERANKER_DEVICE_MAP",
 })
 
 _CONFIG_ATTR_MAP: dict[str, str] = {
@@ -138,23 +134,27 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
             ),
         ),
     )
+    bm25_raw = _s(values, "BM25_PATH")
+    bm25_path = Path(bm25_raw) if bm25_raw else None
+    tenant_raw = _s(values, "CHROMA_TENANT")
+    database_raw = _s(values, "CHROMA_DATABASE")
     storage = StorageConfig(
         project_root=root,
         log_dir=root / _s(values, "LOG_DIR", "logs"),
-        vector_db_path=root / _s(values, "VECTOR_DB_PATH", "vector_db"),
-        knowledge_base_path=root / _s(values, "KNOWLEDGE_BASE_PATH", "knowledge_base"),
+        vector_db_path=Path(_s(values, "VECTOR_DB_PATH", "vector_db")),
+        knowledge_base_path=Path(_s(values, "KNOWLEDGE_BASE_PATH", "knowledge_base")),
         collection_name=_s(values, "COLLECTION_NAME", "smartd_kb"),
         db_encryption_key=_s(values, "SMARTD_DB_ENCRYPTION_KEY"),
         hf_offline=parse_bool_env(values.get("HF_OFFLINE"), default=False),
+        chroma_tenant=tenant_raw or None,
+        chroma_database=database_raw or None,
+        bm25_path=bm25_path,
     )
+    family_raw = _s(values, "EMBEDDING_QUERY_FAMILY") or _s(values, "LOCAL_EMBEDDING_FAMILY", "bge")
     models = ModelConfig(
         embedding_model=_s(values, "EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"),
         reranker_model=_s(values, "RERANKER_MODEL", "BAAI/bge-reranker-base"),
-        local_embedding_family=_s(values, "LOCAL_EMBEDDING_FAMILY", "bge").lower(),
-        reranker_load_in_4bit=parse_bool_env(values.get("RERANKER_LOAD_IN_4BIT")),
-        reranker_load_in_8bit=parse_bool_env(values.get("RERANKER_LOAD_IN_8BIT")),
-        reranker_quant_type=_s(values, "RERANKER_QUANT_TYPE", "nf4"),
-        reranker_device_map=_s(values, "RERANKER_DEVICE_MAP", "auto"),
+        embedding_query_family=family_raw.lower(),
         llm_provider=_s(values, "LLM_PROVIDER"),
         llm_api_key=_s(values, "LLM_API_KEY"),
         llm_model=_s(values, "LLM_MODEL"),
@@ -231,14 +231,9 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
             "RERANK_INSTRUCTION",
             "Retrieve the most relevant passage for the given question.",
         ),
-        cross_encoder_logit_bias=float(_s(values, "CROSS_ENCODER_LOGIT_BIAS", "0.25")),
-        reranker_micro_batch_size=parse_positive_int_env(
-            "RERANKER_MICRO_BATCH_SIZE", values.get("RERANKER_MICRO_BATCH_SIZE"), 8,
-        ),
         reranker_max_concurrent=parse_positive_int_env(
             "RERANKER_MAX_CONCURRENT", values.get("RERANKER_MAX_CONCURRENT"), 1,
         ),
-        local_reranker_backend=_s(values, "LOCAL_RERANKER_BACKEND", "cross_encoder").lower(),
     )
     ingest = IngestConfig(
         batch_size=parse_positive_int_env("INGEST_BATCH_SIZE", values.get("INGEST_BATCH_SIZE"), 32),
@@ -362,8 +357,7 @@ def _config_attr_lookup(cfg: RAGConfig) -> dict[str, Any]:
         "EMBEDDING_MODEL": cfg.models.embedding_model,
         "RERANKER_MODEL": cfg.models.reranker_model,
         "RETRIEVAL_PRESET": cfg.retrieval.preset,
-        "LOCAL_EMBEDDING_FAMILY": cfg.models.local_embedding_family,
-        "LOCAL_RERANKER_BACKEND": cfg.retrieval.local_reranker_backend,
+        "EMBEDDING_QUERY_FAMILY": cfg.models.embedding_query_family,
         "VECTOR_FETCH_PER_QUERY": cfg.retrieval.vector_fetch_per_query,
         "RERANK_POOL_MULTIPLIER": cfg.retrieval.rerank_pool_multiplier,
         "RRF_K": cfg.retrieval.rrf_k,
@@ -380,7 +374,6 @@ def _config_attr_lookup(cfg: RAGConfig) -> dict[str, Any]:
         "RETRIEVAL_LOG_NO_MATCH_CANDIDATES": cfg.retrieval.log_no_match_candidates,
         "RETRIEVAL_LOG_NO_MATCH_TOP_K": cfg.retrieval.log_no_match_top_k,
         "RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS": cfg.retrieval.log_no_match_snippet_chars,
-        "RERANKER_MICRO_BATCH_SIZE": cfg.retrieval.reranker_micro_batch_size,
         "RERANKER_MAX_CONCURRENT": cfg.retrieval.reranker_max_concurrent,
         "INGEST_BATCH_SIZE": cfg.ingest.batch_size,
         "INGEST_PARSE_WORKERS": cfg.ingest.parse_workers,
@@ -388,7 +381,6 @@ def _config_attr_lookup(cfg: RAGConfig) -> dict[str, Any]:
         "INGEST_EXCEL_FLATTEN_MERGES": cfg.ingest.excel_flatten_merges,
         "INGEST_ANCHOR_COLUMN": cfg.ingest.anchor_column,
         "INGEST_ANCHOR_COLUMN_INDEX": cfg.ingest.anchor_column_index,
-        "CROSS_ENCODER_LOGIT_BIAS": cfg.retrieval.cross_encoder_logit_bias,
         "RERANK_INSTRUCTION": cfg.retrieval.rerank_instruction,
         "SMARTD_DB_ENCRYPTION_KEY": cfg.storage.db_encryption_key,
         "MCP_REQUIRE_LOCAL_INFERENCE": cfg.security.mcp_require_local_inference,
@@ -412,10 +404,6 @@ def _config_attr_lookup(cfg: RAGConfig) -> dict[str, Any]:
             if cfg.ingest.corpus_tags
             else ""
         ),
-        "RERANKER_LOAD_IN_4BIT": cfg.models.reranker_load_in_4bit,
-        "RERANKER_LOAD_IN_8BIT": cfg.models.reranker_load_in_8bit,
-        "RERANKER_QUANT_TYPE": cfg.models.reranker_quant_type,
-        "RERANKER_DEVICE_MAP": cfg.models.reranker_device_map,
         "PROJECT_ROOT": cfg.storage.project_root,
     }
 

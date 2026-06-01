@@ -112,7 +112,7 @@ def save_workspace(manifest: WorkspaceManifest) -> Path:
             raise ValueError(blocking[0].message)
         store = resolve_workspace_store()
         try:
-            store.save(manifest, expected_version=manifest.db_version)
+            store.save(manifest)
         except Exception as exc:
             from local_rag.db.errors import ConcurrentUpdateError
 

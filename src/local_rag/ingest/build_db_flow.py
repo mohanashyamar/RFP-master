@@ -17,6 +17,12 @@ from local_rag.ingest.pipeline_scope import resolve_ingest_project_id
 from local_rag.ingest.source_key import ingest_source_key
 from local_rag.ingest.sweep import sweep_removed_sources
 from local_rag.ingest.types import IngestResult
+from local_rag.ingest.pipeline_log import (
+    log_ingest_pipeline_complete,
+    log_step3_incremental,
+    log_step4_chunking,
+    log_step5_summary,
+)
 from local_rag.logger import log
 from local_rag.vectorstore import bump_kb_revision_marker
 
@@ -93,7 +99,7 @@ def _run_bm25_rebuild(
         clean_first=clean_first,
         added_chunk_ids=stats.added_chunk_ids,
         deleted_chunk_ids=stats.deleted_chunk_ids,
-        db_path=cfg.active_vector_db_path(),
+        db_path=cfg.active_bm25_path(),
     )
 
 
@@ -125,13 +131,17 @@ def _log_ingest_complete(
     *,
     ingested_at: str,
     cfg,
+    bm25_ready: bool,
+    bm25_ms: float,
 ) -> None:
-    log.info("")
-    log.info("=" * 60)
-    log.info(f"  [DONE]  +{stats.added} chunks  |  {collection.count()} total")
-    log.info(f"  Database   : {cfg.active_vector_db_path()}")
-    log.info(f"  Ingested at: {ingested_at}")
-    log.info("=" * 60)
+    log_ingest_pipeline_complete(
+        stats,
+        collection,
+        ingested_at=ingested_at,
+        cfg=cfg,
+        bm25_ready=bm25_ready,
+        bm25_ms=bm25_ms,
+    )
 
 
 def _cancelled_ingest_result(
@@ -207,10 +217,10 @@ def _ingest_into_collection(
     emit_note: Callable[[str], None] | None = None,
 ) -> tuple[IngestRunStats, str, bool, float]:
     emit_progress("collection", 2, _PROGRESS_TOTAL)
-    log.info(f"[3/5] Incremental ingest for {len(all_files)} staged file(s)…")
+    log_step3_incremental(cfg, len(all_files), project_id=project_id)
     ingested_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     emit_progress("parse", 3, _PROGRESS_TOTAL)
-    log.info("[4/5] Parsing and chunking…")
+    log_step4_chunking(cfg)
     stats = run_staged_file_ingest(
         all_files,
         collection,
@@ -235,9 +245,7 @@ def _ingest_into_collection(
     )
     if stats.added == 0 and stats.deleted == 0:
         log.info("      No chunk adds or deletes (all staged content unchanged).")
-    log.info(f"[5/5] Incremental summary: +{stats.added} chunks, -{stats.deleted} stale")
-    if not dry_run:
-        log.info(f"      Collection now has {collection.count()} total chunks.")
+    log_step5_summary(stats.added, stats.deleted, collection, dry_run=dry_run)
     bm25_ready = False
     bm25_ms = 0.0
     if not dry_run:
@@ -247,7 +255,14 @@ def _ingest_into_collection(
         )
     emit_progress("done", _PROGRESS_TOTAL, _PROGRESS_TOTAL)
     if not dry_run:
-        _log_ingest_complete(stats, collection, ingested_at=ingested_at, cfg=cfg)
+        _log_ingest_complete(
+            stats,
+            collection,
+            ingested_at=ingested_at,
+            cfg=cfg,
+            bm25_ready=bm25_ready,
+            bm25_ms=bm25_ms,
+        )
         bump_kb_revision_marker()
     if stats.quarantined:
         log.info(f"      Quarantined chunks (content safety): {stats.quarantined}")
@@ -282,9 +297,12 @@ def execute_ingest_pipeline(
         )
         if not clean_first and not dry_run and collection.count() > 0:
             from local_rag.ingest.dimension_guard import assert_embedding_dimension_compatible
-            from local_rag.index.embedding_functions import ChromaEmbeddingFunction
-
-            query_fn = ChromaEmbeddingFunction(cfg.models.embedding_model, is_query=True)
+            from local_rag.providers.embedding.http_inference import HttpEmbeddingProvider
+            from local_rag.index.embedding_functions import ProviderBackedEmbeddingFunction
+            _model_id = cfg.models.embedding_model
+            query_fn = ProviderBackedEmbeddingFunction(
+                _model_id, HttpEmbeddingProvider(_model_id), is_query=True
+            )
             assert_embedding_dimension_compatible(collection, query_fn)
         if clean_first and project_id and not dry_run:
             save_file_hashes(project_id, {})

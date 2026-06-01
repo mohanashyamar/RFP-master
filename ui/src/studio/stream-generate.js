@@ -1,6 +1,8 @@
 /**
- * Consume POST /api/generate/stream (SSE: data: {type, text?, ...}).
+ * Consume POST streaming generate/query endpoints (SSE: data: {type, text?, ...}).
  */
+
+import { buildApiHeaders } from '../lib/api-client'
 
 const parseSseChunk = (chunk, handlers) => {
   for (const line of chunk.split('\n')) {
@@ -27,7 +29,7 @@ const parseSseChunk = (chunk, handlers) => {
 export const consumeGenerateStream = async (url, body, handlers, options = {}) => {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: buildApiHeaders({}, true),
     body: JSON.stringify(body),
     signal: options.signal,
   })

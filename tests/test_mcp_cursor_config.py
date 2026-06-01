@@ -102,6 +102,30 @@ def test_cursor_config_api(workspace_orgs: None) -> None:
     assert len(servers) == 2
 
 
+def test_cursor_config_api_scoped_to_caller_org(
+    workspace_orgs: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from api.main import app
+
+    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "0")
+    monkeypatch.delenv("SMARTD_ALLOW_INSECURE_API", raising=False)
+    monkeypatch.setenv(
+        "SMARTD_API_KEYS",
+        json.dumps({"key-acme": ["acme"]}),
+    )
+    monkeypatch.delenv("SMARTD_API_KEY", raising=False)
+    client = TestClient(app)
+    response = client.get("/api/mcp/cursor-config", headers={"X-API-Key": "key-acme"})
+    assert response.status_code == 200
+    servers = response.json()["mcpServers"]
+    assert len(servers) == 1
+    for block in servers.values():
+        assert block["headers"]["X-Org-Id"] == "acme"
+
+
 def test_resolve_effective_org_id_prefers_argument(workspace_orgs: None) -> None:
     token = set_default_mcp_org_id("acme")
     try:

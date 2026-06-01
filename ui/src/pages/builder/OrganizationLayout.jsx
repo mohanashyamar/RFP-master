@@ -17,7 +17,7 @@ export const OrganizationLayout = () => (
     <div className="mb-4">
       <h2 className="text-lg font-semibold text-slate-900">{NAV.organization}</h2>
       <p className="text-sm text-slate-600 mt-1">
-        Hierarchy and platform infrastructure for the active organization.
+        Structure (divisions, teams, collections) and organization defaults for libraries.
       </p>
     </div>
     <div className="flex flex-col sm:flex-row gap-6">

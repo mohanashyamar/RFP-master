@@ -20,6 +20,7 @@ from local_rag.ingest.dimension_guard import (
     merge_collection_metadata,
 )
 from local_rag.ingest.incremental import apply_incremental_ingest
+from local_rag.ingest.pipeline_log import log_step2_collection
 from local_rag.logger import log
 
 
@@ -67,9 +68,13 @@ def open_chroma_collection(
     cfg = active_rag_config()
     db_path = cfg.active_vector_db_path()
     collection_name = cfg.active_collection_name()
-    from local_rag.vectorstore.chroma_client import create_chroma_client
+    from local_rag.vectorstore.chroma_client import open_chroma_for_index
 
-    client = create_chroma_client(path=str(db_path))
+    client = open_chroma_for_index(
+        path=db_path,
+        tenant=cfg.active_tenant(),
+        database=cfg.active_database(),
+    )
     meta = _collection_metadata()
     if clean_first and not dry_run:
         guard = prepare_clean_rebuild(
@@ -81,6 +86,7 @@ def open_chroma_collection(
             embedding_fn=embedding_fn,
             metadata=meta,
         )
+        log_step2_collection(cfg, collection, created=True)
         return collection, guard
     try:
         collection = open_existing_collection(client, collection_name, embedding_fn)
@@ -91,12 +97,12 @@ def open_chroma_collection(
             embedding_fn=embedding_fn,
             metadata=meta,
         )
-        log.info("[2/5] Created new collection.")
+        log_step2_collection(cfg, collection, created=True)
         return collection, None
     if not dry_run:
         _maybe_backfill_embedding_model(collection, cfg)
         assert_embedding_model_compatible(collection, cfg.models.embedding_model)
-    log.info(f"[2/5] Opened existing collection — {collection.count()} chunks.")
+    log_step2_collection(cfg, collection, created=False)
     return collection, None
 
 

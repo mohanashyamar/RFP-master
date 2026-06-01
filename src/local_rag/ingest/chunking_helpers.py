@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -22,13 +21,6 @@ class _TextSplitter(Protocol):
 
 _splitter_cache: dict[tuple[str, int, int], _TextSplitter] = {}
 
-
-def _uses_remote_embedding() -> bool:
-    if os.getenv("EMBEDDING_SERVER_URL", "").strip():
-        return True
-    if os.getenv("CHROMA_HOST", "").strip():
-        return True
-    return False
 
 
 def _make_character_splitter(chunk_size_tokens: int, chunk_overlap_tokens: int) -> _TextSplitter:
@@ -65,47 +57,10 @@ def make_token_splitter() -> _TextSplitter:
     cached = _splitter_cache.get(cache_key)
     if cached is not None:
         return cached
-    if _uses_remote_embedding():
-        splitter = _make_character_splitter(
-            cfg.ingest.chunk_size_tokens,
-            cfg.ingest.chunk_overlap_tokens,
-        )
-        _splitter_cache[cache_key] = splitter
-        return splitter
-    try:
-        from langchain_text_splitters import SentenceTransformersTokenTextSplitter
-
-        from local_rag.inference.hf_offline import hf_model_kwargs
-    except ImportError:
-        log.warning("sentence-transformers unavailable; using character-based chunking")
-        splitter = _make_character_splitter(
-            cfg.ingest.chunk_size_tokens,
-            cfg.ingest.chunk_overlap_tokens,
-        )
-        _splitter_cache[cache_key] = splitter
-        return splitter
-    fallback_tokenizer = "sentence-transformers/all-MiniLM-L6-v2"
-    splitter_kw = {"model_kwargs": hf_model_kwargs()}
-    try:
-        splitter = SentenceTransformersTokenTextSplitter(
-            model_name=cfg.models.embedding_model,
-            chunk_size=cfg.ingest.chunk_size_tokens,
-            chunk_overlap=cfg.ingest.chunk_overlap_tokens,
-            **splitter_kw,
-        )
-    except Exception as exc:
-        log.warning(
-            "Token splitter failed for model %s (%s); falling back to %s",
-            cfg.models.embedding_model,
-            exc,
-            fallback_tokenizer,
-        )
-        splitter = SentenceTransformersTokenTextSplitter(
-            model_name=fallback_tokenizer,
-            chunk_size=cfg.ingest.chunk_size_tokens,
-            chunk_overlap=cfg.ingest.chunk_overlap_tokens,
-            **splitter_kw,
-        )
+    splitter = _make_character_splitter(
+        cfg.ingest.chunk_size_tokens,
+        cfg.ingest.chunk_overlap_tokens,
+    )
     _splitter_cache[cache_key] = splitter
     return splitter
 

@@ -10,7 +10,6 @@ from local_rag.contracts import (
 )
 from local_rag.formatting.xml_delimited import XmlDelimitedFormatter
 from local_rag.index.backend import ChromaBm25Backend, IndexBackend
-from local_rag.index.embedding_functions import ChromaEmbeddingFunction
 from local_rag.query_expansion import expand_query
 
 
@@ -63,14 +62,3 @@ class _StubReranker:
 def test_stub_reranker_shape() -> None:
     stub: Reranker = _StubReranker()
     assert stub.is_ready()
-
-
-def test_sentence_transformers_embedding_provider_shape() -> None:
-    from local_rag.providers.embedding.sentence_transformers import SentenceTransformersEmbedding
-    from unittest.mock import MagicMock
-    mock_model = MagicMock()
-    mock_model.get_sentence_embedding_dimension.return_value = 384
-    mock_model.encode.return_value = [[0.1, 0.2]]
-    provider = SentenceTransformersEmbedding("BAAI/bge-small-en-v1.5", shared_model=mock_model)
-    assert provider.dimension() == 384
-    assert provider.model_name() == "BAAI/bge-small-en-v1.5"

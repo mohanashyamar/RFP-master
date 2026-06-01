@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -46,7 +47,11 @@ def test_single_collection_start_marks_org_partial(partial_warm_env: str) -> Non
     org_registry = get_org_registry()
     project_registry = get_project_registry()
     assert not org_registry.is_org_running(org_id)
-    project_registry.start("lib-one")
+    with (
+        patch("local_rag.vectorstore.load", return_value=True),
+        patch("local_rag.core.context.RAGContext.for_snapshot", return_value=MagicMock()),
+    ):
+        project_registry.start("lib-one")
     status = org_registry.org_runtime_status(org_id)
     assert status.running is True
     assert status.warm_mode == "partial"

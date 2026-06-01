@@ -33,6 +33,8 @@ def snapshot_cache_key_from_snapshot(snap: object) -> str:
     if get is None:
         return ""
     return "|".join([
+        get("CHROMA_TENANT", ""),
+        get("CHROMA_DATABASE", ""),
         get("VECTOR_DB_PATH", ""),
         get("COLLECTION_NAME", ""),
         get("EMBEDDING_MODEL", ""),

@@ -44,13 +44,13 @@ from local_rag.workspace import (
     update_organization,
     validate_workspace_issues,
 )
-from local_rag.workspace.schema import STORAGE_PROFILES
+from local_rag.workspace.schema import STORAGE_PROFILE_CATALOG, STORAGE_PROFILES
 from local_rag.workspace.scoped_generate import (
     finalize_scoped_answer,
     prepare_scoped_generate,
     stream_scoped_answer,
 )
-from api.routes.workspace_explorer_query import (
+from api.deps.workspace_explorer_query import (
     ExplorerFacetsQuery,
     ExplorerListQuery,
     explorer_facets_query,
@@ -180,16 +180,12 @@ def _scoped_generate_payload(
 @router.post("/structure/sync")
 async def sync_structure_projects(
     org_id: Annotated[str, Depends(resolve_authorized_org_id)],
-    migrate_legacy: bool = Query(
-        default=False,
-        description="After linking projects, migrate legacy per-project vector stores into the org index",
-    ),
 ) -> dict[str, Any]:
     """Add workspace collection nodes for disk projects not yet linked."""
     from local_rag.workspace.sync_projects import sync_projects_into_workspace
 
     with log_context(phase="studio"):
-        result = sync_projects_into_workspace(org_id=org_id, migrate_legacy=migrate_legacy)
+        result = sync_projects_into_workspace(org_id=org_id)
         manifest = load_workspace()
         return {
             **result,
@@ -294,21 +290,7 @@ async def remove_structure_node(
 
 @router.get("/storage-profiles")
 async def get_storage_profiles() -> dict[str, Any]:
-    return {
-        "profiles": [
-            {
-                "id": "local",
-                "label": "Store on this server (recommended)",
-                "description": "Documents and search indexes live under the projects folder on this machine.",
-            },
-            {
-                "id": "local_custom",
-                "label": "Custom folder (IT)",
-                "description": "Advanced path overrides via IT manifest panel.",
-            },
-        ],
-        "default": "local",
-    }
+    return {"profiles": list(STORAGE_PROFILE_CATALOG), "default": "local"}
 
 
 @router.patch("/organization", responses=RESPONSE_400)
@@ -435,6 +417,7 @@ async def workspace_delete_explorer_document(
     source: str = Query(..., description="Indexed source filename"),
     remove_upload: bool = Query(default=False, description="Also delete staged upload file"),
 ) -> dict[str, Any]:
+    from api.ingest_dispatch import ingest_job_is_running
     from api.ingest_jobs import job_store
     from api.services.upload import assert_safe_filename
     from local_rag.org.context import reset_active_org_id, set_active_org_id
@@ -445,12 +428,11 @@ async def workspace_delete_explorer_document(
     try:
         assert_project_in_org(project_id, org_id)
         job, lock = job_store.namespace(project_id)
-        with lock:
-            if job["running"]:
-                raise HTTPException(
-                    status_code=409,
-                    detail="Ingestion is running for this collection — wait for it to finish first.",
-                )
+        if ingest_job_is_running(project_id, job, lock):
+            raise HTTPException(
+                status_code=409,
+                detail="Ingestion is running for this collection — wait for it to finish first.",
+            )
         try:
             return delete_scope_document(
                 org_id=org_id,

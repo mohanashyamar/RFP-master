@@ -62,9 +62,6 @@ md = "local_rag.ingest.parsers.builtin:ProseParser"
 html = "local_rag.ingest.parsers.builtin:ProseParser"
 xml = "local_rag.ingest.parsers.builtin:ProseParser"
 
-[project.entry-points."local_rag.rerankers"]
-cross_encoder = "local_rag.providers.reranker.cross_encoder:CrossEncoderReranker"
-
 [project.entry-points."local_rag.llm_providers"]
 openai_compat = "local_rag.providers.llm.openai_compat:OpenAICompatLLM"
 
@@ -77,6 +74,9 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+markers = [
+    "chroma: tests that require a live Chroma HTTP server (CHROMA_HOST set)",
+]
 # ChromaDB 1.5.x still uses asyncio.iscoroutinefunction (deprecated in 3.14, removed in 3.16).
 # Upstream: https://github.com/chroma-core/chroma/issues/6729 — harmless until Chroma releases a fix.
 filterwarnings = [

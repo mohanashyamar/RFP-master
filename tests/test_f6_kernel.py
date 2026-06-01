@@ -181,7 +181,8 @@ def test_probe_health_with_context() -> None:
     ctx.manifest = {}
     with patch("local_rag.generation.config.generation_from_manifest") as gen_from:
         gen_from.return_value = MagicMock(enabled=False)
-        with patch("local_rag.models.startup.local_model_status", return_value={"embedding": True}):
+        with patch("local_rag.models.routing.resolve_embedding_server_url", return_value="http://model-server:8002"), \
+             patch("local_rag.models.routing.resolve_reranker_server_url", return_value="http://model-server:8002"):
             health = probe_health(ctx)
     assert health.started is True
     assert health.vector_store is True

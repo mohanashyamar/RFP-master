@@ -1,6 +1,4 @@
-"""
-Shared ingest job runner for product (/api/ingest).
-"""
+"""Shared ingest job runner for project-scoped ingest routes."""
 
 from __future__ import annotations
 
@@ -39,18 +37,53 @@ def new_job_state() -> dict:
     }
 
 
-def merge_product_ingest_env(env: dict, project_id: str | None = None) -> None:
+def merge_manifest_ingest_env(env: dict, project_id: str | None = None) -> None:
+    """Apply project manifest ingest keys to a subprocess env."""
     from local_rag.project.loader import load_manifest, manifest_to_env_updates
 
-    if project_id:
-        manifest = load_manifest(project_id)
-        if manifest is not None:
-            for key, value in manifest_to_env_updates(manifest).items():
-                if key.startswith("INGEST_") or key in INGEST_KEYS:
-                    env[key] = value
+    if not project_id:
+        return
+    manifest = load_manifest(project_id)
+    if manifest is None:
+        return
+    from local_rag.models.routing import resolve_embedding_server_url, resolve_reranker_server_url
+
+    updates = manifest_to_env_updates(manifest)
+    embed_model = str(updates.get("EMBEDDING_MODEL", "") or manifest.embedding.get("model", "") or "").strip()
+    rerank_model = str(
+        updates.get("RERANKER_MODEL", "")
+        or (manifest.retrieval.get("rerank") or {}).get("model", "")
+        or ""
+    ).strip()
+    if embed_model:
+        embed_url = resolve_embedding_server_url(embed_model)
+        if embed_url:
+            updates["EMBEDDING_SERVER_URL"] = embed_url
+    if rerank_model:
+        rerank_url = resolve_reranker_server_url(rerank_model)
+        if rerank_url:
+            updates["RERANKER_SERVER_URL"] = rerank_url
+    for key, value in updates.items():
+        if key.startswith("INGEST_") or key in INGEST_KEYS:
+            env[key] = value
+        if key in (
+            "VECTOR_DB_PATH",
+            "COLLECTION_NAME",
+            "KNOWLEDGE_BASE_PATH",
+            "EMBEDDING_MODEL",
+            "RERANKER_MODEL",
+            "EMBEDDING_SERVER_URL",
+            "RERANKER_SERVER_URL",
+        ):
+            env[key] = value
     for key in INGEST_KEYS:
         if key in os.environ:
             env[key] = os.environ[key]
+
+
+def merge_product_ingest_env(env: dict, project_id: str | None = None) -> None:
+    """Backward-compatible alias for queue worker."""
+    merge_manifest_ingest_env(env, project_id)
 
 
 def _cleanup_staged_files(staged_paths: list[str]) -> None:
@@ -265,22 +298,6 @@ def run_ingest_job(
             log.error(f"INGEST job exception: {exc}")
         _finalize_ingest_job(job, lock, final_status, staged_paths, on_success)
         _restore_env(original_env)
-
-
-def merge_project_ingest_env(env: dict, project_id: str) -> None:
-    """Apply project manifest ingest keys to a subprocess env without switching active project."""
-    from local_rag.project.loader import load_manifest, manifest_to_env_updates
-
-    manifest = load_manifest(project_id)
-    if manifest is None:
-        return
-    for key, value in manifest_to_env_updates(manifest).items():
-        if key.startswith("INGEST_") or key in INGEST_KEYS:
-            env[key] = value
-    for key in ("VECTOR_DB_PATH", "COLLECTION_NAME", "KNOWLEDGE_BASE_PATH", "EMBEDDING_MODEL"):
-        for k, v in manifest_to_env_updates(manifest).items():
-            if k == key:
-                env[k] = v
 
 
 def run_ingest_job_inprocess(

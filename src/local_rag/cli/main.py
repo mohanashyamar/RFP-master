@@ -10,6 +10,7 @@ from pathlib import Path
 import typer
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
+JSON_OUTPUT_HELP = "Emit machine-readable JSON"
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
 TEMPLATES = ROOT / "templates" / "app"
 
@@ -97,45 +98,22 @@ def workspace_migrate_cmd() -> None:
 @workspace_app.command("sync-projects")
 def workspace_sync_projects_cmd(
     org_id: str = typer.Option("default", "--org-id", help="Organization to attach orphan projects under"),
-    migrate_legacy: bool = typer.Option(
-        False,
-        "--migrate-legacy",
-        help="After sync, copy per-project vector_db data into the org store",
-    ),
 ) -> None:
     """Add collection nodes for projects missing from workspace.yaml."""
     from local_rag.workspace.sync_projects import sync_projects_into_workspace
 
-    result = sync_projects_into_workspace(org_id=org_id, migrate_legacy=migrate_legacy)
+    result = sync_projects_into_workspace(org_id=org_id)
     typer.echo(
         f"Workspace sync: added={result['added']} skipped={result['skipped']} "
         f"total_nodes={result['total_nodes']}"
     )
-    if result.get("migrate"):
-        m = result["migrate"]
-        typer.echo(f"Migrate legacy: migrated={m.get('migrated', 0)} skipped={m.get('skipped', 0)}")
-
-
-@workspace_app.command("migrate-org")
-def workspace_migrate_org_cmd(
-    org_id: str = typer.Argument(..., help="Organization id"),
-) -> None:
-    """Copy legacy per-project Chroma data into the org-unified vector store."""
-    from local_rag.org.migrate import migrate_org_from_legacy
-    from local_rag.workspace.loader import load_workspace
-
-    if load_workspace().organization_by_id(org_id) is None:
-        typer.echo(f"Organization not found: {org_id}")
-        raise typer.Exit(1)
-    result = migrate_org_from_legacy(org_id)
-    typer.echo(f"migrated={result['migrated']} skipped={result['skipped']}")
 
 
 @app.command("search")
 def search_cmd(
     query: str = typer.Argument(..., help="Search query"),
     top_k: int = typer.Option(5, "--top-k", min=1, max=50),
-    as_json: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),
+    as_json: bool = typer.Option(False, "--json", help=JSON_OUTPUT_HELP),
 ) -> None:
     from local_rag.core.app import RAGApp
     from local_rag.runtime.bootstrap import bootstrap_runtime
@@ -177,7 +155,7 @@ def search_cmd(
 def generate_cmd(
     question: str = typer.Argument(..., help="Question to answer"),
     top_k: int = typer.Option(5, "--top-k", min=1, max=50),
-    as_json: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),
+    as_json: bool = typer.Option(False, "--json", help=JSON_OUTPUT_HELP),
 ) -> None:
     from local_rag.generation.pipeline import GenerationPipeline
     from local_rag.project.loader import load_manifest
@@ -263,7 +241,7 @@ def migrate_config_cmd(
 
 @project_app.command("list")
 def project_list_cmd(
-    as_json: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),
+    as_json: bool = typer.Option(False, "--json", help=JSON_OUTPUT_HELP),
 ) -> None:
     from local_rag.compatibility.validator import validate_project
     from local_rag.project.loader import list_projects, load_manifest
@@ -294,7 +272,7 @@ def project_list_cmd(
 @project_app.command("validate")
 def project_validate_cmd(
     project_id: str = typer.Argument(..., help="Project / collection id"),
-    as_json: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),
+    as_json: bool = typer.Option(False, "--json", help=JSON_OUTPUT_HELP),
 ) -> None:
     from local_rag.compatibility.validator import validate_project
     from local_rag.project.loader import load_manifest
@@ -338,6 +316,9 @@ def status_cmd() -> None:
 
 
 def main() -> None:
+    from local_rag.cli.dev_stack import register as register_dev_stack
+
+    register_dev_stack(app)
     app()
 
 

@@ -37,7 +37,7 @@ def test_build_database_writes_chunks_and_revision_marker(tmp_path, monkeypatch)
 
     reload_runtime_config()
     monkeypatch.setattr(
-        "local_rag.index.embedding_functions.ChromaEmbeddingFunction",
+        "local_rag.index.embedding_functions.ProviderBackedEmbeddingFunction",
         lambda *args, **kwargs: _StubEmbed(),
     )
     from local_rag.ingest.build_db import build_database

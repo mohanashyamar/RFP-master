@@ -6,9 +6,29 @@ const orgCollectionName = (orgId) => `${String(orgId).replaceAll('-', '_')}_kb`
 
 const orgVectorPath = (orgId) => `projects/_workspace/orgs/${orgId}/vector_db`
 
+const browserOrigin = () => {
+  const origin = globalThis.location?.origin
+  if (typeof origin === 'string' && origin.length > 0) {
+    return origin
+  }
+  return null
+}
+
+const trimTrailingSlash = (value = '') => {
+  if (!value.endsWith('/')) {
+    return value
+  }
+  return value.slice(0, -1)
+}
+
 const mcpBaseUrl = () => {
+  const origin = browserOrigin()
+  if (origin) {
+    return origin
+  }
   const port = import.meta.env.VITE_MCP_PORT || '8081'
-  return `http://127.0.0.1:${port}`
+  const host = import.meta.env.VITE_MCP_PUBLIC_HOST || 'localhost'
+  return `http://${host}:${port}`
 }
 
 export const mcpServerDisplayKey = (displayName, orgId, organizations = []) => {
@@ -119,7 +139,7 @@ export const buildOrgConnectionDetailsClient = ({
   const root = orgNodes.find((n) => n.type === 'organization' && (n.parent_id == null || n.parent_id === ''))
   const orgRootScopeNodeId = root?.id ?? null
   const api = apiPaths(orgId)
-  const base = (apiOrigin || '').replace(/\/$/, '')
+  const base = trimTrailingSlash(apiOrigin)
   const searchUrl = base ? `${base}${api.search}` : api.search
   const body = orgRootScopeNodeId
     ? `{"query":"your question","max_results":5,"scope_node_id":"${orgRootScopeNodeId}"}`

@@ -1,8 +1,9 @@
-# SmartD / RFP Knowledge Base — API (CPU by default; GPU lock for model servers)
+# SmartD API — CPU-only (inference runs on dedicated model-server containers)
 FROM python:3.11-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
     LOCAL_RAG_DEV_MODE=0 \
     HF_HOME=/app/.cache/huggingface
 
@@ -16,18 +17,10 @@ RUN apt-get update \
         gosu \
     && rm -rf /var/lib/apt/lists/*
 
-ARG INFERENCE_MODE=cpu
-# CPU API/worker (RaaS): INFERENCE_MODE=cpu — no torch/CUDA in image.
-# Legacy colocated GPU: INFERENCE_MODE=gpu
-
-COPY docker/api/requirements-${INFERENCE_MODE}.lock ./requirements.txt
+COPY docker/api/requirements-cpu.lock ./requirements.txt
 
 RUN --mount=type=cache,target=/root/.cache/pip \
-    if [ "$INFERENCE_MODE" = "cpu" ]; then \
-      pip install -r requirements.txt; \
-    else \
-      pip install --require-hashes --only-binary :all: -r requirements.txt; \
-    fi
+    pip install --require-hashes --only-binary :all: -r requirements.txt
 
 ENV PYTHONPATH=/app/src
 
@@ -44,9 +37,7 @@ RUN useradd --create-home --uid 10001 appuser \
     && chown -R appuser:appuser /app
 
 COPY docker/api/entrypoint.sh /entrypoint.sh
-COPY docker/api/run-api-mcp.sh /app/docker/api/run-api-mcp.sh
-COPY docker/api/run-api-mcp-dev.sh /app/docker/api/run-api-mcp-dev.sh
-RUN chmod +x /entrypoint.sh /app/docker/api/run-api-mcp.sh /app/docker/api/run-api-mcp-dev.sh
+RUN chmod +x /entrypoint.sh
 
 EXPOSE 8000 8081
 

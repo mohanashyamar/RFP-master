@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from local_rag.workspace.loader import load_workspace
@@ -13,9 +12,9 @@ _MCP_REMOTE_PKG = "mcp-remote@0.1.17"
 
 
 def mcp_gateway_url() -> str:
-    host = (os.getenv("MCP_PUBLIC_HOST") or "127.0.0.1").strip()
-    port = (os.getenv("MCP_PORT") or "8081").strip()
-    return f"http://{host}:{port}/mcp"
+    from local_rag.runtime.public_urls import resolve_mcp_public_url
+
+    return resolve_mcp_public_url()
 
 
 def claude_desktop_server_key(org_id: str) -> str:
@@ -116,6 +115,7 @@ def build_org_mcp_snippet(
 def build_cursor_mcp_config(
     *,
     api_key_placeholder: str = "<SMARTD_API_KEY>",
+    allowed_org_ids: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Full Cursor mcpServers object — one entry per workspace organization."""
     manifest = load_workspace(create_if_missing=False)
@@ -124,6 +124,8 @@ def build_cursor_mcp_config(
         return {"mcpServers": servers}
     used_keys: dict[str, str] = {}
     for record in manifest.organizations:
+        if allowed_org_ids is not None and record.id not in allowed_org_ids:
+            continue
         key = mcp_server_display_key(record.display_name, record.id)
         if key in used_keys and used_keys[key] != record.id:
             key = f"{_SMARTD_PREFIX}{record.display_name} ({record.id})"

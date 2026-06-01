@@ -2,6 +2,7 @@ import PropTypes from 'prop-types'
 import { Link } from 'react-router-dom'
 import { useOrg } from '../../context/OrgContext'
 import { VENDOR_ROUTES } from '../../components/navigation/nav-routes'
+import { StackUrlsCard } from './StackUrlsCard'
 
 const TONE_CLASSES = {
   neutral: 'text-slate-900',
@@ -34,6 +35,7 @@ export const VendorDeploymentSummary = ({ apiReachable, loading, llmConfigured }
   const chunksLabel = loading && orgCount === 0 ? '—' : totalChunks.toLocaleString()
 
   return (
+    <div className="space-y-4">
     <section
       className="bg-white border border-slate-200 rounded-xl p-5"
       aria-label="Deployment summary"
@@ -77,6 +79,8 @@ export const VendorDeploymentSummary = ({ apiReachable, loading, llmConfigured }
         </div>
       </div>
     </section>
+    <StackUrlsCard />
+    </div>
   )
 }
 

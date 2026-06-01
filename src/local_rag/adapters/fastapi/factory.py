@@ -115,6 +115,15 @@ def create_api_app(
 
         run_alembic_upgrade()
         init_postgres_at_startup()
+        from local_rag.vectorstore.chroma_client import (
+            chroma_http_enabled,
+            ensure_workspace_orgs_chroma,
+        )
+
+        if chroma_http_enabled():
+            ensured = ensure_workspace_orgs_chroma()
+            if ensured:
+                log.info("[chroma] ensured tenants for workspace orgs: %s", ", ".join(ensured))
         if on_startup is not None:
             on_startup()
         log.info("All models loaded. API is ready.")

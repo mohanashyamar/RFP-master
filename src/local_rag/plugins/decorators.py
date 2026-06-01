@@ -8,7 +8,6 @@ from local_rag.plugins.registry import (
     register_formatter_class,
     register_llm_class,
     register_parser_class,
-    register_reranker_class,
 )
 
 
@@ -21,12 +20,6 @@ def register_parser(*extensions: str):
 def register_backend(name: str):
     def decorator(cls: type) -> type:
         return register_backend_class(name, cls)
-    return decorator
-
-
-def register_reranker(name: str):
-    def decorator(cls: type) -> type:
-        return register_reranker_class(name, cls)
     return decorator
 
 

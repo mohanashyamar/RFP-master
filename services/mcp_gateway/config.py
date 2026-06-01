@@ -20,7 +20,7 @@ def require_streamable_http_transport() -> None:
 
 
 def mcp_host() -> str:
-    return (os.getenv("MCP_HOST") or "0.0.0.0").strip()
+    return (os.getenv("MCP_HOST") or "127.0.0.1").strip()
 
 
 def mcp_port() -> int:

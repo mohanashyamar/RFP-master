@@ -27,7 +27,7 @@ def org_api_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("SMARTD_ALLOW_INSECURE_API", raising=False)
     monkeypatch.setenv(
         "SMARTD_API_KEYS",
-        json.dumps({"key-a": ["org-a"], "key-b": ["org-b"]}),
+        json.dumps({"key-a": ["org-a"], "key-b": ["org-b"], "admin-key": ["*"]}),
     )
     monkeypatch.delenv("SMARTD_API_KEY", raising=False)
     from local_rag.workspace.loader import clear_workspace_cache
@@ -63,6 +63,26 @@ def test_scoped_key_rejects_other_org(org_api_client: TestClient) -> None:
         headers={"X-API-Key": "key-a"},
     )
     assert r.status_code == 403
+
+
+def test_scoped_key_cannot_create_organization(org_api_client: TestClient) -> None:
+    r = org_api_client.post(
+        "/api/organizations",
+        json={"display_name": "New Org", "storage_profile": "local"},
+        headers={"X-API-Key": "key-a"},
+    )
+    assert r.status_code == 403
+
+
+def test_admin_key_can_create_organization(org_api_client: TestClient) -> None:
+    with patch("local_rag.vectorstore.chroma_client.provision_org_chroma"):
+        r = org_api_client.post(
+            "/api/organizations",
+            json={"display_name": "Gamma", "storage_profile": "local", "org_id": "org-g"},
+            headers={"X-API-Key": "admin-key"},
+        )
+    assert r.status_code == 200
+    assert r.json()["organization"]["id"] == "org-g"
 
 
 def test_invalid_key_returns_401(org_api_client: TestClient) -> None:

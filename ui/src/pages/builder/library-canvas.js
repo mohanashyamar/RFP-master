@@ -1,5 +1,3 @@
-import { getCanvasStorageKey, resolveNodePositions } from '../../lib/canvas-persistence'
-
 export const LIBRARY_BLOCKS = [
   { id: 'ingest', label: 'Sources', x: 40, y: 40 },
   { id: 'chunk', label: 'Chunking', x: 200, y: 40 },
@@ -33,8 +31,6 @@ const libraryBlockNode = (block, selected, position) => ({
 })
 
 export const nodesFromLibraryDesign = (design, selectedBlock, projectId) => {
-  const version = design?.design_version ?? 1
-  const storageKey = getCanvasStorageKey(`library:${projectId}`, version)
-  const positions = resolveNodePositions(LIBRARY_BLOCKS, design?.canvas?.nodes, storageKey)
+  const positions = new Map(LIBRARY_BLOCKS.map((b) => [b.id, { x: b.x, y: b.y }]))
   return LIBRARY_BLOCKS.map((b) => libraryBlockNode(b, selectedBlock, positions.get(b.id)))
 }

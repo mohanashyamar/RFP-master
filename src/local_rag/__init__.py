@@ -29,7 +29,6 @@ from local_rag.plugins.decorators import (
     register_formatter,
     register_llm_provider,
     register_parser,
-    register_reranker,
 )
 from local_rag.generation import GenerationPipeline, retrieve_and_generate
 from local_rag.health import SystemHealth, probe_health
@@ -86,7 +85,6 @@ __all__ = [
     "register_formatter",
     "register_llm_provider",
     "register_parser",
-    "register_reranker",
     "require_org_id",
     "retrieve_and_generate",
     "vector_storage_report",

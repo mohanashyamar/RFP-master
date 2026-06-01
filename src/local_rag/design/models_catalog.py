@@ -6,6 +6,8 @@ from typing import Any
 
 from local_rag.compatibility.catalog import load_catalog
 from local_rag.design.credentials import get_credential_secret
+from local_rag.models.routing import catalog_server_for_model
+from local_rag.models.server_probe import model_availability_on_server
 
 
 _OFFLINE_CHAT_MODELS: list[dict[str, Any]] = [
@@ -16,6 +18,22 @@ _OFFLINE_CHAT_MODELS: list[dict[str, Any]] = [
 ]
 
 
+def _model_listing(model_id: str, spec: Any) -> dict[str, Any]:
+    server_id = catalog_server_for_model(model_id)
+    availability = model_availability_on_server(server_id, model_id, role=spec.role)
+    return {
+        "id": model_id,
+        "role": spec.role,
+        "source": "offline_catalog",
+        "tier": spec.tier,
+        "label": model_id.split("/")[-1],
+        "installed": availability["installed"],
+        "ready": availability["ready"],
+        "status": availability["status"],
+        "server_id": server_id or None,
+    }
+
+
 def list_offline_models(*, role: str | None = None) -> list[dict[str, Any]]:
     if role == "chat":
         return list(_OFFLINE_CHAT_MODELS)
@@ -24,18 +42,7 @@ def list_offline_models(*, role: str | None = None) -> list[dict[str, Any]]:
     for model_id, spec in catalog.items():
         if role and spec.role != role:
             continue
-        from local_rag.models import is_installed
-        from local_rag.models.paths import model_local_dir
-        installed = is_installed(model_id)
-        out.append({
-            "id": model_id,
-            "role": spec.role,
-            "source": "offline_catalog",
-            "tier": spec.tier,
-            "label": model_id.split("/")[-1],
-            "installed": installed,
-            "local_path": str(model_local_dir(model_id)) if installed else None,
-        })
+        out.append(_model_listing(model_id, spec))
     return sorted(out, key=lambda x: x["id"])
 
 

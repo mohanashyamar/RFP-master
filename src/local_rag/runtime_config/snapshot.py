@@ -59,6 +59,23 @@ class RuntimeSnapshot:
     def active_collection_name(self) -> str:
         return self.get("COLLECTION_NAME", "smartd_kb").strip() or "smartd_kb"
 
+    def active_tenant(self) -> str | None:
+        tenant = self.get("CHROMA_TENANT", "").strip()
+        return tenant or None
+
+    def active_database(self) -> str | None:
+        database = self.get("CHROMA_DATABASE", "").strip()
+        return database or None
+
+    def active_bm25_path(self, project_root: Path) -> Path:
+        bm25 = self.get("BM25_PATH", "").strip()
+        if bm25:
+            path = Path(bm25)
+            if path.is_absolute():
+                return path.resolve()
+            return (project_root / bm25).resolve()
+        return self.active_vector_db_path(project_root)
+
 
 def set_global_snapshot(snapshot: RuntimeSnapshot) -> None:
     _ = snapshot

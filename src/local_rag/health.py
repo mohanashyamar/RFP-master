@@ -27,10 +27,11 @@ class SystemHealth:
 
 
 def probe_health(ctx: RAGContext | None = None, *, use_active_context: bool = True) -> SystemHealth:
-    """Probe vector store, reranker, LLM, and local model readiness from context."""
+    """Probe vector store, reranker, LLM, and model server readiness from context."""
+    import os
     from local_rag.core.active_context import get_active_context
     from local_rag.generation.config import generation_from_manifest
-    from local_rag.models.startup import local_model_status
+    from local_rag.models.routing import resolve_embedding_server_url, resolve_reranker_server_url
 
     if ctx is None and use_active_context:
         try:
@@ -47,10 +48,16 @@ def probe_health(ctx: RAGContext | None = None, *, use_active_context: bool = Tr
         )
     started = True
     cfg = ctx.config
-    model_status = local_model_status(
-        cfg.models.embedding_model,
-        cfg.models.reranker_model,
-    )
+    model_status = {
+        "embedding_server": bool(
+            resolve_embedding_server_url(cfg.models.embedding_model)
+            or os.getenv("EMBEDDING_SERVER_URL", "").strip()
+        ),
+        "reranker_server": bool(
+            resolve_reranker_server_url(cfg.models.reranker_model)
+            or os.getenv("RERANKER_SERVER_URL", "").strip()
+        ),
+    }
     gen_cfg = generation_from_manifest(ctx.manifest)
     llm_ready = (
         not gen_cfg.enabled
@@ -72,15 +79,92 @@ def chroma_reachable() -> bool:
     if not host:
         return True
     try:
-        from local_rag.vectorstore.chroma_client import create_chroma_client
+        from local_rag.vectorstore.chroma_client import chroma_server_heartbeat
 
-        client = create_chroma_client(path="")
-        heartbeat = getattr(client, "heartbeat", None)
-        if callable(heartbeat):
-            heartbeat()
+        chroma_server_heartbeat()
         return True
     except Exception:
         return False
+
+
+def _embedding_server_base_url(model_id: str | None = None) -> str:
+    import os
+
+    from local_rag import config
+    from local_rag.models.routing import resolve_embedding_server_url
+
+    mid = (model_id or config.EMBEDDING_MODEL or "").strip()
+    return resolve_embedding_server_url(mid) or os.getenv("EMBEDDING_SERVER_URL", "").strip()
+
+
+def embedding_server_required() -> bool:
+    return bool(_embedding_server_base_url())
+
+
+def embedding_server_required_for_model(model_id: str) -> bool:
+    return bool(_embedding_server_base_url(model_id))
+
+
+def embedding_server_ready_for_ingest(
+    *,
+    model_id: str | None = None,
+    timeout_s: float = 10.0,
+) -> bool:
+    """True when the HTTP embedding server is reachable and reports valid capabilities."""
+    from local_rag import config
+    from local_rag.models.routing import catalog_server_for_model
+    from local_rag.models.server_probe import fetch_server_capabilities
+
+    mid = (model_id or config.EMBEDDING_MODEL or "").strip()
+    base = _embedding_server_base_url(model_id)
+    if not base:
+        return True
+    server_id = catalog_server_for_model(mid) if mid else ""
+    if server_id:
+        caps = fetch_server_capabilities(server_id, timeout_s=timeout_s, use_cache=False)
+        if caps is None:
+            return False
+        defaults = caps.get("defaults") if isinstance(caps.get("defaults"), dict) else {}
+        embed_default = str(defaults.get("embedding", "") or "").strip()
+        if not embed_default:
+            return False
+        policy = str(caps.get("policy", "") or "").strip().lower()
+        if policy == "lazy_hf":
+            return True
+        loaded_block = caps.get("loaded") if isinstance(caps.get("loaded"), dict) else {}
+        loaded = {str(m) for m in (loaded_block.get("embedding") or []) if m}
+        local_models = {str(m) for m in (caps.get("local_models") or []) if m}
+        if mid and (mid in loaded or mid in local_models):
+            return True
+        return False
+    import httpx
+
+    try:
+        with httpx.Client(timeout=timeout_s) as client:
+            response = client.get(f"{base.rstrip('/')}/health")
+            if response.status_code != 200:
+                return False
+            payload = response.json()
+            if isinstance(payload, dict) and payload.get("ready") is False:
+                return False
+            if isinstance(payload, dict) and payload.get("status") == "loading":
+                return False
+            return True
+    except Exception:
+        return False
+
+
+def embedding_not_ready_message(
+    *,
+    model_id: str = "",
+    server_id: str = "",
+) -> str:
+    target = server_id or "model-server"
+    model_part = f" for model '{model_id}'" if model_id else ""
+    return (
+        f"Embedding model server ({target}) is not ready{model_part}. "
+        "Ensure the container is running and reachable, then try again."
+    )
 
 
 def model_server_reachable() -> bool | None:
@@ -99,7 +183,9 @@ def model_server_reachable() -> bool | None:
     ).strip()
     if not embed_url and not rerank_url:
         return None
-    for base in {embed_url, rerank_url}:
+    if embed_url and not embedding_server_ready_for_ingest(model_id=config.EMBEDDING_MODEL):
+        return False
+    for base in {rerank_url}:
         if not base:
             continue
         try:

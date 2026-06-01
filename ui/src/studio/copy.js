@@ -20,10 +20,11 @@ export const NAV = {
   groupAdmin: 'Admin',
   groupVendor: 'Admin',
   libraryDocuments: 'Documents',
-  libraryDesign: 'Design',
+  libraryDesign: 'Pipeline',
+  libraryPipeline: 'Pipeline',
   libraryConnect: 'Test & connect',
   orgStructure: 'Structure',
-  orgInfrastructure: 'Infrastructure',
+  orgInfrastructure: 'Organization defaults',
   manageStructure: 'Manage in Organization',
   settingsServerScope: 'Affects all organizations on this server.',
   settingsOrgScope: 'Affects the active organization only.',
@@ -91,6 +92,24 @@ export const COPY = {
   rebuildCta: 'Rebuild knowledge base',
   applyCta: 'Save & apply',
   testSearch: 'Test search',
+  pipelineSettingsTitle: 'Pipeline settings',
+  pipelineSettingsHint:
+    'Fixed steps for every library. Leave options blank to use organization defaults.',
+  orgDefaultsHint:
+    'Defaults for new libraries in this organization (storage, models, credentials).',
+  saveSettings: 'Save',
+  resetToDefault: 'Reset to default',
+}
+
+export const POST_SAVE_HINT_COPY = {
+  ready: 'Settings are active.',
+  warm_restart: 'Settings saved. This library was running in memory — use Stop then Start on Documents if search still looks stale.',
+  reindex_recommended:
+    'Settings are active. Re-index when convenient so passages match the new indexing model.',
+  reindex_required:
+    'Settings are active. Re-index documents on the Documents tab before ingest matches these settings.',
+  model_server_reload:
+    'Settings are active. The inference server must load the selected model (ops may need to update the model container).',
 }
 
 export const CORPUS_TAG_FIELDS = [

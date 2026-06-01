@@ -12,16 +12,17 @@ from local_rag.compatibility import (
 from local_rag.project.manifest import new_project_manifest
 
 
-def test_balanced_stack_expands_to_bge_small() -> None:
-    slice_data = apply_stack_to_manifest_slice("balanced")
-    assert slice_data["embedding"]["model"] == "BAAI/bge-small-en-v1.5"
-    assert slice_data["retrieval"]["rerank"]["model"] == "BAAI/bge-reranker-base"
+def test_multilingual_stack_expands_to_bge_m3() -> None:
+    slice_data = apply_stack_to_manifest_slice("multilingual")
+    assert slice_data["embedding"]["model"] == "BAAI/bge-m3"
+    assert slice_data["retrieval"]["rerank"]["model"] == "BAAI/bge-reranker-v2-m3"
+    assert slice_data["chunking"]["prose"]["chunk_tokens"] == 1024
 
 
-def test_high_stack_differs_dimensions_from_standard() -> None:
-    standard = apply_stack_to_manifest_slice("standard")
-    high = apply_stack_to_manifest_slice("high")
-    assert standard["embedding"]["model"] != high["embedding"]["model"]
+def test_jina_stack_differs_from_multilingual() -> None:
+    multilingual = apply_stack_to_manifest_slice("multilingual")
+    jina = apply_stack_to_manifest_slice("jina")
+    assert multilingual["embedding"]["model"] != jina["embedding"]["model"]
 
 
 def test_dimension_mismatch_blocks() -> None:

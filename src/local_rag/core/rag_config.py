@@ -26,10 +26,7 @@ class RetrievalConfig:
     log_no_match_top_k: int = 5
     log_no_match_snippet_chars: int = 200
     rerank_instruction: str = "Retrieve the most relevant passage for the given question."
-    cross_encoder_logit_bias: float = 0.25
-    reranker_micro_batch_size: int = 8
     reranker_max_concurrent: int = 1
-    local_reranker_backend: str = "cross_encoder"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -62,11 +59,7 @@ class IngestConfig:
 class ModelConfig:
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     reranker_model: str = "BAAI/bge-reranker-base"
-    local_embedding_family: str = "bge"
-    reranker_load_in_4bit: bool = False
-    reranker_load_in_8bit: bool = False
-    reranker_quant_type: str = "nf4"
-    reranker_device_map: str = "auto"
+    embedding_query_family: str = "bge"
     llm_provider: str = ""
     llm_api_key: str = ""
     llm_model: str = ""
@@ -83,6 +76,20 @@ class StorageConfig:
     collection_name: str = "smartd_kb"
     db_encryption_key: str = ""
     hf_offline: bool = False
+    chroma_tenant: str | None = None
+    chroma_database: str | None = None
+    bm25_path: Path | None = None
+
+    def active_bm25_path(self, project_root: Path) -> Path:
+        if self.bm25_path is not None:
+            path = self.bm25_path
+            if path.is_absolute():
+                return path
+            return project_root / path
+        path = self.vector_db_path
+        if path.is_absolute():
+            return path
+        return project_root / path
 
 
 @dataclasses.dataclass(frozen=True)
@@ -108,3 +115,14 @@ class RAGConfig:
 
     def active_collection_name(self) -> str:
         return self.storage.collection_name or "smartd_kb"
+
+    def active_tenant(self) -> str | None:
+        tenant = (self.storage.chroma_tenant or "").strip()
+        return tenant or None
+
+    def active_database(self) -> str | None:
+        database = (self.storage.chroma_database or "").strip()
+        return database or None
+
+    def active_bm25_path(self) -> Path:
+        return self.storage.active_bm25_path(self.storage.project_root)

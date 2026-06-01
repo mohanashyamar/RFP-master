@@ -1,5 +1,15 @@
 import { requestJson } from '../../lib/api-client'
 
+export const API_OFFLINE_MESSAGE =
+  'Cannot reach API. Start the server with: uvicorn api.main:app --host 0.0.0.0 --port 8000'
+
+export function resolveDashboardLoadError(error) {
+  if (!error) {
+    return null
+  }
+  return API_OFFLINE_MESSAGE
+}
+
 /** @returns {Promise<{ health: object, status: object | null }>} */
 export async function fetchDashboardStatus(vendorMode) {
   const health = await requestJson('/api/health')

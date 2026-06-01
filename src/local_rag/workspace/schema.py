@@ -36,6 +36,19 @@ _CHILD_TYPES: dict[str | None, frozenset[str]] = {
 
 STORAGE_PROFILES: Final[frozenset[str]] = frozenset({"local", "local_custom"})
 
+STORAGE_PROFILE_CATALOG: Final[list[dict[str, str]]] = [
+    {
+        "id": "local",
+        "label": "Store on this server (recommended)",
+        "description": "Documents and search indexes live under the projects folder on this machine.",
+    },
+    {
+        "id": "local_custom",
+        "label": "Custom folder (IT)",
+        "description": "Advanced path overrides via IT manifest panel.",
+    },
+]
+
 
 def allowed_child_types(parent_type: str | None) -> frozenset[str]:
     return _CHILD_TYPES.get(parent_type, frozenset())

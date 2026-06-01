@@ -87,11 +87,6 @@ export const stopOrganization = (orgId) =>
 export const syncOrgProjects = (orgId) =>
   requestJson(`/api/workspace/structure/sync?org_id=${encodeURIComponent(orgId)}`, { method: 'POST' })
 
-export const migrateOrgLegacyIndex = (orgId) =>
-  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/migrate-legacy-index`, {
-    method: 'POST',
-  })
-
 export const retagOrganization = (orgId) =>
   requestJson(`/api/organizations/${encodeURIComponent(orgId)}/retag`, { method: 'POST' })
 

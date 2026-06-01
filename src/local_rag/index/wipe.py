@@ -15,6 +15,8 @@ def wipe_vector_index(
     uploads_dir: Path | None = None,
     db_path: Path | None = None,
     collection_name: str | None = None,
+    tenant: str | None = None,
+    database: str | None = None,
 ) -> None:
     """
     Delete the active Chroma collection and legacy ``bm25_index.pkl`` if present.
@@ -24,9 +26,15 @@ def wipe_vector_index(
     """
     _db_path = db_path or config.active_vector_db_path()
     _collection_name = collection_name or config.active_collection_name()
-    from local_rag.vectorstore.chroma_client import create_chroma_client
+    _tenant = tenant if tenant is not None else config.active_tenant()
+    _database = database if database is not None else config.active_database()
+    from local_rag.vectorstore.chroma_client import open_chroma_for_index
 
-    client = create_chroma_client(path=str(_db_path))
+    client = open_chroma_for_index(
+        path=_db_path,
+        tenant=_tenant,
+        database=_database,
+    )
     try:
         client.delete_collection(_collection_name)
     except Exception as exc:

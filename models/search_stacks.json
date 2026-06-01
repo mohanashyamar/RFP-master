@@ -1,64 +1,37 @@
 {
   "stacks": [
     {
-      "id": "standard",
-      "label": "Standard",
-      "description": "Large document sets with acceptable latency.",
-      "embedding_model": "BAAI/bge-small-en-v1.5",
-      "reranker_model": "BAAI/bge-reranker-base",
-      "chunk_tokens": 512,
-      "overlap_tokens": 64,
-      "retrieval_profile": "balanced",
-      "min_recommended_ram_gb": 8,
-      "requires_rebuild_on_switch_from": ["balanced", "high", "multilingual", "jina"]
-    },
-    {
-      "id": "balanced",
-      "label": "Balanced — recommended",
-      "description": "Default for most enterprise knowledge bases.",
-      "embedding_model": "BAAI/bge-small-en-v1.5",
-      "reranker_model": "BAAI/bge-reranker-base",
-      "chunk_tokens": 512,
-      "overlap_tokens": 64,
-      "retrieval_profile": "balanced",
-      "min_recommended_ram_gb": 8,
-      "requires_rebuild_on_switch_from": ["high", "multilingual", "jina"]
-    },
-    {
-      "id": "high",
-      "label": "High quality",
-      "description": "Maximum retrieval accuracy when IT provisions strong CPU or GPU.",
-      "embedding_model": "BAAI/bge-base-en-v1.5",
-      "reranker_model": "BAAI/bge-reranker-base",
-      "chunk_tokens": 512,
-      "overlap_tokens": 64,
-      "retrieval_profile": "balanced",
-      "min_recommended_ram_gb": 12,
-      "requires_rebuild_on_switch_from": ["standard", "balanced", "multilingual", "jina"]
-    },
-    {
       "id": "multilingual",
       "label": "Multilingual (bge-m3)",
-      "description": "Multilingual and long-context retrieval using BAAI/bge-m3.",
+      "description": "Production default — multilingual and long-context retrieval using BAAI/bge-m3.",
       "embedding_model": "BAAI/bge-m3",
-      "reranker_model": "BAAI/bge-reranker-base",
-      "chunk_tokens": 512,
-      "overlap_tokens": 64,
-      "retrieval_profile": "balanced",
+      "reranker_model": "BAAI/bge-reranker-v2-m3",
+      "chunk_tokens": 1024,
+      "overlap_tokens": 128,
       "min_recommended_ram_gb": 16,
-      "requires_rebuild_on_switch_from": ["standard", "balanced", "high", "jina"]
+      "requires_rebuild_on_switch_from": ["high", "jina"]
     },
     {
       "id": "jina",
       "label": "Jina v3",
-      "description": "Jina embeddings v3 + reranker v3 for high-accuracy multilingual retrieval.",
+      "description": "Latest Jina embeddings v3 + reranker v3 for high-accuracy multilingual retrieval.",
       "embedding_model": "jinaai/jina-embeddings-v3",
       "reranker_model": "jinaai/jina-reranker-v3",
+      "chunk_tokens": 1024,
+      "overlap_tokens": 128,
+      "min_recommended_ram_gb": 8,
+      "requires_rebuild_on_switch_from": ["multilingual", "high"]
+    },
+    {
+      "id": "high",
+      "label": "High quality (bge-base)",
+      "description": "bge-base-en-v1.5 — lower RAM footprint, 768 dims. Use in development or constrained environments.",
+      "embedding_model": "BAAI/bge-base-en-v1.5",
+      "reranker_model": "BAAI/bge-reranker-base",
       "chunk_tokens": 512,
       "overlap_tokens": 64,
-      "retrieval_profile": "balanced",
-      "min_recommended_ram_gb": 8,
-      "requires_rebuild_on_switch_from": ["standard", "balanced", "high", "multilingual"]
+      "min_recommended_ram_gb": 12,
+      "requires_rebuild_on_switch_from": ["multilingual", "jina"]
     }
   ],
   "default_stack_id": "multilingual"

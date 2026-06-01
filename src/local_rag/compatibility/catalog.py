@@ -7,11 +7,11 @@ from functools import lru_cache
 from pathlib import Path
 
 from local_rag.compatibility.types import ModelSpec
-from local_rag.runtime_config.paths import active_project_root
+from local_rag.models.product_data import catalog_json_path
 
 
 def _catalog_path() -> Path:
-    return active_project_root() / "models" / "catalog.json"
+    return catalog_json_path()
 
 
 @lru_cache(maxsize=1)
@@ -29,7 +29,7 @@ def get_model_spec(model_id: str) -> ModelSpec | None:
 
 
 def catalog_path() -> Path:
-    return _CATALOG_PATH
+    return _catalog_path()
 
 
 def clear_catalog_cache() -> None:

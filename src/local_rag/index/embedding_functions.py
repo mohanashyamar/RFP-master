@@ -1,4 +1,4 @@
-"""Chroma-compatible embedding functions (local SentenceTransformer only)."""
+"""Chroma-compatible embedding function backed by the HTTP model server."""
 
 from __future__ import annotations
 
@@ -7,82 +7,78 @@ import warnings
 from chromadb import Documents, EmbeddingFunction, Embeddings
 
 from local_rag import config
-from local_rag.inference.hf_offline import hf_model_kwargs
 
 _DIMENSION_PROBE_TEXT = "__dimension_probe__"
 BGE_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
 
-def resolve_local_embedding_family(model_name: str | None = None) -> str:
-    """
-    Local encode style: ``bge`` (query prefix), ``plain`` (no prefix), or ``auto``.
+def _embedding_query_family_from_config() -> str:
+    explicit = (
+        getattr(config, "EMBEDDING_QUERY_FAMILY", None)
+        or getattr(config, "LOCAL_EMBEDDING_FAMILY", "auto")
+        or "auto"
+    )
+    return str(explicit).strip().lower()
 
-    ``auto`` uses BGE prefix when the model id contains ``bge``, otherwise plain.
+
+def _query_style_from_catalog(model_name: str | None) -> str | None:
+    mid = (model_name or "").strip()
+    if not mid:
+        return None
+    from local_rag.compatibility.catalog import get_model_spec
+
+    spec = get_model_spec(mid)
+    if spec is None:
+        return None
+    style = getattr(spec, "query_style", None)
+    if style in ("bge", "plain"):
+        return str(style)
+    fam = (spec.embedding_family or "").strip().lower()
+    if fam == "bge":
+        return "bge"
+    if fam in ("plain", "jina"):
+        return "plain"
+    return None
+
+
+def resolve_embedding_query_family(model_name: str | None = None) -> str:
     """
-    explicit = (getattr(config, "LOCAL_EMBEDDING_FAMILY", "auto") or "auto").strip().lower()
+    Query-embedding style for model-server HTTP calls: ``bge`` (query prefix) or ``plain``.
+
+    Uses catalog ``query_style`` / ``embedding_family`` when set; otherwise config override.
+    """
+    explicit = _embedding_query_family_from_config()
     if explicit in ("bge", "plain"):
         return explicit
     if explicit == "qwen3":
         warnings.warn(
-            "LOCAL_EMBEDDING_FAMILY=qwen3 is deprecated; use bge or plain.",
+            "EMBEDDING_QUERY_FAMILY=qwen3 is deprecated; use bge or plain.",
             DeprecationWarning,
             stacklevel=2,
         )
         return "plain"
-    name = (model_name or getattr(config, "EMBEDDING_MODEL", "") or "").lower()
-    if "bge" in name.replace("_", "-").replace("/", "-"):
-        return "bge"
+    from_catalog = _query_style_from_catalog(model_name)
+    if from_catalog:
+        return from_catalog
     return "plain"
 
 
-def get_selected_embedding_provider() -> str:
-    return "local"
+def resolve_local_embedding_family(model_name: str | None = None) -> str:
+    """Deprecated alias for :func:`resolve_embedding_query_family`."""
+    return resolve_embedding_query_family(model_name)
 
 
 def get_selected_embedding_model() -> str:
+    from local_rag.runtime_config.access import runtime_str
+
+    scoped = runtime_str("EMBEDDING_MODEL", "").strip()
+    if scoped:
+        return scoped
     return config.EMBEDDING_MODEL
 
 
-class ChromaEmbeddingFunction(EmbeddingFunction):
-    """ChromaDB embedding adapter: local SentenceTransformer (BGE and similar)."""
-
-    def __init__(
-        self,
-        model_name: str,
-        is_query: bool = False,
-        shared_model=None,
-        provider_override: str | None = None,
-    ):
-        del provider_override
-        self._model_name = model_name
-        if shared_model is not None:
-            self._model = shared_model
-        else:
-            from sentence_transformers import SentenceTransformer
-            self._model = SentenceTransformer(
-                model_name, trust_remote_code=True, **hf_model_kwargs(),
-            )
-        self._is_query = is_query
-
-    def __call__(self, input: Documents) -> Embeddings:
-        texts = list(input)
-        embed_family = resolve_local_embedding_family(self._model_name)
-        if self._is_query and embed_family == "bge":
-            prefixed = [BGE_QUERY_PREFIX + t for t in texts]
-            vecs = self._model.encode(prefixed, normalize_embeddings=True)
-        else:
-            vecs = self._model.encode(texts, normalize_embeddings=True)
-        return vecs.tolist()
-
-    def get_embedding_dimension(self) -> int:
-        vectors = self([_DIMENSION_PROBE_TEXT])
-        if vectors is None or len(vectors) == 0 or len(vectors[0]) == 0:
-            raise RuntimeError("Unable to infer embedding dimension from provider response.")
-        return len(vectors[0])
-
-
 class ProviderBackedEmbeddingFunction(EmbeddingFunction):
-    """Chroma adapter backed by EmbeddingProvider (HTTP model server)."""
+    """Chroma adapter backed by the HTTP model server."""
 
     def __init__(self, model_name: str, provider, *, is_query: bool = False) -> None:
         self._model_name = model_name
@@ -91,22 +87,10 @@ class ProviderBackedEmbeddingFunction(EmbeddingFunction):
 
     def __call__(self, input: Documents) -> Embeddings:
         texts = list(input)
-        embed_family = resolve_local_embedding_family(self._model_name)
+        embed_family = resolve_embedding_query_family(self._model_name)
         if self._is_query and embed_family == "bge":
             texts = [BGE_QUERY_PREFIX + t for t in texts]
         return self._provider.embed_documents(texts)
 
     def get_embedding_dimension(self) -> int:
         return self._provider.dimension()
-
-
-class Qwen3EmbeddingFunction(ChromaEmbeddingFunction):
-    """Deprecated alias — use :class:`ChromaEmbeddingFunction`."""
-
-    def __init__(self, *args, **kwargs) -> None:
-        warnings.warn(
-            "Qwen3EmbeddingFunction is deprecated; use ChromaEmbeddingFunction.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        super().__init__(*args, **kwargs)

@@ -6,11 +6,12 @@ Multi-organization CRUD and org-level warm runtime.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from api.deps.admin import require_admin
 from api.deps.api_key_scope import assert_caller_may_access_org
 from api.openapi_responses import RESPONSE_400, RESPONSE_404, merge_responses
 from api.services.org_connection import build_org_connection_details
@@ -66,7 +67,11 @@ async def list_organizations_api() -> dict[str, Any]:
             if not _is_org_allowed(oid):
                 continue
             st = registry.org_runtime_status(oid)
-            chunks = org_chunk_stats(oid)
+            try:
+                chunks = org_chunk_stats(oid)
+            except Exception as exc:
+                log.warning("[chroma] chunk stats unavailable for %r: %s", oid, exc)
+                chunks = {"chunk_count": 0, "collection_count": 0}
             statuses.append({
                 **org,
                 "running": st.running,
@@ -89,7 +94,10 @@ async def list_organizations_api() -> dict[str, Any]:
 
 
 @router.post("", responses=merge_responses(RESPONSE_400))
-async def create_organization_api(req: CreateOrganizationRequest) -> dict[str, Any]:
+async def create_organization_api(
+    req: CreateOrganizationRequest,
+    _: Annotated[None, Depends(require_admin)],
+) -> dict[str, Any]:
     with log_context(phase="studio"):
         try:
             manifest, record, root = create_organization(
@@ -99,6 +107,9 @@ async def create_organization_api(req: CreateOrganizationRequest) -> dict[str, A
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        from local_rag.vectorstore.chroma_client import provision_org_chroma
+
+        provision_org_chroma(record.id)
         log.info(f"Organization created id={record.id}")
         return {
             "organization": record.to_dict(),
@@ -139,6 +150,9 @@ async def delete_organization_api(org_id: str, req: DeleteOrganizationRequest) -
             removed = delete_organization(org_id, hard_projects=req.hard_projects)
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        from local_rag.vectorstore.chroma_client import deprovision_org_chroma
+
+        deprovision_org_chroma(org_id)
         return {"org_id": org_id, "removed_project_ids": removed}
 
 
@@ -161,6 +175,12 @@ async def start_organization(org_id: str) -> dict[str, Any]:
         status = registry.start_org(org_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        from local_rag.ingest.errors import DimensionMismatch
+
+        if isinstance(exc, DimensionMismatch):
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise
     return status.to_dict()
 
 
@@ -213,16 +233,6 @@ async def retag_organization(org_id: str) -> dict[str, Any]:
     from local_rag.org.metadata_ops import retag_project_ids
     pids = project_ids_for_org(org_id)
     result = retag_project_ids(pids)
-    return {"org_id": org_id, **result}
-
-
-@router.post("/{org_id}/migrate-legacy-index")
-async def migrate_organization_legacy_index(org_id: str) -> dict[str, Any]:
-    assert_caller_may_access_org(org_id)
-    if load_workspace().organization_by_id(org_id) is None:
-        raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
-    from local_rag.org.migrate import migrate_org_from_legacy
-    result = migrate_org_from_legacy(org_id)
     return {"org_id": org_id, **result}
 
 

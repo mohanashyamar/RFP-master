@@ -23,15 +23,21 @@ LOG_DIR: Path = PROJECT_ROOT / "logs"
 VECTOR_DB_PATH: Path = PROJECT_ROOT / "vector_db"
 KNOWLEDGE_BASE_PATH: Path = PROJECT_ROOT / "knowledge_base"
 COLLECTION_NAME: str = "smartd_kb"
-EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
-RERANKER_MODEL: str = "BAAI/bge-reranker-base"
+def _initial_model_defaults() -> tuple[str, str, str]:
+    from local_rag.settings_schema import BUILTIN_DEFAULTS
+
+    return (
+        BUILTIN_DEFAULTS["EMBEDDING_MODEL"],
+        BUILTIN_DEFAULTS["RERANKER_MODEL"],
+        BUILTIN_DEFAULTS["EMBEDDING_QUERY_FAMILY"],
+    )
+
+
+_EMBED, _RERANK, _QUERY_FAMILY = _initial_model_defaults()
+EMBEDDING_MODEL: str = _EMBED
+RERANKER_MODEL: str = _RERANK
 RETRIEVAL_PRESET: str = "recommended"
-RERANKER_LOAD_IN_4BIT: bool = False
-RERANKER_LOAD_IN_8BIT: bool = False
-RERANKER_QUANT_TYPE: str = "nf4"
-RERANKER_DEVICE_MAP: str = "auto"
-LOCAL_EMBEDDING_FAMILY: str = "bge"
-LOCAL_RERANKER_BACKEND: str = "cross_encoder"
+EMBEDDING_QUERY_FAMILY: str = _QUERY_FAMILY
 VECTOR_FETCH_PER_QUERY: int = 10
 RERANK_POOL_MULTIPLIER: int = 4
 RRF_K: int = 60
@@ -48,7 +54,6 @@ RETRIEVAL_RESCUE_VARIANT_MODE: str = "smart"
 RETRIEVAL_LOG_NO_MATCH_CANDIDATES: bool = False
 RETRIEVAL_LOG_NO_MATCH_TOP_K: int = 5
 RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS: int = 200
-RERANKER_MICRO_BATCH_SIZE: int = 8
 RERANKER_MAX_CONCURRENT: int = 1
 INGEST_BATCH_SIZE: int = 32
 INGEST_PARSE_WORKERS: int = 2
@@ -56,7 +61,6 @@ INGEST_EXCEL_MARKDOWN_MODE: str = "tabular"
 INGEST_EXCEL_FLATTEN_MERGES: bool = True
 INGEST_ANCHOR_COLUMN: str | None = None
 INGEST_ANCHOR_COLUMN_INDEX: int = 0
-CROSS_ENCODER_LOGIT_BIAS: float = 0.25
 RERANK_INSTRUCTION: str = "Retrieve the most relevant passage for the given question."
 SMARTD_DB_ENCRYPTION_KEY: str = ""
 MCP_REQUIRE_LOCAL_INFERENCE: bool = True
@@ -68,8 +72,8 @@ LLM_API_KEY: str = ""
 LLM_MODEL: str = ""
 LLM_BASE_URL: str = ""
 LLM_MAX_OUTPUT_TOKENS: int = 8192
-INGEST_CHUNK_SIZE_TOKENS: int = 512
-INGEST_CHUNK_OVERLAP_TOKENS: int = 64
+INGEST_CHUNK_SIZE_TOKENS: int = 1024
+INGEST_CHUNK_OVERLAP_TOKENS: int = 128
 INGEST_MIN_CHUNK_CHARS: int = 40
 INGEST_PARENT_CHILD_ROLLUP: bool = True
 INGEST_PARENT_TEXT_MAX_CHARS: int = 8000
@@ -100,6 +104,39 @@ def active_collection_name() -> str:
     from local_rag.core.config_builder import get_active_rag_config
 
     return get_active_rag_config().active_collection_name()
+
+
+def active_tenant() -> str | None:
+    from local_rag.runtime_config.snapshot import get_scoped_request_snapshot
+
+    snap = get_scoped_request_snapshot()
+    if snap is not None:
+        return snap.active_tenant()
+    from local_rag.core.config_builder import get_active_rag_config
+
+    return get_active_rag_config().active_tenant()
+
+
+def active_database() -> str | None:
+    from local_rag.runtime_config.snapshot import get_scoped_request_snapshot
+
+    snap = get_scoped_request_snapshot()
+    if snap is not None:
+        return snap.active_database()
+    from local_rag.core.config_builder import get_active_rag_config
+
+    return get_active_rag_config().active_database()
+
+
+def active_bm25_path() -> Path:
+    from local_rag.runtime_config.snapshot import get_scoped_request_snapshot
+
+    snap = get_scoped_request_snapshot()
+    if snap is not None:
+        return snap.active_bm25_path(PROJECT_ROOT)
+    from local_rag.core.config_builder import get_active_rag_config
+
+    return get_active_rag_config().active_bm25_path()
 
 
 def reload_runtime_config() -> dict[str, str]:

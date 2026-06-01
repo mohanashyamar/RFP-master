@@ -122,6 +122,13 @@ async def get_search_stacks() -> dict[str, Any]:
     return {"stacks": list_stacks_for_ui(), "default_stack_id": default_stack_id()}
 
 
+@router.get("/inference-presets")
+async def get_inference_presets() -> dict[str, Any]:
+    from local_rag.inference.presets import list_inference_presets_for_api
+
+    return {"presets": list_inference_presets_for_api()}
+
+
 @router.get("/archived")
 async def get_archived_projects() -> dict[str, Any]:
     return {"archived": list_archived_projects()}
@@ -357,8 +364,8 @@ async def export_project(project_id: ScopedProjectId, app_name: str | None = Non
 
 
 @router.post("/model-probe")
-async def probe_model_route(model_id: str, load_weights: bool = False) -> dict[str, Any]:
-    result = probe_model(model_id, load_weights=load_weights)
+async def probe_model_route(model_id: str) -> dict[str, Any]:
+    result = probe_model(model_id)
     return result.to_dict()
 
 
@@ -393,17 +400,16 @@ class FolderConnectorRequest(BaseModel):
 @router.post("/{project_id}/connector/folder", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409, RESPONSE_503))
 async def connector_folder(project_id: ScopedProjectId, req: FolderConnectorRequest) -> dict[str, Any]:
     """Stage files from an allowlisted folder, then start ingest (same as upload + index)."""
-    from api.ingest_jobs import job_store
-    from api.routes.ingest import _run_job
+    from api.routes.project_ingest import project_folder_ingest_runner
 
     with log_context(project_id=project_id, phase="studio"):
-        job, lock = job_store.namespace("product")
+        job, lock, run_ingest = project_folder_ingest_runner(project_id)
         return run_folder_connector(
             project_id,
             source_path=req.source_path,
             clean_first=req.clean_first,
             sweep_removed_sources=req.sweep_removed_sources,
-            run_ingest=_run_job,
+            run_ingest=run_ingest,
             job_lock=lock,
             job_state=job,
             project_not_found_detail=PROJECT_NOT_FOUND_DETAIL,

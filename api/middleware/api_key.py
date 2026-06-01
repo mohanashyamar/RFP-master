@@ -6,6 +6,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from local_rag.logger import log
 from local_rag.runtime.dev_mode import is_dev_mode
 from local_rag.security.api_key_registry import (
     authenticate_api_key_with_registry,
@@ -18,9 +19,10 @@ from local_rag.security.api_key_registry import (
 
 
 def _exempt_paths() -> frozenset[str]:
+    dev_only = {"/docs", "/redoc", "/openapi.json", "/api/dev/stack"} if is_dev_mode() else set()
     return frozenset(
         {"/api/health", "/api/health/live", "/api/health/ready", "/api/status", "/metrics"}
-        | ({"/docs", "/redoc", "/openapi.json"} if is_dev_mode() else set())
+        | dev_only
     )
 
 
@@ -43,6 +45,11 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
                     },
                 )
             bind_request_api_key_scope(None)
+            if path.startswith("/api"):
+                log.warning(
+                    "[security] API key scope is unset for %s — all org isolation checks are bypassed.",
+                    path,
+                )
             return await call_next(request)
         provided = resolve_api_key_from_headers(request.headers)
         auth = authenticate_api_key_with_registry(provided, registry=registry)

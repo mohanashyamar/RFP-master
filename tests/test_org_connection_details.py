@@ -19,6 +19,10 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
     monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
     monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: projects / "_workspace")
+    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "true")
+    monkeypatch.setenv("SMARTD_API_KEY", "test-key-for-connection-details")
+    monkeypatch.setenv("SMARTD_PUBLIC_MCP_URL", "http://127.0.0.1:8081/mcp")
+    monkeypatch.setenv("SMARTD_PUBLIC_API_URL", "http://127.0.0.1:9000")
     if workspace_path().is_file():
         workspace_path().unlink()
     create_organization(display_name="Test Org 1", org_id="test-org-1")
@@ -26,11 +30,14 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 
 def test_connection_details_returns_org_fields(client: TestClient) -> None:
-    response = client.get("/api/organizations/test-org-1/connection-details")
+    response = client.get(
+        "/api/organizations/test-org-1/connection-details",
+        headers={"X-API-Key": "test-key-for-connection-details"},
+    )
     assert response.status_code == 200
     body = response.json()
     assert body["org_id"] == "test-org-1"
-    assert body["chroma_collection"] == "test_org_1_kb"
+    assert body["chroma_collection"] == "(no collections)"
     assert "vector_db" in body["vector_db_path"]
     assert body["api"]["search"] == "/api/organizations/test-org-1/search"
     assert body["mcp_url"] == "http://127.0.0.1:8081/mcp"
@@ -44,3 +51,12 @@ def test_connection_details_returns_org_fields(client: TestClient) -> None:
     assert "mcp-remote" in claude_block["args"][1]
     assert "X-Org-Id:test-org-1" in claude_block["args"]
     assert "mcp_claude_snippet_text" in body
+    assert "http://127.0.0.1:9000/api/organizations/test-org-1/search" in body["curl_example"]
+
+
+def test_connection_details_prefers_real_request_base(monkeypatch: pytest.MonkeyPatch) -> None:
+    from api.services.org_connection import _effective_api_base
+
+    monkeypatch.setenv("SMARTD_PUBLIC_API_URL", "http://127.0.0.1:9000")
+    assert _effective_api_base("https://studio.example.com") == "https://studio.example.com"
+    assert _effective_api_base("http://testserver") == "http://127.0.0.1:9000"

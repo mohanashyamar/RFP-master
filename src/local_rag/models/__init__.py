@@ -1,15 +1,18 @@
-"""Local model folder management."""
+"""Model catalog and server routing."""
 
-from local_rag.models.downloader import download_model
-from local_rag.models.local_registry import LocalModelRecord, is_installed, list_installed, register_model
-from local_rag.models.paths import local_models_root, resolve_model_reference
+from local_rag.models.routing import (
+    catalog_server_for_model,
+    resolve_embedding_server_url,
+    resolve_reranker_server_url,
+    resolve_server_url,
+)
+from local_rag.models.servers import list_server_ids, load_servers
 
 __all__ = [
-    "LocalModelRecord",
-    "download_model",
-    "is_installed",
-    "list_installed",
-    "local_models_root",
-    "register_model",
-    "resolve_model_reference",
+    "catalog_server_for_model",
+    "list_server_ids",
+    "load_servers",
+    "resolve_embedding_server_url",
+    "resolve_reranker_server_url",
+    "resolve_server_url",
 ]

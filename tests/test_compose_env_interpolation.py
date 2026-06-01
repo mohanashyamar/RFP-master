@@ -1,0 +1,49 @@
+"""Compose interpolation receives POSTGRES_* from .env."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+_REPO = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="docker not installed")
+def test_compose_config_resolves_postgres_from_env(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                "POSTGRES_USER=smartd",
+                "POSTGRES_PASSWORD=changeme",
+                "POSTGRES_DB=smartd",
+                "DATABASE_URL=postgresql://smartd:changeme@postgres:5432/smartd",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    cmd = [
+        "docker",
+        "compose",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "docker-compose.raas.yml",
+        "--env-file",
+        str(env_file),
+        "config",
+    ]
+    result = subprocess.run(
+        cmd,
+        cwd=_REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "POSTGRES_USER" not in result.stderr or "not set" not in result.stderr.lower()
+    assert "smartd" in result.stdout

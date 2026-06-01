@@ -10,9 +10,10 @@ from local_rag.inference.mcp_security import assert_mcp_local_inference_stack, m
 
 class TestMcpSecurity(unittest.TestCase):
     def test_require_local_default_true(self) -> None:
-        from local_rag import config
-
-        with patch.object(config, "MCP_REQUIRE_LOCAL_INFERENCE", True):
+        with patch(
+            "local_rag.core.config_builder.resolve_config_attr",
+            return_value=True,
+        ):
             self.assertTrue(mcp_require_local_inference_enabled())
 
     def test_assert_mcp_local_stack_is_noop(self) -> None:

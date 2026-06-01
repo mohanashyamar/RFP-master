@@ -237,24 +237,23 @@ def test_f6_staging_profile_also_blocked(monkeypatch):
 # F7 — Docker template placeholder key removed
 # ---------------------------------------------------------------------------
 
-def test_f7_docker_template_placeholder_key_is_gone():
+def test_f7_compose_defaults_no_hardcoded_api_key():
     """
-    .env.docker.example must not contain a hardcoded SMARTD_API_KEY value.
-    It should be commented out, forcing operators to generate their own key.
+    env/compose.*.defaults.env must not contain a hardcoded SMARTD_API_KEY value.
     """
     from pathlib import Path
 
-    template = Path(__file__).resolve().parent.parent / ".env.docker.example"
-    assert template.is_file(), ".env.docker.example not found"
-
-    for line in template.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if stripped.startswith("#"):
-            continue
-        assert not stripped.startswith("SMARTD_API_KEY="), (
-            f"Hardcoded SMARTD_API_KEY found in .env.docker.example: {line!r} — "
-            "any operator copying this file verbatim gets a known-public credential"
-        )
+    root = Path(__file__).resolve().parent.parent / "env"
+    for name in ("compose.defaults.env", "compose.prod.defaults.env"):
+        template = root / name
+        assert template.is_file(), f"{name} not found"
+        for line in template.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue
+            assert not stripped.startswith("SMARTD_API_KEY="), (
+                f"Hardcoded SMARTD_API_KEY found in env/{name}: {line!r}"
+            )
 
 
 def test_f7_placeholder_string_not_a_valid_credential(monkeypatch):
@@ -271,10 +270,13 @@ def test_f7_placeholder_string_not_a_valid_credential(monkeypatch):
     # This test verifies it's no longer present in the template as the DEFAULT.
     from pathlib import Path
 
-    template = Path(__file__).resolve().parent.parent / ".env.docker.example"
-    content = template.read_text(encoding="utf-8")
+    root = Path(__file__).resolve().parent.parent / "env"
+    content = "\n".join(
+        (root / name).read_text(encoding="utf-8")
+        for name in ("compose.defaults.env", "compose.prod.defaults.env")
+    )
     assert old_placeholder not in content, (
-        "Placeholder string still present in .env.docker.example"
+        "Placeholder string still present in env/compose.*.defaults.env"
     )
 
 

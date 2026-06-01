@@ -1,0 +1,39 @@
+design_version: 1
+project_id: lib1
+canvas:
+  nodes: []
+  edges: []
+blocks:
+  ingest:
+    sources:
+    - upload
+    - folder
+    enrich: false
+  chunk:
+    chunk_tokens: 512
+    overlap_tokens: 64
+    pdf_table_mode: auto
+  retrieve:
+    hybrid: true
+    filters: true
+    variant_mode: smart
+  generator:
+    enabled: false
+    credential_ref: null
+    provider: ''
+    model: ''
+    temperature: 0.2
+    max_output_tokens: 4096
+    context_profile: rfp
+    prompts:
+      answer_system: ''
+      user_template: '{{context}}
+
+
+        Question: {{question}}'
+  connect:
+    mcp: true
+overrides:
+  embedding:
+    model_id: BAAI/bge-small-en-v1.5
+    source: offline_catalog

@@ -8,7 +8,6 @@ import { StudioTryConnect } from '../studio/StudioTryConnect'
 import { COPY, CORPUS_TAG_FIELDS, FILE_GROUPS } from '../../studio/copy'
 import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
 import {
-  applyProject,
   fetchCapabilities,
   getProject,
   getProjectRuntimeStatus,
@@ -16,6 +15,7 @@ import {
   stopProject,
   updateProject,
 } from '../../studio/api'
+import { getLibraryDesign, saveLibraryDesign } from '../../studio/builder-api'
 import { OperateGeneratePreview } from './OperateGeneratePreview'
 
 const emptyCorpusTags = () =>
@@ -84,18 +84,14 @@ export default function LibraryOperate({ projectId, displayName, includeConnect 
       corpus: { allowed_extensions: extensions, tags },
       ingest: { enrich_metadata: enrichMetadata },
     })
-  }
-
-  const handleApply = async () => {
-    if (!projectId) return
-    setBusy(true)
-    try {
-      await applyProject(projectId)
-      await refresh()
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setBusy(false)
+    // Compile saved Pipeline tab (embedding/rerank/chunking) into kb.project.yaml before ingest.
+    const { design } = await getLibraryDesign(projectId)
+    if (design) {
+      await saveLibraryDesign(
+        projectId,
+        { ...design, project_id: projectId, canvas: design.canvas || { nodes: [], edges: [] } },
+        true,
+      )
     }
   }
 
@@ -141,7 +137,8 @@ export default function LibraryOperate({ projectId, displayName, includeConnect 
         <h2 className="text-lg font-semibold text-slate-900">{displayName || projectId}</h2>
         <ProjectStatusBadge status={runtimeRunning ? 'running' : 'stopped'} />
         <span className="text-xs text-slate-500">
-          This library only. Use organization Start on the dashboard to warm every collection at once.
+          Pipeline tab: choose embedding/rerank and Save. Indexing applies the compiled manifest (including
+          your model). Start warms this library in memory.
         </span>
         {runtimeRunning ? (
           <button
@@ -164,15 +161,6 @@ export default function LibraryOperate({ projectId, displayName, includeConnect 
             Start
           </button>
         )}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={handleApply}
-          title="Apply library configuration and activate runtime for this project"
-          className="ml-auto px-3 py-1.5 text-sm bg-slate-800 text-white rounded-lg disabled:opacity-50"
-        >
-          {COPY.applyCta}
-        </button>
       </div>
       {error && <p className="text-sm text-red-700 bg-red-50 p-3 rounded-lg">{error}</p>}
       <StudioFilesStep
@@ -190,7 +178,6 @@ export default function LibraryOperate({ projectId, displayName, includeConnect 
         canEnrich={canEnrich}
         onPersistManifest={persistFilesManifest}
         onIndexed={refresh}
-        onApplyFirst={handleApply}
         explorerHref={`/app/documents?filter_project_id=${encodeURIComponent(projectId)}`}
       />
       {includeConnect && (

@@ -14,6 +14,7 @@ pip-delete-this-directory.txt
 
 # Environment / Secrets
 .env
+.env.local
 .env.sonar
 .sonarlint/connectedMode.local.json
 .tools/
@@ -22,6 +23,7 @@ pip-delete-this-directory.txt
 
 # Databases and large files
 vector_db/
+.data/
 logs/
 *.log
 

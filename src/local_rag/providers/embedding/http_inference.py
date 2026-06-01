@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import os
-
 import httpx
 
-from local_rag.models.routing import resolve_embedding_server_url
+from local_rag.compatibility.catalog import get_model_spec
+from local_rag.models.routing import resolve_embedding_server_url, resolve_model_endpoint
 
 
 class HttpEmbeddingProvider:
@@ -27,6 +26,10 @@ class HttpEmbeddingProvider:
     def dimension(self) -> int:
         if self._dimension is not None:
             return self._dimension
+        spec = get_model_spec(self._model_id)
+        if spec is not None and spec.dimensions:
+            self._dimension = int(spec.dimensions)
+            return self._dimension
         probe = self.embed_query("dimension probe")
         self._dimension = len(probe)
         return self._dimension
@@ -37,7 +40,7 @@ class HttpEmbeddingProvider:
     def _post_embed(self, texts: list[str]) -> list[list[float]]:
         if not self._base_url:
             raise RuntimeError("EMBEDDING_SERVER_URL or catalog server routing is not configured")
-        endpoint = os.getenv("EMBEDDING_SERVER_ENDPOINT", "/embed").strip() or "/embed"
+        endpoint = resolve_model_endpoint(self._model_id, role="embedding", default="/embed")
         url = f"{self._base_url.rstrip('/')}{endpoint}"
         payload = {"inputs": texts, "model": self._model_id}
         with httpx.Client(timeout=120.0) as client:

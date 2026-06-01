@@ -3,12 +3,30 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from local_rag.project.loader import manifest_to_env_updates
 from local_rag.project.manifest import ProjectManifest
 
+_DEFAULT_INDEX = {
+    "collection": "demo_kb",
+    "path": "projects/_workspace/orgs/default/vector_db",
+    "tenant": "default",
+    "database": "default_db",
+    "bm25_path": "projects/_workspace/orgs/default/bm25/demo",
+}
+
 
 class TestManifestEnvGeneration(unittest.TestCase):
+    def setUp(self) -> None:
+        self._index_patch = patch(
+            "local_rag.org.storage.resolve_vector_index_for_project",
+            return_value=_DEFAULT_INDEX,
+        )
+        self._index_patch.start()
+
+    def tearDown(self) -> None:
+        self._index_patch.stop()
     def test_maps_max_output_tokens(self) -> None:
         manifest = ProjectManifest(
             project_id="demo",

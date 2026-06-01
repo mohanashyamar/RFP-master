@@ -110,22 +110,22 @@ def test_build_database_cancel_emits_progress_and_revision(tmp_path: Path) -> No
         "local_rag.ingest.build_db.collect_source_files_with_skips",
         return_value=([resolved], []),
     ), patch(
-        "local_rag.ingest.build_db.open_chroma_collection",
+        "local_rag.ingest.chroma_persist.open_chroma_collection",
         return_value=(collection, None),
     ), patch(
-        "local_rag.index.embedding_functions.ChromaEmbeddingFunction",
+        "local_rag.index.embedding_functions.ProviderBackedEmbeddingFunction",
         return_value=MagicMock(),
     ), patch("local_rag.runtime_config.access.active_rag_config") as cfg_mock, patch(
-        "local_rag.ingest.build_db.run_staged_file_ingest",
+        "local_rag.ingest.build_db_flow.run_staged_file_ingest",
         side_effect=IngestCancelled(CANCELLED_ERROR),
     ), patch(
-        "local_rag.ingest.build_db._run_bm25_rebuild",
+        "local_rag.ingest.build_db_flow._run_bm25_rebuild",
         return_value=(True, 1.0),
     ), patch(
-        "local_rag.ingest.build_db.IngestRunStats",
+        "local_rag.ingest.build_db_flow.IngestRunStats",
         return_value=partial_stats,
     ), patch(
-        "local_rag.ingest.build_db.bump_kb_revision_marker",
+        "local_rag.ingest.build_db_flow.bump_kb_revision_marker",
     ) as bump_mock, patch("local_rag.ingest.build_db.log_ingest_banner"), patch(
         "local_rag.org.isolation.require_org_for_ingest",
         return_value="test-org",
@@ -154,16 +154,16 @@ def test_build_database_cancelled_rebuilds_bm25(tmp_path: Path) -> None:
         "local_rag.ingest.build_db.collect_source_files_with_skips",
         return_value=([resolved], []),
     ), patch(
-        "local_rag.ingest.build_db.open_chroma_collection",
+        "local_rag.ingest.chroma_persist.open_chroma_collection",
         return_value=(collection, None),
     ), patch(
-        "local_rag.index.embedding_functions.ChromaEmbeddingFunction",
+        "local_rag.index.embedding_functions.ProviderBackedEmbeddingFunction",
         return_value=MagicMock(),
     ), patch("local_rag.runtime_config.access.active_rag_config") as cfg_mock, patch(
-        "local_rag.ingest.build_db.run_staged_file_ingest",
+        "local_rag.ingest.build_db_flow.run_staged_file_ingest",
         side_effect=IngestCancelled(CANCELLED_ERROR),
     ), patch(
-        "local_rag.ingest.build_db._run_bm25_rebuild",
+        "local_rag.ingest.build_db_flow._run_bm25_rebuild",
         bm25_mock,
     ), patch("local_rag.ingest.build_db.log_ingest_banner"), patch(
         "local_rag.org.isolation.require_org_for_ingest",
@@ -190,13 +190,13 @@ def test_build_database_returns_cancelled_result(tmp_path: Path) -> None:
         "local_rag.ingest.build_db.collect_source_files_with_skips",
         return_value=([resolved], []),
     ), patch(
-        "local_rag.ingest.build_db.open_chroma_collection",
+        "local_rag.ingest.chroma_persist.open_chroma_collection",
         return_value=(collection, None),
     ), patch(
-        "local_rag.index.embedding_functions.ChromaEmbeddingFunction",
+        "local_rag.index.embedding_functions.ProviderBackedEmbeddingFunction",
         return_value=MagicMock(),
     ), patch("local_rag.runtime_config.access.active_rag_config") as cfg_mock, patch(
-        "local_rag.ingest.build_db.run_staged_file_ingest",
+        "local_rag.ingest.build_db_flow.run_staged_file_ingest",
         side_effect=IngestCancelled(CANCELLED_ERROR),
     ), patch("local_rag.ingest.build_db.log_ingest_banner"), patch(
         "local_rag.org.isolation.require_org_for_ingest",
@@ -257,16 +257,19 @@ def test_vectorstore_load_raises_dimension_mismatch() -> None:
 
     mgr = VectorStoreManager()
     with patch.object(mgr, "_embed_fn_doc", MagicMock()), patch(
+        "local_rag.models.routing.resolve_embedding_server_url",
+        return_value="http://model-server.test",
+    ), patch(
         "local_rag.vectorstore.chroma_binding.open_or_create_collection",
         return_value=MagicMock(),
     ), patch(
         "local_rag.vectorstore.chroma_binding.validate_stored_dimensions",
         return_value="dimension mismatch",
     ), patch(
-        "local_rag.vectorstore.chroma_binding.load_embedding_functions",
+        "local_rag.vectorstore.chroma_binding.load_provider_embedding_functions",
         return_value=(MagicMock(), MagicMock()),
-    ), patch("sentence_transformers.SentenceTransformer", return_value=MagicMock()), patch(
-        "local_rag.vectorstore.chroma_binding.chromadb.PersistentClient",
+    ), patch(
+        "local_rag.vectorstore.chroma_client.create_chroma_client",
         return_value=MagicMock(),
     ):
         from local_rag.ingest.errors import DimensionMismatch

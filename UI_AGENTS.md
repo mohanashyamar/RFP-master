@@ -95,6 +95,15 @@ Trust **code**; mark tracker `obsolete`; optional one-line note in build plan �
 
 ---
 
+## Pipeline / organization settings (product)
+
+- **Organization → Structure:** hierarchy only (divisions, teams, collections).
+- **Organization → Organization defaults:** storage, default embed/rerank, credentials. **Save** runs compile + apply for all libraries in the org.
+- **Library → Pipeline:** fixed five steps; optional overrides vs org defaults. **Save** = compile + apply + warm registry refresh. **Reset to default** restores library blocks/overrides.
+- **Auth:** API keys only today (`SMARTD_API_KEY` / `SMARTD_API_KEYS`). Per-org admin users and RBAC are not implemented (`StructureNode.permissions` is stored but not enforced).
+
+---
+
 ## User message template
 
 ```text

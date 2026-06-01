@@ -11,7 +11,6 @@ import chromadb
 
 from local_rag.index.types import KBStatus, SearchResult
 from local_rag.runtime_config.access import active_rag_config
-from local_rag.inference.hf_offline import hf_model_kwargs
 from local_rag.vectorstore.cache import (
     _MANAGER_CACHE_MAX,
     _manager_cache,
@@ -80,9 +79,13 @@ def peek_kb_disk_summary() -> KBStatus:
     try:
         cfg = active_rag_config()
         db_path = cfg.active_vector_db_path()
-        from local_rag.vectorstore.chroma_client import create_chroma_client
+        from local_rag.vectorstore.chroma_client import open_chroma_for_index
 
-        client = create_chroma_client(path=str(db_path))
+        client = open_chroma_for_index(
+            path=db_path,
+            tenant=cfg.active_tenant(),
+            database=cfg.active_database(),
+        )
         coll = client.get_collection(name=cfg.active_collection_name())
         count = int(coll.count())
         bm25_path = db_path / "bm25_index.pkl"

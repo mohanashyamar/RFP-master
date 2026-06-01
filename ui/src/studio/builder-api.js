@@ -14,7 +14,7 @@ export const getPlatformDesign = (orgId) => {
   return requestJson(`/api/builder/platform/design${q ? `?${q}` : ''}`)
 }
 
-export const savePlatformDesign = (design, compile = false, orgId) => {
+export const savePlatformDesign = (design, compile = true, orgId) => {
   const params = new URLSearchParams()
   if (compile) params.set('compile', 'true')
   if (orgId) params.set('org_id', orgId)
@@ -25,6 +25,11 @@ export const savePlatformDesign = (design, compile = false, orgId) => {
   })
 }
 
+export const resetPlatformDesign = (orgId) => {
+  const q = orgQuery(orgId)
+  return requestJson(`/api/builder/platform/design/reset${q ? `?${q}` : ''}`, { method: 'POST' })
+}
+
 export const compilePlatformDesign = (orgId) => {
   const q = orgQuery(orgId)
   return requestJson(`/api/builder/platform/design/compile${q ? `?${q}` : ''}`, { method: 'POST' })
@@ -33,11 +38,16 @@ export const compilePlatformDesign = (orgId) => {
 export const getLibraryDesign = (projectId) =>
   requestJson(`/api/builder/libraries/${encodeURIComponent(projectId)}/design`)
 
-export const saveLibraryDesign = (projectId, design, compile = false) =>
+export const saveLibraryDesign = (projectId, design, compile = true) =>
   requestJson(
     `/api/builder/libraries/${encodeURIComponent(projectId)}/design${compile ? '?compile=true' : ''}`,
     { method: 'PUT', body: JSON.stringify({ design }) },
   )
+
+export const resetLibraryDesign = (projectId) =>
+  requestJson(`/api/builder/libraries/${encodeURIComponent(projectId)}/design/reset`, {
+    method: 'POST',
+  })
 
 export const applyLibrary = (projectId) =>
   requestJson(`/api/builder/libraries/${encodeURIComponent(projectId)}/apply`, { method: 'POST' })

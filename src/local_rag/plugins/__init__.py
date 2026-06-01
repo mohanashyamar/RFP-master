@@ -6,7 +6,6 @@ from local_rag.plugins.decorators import (
     register_formatter,
     register_llm_provider,
     register_parser,
-    register_reranker,
 )
 from local_rag.plugins.discovery import load_plugins, register_builtin_plugins
 
@@ -18,5 +17,4 @@ __all__ = [
     "register_formatter",
     "register_llm_provider",
     "register_parser",
-    "register_reranker",
 ]

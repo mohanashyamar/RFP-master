@@ -17,10 +17,10 @@ import { useStructureMutations } from '../../../hooks/useStructureMutations'
 import { buildNodesById } from '../../studio/structure-utils'
 import { patchOrganization } from '../../../studio/workspace-api'
 import {
-  compilePlatformDesign,
   getPlatformDesign,
   listBuilderModels,
   listCredentials,
+  resetPlatformDesign,
   savePlatformDesign,
   saveCredential,
   testCredential,
@@ -35,6 +35,7 @@ import { DivisionNode } from './nodes/DivisionNode'
 import { TeamNode } from './nodes/TeamNode'
 import { CollectionNode } from './nodes/CollectionNode'
 import { HierarchyEdge } from './edges/HierarchyEdge'
+import { PostSaveHintBanner } from '../../../components/PostSaveHintBanner'
 import { SetupGuideStrip } from './SetupGuideStrip'
 import { AddStructureNodeDialog } from '../AddStructureNodeDialog'
 import { DeleteNodeDialog } from '../DeleteNodeDialog'
@@ -82,6 +83,7 @@ export function PlatformCanvas({ view = 'structure' }) {
   const [credForm, setCredForm] = useState(defaultCredentialForm())
   const [infraBusy, setInfraBusy] = useState(false)
   const [infraError, setInfraError] = useState('')
+  const [infraPostSaveHint, setInfraPostSaveHint] = useState('')
 
   // Canvas state
   const [nodes, setNodes, onNodesChange] = useNodesState([])
@@ -349,13 +351,13 @@ export function PlatformCanvas({ view = 'structure' }) {
     }
   }
 
-  // Infrastructure save/compile
-  const handleInfraSave = async (compile = false) => {
+  const handleInfraSave = async () => {
     setInfraBusy(true)
     setInfraError('')
     try {
-      await savePlatformDesign(design, compile, canvasOrgId)
-      toast.success(compile ? 'Saved and compiled.' : 'Platform design saved.')
+      const res = await savePlatformDesign(design, true, canvasOrgId)
+      setInfraPostSaveHint(res.post_save_hint || 'ready')
+      toast.success('Organization defaults saved.')
     } catch (e) {
       setInfraError(e.message)
     } finally {
@@ -363,12 +365,16 @@ export function PlatformCanvas({ view = 'structure' }) {
     }
   }
 
-  const handleInfraCompile = async () => {
+  const handleInfraReset = async () => {
+    if (!globalThis.confirm('Reset organization defaults to product defaults?')) return
     setInfraBusy(true)
     setInfraError('')
     try {
-      const res = await compilePlatformDesign(canvasOrgId)
-      toast.success(`Compiled ${(res.libraries_compiled || []).length} libraries.`)
+      const res = await resetPlatformDesign(canvasOrgId)
+      const plat = await getPlatformDesign(canvasOrgId)
+      setDesign(plat.design)
+      setInfraPostSaveHint(res.post_save_hint || 'ready')
+      toast.success('Reset to defaults.')
     } catch (e) {
       setInfraError(e.message)
     } finally {
@@ -427,11 +433,16 @@ export function PlatformCanvas({ view = 'structure' }) {
     if (flatNodes.some((n) => n.type !== 'organization')) return 'warn'
     return 'todo'
   })()
+  const connectState = (() => {
+    if ((credentials?.length ?? 0) > 0) return 'done'
+    if (modelsConfigured && hasCollections) return 'warn'
+    return 'todo'
+  })()
   const guideStates = {
     dbState: dbConfigured ? 'done' : 'todo',
     orgState: orgGuideState,
     modelsState: modelsConfigured ? 'done' : 'todo',
-    connectState: 'todo',
+    connectState,
   }
 
   const onNodeClick = useCallback((_evt, node) => setSelectedNodeId(node.id), [])
@@ -539,6 +550,11 @@ export function PlatformCanvas({ view = 'structure' }) {
       )}
 
       {showInfrastructure && (
+      <>
+      {infraError && (
+        <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">{infraError}</p>
+      )}
+      <PostSaveHintBanner hint={infraPostSaveHint} active={null} />
       <InfraAccordion
         design={design}
         offlineModels={offlineModels}
@@ -548,7 +564,7 @@ export function PlatformCanvas({ view = 'structure' }) {
           setDesign((prev) => ({ ...prev, blocks: { ...(prev?.blocks || {}), [blockId]: blockData } }))
         }
         onSave={handleInfraSave}
-        onCompile={handleInfraCompile}
+        onReset={handleInfraReset}
         credentials={credentials}
         credForm={credForm}
         setCredForm={setCredForm}
@@ -556,6 +572,7 @@ export function PlatformCanvas({ view = 'structure' }) {
         onTestCredential={handleTestCredential}
         onDeleteCredential={handleDeleteCredential}
       />
+      </>
       )}
 
       {/* Dialogs */}

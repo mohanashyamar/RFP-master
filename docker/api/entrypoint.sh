@@ -8,19 +8,7 @@ prepare_dirs() {
     /app/vector_db \
     /app/logs \
     /app/knowledge_base \
-    /app/projects/_workspace \
-    /app/.cache/model-registry
-  if [ -w /app/models/local ] 2>/dev/null; then
-    mkdir -p /app/models/local
-  fi
-}
-
-migrate_model_registry() {
-  legacy="/app/models/local/registry.json"
-  target="/app/.cache/model-registry/registry.json"
-  if [ -f "$legacy" ] && [ ! -f "$target" ]; then
-    cp "$legacy" "$target" 2>/dev/null || true
-  fi
+    /app/projects/_workspace
 }
 
 ensure_workspace() {
@@ -52,12 +40,10 @@ chown_mounts() {
     /app/vector_db \
     /app/logs \
     /app/knowledge_base \
-    /app/projects \
-    /app/.cache/model-registry
+    /app/projects
 }
 
 prepare_dirs
-migrate_model_registry
 ensure_workspace
 
 if [ "$(id -u)" = "0" ]; then

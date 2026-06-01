@@ -13,7 +13,12 @@ class ProjectStore(Protocol):
     def load(self, project_id: str) -> ProjectManifest | None:
         ...
 
-    def save(self, manifest: ProjectManifest) -> None:
+    def save(
+        self,
+        manifest: ProjectManifest,
+        *,
+        expected_version: int | None = None,
+    ) -> None:
         ...
 
     def list_ids(self) -> list[str]:

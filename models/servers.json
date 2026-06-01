@@ -1,0 +1,20 @@
+{
+  "servers": [
+    {
+      "id": "model-server-bge",
+      "url_env": "MODEL_SERVER_BGE_URL",
+      "default_url": "http://model-server-bge:8002",
+      "capabilities_path": "/capabilities",
+      "default_embedding": "BAAI/bge-m3",
+      "default_reranker": "BAAI/bge-reranker-v2-m3"
+    },
+    {
+      "id": "model-server-jina",
+      "url_env": "MODEL_SERVER_JINA_URL",
+      "default_url": "http://model-server-jina:8001",
+      "capabilities_path": "/capabilities",
+      "default_embedding": "jinaai/jina-embeddings-v3",
+      "default_reranker": "jinaai/jina-reranker-v3"
+    }
+  ]
+}

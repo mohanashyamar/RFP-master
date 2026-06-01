@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from local_rag.org.storage import (
-    LEGACY_VECTOR_PATH_TEMPLATE,
     org_vector_db_path,
     resolve_project_org_context,
     resolve_vector_index_for_project,
@@ -69,12 +68,15 @@ def vector_storage_report(
     path_str = str(block.get("path", ""))
     collection = str(block.get("collection", ""))
     org_exists = org_vector_db_path(effective_org).is_dir()
-    mode = "org_unified"
+    mode = "per_project"
     recommendation = "ok"
+    bm25 = str(block.get("bm25_path", ""))
+    if bm25:
+        recommendation = f"per-project collection {collection}; BM25 at {bm25}"
     if legacy_exists:
         recommendation = (
             f"orphan legacy path projects/{project_id}/vector_db exists; "
-            "remove it or run: local-rag workspace migrate-org " + effective_org
+            "remove the orphan directory or re-ingest under the organization"
         )
     return VectorStorageReport(
         org_id=effective_org,

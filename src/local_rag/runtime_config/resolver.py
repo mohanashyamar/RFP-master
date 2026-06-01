@@ -30,6 +30,9 @@ _EXTRA_RUNTIME_KEYS: frozenset[str] = frozenset({
     "INGEST_CORPUS_TAGS",
     "INGEST_ENRICH_METADATA",
     "LOCAL_RAG_MANAGER_CACHE_MAX",
+    "CHROMA_TENANT",
+    "CHROMA_DATABASE",
+    "BM25_PATH",
 })
 
 RUNTIME_STRING_KEYS: frozenset[str] = frozenset(ALLOWED_CONFIG_KEYS) | _EXTRA_RUNTIME_KEYS
@@ -48,6 +51,9 @@ _EXTRA_DEFAULTS: dict[str, str] = {
     "INGEST_PARENT_TEXT_MAX_CHARS": "8000",
     "INGEST_PDF_TABLE_MODE": "auto",
     "INGEST_CORPUS_TAGS": "",
+    "CHROMA_TENANT": "",
+    "CHROMA_DATABASE": "",
+    "BM25_PATH": "",
     "INGEST_ENRICH_METADATA": "false",
     "LOCAL_RAG_MANAGER_CACHE_MAX": "3",
 }

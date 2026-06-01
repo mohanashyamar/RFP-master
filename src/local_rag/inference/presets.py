@@ -1,84 +1,95 @@
-"""
-Local BGE retrieval presets (shared contract with UI preset buttons).
-"""
+"""Production retrieval presets (model-server HTTP only)."""
 
 from __future__ import annotations
 
-PRESET_RECOMMENDED = "recommended"
-PRESET_HIGHER_ACCURACY = "higher_accuracy"
-
-_BGE_SMALL = "BAAI/bge-small-en-v1.5"
-_BGE_BASE = "BAAI/bge-base-en-v1.5"
-_BGE_RERANKER = "BAAI/bge-reranker-base"
+from functools import lru_cache
 
 _SHARED_TUNING: dict[str, str] = {
-    "VECTOR_FETCH_PER_QUERY": "10",
     "RERANK_POOL_MULTIPLIER": "4",
-    "INGEST_CHUNK_SIZE_TOKENS": "512",
-    "INGEST_CHUNK_OVERLAP_TOKENS": "64",
     "QUERY_VARIANT_MODE": "smart",
     "RETRIEVAL_ENABLE_RESCUE": "false",
     "RETRIEVAL_CONFIDENCE_THRESHOLD": "0.45",
-    "CROSS_ENCODER_LOGIT_BIAS": "0.25",
-    "LOCAL_EMBEDDING_FAMILY": "bge",
-    "LOCAL_RERANKER_BACKEND": "cross_encoder",
 }
 
-RECOMMENDED_UPDATES: dict[str, str] = {
-    **_SHARED_TUNING,
-    "RETRIEVAL_PRESET": PRESET_RECOMMENDED,
-    "EMBEDDING_MODEL": _BGE_SMALL,
-    "RERANKER_MODEL": _BGE_RERANKER,
+# Settings preset id → search_stacks.json stack id
+_PRESET_STACK_IDS: dict[str, str] = {
+    "recommended": "multilingual",
+    "higher_accuracy": "jina",
 }
 
-HIGHER_ACCURACY_UPDATES: dict[str, str] = {
-    **_SHARED_TUNING,
-    "RETRIEVAL_PRESET": PRESET_HIGHER_ACCURACY,
-    "EMBEDDING_MODEL": _BGE_BASE,
-    "RERANKER_MODEL": _BGE_RERANKER,
-    "QUERY_VARIANT_MODE": "smart",
-}
+PRESET_STACK_IDS: dict[str, str] = dict(_PRESET_STACK_IDS)
 
 
-def apply_preset_to_updates(preset: str) -> dict[str, str]:
-    """Return env key updates for the given preset id."""
-    if preset == PRESET_HIGHER_ACCURACY:
-        return dict(HIGHER_ACCURACY_UPDATES)
-    return dict(RECOMMENDED_UPDATES)
+@lru_cache(maxsize=1)
+def _stack_rows_by_id() -> dict[str, dict]:
+    from local_rag.models.product_data import search_stacks_by_id
+
+    return search_stacks_by_id()
 
 
-TUNING_STRICT: dict[str, str] = {
-    "RETRIEVAL_CONFIDENCE_THRESHOLD": "0.65",
-    "CROSS_ENCODER_LOGIT_BIAS": "1.0",
-    "RERANK_POOL_MULTIPLIER": "3",
-    "VECTOR_FETCH_PER_QUERY": "8",
-    "RETRIEVAL_ENABLE_RESCUE": "false",
-}
+def _preset_env_from_stack(stack_id: str, *, retrieval_preset: str) -> dict[str, str]:
+    row = _stack_rows_by_id().get(stack_id)
+    if not row:
+        raise ValueError(f"Unknown search stack: {stack_id}")
+    embed_model = str(row.get("embedding_model", "") or "")
+    from local_rag.index.embedding_functions import resolve_embedding_query_family
 
-TUNING_BALANCED: dict[str, str] = {
-    "RETRIEVAL_CONFIDENCE_THRESHOLD": "0.45",
-    "CROSS_ENCODER_LOGIT_BIAS": "0.25",
-    "RERANK_POOL_MULTIPLIER": "4",
-    "VECTOR_FETCH_PER_QUERY": "10",
-    "RETRIEVAL_ENABLE_RESCUE": "false",
-}
-
-TUNING_PERMISSIVE: dict[str, str] = {
-    "RETRIEVAL_CONFIDENCE_THRESHOLD": "0.45",
-    "CROSS_ENCODER_LOGIT_BIAS": "0.25",
-    "RERANK_POOL_MULTIPLIER": "5",
-    "VECTOR_FETCH_PER_QUERY": "12",
-    "RETRIEVAL_ENABLE_RESCUE": "true",
-}
+    return {
+        **_SHARED_TUNING,
+        "RETRIEVAL_PRESET": retrieval_preset,
+        "EMBEDDING_MODEL": embed_model,
+        "RERANKER_MODEL": str(row.get("reranker_model", "") or ""),
+        "EMBEDDING_QUERY_FAMILY": resolve_embedding_query_family(embed_model),
+        "INGEST_CHUNK_SIZE_TOKENS": str(row.get("chunk_tokens", 1024)),
+        "INGEST_CHUNK_OVERLAP_TOKENS": str(row.get("overlap_tokens", 128)),
+    }
 
 
-def infer_preset_label(embedding_model: str, query_variant_mode: str) -> str:
-    """Human-readable preset name from config values."""
-    model = (embedding_model or "").lower()
-    if "bge-base" in model:
-        return "Higher-accuracy"
-    if "bge-small" in model:
-        return "Recommended"
-    if (query_variant_mode or "").strip().lower() == "full":
-        return "Higher-accuracy"
-    return "Recommended"
+@lru_cache(maxsize=1)
+def _presets() -> dict[str, dict[str, str]]:
+    out: dict[str, dict[str, str]] = {}
+    for preset_id, stack_id in _PRESET_STACK_IDS.items():
+        out[preset_id] = _preset_env_from_stack(stack_id, retrieval_preset=preset_id)
+    return out
+
+
+def apply_preset_to_updates(preset_id: str) -> dict[str, str]:
+    key = (preset_id or "recommended").strip().lower()
+    built = _presets()
+    return dict(built.get(key, built["recommended"]))
+
+
+def recommended_preset() -> dict[str, str]:
+    return dict(_presets()["recommended"])
+
+
+def higher_accuracy_preset() -> dict[str, str]:
+    return dict(_presets()["higher_accuracy"])
+
+
+RECOMMENDED_PRESET: dict[str, str] = recommended_preset()
+HIGHER_ACCURACY_PRESET: dict[str, str] = higher_accuracy_preset()
+
+
+def list_inference_presets_for_api() -> list[dict[str, object]]:
+    """Settings UI: preset id → stack models from search_stacks.json."""
+    from local_rag.index.embedding_functions import resolve_embedding_query_family
+
+    out: list[dict[str, object]] = []
+    for preset_id, stack_id in _PRESET_STACK_IDS.items():
+        row = _stack_rows_by_id().get(stack_id, {})
+        embed = str(row.get("embedding_model", "") or "")
+        rerank = str(row.get("reranker_model", "") or "")
+        out.append({
+            "preset_id": preset_id,
+            "stack_id": stack_id,
+            "label": str(row.get("label", preset_id)),
+            "description": str(row.get("description", "")),
+            "embedding_model": embed,
+            "reranker_model": rerank,
+            "embedding_query_family": resolve_embedding_query_family(embed),
+            "chunk_tokens": int(row.get("chunk_tokens", 1024)),
+            "overlap_tokens": int(row.get("overlap_tokens", 128)),
+            "subtitle": f"{embed.split('/')[-1]} · {rerank.split('/')[-1]} · {row.get('chunk_tokens', 1024)} chunks",
+        })
+    return out

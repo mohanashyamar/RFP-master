@@ -1,18 +1,19 @@
-"""Scoped structure search across collections in one organization vector store."""
+"""Scoped structure search across collections in one organization."""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Any
 
 from local_rag import vectorstore
 from local_rag.core.context import RAGContext
 from local_rag.index.types import SearchResult
+from local_rag.logger import log
 from local_rag.org.isolation import OrgIsolationError, filter_project_ids_for_org
-from local_rag.org.storage import org_index_block, resolve_project_org_context
+from local_rag.org.storage import resolve_project_org_context
 from local_rag.project.loader import load_manifest
-from local_rag.project.manifest import ProjectManifest
-from local_rag.retrieval import RetrievalMetadata, RetrievalOutcome, execute_retrieval
+from local_rag.retrieval import RetrievalMetadata, execute_retrieval
 from local_rag.runtime_config.snapshot import RuntimeSnapshot, runtime_snapshot_context
 from local_rag.runtime_config.state import request_manifest_context
 
@@ -54,22 +55,122 @@ def _org_id_for_project_ids(project_ids: list[str]) -> str:
     return next(iter(org_ids))
 
 
-def _manifest_for_org_search(org_id: str, project_ids: list[str]) -> ProjectManifest | None:
-    for pid in project_ids:
-        manifest = load_manifest(pid)
-        if manifest is not None:
-            index = dict(manifest.index or {})
-            index.update(org_index_block(org_id))
-            manifest.index = index
-            return manifest
-    return None
+def _search_one_project(
+    project_id: str,
+    *,
+    query: str,
+    per_cap: int,
+    where: dict[str, Any] | None,
+) -> tuple[str, list[ScopedSearchHit], str]:
+    manifest = load_manifest(project_id)
+    if manifest is None:
+        return project_id, [], "no_manifest"
+    snapshot = RuntimeSnapshot.from_manifest(manifest)
+    manifest_dict = manifest.to_dict() if hasattr(manifest, "to_dict") else manifest
+    try:
+        with request_manifest_context(manifest), runtime_snapshot_context(snapshot):
+            vectorstore.sync_vectorstore_if_kb_rebuilt_externally()
+            vectorstore.load()
+            if not vectorstore.is_ready():
+                return project_id, [], "not_ready"
+            if vectorstore.status().chunk_count == 0:
+                return project_id, [], "empty"
+            rag_ctx = RAGContext.for_snapshot(snapshot, manifest_dict)
+            outcome = execute_retrieval(
+                query=query,
+                max_results=per_cap,
+                where=where,
+                ctx=rag_ctx,
+            )
+            if outcome.status not in {"ok", "no_match"}:
+                return project_id, [], outcome.status
+            hits = [
+                ScopedSearchHit(project_id=project_id, result=hit)
+                for hit in outcome.results
+            ]
+            return project_id, hits, "ok" if hits else "no_match"
+    except Exception as exc:
+        log.warning("[scoped_search] project %r failed: %s", project_id, exc)
+        return project_id, [], "error"
 
 
-def _snapshot_for_org_search(manifest: ProjectManifest, org_id: str) -> RuntimeSnapshot:
-    index = dict(manifest.index or {})
-    index.update(org_index_block(org_id))
-    manifest.index = index
-    return RuntimeSnapshot.from_manifest(manifest)
+def _execute_scoped_search_fanout(
+    project_ids: list[str],
+    *,
+    query: str,
+    max_results: int,
+    where: dict[str, Any] | None,
+    max_workers: int,
+    per_project_max: int | None,
+) -> ScopedSearchOutcome:
+    per_cap = per_project_max if per_project_max is not None else max(max_results, 1)
+    all_hits: list[ScopedSearchHit] = []
+    summary = ScopedSearchSummary(
+        projects_searched=len(project_ids),
+        projects_ok=0,
+        projects_empty=0,
+        projects_failed=0,
+    )
+    workers = min(max(1, max_workers), len(project_ids))
+    if workers <= 1:
+        iterators = (
+            _search_one_project(
+                pid,
+                query=query,
+                per_cap=per_cap,
+                where=where,
+            )
+            for pid in project_ids
+        )
+        results = list(iterators)
+    else:
+        results = []
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {
+                pool.submit(
+                    _search_one_project,
+                    pid,
+                    query=query,
+                    per_cap=per_cap,
+                    where=where,
+                ): pid
+                for pid in project_ids
+            }
+            for future in as_completed(futures):
+                results.append(future.result())
+    for _pid, hits, status in results:
+        if status == "ok":
+            summary.projects_ok += 1
+            all_hits.extend(hits)
+        elif status in {"empty", "no_match"}:
+            summary.projects_empty += 1
+        else:
+            summary.projects_failed += 1
+    all_hits.sort(key=lambda h: h.result.rerank_score, reverse=True)
+    top_hits = all_hits[:max(1, max_results)]
+    if top_hits:
+        return ScopedSearchOutcome(
+            status="ok",
+            message="",
+            hits=top_hits,
+            project_ids=project_ids,
+            summary=summary,
+        )
+    if summary.projects_failed == len(project_ids):
+        return ScopedSearchOutcome(
+            status="retrieval_error",
+            message="Scoped search failed for all collections.",
+            hits=[],
+            project_ids=project_ids,
+            summary=summary,
+        )
+    return ScopedSearchOutcome(
+        status="no_match",
+        message="No relevant content found in scoped collections.",
+        hits=[],
+        project_ids=project_ids,
+        summary=summary,
+    )
 
 
 def execute_scoped_search(
@@ -82,9 +183,7 @@ def execute_scoped_search(
     max_workers: int = 4,
     per_project_max: int | None = None,
 ) -> ScopedSearchOutcome:
-    """Search collections via one org vector store and one combined metadata filter."""
-    _ = max_workers
-    _ = per_project_max
+    """Search collections within one organization."""
     if scope_node_id:
         from local_rag.workspace.loader import load_workspace
         from local_rag.workspace.operations import collection_project_ids_for_scope
@@ -138,74 +237,11 @@ def execute_scoped_search(
             project_ids=[],
             summary=ScopedSearchSummary(0, 0, 0, 0),
         )
-    manifest = _manifest_for_org_search(org_id, project_ids) if org_id else None
-    if manifest is None:
-        return ScopedSearchOutcome(
-            status="retrieval_error",
-            message="No manifest found for scoped collections.",
-            hits=[],
-            project_ids=project_ids,
-            summary=ScopedSearchSummary(len(project_ids), 0, 0, len(project_ids)),
-        )
-    from local_rag.index.chroma_filters import build_chroma_where
-
-    scoped_where = build_chroma_where(org_id=org_id, project_ids=project_ids)
-    if where and scoped_where:
-        combined_where = {"$and": [where, scoped_where]}
-    elif scoped_where:
-        combined_where = scoped_where
-    else:
-        combined_where = where
-    snapshot = _snapshot_for_org_search(manifest, org_id)
-    manifest_dict = manifest.to_dict() if hasattr(manifest, "to_dict") else manifest
-    with request_manifest_context(manifest), runtime_snapshot_context(snapshot):
-        vectorstore.sync_vectorstore_if_kb_rebuilt_externally()
-        vectorstore.load()
-        if not vectorstore.is_ready():
-            return ScopedSearchOutcome(
-                status="kb_not_ready",
-                message="Knowledge base is not ready for scoped search.",
-                hits=[],
-                project_ids=project_ids,
-                summary=ScopedSearchSummary(len(project_ids), 0, 0, len(project_ids)),
-            )
-        if vectorstore.status().chunk_count == 0:
-            return ScopedSearchOutcome(
-                status="empty_kb",
-                message="All scoped collections are empty.",
-                hits=[],
-                project_ids=project_ids,
-                summary=ScopedSearchSummary(len(project_ids), 0, len(project_ids), 0),
-            )
-        rag_ctx = RAGContext.for_snapshot(snapshot, manifest_dict)
-        outcome = execute_retrieval(
-            query=query,
-            max_results=max_results,
-            where=combined_where,
-            ctx=rag_ctx,
-        )
-    fallback_pid = project_ids[0] if len(project_ids) == 1 else ""
-    merged: list[ScopedSearchHit] = []
-    if outcome.status in {"ok", "no_match"}:
-        for hit in outcome.results:
-            pid = (hit.project_id or "").strip() or fallback_pid
-            merged.append(ScopedSearchHit(project_id=pid, result=hit))
-    summary = ScopedSearchSummary(
-        projects_searched=len(project_ids),
-        projects_ok=1 if outcome.status == "ok" and merged else 0,
-        projects_empty=1 if outcome.status == "empty_kb" else 0,
-        projects_failed=0 if outcome.status in {"ok", "empty_kb", "no_match"} else 1,
-    )
-    status = outcome.status
-    message = outcome.message
-    if not merged and status == "ok":
-        status = "no_match"
-        message = "No relevant content found in scoped collections."
-    return ScopedSearchOutcome(
-        status=status,
-        message=message,
-        hits=merged[:max(1, max_results)],
-        project_ids=project_ids,
-        summary=summary,
-        retrieval_meta=outcome.metadata,
+    return _execute_scoped_search_fanout(
+        project_ids,
+        query=query,
+        max_results=max_results,
+        where=where,
+        max_workers=max_workers,
+        per_project_max=per_project_max,
     )

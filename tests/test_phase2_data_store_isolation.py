@@ -41,24 +41,43 @@ def test_list_metadata_values_uses_manager_binding() -> None:
     manager.list_metadata_values.assert_called_once_with("doc_type", limit=10)
 
 
-def test_vectorstore_load_uses_selected_model_over_module_global() -> None:
+def test_vectorstore_load_uses_selected_model_over_module_global(tmp_path: Path) -> None:
     manager = VectorStoreManager()
     fake_collection = MagicMock()
     fake_collection.count.return_value = 0
-    with patch("local_rag.vectorstore.chroma_binding.get_selected_embedding_model", return_value="model-selected"), patch(
-        "local_rag.embeddings.registry.effective_embedding_model",
+    vdb = tmp_path / "vector_db"
+    bm25 = tmp_path / "bm25"
+    vdb.mkdir()
+    bm25.mkdir()
+    with patch(
+        "local_rag.vectorstore.chroma_binding.get_selected_embedding_model",
         return_value="model-selected",
     ), patch(
-        "sentence_transformers.SentenceTransformer",
+        "local_rag.vectorstore.chroma_binding.config.active_vector_db_path",
+        return_value=vdb,
+    ), patch(
+        "local_rag.vectorstore.chroma_binding.config.active_bm25_path",
+        return_value=bm25,
+    ), patch(
+        "local_rag.vectorstore.chroma_binding.config.active_tenant",
+        return_value="",
+    ), patch(
+        "local_rag.vectorstore.chroma_binding.config.active_database",
+        return_value="",
+    ), patch(
+        "local_rag.vectorstore.chroma_binding.config.active_collection_name",
+        return_value="kb",
+    ), patch(
+        "local_rag.models.routing.resolve_embedding_server_url",
+        return_value="http://embeddings.test",
+    ), patch(
+        "local_rag.providers.embedding.http_inference.HttpEmbeddingProvider",
         return_value=MagicMock(),
     ), patch(
-        "local_rag.vectorstore.chroma_binding._resolve_local_embedding_family",
-        return_value="bge",
-    ), patch(
-        "local_rag.vectorstore.chroma_binding.load_embedding_functions",
+        "local_rag.vectorstore.chroma_binding.load_provider_embedding_functions",
         return_value=(MagicMock(), MagicMock()),
     ) as load_embed_mock, patch(
-        "chromadb.PersistentClient",
+        "local_rag.vectorstore.chroma_client.create_chroma_client",
         return_value=MagicMock(),
     ), patch(
         "local_rag.vectorstore.chroma_binding.open_or_create_collection",
@@ -67,39 +86,35 @@ def test_vectorstore_load_uses_selected_model_over_module_global() -> None:
         "local_rag.vectorstore.chroma_binding.validate_stored_dimensions",
         return_value=None,
     ), patch(
-        "local_rag.vectorstore.chroma_binding.load_bm25_payload",
-        return_value={},
-    ), patch(
+        "local_rag.index.bm25_store_backend.resolve_bm25_store",
+    ) as resolve_bm25_mock, patch(
         "local_rag.vectorstore.chroma_binding.list_source_files",
         return_value=[],
+    ), patch(
+        "local_rag.vectorstore.chroma_binding.mark_kb_revision_synced",
     ):
+        resolve_bm25_mock.return_value.load_payload.return_value = {}
         ok = manager._load_unlocked()
     assert ok is True
     assert load_embed_mock.call_args.kwargs["embedding_model"] == "model-selected"
 
 
-def test_open_or_create_collection_skips_legacy_on_org_mismatch() -> None:
+def test_open_or_create_collection_creates_when_missing() -> None:
     client = MagicMock()
-    canonical = "org_deadbeef_kb"
-    legacy_bad = "org_a_kb"
-    legacy_good = "org_a_2_kb"
-    good_collection = MagicMock()
-    with patch("local_rag.vectorstore.chroma_load.config.active_collection_name", return_value=canonical), patch(
-        "local_rag.org.storage.active_collection_name_candidates",
-        return_value=[canonical, legacy_bad, legacy_good],
+    new_collection = MagicMock()
+    with patch(
+        "local_rag.vectorstore.chroma_load.config.active_collection_name",
+        return_value="contracts_kb",
     ), patch(
         "local_rag.vectorstore.chroma_load.open_existing_collection",
-        side_effect=[
-            __import__("chromadb").errors.NotFoundError("missing"),
-            MagicMock(),
-            good_collection,
-        ],
+        side_effect=__import__("chromadb").errors.NotFoundError("missing"),
     ), patch(
-        "local_rag.vectorstore.chroma_load._legacy_collection_owned_by_active_org",
-        side_effect=[False, True],
-    ):
+        "local_rag.vectorstore.chroma_load.create_collection_or_open",
+        return_value=new_collection,
+    ) as create_mock:
         collection = open_or_create_collection(client, MagicMock())
-    assert collection is good_collection
+    assert collection is new_collection
+    create_mock.assert_called_once()
 
 
 def test_manager_cache_max_is_clamped() -> None:

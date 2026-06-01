@@ -31,3 +31,9 @@ def get_job_snapshot(namespace: str, fallback_job: dict, lock) -> dict:
             return record.to_dict()
     with lock:
         return dict(fallback_job)
+
+
+def ingest_job_is_running(namespace: str, fallback_job: dict, lock) -> bool:
+    """Running state from Redis when queued, else in-process job dict."""
+    snapshot = get_job_snapshot(namespace, fallback_job, lock)
+    return bool(snapshot.get("running"))

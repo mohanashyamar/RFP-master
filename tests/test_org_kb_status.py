@@ -1,4 +1,4 @@
-"""Org-scoped KB status reads the org vector store, not the default preload store."""
+"""Org-scoped KB status reads per-project collections."""
 
 from __future__ import annotations
 
@@ -18,64 +18,48 @@ def test_read_org_kb_status_without_collections() -> None:
     assert "no collections" in status.message.lower()
 
 
-def test_read_org_kb_status_uses_org_runtime_scope(
+def test_read_org_kb_status_aggregates_per_project(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    captured: dict[str, str] = {}
-
-    def fake_build_org_snapshot(org_id: str, project_ids: list[str]):
-        captured["org_id"] = org_id
-        snap = MagicMock()
-        manifest = MagicMock()
-        return snap, manifest
-
-    def fake_project_runtime_scope(manifest, snapshot):
-        captured["scoped"] = "yes"
-
-        class _Ctx:
-            def __enter__(self):
-                return snapshot
-
-            def __exit__(self, *args):
-                return False
-
-        return _Ctx()
+    status_calls = 0
 
     monkeypatch.setattr(
         "local_rag.org.kb_status.project_ids_for_org",
-        lambda org_id: ["rfp"] if org_id == "rfp" else [],
+        lambda org_id: ["rfp", "other"] if org_id == "rfp" else [],
     )
     monkeypatch.setattr(
-        "local_rag.org.kb_status.build_org_snapshot",
-        fake_build_org_snapshot,
+        "local_rag.org.kb_status.load_manifest",
+        lambda pid: MagicMock(project_id=pid, index={}),
     )
     monkeypatch.setattr(
-        "local_rag.org.kb_status.project_runtime_scope",
-        fake_project_runtime_scope,
+        "local_rag.org.kb_status.RuntimeSnapshot.from_manifest",
+        lambda manifest: MagicMock(),
     )
     monkeypatch.setattr(
         "local_rag.org.kb_status.vectorstore.sync_vectorstore_if_kb_rebuilt_externally",
         lambda: None,
     )
+    monkeypatch.setattr("local_rag.org.kb_status.vectorstore.load", lambda: True)
     monkeypatch.setattr(
         "local_rag.org.kb_status.vectorstore.is_ready",
         lambda: True,
     )
-    monkeypatch.setattr(
-        "local_rag.org.kb_status.vectorstore.status",
-        lambda: KBStatus(
+    def fake_status() -> KBStatus:
+        nonlocal status_calls
+        status_calls += 1
+        return KBStatus(
             ready=True,
-            chunk_count=282,
+            chunk_count=100,
             source_files=["doc.pdf"],
             embedding_model="BAAI/bge-small-en-v1.5",
             db_path=str(Path("projects/_workspace/orgs/rfp/vector_db")),
             collection_name="rfp_kb",
-        ),
-    )
+        )
+
+    monkeypatch.setattr("local_rag.org.kb_status.vectorstore.status", fake_status)
 
     status = read_org_kb_status("rfp")
 
-    assert captured["org_id"] == "rfp"
-    assert captured["scoped"] == "yes"
-    assert status.chunk_count == 282
-    assert status.collection_name == "rfp_kb"
+    assert status_calls == 2
+    assert status.chunk_count == 200
+    assert "per-project" in status.collection_name

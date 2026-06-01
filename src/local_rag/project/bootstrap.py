@@ -45,14 +45,14 @@ def apply_active_project_to_runtime() -> str | None:
 
     org_id = get_active_org_id()
     if org_id:
-        from local_rag.org.runtime import manifest_with_org_index
+        from local_rag.org.runtime import manifest_with_resolved_index
 
         ensure_org_vector_store(org_id)
-        runtime_manifest = manifest_with_org_index(manifest, org_id)
+        runtime_manifest = manifest_with_resolved_index(manifest, org_id)
         if project_id not in project_ids_for_org(org_id):
             _log.warning(
                 "Active project %r is not linked under organization %r in workspace.yaml. "
-                "Org index path is active; run structure sync and migrate-legacy-index. "
+                "Org index path is active; link the project under the org in workspace. "
                 "POST /api/workspace/structure/sync?org_id=%s",
                 project_id,
                 org_id,

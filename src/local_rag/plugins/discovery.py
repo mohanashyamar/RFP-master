@@ -10,7 +10,6 @@ _log = logging.getLogger(__name__)
 _ENTRY_GROUPS = (
     "local_rag.parsers",
     "local_rag.backends",
-    "local_rag.rerankers",
     "local_rag.llm_providers",
 )
 
@@ -27,7 +26,6 @@ def load_plugins() -> None:
         register_backend_class,
         register_llm_class,
         register_parser_class,
-        register_reranker_class,
     )
 
     for group in _ENTRY_GROUPS:
@@ -45,8 +43,6 @@ def load_plugins() -> None:
                 register_parser_class(f".{ep.name}", cls=cls)
             elif group == "local_rag.backends":
                 register_backend_class(ep.name, cls)
-            elif group == "local_rag.rerankers":
-                register_reranker_class(ep.name, cls)
             elif group == "local_rag.llm_providers":
                 register_llm_class(ep.name, cls)
     _plugins_loaded = True

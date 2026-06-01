@@ -1,7 +1,7 @@
 # SmartD / RFP Knowledge Base — container stack (product UI + API)
 #
 # Quick start:
-#   cp .env.docker.example .env
+#   python scripts/sync_env.py --profile dev --create --merge-missing  (see docs/ENV_FILES.md)
 #   docker compose up --build
 #   open http://localhost:8080
 #
@@ -20,28 +20,21 @@ services:
       LOCAL_RAG_DEV_MODE: ${LOCAL_RAG_DEV_MODE:-0}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080}
       SMARTD_API_KEY: ${SMARTD_API_KEY:-}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
-      RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-base}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      RERANKER_MODEL: ${RERANKER_MODEL:-}
       COLLECTION_NAME: ${COLLECTION_NAME:-smartd_kb}
       RETRIEVAL_PRESET: ${RETRIEVAL_PRESET:-recommended}
-      SMARTD_AUTO_DOWNLOAD_MODELS: ${SMARTD_AUTO_DOWNLOAD_MODELS:-0}
-      SMARTD_REQUIRE_LOCAL_MODELS: ${SMARTD_REQUIRE_LOCAL_MODELS:-1}
       HF_OFFLINE: ${HF_OFFLINE:-true}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
       LOG_DIR: /app/logs
-      LOCAL_MODELS_REGISTRY_DIR: /app/.cache/model-registry
       LLM_PROVIDER: ${LLM_PROVIDER:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
     volumes:
       - smartd-projects:/app/projects
-      # Host models (repo ./models/local) — read-only inside the container
-      - ./models/local:/app/models/local
-      - smartd-vector-db:/app/vector_db
       - smartd-knowledge-base:/app/knowledge_base
       - smartd-logs:/app/logs
-      - smartd-model-registry:/app/.cache/model-registry
     expose:
       - "8000"
     healthcheck:
@@ -65,6 +58,8 @@ services:
     env_file:
       - path: .env
         required: false
+      - path: .env.local
+        required: false
     environment:
       MCP_TRANSPORT: streamable-http
       MCP_HOST: 0.0.0.0
@@ -72,18 +67,13 @@ services:
       SMARTD_API_KEY: ${SMARTD_API_KEY:-}
       LOCAL_RAG_DEV_MODE: ${LOCAL_RAG_DEV_MODE:-0}
       LOCAL_RAG_MANAGER_CACHE_MAX: ${LOCAL_RAG_MANAGER_CACHE_MAX:-8}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
-      RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-base}
-      SMARTD_AUTO_DOWNLOAD_MODELS: ${SMARTD_AUTO_DOWNLOAD_MODELS:-0}
-      SMARTD_REQUIRE_LOCAL_MODELS: ${SMARTD_REQUIRE_LOCAL_MODELS:-1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      RERANKER_MODEL: ${RERANKER_MODEL:-}
       HF_OFFLINE: ${HF_OFFLINE:-true}
       LOG_DIR: /app/logs
-      LOCAL_MODELS_REGISTRY_DIR: /app/.cache/model-registry
     volumes:
       - smartd-projects:/app/projects
-      - ./models/local:/app/models/local
       - smartd-logs:/app/logs
-      - smartd-model-registry:/app/.cache/model-registry
     depends_on:
       api:
         condition: service_healthy
@@ -127,7 +117,5 @@ services:
 
 volumes:
   smartd-projects:
-  smartd-vector-db:
   smartd-knowledge-base:
   smartd-logs:
-  smartd-model-registry:

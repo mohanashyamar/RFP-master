@@ -50,9 +50,10 @@ class BM25SparseProvider:
     def reload(self) -> None:
         self._skipped_large_corpus = False
         store_backend = resolve_bm25_store()
-        payload = store_backend.load_payload(config.active_vector_db_path())
+        bm25_dir = config.active_bm25_path()
+        payload = store_backend.load_payload(bm25_dir)
         if payload is None:
-            payload = load_bm25_payload(config.active_vector_db_path())
+            payload = load_bm25_payload(bm25_dir)
         self._store._bm25_payload = payload
 
     def search(

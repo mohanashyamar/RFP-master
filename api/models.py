@@ -77,17 +77,27 @@ class RFPFillRequest(BaseModel):
     )
 
 
+def _provider_base_url_examples() -> list[str]:
+    examples = [
+        "http://localhost:11434/v1",
+        "https://api.openai.com/v1",
+    ]
+    try:
+        from local_rag.runtime.public_urls import resolve_api_public_url
+
+        examples.append(f"{resolve_api_public_url().rstrip('/')}/v1")
+    except Exception:
+        examples.append("http://localhost:8000/v1")
+    return examples
+
+
 class ProviderModelsRequest(BaseModel):
     """POST /api/providers/models — fetch available models from an LLM endpoint."""
 
     base_url: str = Field(
         ...,
         description="LLM provider base URL.",
-        examples=[
-            "http://localhost:11434/v1",
-            "https://api.openai.com/v1",
-            "http://localhost:8000/v1",
-        ],
+        examples=_provider_base_url_examples(),
     )
     api_key: str = Field(
         default="",

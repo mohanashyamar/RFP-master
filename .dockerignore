@@ -11,7 +11,8 @@ __pycache__/
 # Secrets and local env
 .env
 .env.*
-!.env.docker.example
+!env/compose.defaults.env
+!env/compose.prod.defaults.env
 
 # Runtime data (mounted as volumes in compose)
 vector_db/

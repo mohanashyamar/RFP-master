@@ -73,7 +73,7 @@ export function InfraAccordion({
   defaultOpen = false,
   onBlockChange,
   onSave,
-  onCompile,
+  onReset,
   credentials,
   credForm,
   setCredForm,
@@ -96,14 +96,14 @@ export function InfraAccordion({
         className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
         onClick={() => setOpen((v) => !v)}
       >
-        <span>Platform configuration — DB, models, credentials</span>
+        <span>Organization defaults — storage, models, credentials</span>
         <span className="text-slate-400 text-xs">{open ? '▲ hide' : '▼ show'}</span>
       </button>
       {open && (
         <div className="px-4 pb-4 space-y-4">
           <div className="grid gap-4 lg:grid-cols-3">
             <div className="space-y-2">
-              <p className="text-xs text-slate-500 font-medium">Infrastructure blocks</p>
+              <p className="text-xs text-slate-500 font-medium">Defaults (fixed platform capabilities)</p>
               <div className="flex flex-col gap-1.5">
                 {INFRA_BLOCKS.map((b) => (
                   <button
@@ -157,14 +157,11 @@ export function InfraAccordion({
             />
           </div>
           <div className="flex gap-2 flex-wrap">
-            <button type="button" disabled={busy} onClick={() => onSave(false)} className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50">
-              Save design
+            <button type="button" disabled={busy} onClick={() => onSave()} className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50">
+              Save
             </button>
-            <button type="button" disabled={busy} onClick={() => onSave(true)} className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50">
-              Save & compile
-            </button>
-            <button type="button" disabled={busy} onClick={onCompile} className="px-3 py-1.5 text-sm bg-slate-800 text-white rounded-lg hover:bg-slate-900 disabled:opacity-50">
-              Compile
+            <button type="button" disabled={busy} onClick={onReset} className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50">
+              Reset to default
             </button>
           </div>
         </div>
@@ -217,7 +214,7 @@ InfraAccordion.propTypes = {
   defaultOpen: PropTypes.bool,
   onBlockChange: PropTypes.func,
   onSave: PropTypes.func,
-  onCompile: PropTypes.func,
+  onReset: PropTypes.func,
   credentials: PropTypes.arrayOf(credentialPropType),
   credForm: PropTypes.object,
   setCredForm: PropTypes.func,

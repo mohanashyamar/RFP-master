@@ -9,20 +9,19 @@ import {
   MarkerType,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useCanvasPositions } from '../../hooks/useCanvasPositions'
-import { edgesFromCanvas, getCanvasStorageKey, saveCanvasPositions } from '../../lib/canvas-persistence'
+import { PostSaveHintBanner } from '../../components/PostSaveHintBanner'
 import {
-  applyLibrary,
   assignPromptTemplate,
-  compileLibraryDesign,
   getLibraryDesign,
   listBuilderModels,
+  resetLibraryDesign,
   saveLibraryDesign,
 } from '../../studio/builder-api'
 import { ConnectPanel } from './connect/ConnectPanel'
-import { FILE_GROUPS } from '../../studio/copy'
+import { COPY, FILE_GROUPS } from '../../studio/copy'
 import { GeneratorPanel } from './generator/GeneratorPanel'
 import { LIBRARY_EDGES, libraryNodeStyle, nodesFromLibraryDesign } from './library-canvas'
+import { PipelineStepStrip } from './PipelineStepStrip'
 
 const VARIANT_MODES = [
   { id: 'minimal', label: 'Minimal (original query only)' },
@@ -44,15 +43,14 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const [selected, setSelected] = useState(null)
+  const [postSaveHint, setPostSaveHint] = useState('')
+  const [active, setActive] = useState(null)
+  const [selected, setSelected] = useState('ingest')
   const [offlineModels, setOfflineModels] = useState({ embedding: [], rerank: [] })
 
   const blocks = design?.blocks || {}
   const overrides = design?.overrides || {}
-  const canvasSnapshotRef = useRef('')
   const canvasContainerRef = useRef(null)
-  const designVersion = design?.design_version ?? 1
-  const canvasScope = projectId ? `library:${projectId}` : null
 
   const [nodes, setNodes, onNodesChange] = useNodesState([])
   const [edges, setEdges, onEdgesChange] = useEdgesState(
@@ -61,7 +59,6 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
       markerEnd: { type: MarkerType.ArrowClosed },
     })),
   )
-  useCanvasPositions(nodes, canvasScope, designVersion)
 
   const refresh = useCallback(async () => {
     if (!projectId) return
@@ -71,6 +68,7 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
       listBuilderModels('rerank'),
     ])
     setDesign(data.design)
+    setActive(data.active || null)
     setOfflineModels({ embedding: embed.models || [], rerank: rerank.models || [] })
   }, [projectId])
 
@@ -79,12 +77,14 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
   }, [refresh])
 
   useEffect(() => {
-    if (!design || !projectId) return
-    const snap = JSON.stringify(design.canvas ?? null)
-    if (snap === canvasSnapshotRef.current) return
-    canvasSnapshotRef.current = snap
+    if (!projectId) return
     setNodes(nodesFromLibraryDesign(design, selected, projectId))
-    setEdges(edgesFromCanvas(design.canvas?.edges, LIBRARY_EDGES, MarkerType.ArrowClosed))
+    setEdges(
+      LIBRARY_EDGES.map((e) => ({
+        ...e,
+        markerEnd: { type: MarkerType.ArrowClosed },
+      })),
+    )
   }, [design, selected, projectId, setNodes, setEdges])
 
   useEffect(() => {
@@ -96,24 +96,25 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
     )
   }, [selected, setNodes])
 
-  const handleSave = async (compile) => {
-    if (!projectId) return
+  const handleSave = async () => {
+    if (!projectId || !design) return
     setBusy(true)
     setError('')
+    setMessage('')
+    setPostSaveHint('')
     try {
       const payload = {
         ...design,
         project_id: projectId,
-        canvas: {
-          nodes: nodes.map((n) => ({ id: n.id, type: n.id, position: n.position })),
-          edges: edges.map((e) => ({ id: e.id, source: e.source, target: e.target })),
-        },
+        canvas: { nodes: [], edges: [] },
       }
-      await saveLibraryDesign(projectId, payload, compile)
-      setMessage(compile ? 'Saved, compiled, and manifest updated.' : 'Library design saved.')
-      if (canvasScope) {
-        saveCanvasPositions(getCanvasStorageKey(canvasScope, designVersion), nodes)
-        canvasSnapshotRef.current = JSON.stringify(payload.canvas ?? null)
+      const res = await saveLibraryDesign(projectId, payload, true)
+      setMessage(res.applied ? COPY.saveSettings + ' — settings active.' : 'Saved (not applied — fix validation issues).')
+      setPostSaveHint(res.post_save_hint || 'ready')
+      setActive(res.active || null)
+      if (res.issues?.length) {
+        const blocked = res.issues.filter((i) => i.severity === 'block')
+        if (blocked.length) setError(blocked.map((i) => i.message).join(' '))
       }
     } catch (e) {
       setError(e.message)
@@ -122,26 +123,17 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
     }
   }
 
-  const handleApply = async () => {
-    setBusy(true)
-    try {
-      await applyLibrary(projectId)
-      setMessage('Applied to runtime.')
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleCompile = async () => {
+  const handleReset = async () => {
     if (!projectId) return
+    if (!globalThis.confirm('Reset all pipeline settings to defaults for this library?')) return
     setBusy(true)
     setError('')
     try {
-      await compileLibraryDesign(projectId)
-      setMessage('Library compiled.')
+      const res = await resetLibraryDesign(projectId)
       await refresh()
+      setMessage('Reset to defaults.')
+      setPostSaveHint(res.post_save_hint || 'ready')
+      setActive(res.active || null)
     } catch (e) {
       setError(e.message)
     } finally {
@@ -209,17 +201,31 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
       <div className="flex flex-wrap justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">{displayName || projectId}</h2>
-          <p className="text-sm text-slate-600">Pipeline for this document library.</p>
+          <p className="text-sm text-slate-600">{COPY.pipelineSettingsHint}</p>
         </div>
         <div className="flex gap-2">
-          <button type="button" disabled={busy} onClick={() => handleSave(false)} className="px-3 py-1.5 text-sm border rounded-lg">Save</button>
-          <button type="button" disabled={busy} onClick={() => handleSave(true)} className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg">Save & compile</button>
-          <button type="button" disabled={busy} onClick={handleCompile} className="px-3 py-1.5 text-sm border rounded-lg">Compile</button>
-          <button type="button" disabled={busy} onClick={handleApply} className="px-3 py-1.5 text-sm bg-slate-800 text-white rounded-lg">Apply</button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleSave}
+            className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg disabled:opacity-50"
+          >
+            {COPY.saveSettings}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleReset}
+            className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg disabled:opacity-50"
+          >
+            {COPY.resetToDefault}
+          </button>
         </div>
       </div>
       {message && <p className="text-sm text-emerald-800 bg-emerald-50 p-3 rounded-lg">{message}</p>}
+      <PostSaveHintBanner hint={postSaveHint} active={active} />
       {error && <p className="text-sm text-red-700 bg-red-50 p-3 rounded-lg">{error}</p>}
+      <PipelineStepStrip selected={selected} onSelect={setSelected} />
       <div className="grid lg:grid-cols-3 gap-4">
         <div
           ref={canvasContainerRef}
@@ -233,6 +239,9 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
             onNodeClick={(_e, n) => setSelected(n.id)}
             onDragOver={(event) => event.preventDefault()}
             onDrop={handleCanvasTemplateDrop}
+            nodesDraggable={false}
+            nodesConnectable={false}
+            elementsSelectable
             fitView
           >
             <Background />
@@ -401,7 +410,7 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
                 }))
               }
             >
-              <option value="">Inherit platform default</option>
+              <option value="">Use organization default</option>
               {offlineModels.embedding.map((m) => (
                 <option key={m.id} value={m.id}>{m.label}</option>
               ))}
@@ -424,7 +433,7 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
                 }))
               }
             >
-              <option value="">Inherit platform default</option>
+              <option value="">Use organization default</option>
               {offlineModels.rerank.map((m) => (
                 <option key={m.id} value={m.id}>{m.label}</option>
               ))}

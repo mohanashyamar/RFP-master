@@ -44,25 +44,13 @@ _ENV_PATH = Path(__file__).parent.parent.parent / ".env"
 # Keys that require an API restart to take effect (models are loaded once at startup).
 _RESTART_REQUIRED_KEYS = {
     "EMBEDDING_MODEL", "RERANKER_MODEL",
-    "LOCAL_EMBEDDING_FAMILY", "LOCAL_RERANKER_BACKEND",
-    "RERANKER_LOAD_IN_4BIT", "RERANKER_LOAD_IN_8BIT",
-    "RERANKER_QUANT_TYPE", "RERANKER_DEVICE_MAP",
+    "EMBEDDING_QUERY_FAMILY",
     "COLLECTION_NAME",
 }
 
 _ALLOWED_KEYS = set(ALLOWED_CONFIG_KEYS)
 
 _LIVE_APPLY_SAFE_KEYS = _ALLOWED_KEYS - _RESTART_REQUIRED_KEYS
-
-_INGEST_ONLY_KEYS = {
-    "INGEST_CHUNK_SIZE_TOKENS",
-    "INGEST_CHUNK_OVERLAP_TOKENS",
-    "INGEST_MIN_CHUNK_CHARS",
-    "INGEST_CORPUS_TAGS",
-    "INGEST_ENRICH_METADATA",
-    "INGEST_PDF_TABLE_MODE",
-    "INGEST_EXCEL_MARKDOWN_MODE",
-}
 
 def _normalized_env_value(value: str | None) -> str:
     if value is None:
@@ -159,7 +147,6 @@ def update_config(body: ConfigUpdate):
 
     restart_required_keys = sorted(set(value_changed_keys) & _RESTART_REQUIRED_KEYS)
     live_apply_keys = sorted(set(value_changed_keys) & _LIVE_APPLY_SAFE_KEYS)
-    reingest_recommended_keys = sorted(set(value_changed_keys) & _INGEST_ONLY_KEYS)
     restart_required = bool(restart_required_keys)
     applied_live = False
     if value_changed_keys:
@@ -172,8 +159,8 @@ def update_config(body: ConfigUpdate):
         "updated": value_changed_keys,
         "restart_required": restart_required,
         "restart_required_keys": restart_required_keys,
-        "reingest_recommended": bool(reingest_recommended_keys),
-        "reingest_recommended_keys": reingest_recommended_keys,
+        "reingest_recommended": False,
+        "reingest_recommended_keys": [],
         "applied_live": applied_live,
         "applied_live_keys": live_apply_keys if applied_live else [],
     }

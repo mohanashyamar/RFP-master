@@ -31,7 +31,7 @@ class IngestJobRecord:
             "namespace": self.namespace,
             "org_id": self.org_id,
             "project_id": self.project_id,
-            "running": self.status == "running",
+            "running": self.status in ("running", "queued"),
             "status": self.status,
             "logs": list(self.logs),
             "progress": self.progress,

@@ -67,13 +67,20 @@ export const StudioFilesStep = ({
 
   useEffect(() => () => clearInterval(pollRef.current), [])
 
+  const isIngestJobActive = (jobState) =>
+    Boolean(
+      jobState?.running
+      || jobState?.status === 'queued'
+      || jobState?.status === 'running',
+    )
+
   const pollJob = () => {
     if (pollRef.current) return
     pollRef.current = setInterval(async () => {
       if (!projectId) return
       const d = await getProjectIngestJob(projectId)
       setJob(d)
-      if (!d.running) {
+      if (!isIngestJobActive(d)) {
         clearInterval(pollRef.current)
         pollRef.current = null
         loadFiles()
@@ -82,6 +89,10 @@ export const StudioFilesStep = ({
           if (onIndexed) onIndexed()
         }
         if (d.status === 'cancelled') setBm25Warning(false)
+        if (d.status === 'error' && d.logs?.length) {
+          const last = d.logs[d.logs.length - 1]
+          if (last.startsWith('ERROR:')) setError(last.replace(/^ERROR:\s*/, ''))
+        }
       }
     }, 1500)
   }
@@ -133,8 +144,15 @@ export const StudioFilesStep = ({
     setBm25Warning(false)
     try {
       if (onPersistManifest) await onPersistManifest()
+      if (onApplyFirst) await onApplyFirst()
       const fmts = extensions.length ? extensions : null
-      await startProjectIngest(projectId, cleanFirst, fmts, false)
+      const result = await startProjectIngest(projectId, cleanFirst, fmts, false)
+      setJob({
+        running: true,
+        status: result.status || 'started',
+        logs: [],
+        progress: { phase: result.status === 'queued' ? 'queued' : 'init', completed: 0, total: 0 },
+      })
       pollJob()
     } catch (e) {
       setError(e.message)
@@ -377,7 +395,7 @@ export const StudioFilesStep = ({
         >
           Index now
         </button>
-        {job?.running && (
+        {isIngestJobActive(job) && (
           <button
             type="button"
             disabled={busy}
@@ -389,7 +407,7 @@ export const StudioFilesStep = ({
         )}
         <button
           type="button"
-          disabled={busy || !projectId || job?.running}
+          disabled={busy || !projectId || isIngestJobActive(job)}
           onClick={() => handleIndex(true)}
           className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
         >
@@ -418,16 +436,18 @@ export const StudioFilesStep = ({
           ))}
         </ul>
       )}
-      {job?.running && (
+      {isIngestJobActive(job) && (
         <div className="space-y-2">
-          <output className="block text-sm text-indigo-700 font-medium">Indexing in progress…</output>
+          <output className="block text-sm text-indigo-700 font-medium">
+            {job?.status === 'queued' ? 'Indexing queued…' : 'Indexing in progress…'}
+          </output>
           <IngestProgressBar progress={job.progress} />
         </div>
       )}
       {job?.logs?.length > 0 && (
         <pre className="text-xs bg-slate-900 text-slate-100 p-3 rounded-lg max-h-32 overflow-y-auto">
-          {job.logs.slice(-12).map((line) => (
-            <div key={line}><IngestLogLine line={line} /></div>
+          {job.logs.slice(-12).map((line, i) => (
+            <div key={i}><IngestLogLine line={line} /></div>
           ))}
         </pre>
       )}

@@ -43,20 +43,27 @@ def test_delete_staged_file_via_ingest_route(
     save_workspace(
         WorkspaceManifest(schema_version=3, organizations=[], nodes=[], structure_schema={}),
     )
-    create_organization(display_name="Org", org_id="org-a")
+    from local_rag.workspace.operations import add_node
+    from local_rag.workspace.schema import NODE_COLLECTION
+
+    _, _, root = create_organization(display_name="Org", org_id="org-a")
     manifest = new_project_manifest("lib-1", org_id="org-a")
+    add_node(
+        node_type=NODE_COLLECTION,
+        display_name="Lib",
+        parent_id=root.id,
+        project_id="lib-1",
+    )
     save_manifest(manifest)
     uploads = isolated_projects / "lib-1" / "uploads"
-    uploads.mkdir(parents=True)
+    uploads.mkdir(parents=True, exist_ok=True)
     (uploads / "pending.pdf").write_bytes(b"pdf")
 
     client = TestClient(app)
-    with patch("api.routes.ingest._assert_project_access", lambda project_id, _org_id: project_id):
-        response = client.delete(
-            "/api/ingest/files/pending.pdf",
-            params={"project_id": "lib-1"},
-            headers={"X-Org-Id": "org-a"},
-        )
+    response = client.delete(
+        "/api/projects/lib-1/ingest/files/pending.pdf",
+        headers={"X-Org-Id": "org-a"},
+    )
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["from"] == "staging"

@@ -25,7 +25,7 @@ from local_rag.inference.mcp_security import assert_mcp_local_inference_stack
 from local_rag.logger import log
 from local_rag.org.kb_status import read_org_kb_status
 from local_rag.org.request_scope import org_request_scope, resolve_effective_org_id
-from local_rag.org.storage import org_collection_name, org_vector_db_path
+from local_rag.org.storage import org_vector_db_path
 from local_rag.workspace.loader import load_workspace
 from local_rag.workspace.org import list_organizations
 from services.mcp_gateway.org_header import McpOrgHeaderMiddleware
@@ -149,7 +149,12 @@ def list_workspace_organizations() -> str:
     if not _startup_done.is_set():
         return "[LOADING] MCP gateway is still starting."
     try:
+        from local_rag.security.api_key_registry import get_request_api_key_scope
+
         records = list_organizations()
+        scope = get_request_api_key_scope()
+        if scope is not None and "*" not in scope:
+            records = [r for r in records if r.id in scope]
     except Exception as exc:
         return f"[ERROR] {exc}"
     if not records:
@@ -311,7 +316,7 @@ def get_org_knowledge_base_status(org_id: str = "") -> str:
         if not kb.ready:
             return f"[ERROR] {kb.message}"
         header = "[OK] Knowledge Base is Ready" if kb.chunk_count else "[EMPTY] Ready, no chunks"
-        collection_name = kb.collection_name or org_collection_name(org_id)
+        collection_name = kb.collection_name or "(per-project collections)"
         db_path = org_vector_db_path(org_id)
         lines = [
             header,

@@ -1,9 +1,9 @@
-"""Org start warms unified vector store once."""
+"""Org start warms each project collection."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -17,7 +17,7 @@ from local_rag.workspace.schema import NODE_COLLECTION
 
 
 @pytest.fixture
-def unified_start_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def org_start_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     projects = tmp_path / "projects"
     projects.mkdir()
     monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
@@ -42,8 +42,8 @@ def unified_start_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     yield "u-org"
 
 
-def test_start_org_unified_single_load(unified_start_env: str) -> None:
-    org_id = unified_start_env
+def test_start_org_loads_each_project_collection(org_start_env: str) -> None:
+    org_id = org_start_env
     load_calls: list[str] = []
 
     def _track_load() -> bool:
@@ -52,9 +52,13 @@ def test_start_org_unified_single_load(unified_start_env: str) -> None:
 
     with patch("local_rag.org_registry.vectorstore.load", side_effect=_track_load):
         with patch("local_rag.org_registry.vectorstore.is_ready", return_value=True):
-            registry = get_org_registry()
-            status = registry.start_org(org_id)
+            with patch(
+                "local_rag.project_registry.RAGContext.for_snapshot",
+                return_value=MagicMock(),
+            ):
+                registry = get_org_registry()
+                status = registry.start_org(org_id)
     assert status.running
     assert status.cache_warning is False
-    assert load_calls.count("load") == 1
+    assert load_calls.count("load") == 2
     registry.stop_org(org_id)

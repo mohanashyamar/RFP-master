@@ -1,4 +1,4 @@
-"""Validate workspace collections use org-unified vector storage."""
+"""Validate workspace collections use per-project org vector storage."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from local_rag.workspace.org import project_ids_for_org
 
 
 def workspace_org_storage_errors() -> list[str]:
-    """Return human-readable errors when any linked collection is not org-unified."""
+    """Return human-readable errors when any linked collection is not per-project org storage."""
     errors: list[str] = []
     try:
         manifest = load_workspace(create_if_missing=False)
@@ -22,9 +22,9 @@ def workspace_org_storage_errors() -> list[str]:
                 errors.append(
                     f"Collection {pid!r} is not linked to organization {oid!r}.",
                 )
-            elif report.mode != "org_unified":
+            elif report.mode != "per_project":
                 errors.append(
                     f"Organization {oid!r} collection {pid!r} uses storage mode "
-                    f"{report.mode!r} (expected org_unified).",
+                    f"{report.mode!r} (expected per_project).",
                 )
     return errors

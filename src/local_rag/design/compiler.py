@@ -5,110 +5,37 @@ from __future__ import annotations
 from typing import Any
 
 from local_rag.compatibility import validate_project
-from local_rag.compatibility.catalog import get_model_spec
+from local_rag.compatibility.stacks import default_stack_id
 from local_rag.compatibility.types import CompatibilityIssue
-from local_rag.design.loader import default_library_design, load_library_design
+from local_rag.design.compiler_blocks import (
+    ORG_ID_PLACEHOLDER,
+    PROJECT_ID_PLACEHOLDER,
+    model_block_to_slice,
+    model_block_to_slice as _model_block_to_slice,
+)
+from local_rag.design.compiler_platform import (
+    compile_org_id_for_platform,
+    ensure_organization_record,
+    library_project_ids,
+    merge_platform_nodes,
+)
+from local_rag.design.loader import (
+    default_library_design,
+    load_library_design,
+    load_platform_design,
+)
 from local_rag.design.schema import LibraryDesign, PlatformDesign
 from local_rag.design.validator import validate_library_design, validate_platform_design
-from local_rag.index.embedding_functions import resolve_local_embedding_family
-from local_rag.project.loader import load_manifest, save_manifest
-from local_rag.project.manifest import ProjectManifest, new_project_manifest
-from local_rag.design.loader import load_platform_design
 from local_rag.org.storage import (
-    org_index_block,
+    project_index_block,
     resolve_project_org_context,
     resolve_vector_index_for_project,
 )
+from local_rag.project.loader import load_manifest, save_manifest
+from local_rag.project.manifest import ProjectManifest, new_project_manifest
 from local_rag.workspace.loader import load_workspace, save_workspace
 from local_rag.workspace.org import node_org_id
-from local_rag.workspace.migrate import DEFAULT_ORG_ID
-from local_rag.workspace.schema import (
-    STRUCTURE_SCHEMA_VERSION,
-    OrganizationRecord,
-    StructureNode,
-    WorkspaceManifest,
-)
-
-
-_VARIANT_MODES = frozenset({"minimal", "smart", "full", "hyde"})
-_RETRIEVAL_MODES = frozenset({"hybrid", "vector", "bm25"})
-
-
-def _resolve_retrieval_mode(retrieve_block: dict[str, Any] | None) -> str:
-    if not retrieve_block:
-        return "hybrid"
-    raw_mode = str(retrieve_block.get("mode", "")).strip().lower()
-    if raw_mode in _RETRIEVAL_MODES:
-        return raw_mode
-    if retrieve_block.get("hybrid") is False:
-        return "vector"
-    return "hybrid"
-
-
-def _model_block_to_slice(
-    embed_block: dict[str, Any],
-    rerank_block: dict[str, Any],
-    chunk_block: dict[str, Any] | None,
-    retrieve_block: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    embed_id = str(embed_block.get("model_id", "BAAI/bge-small-en-v1.5"))
-    rerank_id = str(rerank_block.get("model_id", "BAAI/bge-reranker-base"))
-    embed_spec = get_model_spec(embed_id)
-    chunk_tokens = 512
-    overlap_tokens = 64
-    tabular: dict[str, Any] = {"mode": "tabular", "anchor_column": None, "anchor_column_index": 0}
-    if chunk_block:
-        chunk_tokens = int(chunk_block.get("chunk_tokens", 512))
-        overlap_tokens = int(chunk_block.get("overlap_tokens", 64))
-        raw_anchor = chunk_block.get("anchor_column")
-        if raw_anchor is not None:
-            anchor_name = str(raw_anchor).strip()
-            tabular["anchor_column"] = anchor_name or None
-        if chunk_block.get("anchor_column_index") is not None:
-            tabular["anchor_column_index"] = int(chunk_block["anchor_column_index"])
-    variant_mode = "smart"
-    retrieval_mode = _resolve_retrieval_mode(retrieve_block)
-    confidence_threshold = None
-    top_k = None
-    if retrieve_block:
-        raw_mode = str(retrieve_block.get("variant_mode", "smart")).strip().lower()
-        if raw_mode in _VARIANT_MODES:
-            variant_mode = raw_mode
-        if retrieve_block.get("confidence_threshold") is not None:
-            confidence_threshold = float(retrieve_block["confidence_threshold"])
-        if retrieve_block.get("top_k") is not None:
-            top_k = int(retrieve_block["top_k"])
-    retrieval: dict[str, Any] = {
-        "mode": retrieval_mode,
-        "profile": "balanced",
-        "variant_mode": variant_mode,
-        "rerank": {
-            "provider": "local" if rerank_block.get("source") != "provider" else "cloud",
-            "model": rerank_id,
-        },
-    }
-    if confidence_threshold is not None:
-        retrieval["confidence_threshold"] = confidence_threshold
-    if top_k is not None:
-        retrieval["top_k"] = top_k
-    return {
-        "search_stack": "balanced",
-        "embedding": {
-            "provider": "local" if embed_block.get("source") != "provider" else "cloud",
-            "model": embed_id,
-            "family": resolve_local_embedding_family(embed_id),
-            "tier": embed_spec.tier if embed_spec else "unknown",
-        },
-        "retrieval": retrieval,
-        "chunking": {
-            "prose": {
-                "chunk_tokens": chunk_tokens,
-                "overlap_tokens": overlap_tokens,
-                "min_chars": 40,
-            },
-            "tabular": tabular,
-        },
-    }
+from local_rag.workspace.schema import STRUCTURE_SCHEMA_VERSION, StructureNode, WorkspaceManifest
 
 
 def _structure_nodes_from_block(struct_block: dict[str, Any]) -> tuple[list[StructureNode], dict[str, Any]]:
@@ -153,38 +80,23 @@ def _vector_store_index_block(
 ) -> dict[str, Any]:
     provider = str(vs_block.get("provider", "chroma")).lower()
     template = str(vs_block.get("path_template", "projects/_workspace/orgs/{org_id}/vector_db"))
-    if org_id and "{org_id}" in template:
-        return org_index_block(org_id, provider=provider)
-    if "{org_id}" in template and org_id:
-        path = template.replace("{org_id}", org_id)
+    if org_id and ORG_ID_PLACEHOLDER in template:
+        return project_index_block(org_id, project_id, provider=provider)
+    if ORG_ID_PLACEHOLDER in template and org_id:
+        path = template.replace(ORG_ID_PLACEHOLDER, org_id)
         return {
             "backend": provider,
             "path": path,
             "collection": f"{org_id.replace('-', '_')}_kb",
         }
-    if "{project_id}" in template:
-        path = template.replace("{project_id}", project_id)
+    if PROJECT_ID_PLACEHOLDER in template:
+        path = template.replace(PROJECT_ID_PLACEHOLDER, project_id)
         return {
             "backend": provider,
             "path": path,
             "collection": f"{project_id.replace('-', '_')}_kb",
         }
     return resolve_vector_index_for_project(project_id, {"backend": provider})
-
-
-def _resolve_compile_org_id(
-    ws: WorkspaceManifest,
-    new_nodes: list[StructureNode],
-    org_id: str | None,
-) -> str | None:
-    if org_id:
-        return org_id
-    for node in new_nodes:
-        if node.org_id:
-            return node.org_id
-    if ws.organizations:
-        return ws.organizations[0].id
-    return None
 
 
 def compile_platform(
@@ -199,39 +111,16 @@ def compile_platform(
     struct_block = blocks.get("structure") or {}
     new_nodes, structure_schema = _structure_nodes_from_block(struct_block)
     ws = load_workspace(create_if_missing=True)
-    oid = _resolve_compile_org_id(ws, new_nodes, org_id) or DEFAULT_ORG_ID
-    if ws.organization_by_id(oid) is None:
-        root_name = "My Organization"
-        root = next((n for n in new_nodes if n.parent_id is None), None)
-        if root:
-            root_name = root.display_name
-        ws.organizations.append(
-            OrganizationRecord(id=oid, display_name=root_name, storage_profile="local"),
-        )
-    for node in new_nodes:
-        if not node.org_id:
-            node.org_id = oid
-    kept_nodes: list[StructureNode] = []
-    for node in ws.nodes:
-        resolved = node.org_id or node_org_id(node, ws)
-        if resolved != oid:
-            kept_nodes.append(node)
-    ws.nodes = kept_nodes + new_nodes
+    oid = compile_org_id_for_platform(ws, new_nodes, org_id)
+    ensure_organization_record(ws, oid, new_nodes)
+    merge_platform_nodes(ws, new_nodes, oid)
     if structure_schema:
         ws.structure_schema = structure_schema
-    root = next((n for n in new_nodes if n.parent_id is None), None)
-    if root:
-        record = ws.organization_by_id(oid)
-        if record is not None:
-            record.display_name = root.display_name
     ws.schema_version = STRUCTURE_SCHEMA_VERSION
     ws._sync_legacy_organization()
     save_workspace(ws)
-    library_types = set((ws.structure_schema or {}).get("library_types") or ["library"])
-    for node in new_nodes:
-        if node.type not in library_types or not node.project_id:
-            continue
-        lib_design = load_library_design(node.project_id, create_if_missing=True)
+    for project_id in library_project_ids(ws, new_nodes):
+        lib_design = load_library_design(project_id, create_if_missing=True)
         compile_library(lib_design, platform=design, workspace=ws, org_id=oid)
     return ws, issues
 
@@ -316,10 +205,10 @@ def compile_library(
     embed_block, rerank_block, chunk_block, retrieve_block, vs_block = _merge_library_model_blocks(
         design, platform,
     )
-    slice_data = _model_block_to_slice(embed_block, rerank_block, chunk_block, retrieve_block)
+    slice_data = model_block_to_slice(embed_block, rerank_block, chunk_block, retrieve_block)
     manifest = load_manifest(design.project_id)
     if manifest is None:
-        manifest = new_project_manifest(design.project_id, search_stack="balanced")
+        manifest = new_project_manifest(design.project_id, search_stack=default_stack_id())
     _apply_library_blocks_to_manifest(
         manifest,
         design=design,
@@ -336,6 +225,25 @@ def compile_library(
     if not any(i.severity == "block" for i in proj_issues):
         save_manifest(manifest)
     return manifest, issues
+
+
+def _compile_library_node(
+    node: StructureNode,
+    ws: WorkspaceManifest,
+    platform: PlatformDesign,
+) -> tuple[str, list[CompatibilityIssue]]:
+    try:
+        lib_design = load_library_design(node.project_id, create_if_missing=True)
+    except FileNotFoundError:
+        lib_design = default_library_design(node.project_id)
+    node_org = node.org_id or node_org_id(node, ws)
+    manifest, lib_issues = compile_library(
+        lib_design,
+        platform=platform,
+        workspace=ws,
+        org_id=node_org,
+    )
+    return manifest.display_name, lib_issues
 
 
 def compile_all(
@@ -356,18 +264,8 @@ def compile_all(
             resolved = node.org_id or node_org_id(node, ws)
             if resolved != org_id:
                 continue
-        try:
-            lib_design = load_library_design(node.project_id, create_if_missing=True)
-        except FileNotFoundError:
-            lib_design = default_library_design(node.project_id)
-        node_org = node.org_id or node_org_id(node, ws)
-        manifest, lib_issues = compile_library(
-            lib_design,
-            platform=platform,
-            workspace=ws,
-            org_id=node_org,
-        )
-        lib_results[node.project_id] = {"display_name": manifest.display_name}
+        display_name, lib_issues = _compile_library_node(node, ws, platform)
+        lib_results[node.project_id] = {"display_name": display_name}
         all_issues.extend(lib_issues)
     return {
         "workspace": ws.to_dict(),
@@ -377,3 +275,4 @@ def compile_all(
             for i in all_issues
         ],
     }
+

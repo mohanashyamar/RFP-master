@@ -27,6 +27,22 @@ def _keys_match(provided: str, expected: str) -> bool:
     return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
 
 
+def _match_scope_in_registry(
+    provided: str,
+    registry: dict[str, frozenset[str]],
+) -> frozenset[str] | None:
+    """Scan all registry entries (no early dict lookup) to reduce timing leaks."""
+    provided_hash = hash_api_key_secret(provided)
+    matched: frozenset[str] | None = None
+    for secret, scope in registry.items():
+        is_match = _keys_match(provided, secret) or _keys_match(
+            provided_hash, hash_api_key_secret(secret)
+        )
+        if is_match and matched is None:
+            matched = scope
+    return matched
+
+
 def _parse_scoped_keys(raw: str) -> dict[str, frozenset[str]]:
     """Parse SMARTD_API_KEYS JSON: {\"secret\": [\"org-a\"], \"admin\": [\"*\"]}."""
     data = json.loads(raw)
@@ -87,9 +103,7 @@ def authenticate_api_key_with_registry(
     if not provided:
         return None
     if registry:
-        scope = registry.get(provided)
-        if scope is None:
-            scope = registry.get(hash_api_key_secret(provided))
+        scope = _match_scope_in_registry(provided, registry)
         if scope is None:
             return None
         return ApiKeyAuthResult(org_scope=scope)

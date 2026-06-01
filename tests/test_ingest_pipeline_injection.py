@@ -14,7 +14,7 @@ from local_rag.index.backend import ChromaBm25Backend
 from local_rag.ingest.pipeline import IngestPipeline
 from local_rag.ingest.types import IngestResult
 from local_rag.providers.llm.openai_compat import OpenAICompatLLM
-from local_rag.providers.reranker.cross_encoder import CrossEncoderReranker
+from local_rag.providers.reranker.http_cross_encoder import HttpCrossEncoderReranker
 
 
 def test_ingest_run_applies_ctx_chunk_size_to_config(tmp_path: Path) -> None:
@@ -23,7 +23,7 @@ def test_ingest_run_applies_ctx_chunk_size_to_config(tmp_path: Path) -> None:
     ctx = RAGContext(
         config=custom,
         index_backend=ChromaBm25Backend(),
-        reranker=CrossEncoderReranker(),
+        reranker=HttpCrossEncoderReranker("BAAI/bge-reranker-v2-m3"),
         llm=OpenAICompatLLM(),
     )
     captured: dict[str, int] = {}

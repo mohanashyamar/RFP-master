@@ -11,7 +11,6 @@ import {
   createOrganization,
   deleteOrganizationApi,
   loadCursorMcpConfig,
-  migrateOrgLegacyIndex,
   retagOrganization,
   startOrganization,
   stopOrganization,
@@ -130,19 +129,6 @@ export const OrganizationsPanel = () => {
       await updateOrganizationApi(orgId, { display_name: name })
       await refetchOrganizations()
       toast.success('Organization renamed')
-    } catch (err) {
-      toast.error(err.message)
-    } finally {
-      setBusyOrg('')
-    }
-  }
-
-  const handleMigrateLegacy = async () => {
-    if (!activeOrgId) return
-    setBusyOrg('migrate')
-    try {
-      const res = await migrateOrgLegacyIndex(activeOrgId)
-      toast.success(`Migrated ${res.migrated ?? 0} chunks (${res.skipped ?? 0} skipped)`)
     } catch (err) {
       toast.error(err.message)
     } finally {
@@ -341,14 +327,6 @@ export const OrganizationsPanel = () => {
                 className="text-xs text-indigo-600 hover:text-indigo-800"
               >
                 Link disk libraries
-              </button>
-              <button
-                type="button"
-                onClick={handleMigrateLegacy}
-                disabled={busyOrg === 'migrate'}
-                className="text-xs text-indigo-600 hover:text-indigo-800"
-              >
-                Migrate legacy index
               </button>
               <button
                 type="button"

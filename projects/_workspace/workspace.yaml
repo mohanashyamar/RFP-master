@@ -20,6 +20,13 @@ structure:
     parent_id: null
     sort_order: 1
     org_id: org-a
+  - id: node-32a2b7aa9cfa
+    type: collection
+    display_name: Test
+    parent_id: node-ce2444080057
+    sort_order: 0
+    org_id: org-a
+    project_id: test
   schema:
     node_types:
     - organization
