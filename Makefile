@@ -14,6 +14,7 @@
 #   make logs         Tail all container logs
 #   make ps           Show container status
 #   make build        Rebuild all images without starting
+#   make build-all    Prod/share images via scripts/docker/build-all.sh (INCLUDE_JINA=1 for Jina)
 
 RAAS  = docker compose -f docker-compose.yml -f docker-compose.raas.yml
 DEV   = $(RAAS) -f docker-compose.dev.yml
@@ -21,7 +22,7 @@ ENV_FILE = $(wildcard .env)
 ENV_LOCAL = $(wildcard .env.local)
 COMPOSE_ENV_FILES = $(if $(ENV_FILE),--env-file .env,) $(if $(ENV_LOCAL),--env-file .env.local,)
 
-.PHONY: dev prod gpu observe down dev-recreate logs ps build chroma-reset dev-urls preflight preflight-for-up sync-env-dev sync-env-prod
+.PHONY: dev prod gpu observe down dev-recreate logs ps build build-all chroma-reset dev-urls preflight preflight-for-up sync-env-dev sync-env-prod
 
 sync-env-dev:
 	python scripts/sync_env.py --profile dev --create --merge-missing
@@ -53,7 +54,7 @@ down:
 # Recreate containers from latest code/images without wiping model-server HF cache (.data/) or Chroma volumes.
 dev-recreate: preflight-for-up
 	$(DEV) $(COMPOSE_ENV_FILES) down --remove-orphans
-	$(DEV) $(COMPOSE_ENV_FILES) build api ingest-worker mcp-gateway model-server-bge
+	$(DEV) $(COMPOSE_ENV_FILES) build api ingest-worker mcp-gateway model-server-bge ui
 	$(DEV) $(COMPOSE_ENV_FILES) up -d --force-recreate
 
 chroma-reset:
@@ -70,3 +71,7 @@ ps:
 
 build:
 	$(RAAS) $(COMPOSE_ENV_FILES) build
+
+# All prod/share images (+ optional Jina via INCLUDE_JINA=1)
+build-all:
+	bash scripts/docker/build-all.sh --dual-tag-api $(if $(INCLUDE_JINA),--include-jina,)

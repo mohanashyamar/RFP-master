@@ -5,7 +5,14 @@ import { StructureNodePanel } from '../../studio/StructureNodePanel'
 import { BlockInspector } from '../BlockInspector'
 import { CredentialForm } from '../../../components/CredentialForm'
 
-export function NodeDetailPanel({ selectedNodeId, nodesById, organization, mutations, onClose }) {
+export function NodeDetailPanel({
+  selectedNodeId,
+  nodesById,
+  organization,
+  mutations,
+  onClose,
+  onDeleteNode,
+}) {
   const node = nodesById[selectedNodeId]
   const [renameValue, setRenameValue] = useState('')
   useEffect(() => {
@@ -24,7 +31,7 @@ export function NodeDetailPanel({ selectedNodeId, nodesById, organization, mutat
   }
   if (!node) return null
   return (
-    <div className="w-80 border-l border-slate-200 bg-white flex flex-col">
+    <aside className="w-72 shrink-0 h-full min-h-0 border-l border-slate-200 bg-white flex flex-col" aria-label="Node details sidebar">
       <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
         <span className="text-sm font-semibold text-slate-700">Node details</span>
         <button
@@ -61,8 +68,18 @@ export function NodeDetailPanel({ selectedNodeId, nodesById, organization, mutat
             </a>
           </div>
         )}
+        {node.type !== 'organization' && onDeleteNode && (
+          <button
+            type="button"
+            disabled={mutations.deleteNode.isPending}
+            onClick={() => onDeleteNode(node)}
+            className="mt-4 w-full px-3 py-2 text-sm text-red-700 border border-red-200 rounded-lg hover:bg-red-50 disabled:opacity-50"
+          >
+            Delete node…
+          </button>
+        )}
       </div>
-    </div>
+    </aside>
   )
 }
 
@@ -203,6 +220,7 @@ NodeDetailPanel.propTypes = {
   organization: PropTypes.object,
   mutations: structureMutationsPropType.isRequired,
   onClose: PropTypes.func.isRequired,
+  onDeleteNode: PropTypes.func,
 }
 
 InfraAccordion.propTypes = {

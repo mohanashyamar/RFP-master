@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from local_rag.compatibility.types import CompatibilityIssue
 from local_rag.project.loader import load_manifest, save_manifest
 from local_rag.workspace.loader import load_workspace, save_workspace
 from local_rag.workspace.project_factory import (
@@ -28,8 +27,20 @@ from local_rag.workspace.metadata_stale import (
     is_metadata_stale,
     mark_metadata_stale,
 )
+from local_rag.workspace.structure_floating import (
+    STRUCTURE_FLOATING_TAG,
+    clear_structure_floating,
+    is_structure_floating,
+    mark_structure_floating,
+)
 from local_rag.workspace.structure_rules import build_structure_rules
-from local_rag.workspace.validator import validate_move, validate_workspace
+from local_rag.workspace.operations_helpers import (
+    node_dict_with_summary,
+    organization_meta_for_response,
+    retag_projects_after_structure_change,
+    validate_manifest_or_raise,
+)
+from local_rag.workspace.validator import validate_move
 
 
 def _collect_project_ids(manifest: WorkspaceManifest) -> set[str]:
@@ -60,9 +71,25 @@ def _ancestor_tags(manifest: WorkspaceManifest, node_id: str | None) -> dict[str
         if node is None:
             break
         for key, value in (node.default_tags or {}).items():
+            if key == STRUCTURE_FLOATING_TAG:
+                continue
             if key and value and key not in tags:
                 tags[key] = str(value).strip()
         current = node.parent_id
+    return tags
+
+
+def _library_default_tags(
+    manifest: WorkspaceManifest,
+    node: StructureNode,
+    parent_id: str | None,
+) -> dict[str, str]:
+    """Inherit ancestor tags for libraries; keep floating marker when detached."""
+    tags = _ancestor_tags(manifest, parent_id)
+    if is_structure_floating(node):
+        tags[STRUCTURE_FLOATING_TAG] = "true"
+    else:
+        tags.pop(STRUCTURE_FLOATING_TAG, None)
     return tags
 
 
@@ -76,30 +103,9 @@ def build_structure_response(
     if org_id is not None:
         visible_nodes = manifest.nodes_for_org(org_id)
     for node in visible_nodes:
-        item = node.to_dict()
-        if manifest.is_library_node(node) and node.project_id:
-            proj = load_manifest(node.project_id)
-            if proj is not None:
-                fp = proj.index_fingerprint or {}
-                indexed = bool(fp.get("ingested_at"))
-                stale = is_metadata_stale(node.project_id)
-                status = "stale" if stale and indexed else ("indexed" if indexed else "empty")
-                item["summary"] = {
-                    "chunk_count": fp.get("chunk_count", 0),
-                    "last_indexed": fp.get("ingested_at"),
-                    "status": status,
-                    "metadata_stale": stale,
-                }
-            else:
-                item["summary"] = {"status": "missing_manifest", "metadata_stale": False}
-        nodes_out.append(item)
-    org_meta = dict(manifest.organization)
-    if org_id is not None:
-        record = manifest.organization_by_id(org_id)
-        if record is not None:
-            org_meta = record.to_dict()
+        nodes_out.append(node_dict_with_summary(manifest, node))
     return {
-        "organization": org_meta,
+        "organization": organization_meta_for_response(manifest, org_id),
         "organizations": organizations_payload(manifest),
         "org_id": org_id,
         "nodes": nodes_out,
@@ -159,11 +165,35 @@ def register_existing_collection_node(
     if not _is_library_type(manifest, node_type):
         raise ValueError(f"Node type {node_type!r} is not a library type in this workspace.")
     manifest.nodes.append(node)
-    issues = validate_workspace(manifest)
-    if any(i.severity == "block" for i in issues):
-        raise ValueError(issues[0].message)
+    validate_manifest_or_raise(manifest)
     save_workspace(manifest)
     return node
+
+
+def _append_grouping_or_library_node(
+    manifest: WorkspaceManifest,
+    node: StructureNode,
+    *,
+    node_type: str,
+    parent_id: str,
+    project_id: str | None,
+    search_stack: str | None,
+) -> tuple[WorkspaceManifest, StructureNode]:
+    if _is_library_type(manifest, node_type):
+        existing = _collect_project_ids(manifest)
+        pid = project_id or unique_project_id(node.display_name, existing)
+        node.project_id = pid
+        node.default_tags = _ancestor_tags(manifest, parent_id)
+        manifest.nodes.append(node)
+        validate_manifest_or_raise(manifest)
+        save_workspace(manifest)
+        if load_manifest(pid) is None:
+            create_collection_project(node, search_stack=search_stack)
+        return manifest, node
+    manifest.nodes.append(node)
+    validate_manifest_or_raise(manifest)
+    save_workspace(manifest)
+    return manifest, node
 
 
 def add_node(
@@ -174,10 +204,15 @@ def add_node(
     project_id: str | None = None,
     search_stack: str | None = None,
 ) -> tuple[WorkspaceManifest, StructureNode]:
+    from local_rag.workspace.structure_rules import can_place_under
+
     manifest = load_workspace()
     parent = manifest.node_by_id(parent_id)
     if parent is None and parent_id:
         raise ValueError(f"Parent not found: {parent_id}")
+    parent_type = parent.type if parent else None
+    if not can_place_under(manifest, child_type=node_type, parent_type=parent_type):
+        raise ValueError(f"Cannot place {node_type} under {parent_type or 'root'}.")
     siblings = manifest.children_of(parent_id if parent_id else None)
     sort_order = len(siblings)
     node = StructureNode(
@@ -191,25 +226,14 @@ def add_node(
         node.org_id = parent.org_id
     else:
         node.org_id = ensure_node_org_id(node, manifest)
-    if _is_library_type(manifest, node_type):
-        existing = _collect_project_ids(manifest)
-        pid = project_id or unique_project_id(display_name, existing)
-        node.project_id = pid
-        node.default_tags = _ancestor_tags(manifest, parent_id)
-        manifest.nodes.append(node)
-        issues = validate_workspace(manifest)
-        if any(i.severity == "block" for i in issues):
-            raise ValueError(issues[0].message)
-        save_workspace(manifest)
-        if load_manifest(pid) is None:
-            create_collection_project(node, search_stack=search_stack)
-        return manifest, node
-    manifest.nodes.append(node)
-    issues = validate_workspace(manifest)
-    if any(i.severity == "block" for i in issues):
-        raise ValueError(issues[0].message)
-    save_workspace(manifest)
-    return manifest, node
+    return _append_grouping_or_library_node(
+        manifest,
+        node,
+        node_type=node_type,
+        parent_id=parent_id,
+        project_id=project_id,
+        search_stack=search_stack,
+    )
 
 
 def update_node(
@@ -262,41 +286,110 @@ def move_node(
         from local_rag.org.isolation import OrgIsolationError
 
         raise OrgIsolationError("Cannot move a node across organization boundaries.")
+    if parent_id is None:
+        raise ValueError(
+            "Cannot move a node without a parent. Remove the hierarchy link instead."
+        )
+    if node.parent_id == parent_id and sort_order is None:
+        return node
     move_issues = validate_move(manifest, node_id, parent_id)
     if any(i.severity == "block" for i in move_issues):
         raise ValueError(move_issues[0].message)
     node.parent_id = parent_id
+    clear_structure_floating(node)
     if sort_order is not None:
         node.sort_order = sort_order
     else:
         node.sort_order = len(manifest.children_of(parent_id))
-    affected_projects: list[str] = []
-    if manifest.is_library_node(node):
-        node.default_tags = _ancestor_tags(manifest, parent_id)
-        if node.project_id:
-            affected_projects.append(node.project_id)
-    else:
-        for desc_id in _descendant_ids(manifest, node_id):
-            n = manifest.node_by_id(desc_id)
-            if n and manifest.is_library_node(n) and n.project_id:
-                n.default_tags = _ancestor_tags(manifest, n.parent_id)
-                affected_projects.append(n.project_id)
+    affected_projects = _affected_projects_after_move(manifest, node, node_id, parent_id)
     save_workspace(manifest)
-    if affected_projects:
-        unique = sorted(set(affected_projects))
-        try:
-            from local_rag.org.metadata_ops import retag_project_ids
-            retag_project_ids(unique)
-            clear_metadata_stale(unique)
-        except Exception:
-            mark_metadata_stale(unique)
-        from local_rag.project.loader import apply_project, load_manifest
-
-        for project_id in unique:
-            proj_manifest = load_manifest(project_id)
-            if proj_manifest is not None:
-                apply_project(proj_manifest, sync_process_runtime=True)
+    retag_projects_after_structure_change(affected_projects)
     return node
+
+
+def detach_node(node_id: str) -> StructureNode:
+    """Remove parent link; node stays on canvas until connected elsewhere."""
+    from local_rag.ingest.running_registry import assert_structure_change_allowed_for_node
+
+    assert_structure_change_allowed_for_node(node_id)
+    manifest = load_workspace()
+    node = manifest.node_by_id(node_id)
+    if node is None:
+        raise ValueError(f"Node not found: {node_id}")
+    if node.type == NODE_ORGANIZATION:
+        raise ValueError("Cannot detach the organization root.")
+    if node.parent_id is None:
+        if not is_structure_floating(node):
+            mark_structure_floating(node)
+            save_workspace(manifest)
+        return node
+    node.parent_id = None
+    mark_structure_floating(node)
+    affected_projects = _affected_projects_after_move(manifest, node, node_id, None)
+    mark_structure_floating(node)
+    save_workspace(manifest)
+    retag_projects_after_structure_change(affected_projects)
+    return node
+
+
+def _affected_projects_after_move(
+    manifest: WorkspaceManifest,
+    node: StructureNode,
+    node_id: str,
+    parent_id: str | None,
+) -> list[str]:
+    affected: list[str] = []
+    if manifest.is_library_node(node):
+        node.default_tags = _library_default_tags(manifest, node, parent_id)
+        if node.project_id:
+            affected.append(node.project_id)
+        return affected
+    for desc_id in _descendant_ids(manifest, node_id):
+        child = manifest.node_by_id(desc_id)
+        if child and manifest.is_library_node(child) and child.project_id:
+            child.default_tags = _library_default_tags(manifest, child, child.parent_id)
+            affected.append(child.project_id)
+    return affected
+
+
+def _require_cascade_for_children(node: StructureNode, manifest: WorkspaceManifest) -> None:
+    children = manifest.children_of(node.id)
+    if not children:
+        return
+    if node.type == NODE_DIVISION:
+        raise ValueError(
+            "Division has child teams or collections. "
+            "Remove or reassign children first, or use cascade=true to delete the subtree."
+        )
+    if node.type == NODE_TEAM:
+        raise ValueError(
+            "Team has child collections. "
+            "Remove collections first, or use cascade=true to delete the subtree."
+        )
+    raise ValueError("Node has children. Use cascade=true to delete the subtree.")
+
+
+def _purge_collections_for_nodes(
+    manifest: WorkspaceManifest,
+    node_ids: set[str],
+    *,
+    cascade: bool,
+    hard_project: bool,
+) -> list[str]:
+    removed_projects: list[str] = []
+    for nid in node_ids:
+        n = manifest.node_by_id(nid)
+        if not (n and manifest.is_library_node(n) and n.project_id):
+            continue
+        removed_projects.append(n.project_id)
+        from local_rag.org.metadata_ops import purge_project_chunks
+
+        purge_project_chunks(n.project_id)
+        if hard_project:
+            delete_collection_project(n.project_id, hard=True)
+        elif cascade:
+            delete_collection_project(n.project_id, hard=False)
+    return removed_projects
 
 
 def delete_node(
@@ -315,32 +408,15 @@ def delete_node(
             "Cannot delete the organization root from the structure tree. "
             "Remove the whole organization from the Organizations panel instead."
         )
-    removed_projects: list[str] = []
     to_remove = {node_id} | _descendant_ids(manifest, node_id)
     if not cascade:
-        children = manifest.children_of(node_id)
-        if children:
-            if node.type == NODE_DIVISION:
-                raise ValueError(
-                    "Division has child teams or collections. "
-                    "Remove or reassign children first, or use cascade=true to delete the subtree."
-                )
-            if node.type == NODE_TEAM:
-                raise ValueError(
-                    "Team has child collections. "
-                    "Remove collections first, or use cascade=true to delete the subtree."
-                )
-            raise ValueError("Node has children. Use cascade=true to delete the subtree.")
-    for nid in to_remove:
-        n = manifest.node_by_id(nid)
-        if n and manifest.is_library_node(n) and n.project_id:
-            removed_projects.append(n.project_id)
-            from local_rag.org.metadata_ops import purge_project_chunks
-            purge_project_chunks(n.project_id)
-            if hard_project:
-                delete_collection_project(n.project_id, hard=True)
-            elif cascade:
-                delete_collection_project(n.project_id, hard=False)
+        _require_cascade_for_children(node, manifest)
+    removed_projects = _purge_collections_for_nodes(
+        manifest,
+        to_remove,
+        cascade=cascade,
+        hard_project=hard_project,
+    )
     manifest.nodes = [n for n in manifest.nodes if n.id not in to_remove]
     save_workspace(manifest)
     return removed_projects

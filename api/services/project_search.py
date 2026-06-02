@@ -9,7 +9,7 @@ from local_rag import vectorstore
 from local_rag.project import load_manifest
 from local_rag.project_scope import project_runtime_scope
 from local_rag.retrieval import execute_retrieval
-from local_rag.runtime_config.state import request_manifest_context
+from local_rag.runtime_config.snapshot import RuntimeSnapshot
 from api.models import SearchRequest
 from api.services.project_runtime import get_registry
 
@@ -90,7 +90,8 @@ def run_test_search(project_id: str, req: SearchRequest) -> dict:
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail="Project not found.")
-    with request_manifest_context(manifest):
+    snapshot = RuntimeSnapshot.from_manifest(manifest)
+    with project_runtime_scope(manifest, snapshot):
         core_config.reload_runtime_config()
         vectorstore.load()
         if not vectorstore.is_ready():

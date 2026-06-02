@@ -32,7 +32,7 @@ def aggregate_indexed_sources(metadatas: list[dict[str, Any]]) -> dict[str, dict
 
 
 def chroma_indexed_sources(
-    db_path: Path,
+    _db_path: Path,
     collection_name: str | list[str],
     *,
     tenant: str | None = None,
@@ -41,8 +41,8 @@ def chroma_indexed_sources(
     """
     Read indexed source summary without loading embedding models.
 
-    Local mode: ``db_path`` is the PersistentClient directory.
-    HTTP/RaaS: pass ``tenant`` and ``database`` from the project index block (path ignored).
+    HTTP mode: pass ``tenant`` and ``database`` from the project index block.
+    ``db_path`` is retained for backward-compatible call signatures and ignored.
 
     Returns (indexed_sources, doc_hashes).
     """
@@ -50,7 +50,6 @@ def chroma_indexed_sources(
 
     try:
         client = open_chroma_for_index(
-            path=db_path,
             tenant=tenant,
             database=database,
         )
@@ -113,11 +112,9 @@ def project_indexed_sources(project_id: str) -> tuple[dict[str, dict[str, Any]],
             exc,
         )
         return {}, set()
-    path_rel = str(index_block.get("path", "")).strip()
     collection = str(index_block.get("collection", "kb")).strip() or "kb"
-    if not path_rel:
-        return {}, set()
-    db_path = active_project_root() / path_rel
+    path_rel = str(index_block.get("path", "")).strip()
+    db_path = active_project_root() / path_rel if path_rel else Path(".")
     tenant = str(index_block.get("tenant", "")).strip() or None
     database = str(index_block.get("database", "")).strip() or None
     return chroma_indexed_sources(

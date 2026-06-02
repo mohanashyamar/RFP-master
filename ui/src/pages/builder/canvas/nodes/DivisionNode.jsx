@@ -5,6 +5,11 @@ import {
   pluralSuffix,
   renameCardA11yProps,
 } from './canvas-node-props'
+import { NodeAddButtons } from './NodeAddButtons'
+import { UnplacedBadge } from './UnplacedBadge'
+import { CanvasNodeShell } from './CanvasNodeShell'
+import { DivisionTypeIcon } from '../canvas-node-icons'
+import { CANVAS_HANDLE_SOURCE, CANVAS_HANDLE_TARGET } from './canvas-handle-classes'
 
 const ACCENT_COLORS = [
   'bg-indigo-500', 'bg-emerald-500', 'bg-violet-500',
@@ -48,78 +53,54 @@ export function DivisionNode({ data, selected }) {
 
   const cancel = () => setEditing(false)
 
+  const title = editing ? (
+    <input
+      ref={inputRef}
+      className="nodrag nopan w-full text-sm font-semibold text-slate-900 border border-indigo-400 rounded-md px-1.5 py-0.5 outline-none focus:ring-2 focus:ring-indigo-300"
+      value={draft}
+      maxLength={64}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit()
+        if (e.key === 'Escape') cancel()
+      }}
+      onBlur={commit}
+      onClick={(e) => e.stopPropagation()}
+    />
+  ) : (
+    <p className="text-sm font-semibold text-slate-900 truncate cursor-text" title="Double-click to rename">
+      {data.display_name}
+    </p>
+  )
+
   return (
-    <div
-      className={`relative bg-white rounded-xl border shadow-sm min-w-[210px] overflow-hidden transition-shadow ${
-        selected ? 'border-indigo-400 shadow-indigo-100 shadow-md' : 'border-slate-200'
-      } ${data.isDropTarget ? 'ring-2 ring-emerald-400 ring-offset-2' : ''}`}
-      {...renameCardA11yProps(startEdit)}
-    >
-      <div className={`absolute left-0 top-0 bottom-0 w-1 ${accent}`} />
-
-      <Handle type="target" position={Position.Left} className="!bg-slate-400 !w-3 !h-3 !border-white !border-2 !left-0.5" />
-      <Handle type="source" position={Position.Right} className="!bg-slate-400 !w-3 !h-3 !border-white !border-2" />
-
-      <div className="pl-3.5 pr-4 pt-3 pb-2">
-        <div className="flex items-center gap-1.5 mb-1">
-          <span className="text-sm leading-none text-slate-500">◆</span>
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Division</span>
-        </div>
-
-        {editing ? (
-          <input
-            ref={inputRef}
-            className="nodrag nopan w-full text-sm font-semibold text-slate-900 border border-indigo-400 rounded-md px-1.5 py-0.5 outline-none focus:ring-2 focus:ring-indigo-300"
-            value={draft}
-            maxLength={64}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') commit()
-              if (e.key === 'Escape') cancel()
-            }}
-            onBlur={commit}
-            onClick={(e) => e.stopPropagation()}
-          />
-        ) : (
-          <p className="text-sm font-semibold text-slate-900 truncate cursor-text" title="Double-click to rename">
-            {data.display_name}
-          </p>
-        )}
-
-        {data.childCount > 0 && (
+    <CanvasNodeShell
+      selected={selected}
+      isDropTarget={data.isDropTarget}
+      isFloating={data.isFloating}
+      leftAccentClass={accent}
+      typeLabel="Division"
+      typeIcon={<DivisionTypeIcon />}
+      headerExtra={data.isFloating ? <UnplacedBadge className="ml-auto" /> : null}
+      renameProps={renameCardA11yProps(startEdit)}
+      handles={(
+        <>
+          <Handle type="target" position={Position.Left} className={CANVAS_HANDLE_TARGET} />
+          {data.showSourceHandle !== false && (
+            <Handle type="source" position={Position.Right} className={CANVAS_HANDLE_SOURCE} />
+          )}
+        </>
+      )}
+      title={title}
+      subtitle={
+        data.childCount > 0 ? (
           <p className="text-xs text-slate-400 mt-0.5">
             {data.childCount} child{pluralSuffix(data.childCount, 'ren')}
           </p>
-        )}
-      </div>
-
-      <div className="pl-3.5 pr-3 pb-2.5 flex items-center gap-1.5 justify-between">
-        <div className="flex flex-wrap gap-1">
-          <button
-            type="button"
-            className="nodrag text-xs px-2 py-0.5 bg-slate-50 text-slate-600 rounded-lg hover:bg-slate-100 font-medium transition-colors"
-            onClick={(e) => { e.stopPropagation(); data.callbacks.onAddChild(data.id, 'team') }}
-          >
-            + Team
-          </button>
-          <button
-            type="button"
-            className="nodrag text-xs px-2 py-0.5 bg-slate-50 text-slate-600 rounded-lg hover:bg-slate-100 font-medium transition-colors"
-            onClick={(e) => { e.stopPropagation(); data.callbacks.onAddChild(data.id, 'collection') }}
-          >
-            + Collection
-          </button>
-        </div>
-        <button
-          type="button"
-          className="nodrag text-xs px-1.5 py-0.5 text-slate-400 rounded hover:text-red-500 hover:bg-red-50 transition-colors"
-          title="Delete division"
-          onClick={(e) => { e.stopPropagation(); data.callbacks.onDelete(data.id) }}
-        >
-          ×
-        </button>
-      </div>
-    </div>
+        ) : null
+      }
+      footer={<NodeAddButtons data={data} className="pl-4 pr-3 pb-2.5 flex flex-wrap gap-1" />}
+    />
   )
 }
 

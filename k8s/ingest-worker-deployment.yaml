@@ -12,9 +12,17 @@ spec:
       labels:
         app: smartd-ingest-worker
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: ingest-worker
-          image: smartd-api:local
+          image: smartd-api-cpu:local
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+              ephemeral-storage: "1Gi"
+            limits:
+              memory: "2Gi"
           command: ["python", "-m", "api.workers.ingest_worker"]
           env:
             - name: REDIS_URL
@@ -23,3 +31,5 @@ spec:
               value: "1"
             - name: CHROMA_HOST
               value: chroma
+            - name: CHROMA_PORT
+              value: "8000"

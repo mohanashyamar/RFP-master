@@ -66,19 +66,20 @@ def open_chroma_collection(
 ) -> tuple[object, CleanFirstGuard | None]:
     """Return ``(collection, clean_first_guard)``; guard is set only for clean rebuilds."""
     cfg = active_rag_config()
-    db_path = cfg.active_vector_db_path()
     collection_name = cfg.active_collection_name()
     from local_rag.vectorstore.chroma_client import open_chroma_for_index
 
     client = open_chroma_for_index(
-        path=db_path,
         tenant=cfg.active_tenant(),
         database=cfg.active_database(),
     )
     meta = _collection_metadata()
     if clean_first and not dry_run:
         guard = prepare_clean_rebuild(
-            client, collection_name, embedding_fn, db_path=db_path,
+            client,
+            collection_name,
+            embedding_fn,
+            db_path=cfg.active_bm25_path(),
         )
         collection = create_collection_or_open(
             client,

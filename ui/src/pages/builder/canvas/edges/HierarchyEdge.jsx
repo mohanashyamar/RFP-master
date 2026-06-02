@@ -2,6 +2,8 @@ import PropTypes from 'prop-types'
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, useReactFlow } from '@xyflow/react'
 
 const HANDLE_RADIUS = 6
+const EDGE_INTERACTION_WIDTH = 20
+const REMOVE_LINK_LABEL = 'Remove hierarchy link (node stays on canvas until you connect it elsewhere)'
 
 export function HierarchyEdge({
   id,
@@ -14,6 +16,7 @@ export function HierarchyEdge({
   targetPosition,
   markerEnd,
   selected,
+  data,
 }) {
   const { getNodes } = useReactFlow()
   const [edgePath, labelX, labelY] = getSmoothStepPath({
@@ -25,13 +28,15 @@ export function HierarchyEdge({
     targetPosition,
     borderRadius: 8,
   })
+  const detachDisabled = Boolean(data?.detachDisabled)
 
-  const handleDelete = (event) => {
+  const handleDetach = (event) => {
     event.stopPropagation()
-    const orgNode = getNodes().find((n) => n.type === 'organization')
-    const childNode = getNodes().find((n) => n.id === target)
-    if (!orgNode || !childNode || childNode.type === 'organization') return
-    childNode.data?.callbacks?.onReparent?.(target, orgNode.id)
+    if (detachDisabled) return
+    const rfNodes = getNodes()
+    const childNode = rfNodes.find((n) => n.id === target)
+    if (!childNode || childNode.type === 'organization') return
+    childNode.data?.callbacks?.onDisconnectLink?.(target)
   }
 
   return (
@@ -40,6 +45,7 @@ export function HierarchyEdge({
         id={id}
         path={edgePath}
         markerEnd={markerEnd}
+        interactionWidth={EDGE_INTERACTION_WIDTH}
         style={{
           stroke: selected ? '#6366f1' : '#94a3b8',
           strokeWidth: selected ? 2 : 1.5,
@@ -63,16 +69,17 @@ export function HierarchyEdge({
         <EdgeLabelRenderer>
           <button
             type="button"
-            className="nodrag nopan absolute w-5 h-5 rounded-full bg-white border border-slate-300 text-slate-600 text-xs leading-none hover:bg-red-50 hover:text-red-600 hover:border-red-300 shadow-sm"
+            disabled={detachDisabled}
+            className="nodrag nopan absolute px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-600 text-xs leading-tight hover:bg-red-50 hover:text-red-600 hover:border-red-300 shadow-sm disabled:opacity-50 disabled:pointer-events-none max-w-[12rem] text-center"
             style={{
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
               pointerEvents: 'all',
             }}
-            title="Move child under organization"
-            aria-label="Detach hierarchy edge"
-            onClick={handleDelete}
+            title={REMOVE_LINK_LABEL}
+            aria-label={REMOVE_LINK_LABEL}
+            onClick={handleDetach}
           >
-            ×
+            Remove link
           </button>
         </EdgeLabelRenderer>
       )}
@@ -91,4 +98,7 @@ HierarchyEdge.propTypes = {
   targetPosition: PropTypes.string,
   markerEnd: PropTypes.oneOfType([PropTypes.string, PropTypes.object]),
   selected: PropTypes.bool,
+  data: PropTypes.shape({
+    detachDisabled: PropTypes.bool,
+  }),
 }

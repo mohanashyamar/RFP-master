@@ -37,7 +37,12 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
             raise
         finally:
             elapsed_ms = round((time.perf_counter() - start) * 1000)
-            level = "warning" if status >= 400 else "info"
+            if status >= 500:
+                level = "error"
+            elif status >= 400:
+                level = "warning"
+            else:
+                level = "info"
             getattr(log, level)(
                 "%s %s → %d  (%d ms) [req=%s]",
                 request.method,

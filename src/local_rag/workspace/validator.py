@@ -7,6 +7,7 @@ from local_rag.workspace.schema import (
     StructureNode,
     WorkspaceManifest,
 )
+from local_rag.workspace.structure_floating import is_structure_floating, list_unplaced_nodes
 from local_rag.workspace.validator_checks import (
     validate_fixed_node,
     validate_flexible_node,
@@ -14,15 +15,21 @@ from local_rag.workspace.validator_checks import (
 )
 
 
+def _organization_roots(manifest: WorkspaceManifest) -> list[StructureNode]:
+    return [
+        n for n in manifest.nodes
+        if n.parent_id is None and not is_structure_floating(n)
+    ]
+
+
 def validate_workspace(manifest: WorkspaceManifest) -> list[CompatibilityIssue]:
-    if manifest.is_flexible_structure():
-        return _validate_workspace_flexible(manifest)
-    return _validate_workspace_fixed(manifest)
+    """Validate workspace using flexible hierarchy rules (product default)."""
+    return _validate_workspace_flexible(manifest)
 
 
 def _validate_workspace_flexible(manifest: WorkspaceManifest) -> list[CompatibilityIssue]:
     by_id = {n.id: n for n in manifest.nodes}
-    roots = [n for n in manifest.nodes if n.parent_id is None]
+    roots = _organization_roots(manifest)
     issues = validate_roots(roots, manifest)
     library_types = manifest.library_types()
     seen_project_ids: set[str] = set()
@@ -31,12 +38,32 @@ def _validate_workspace_flexible(manifest: WorkspaceManifest) -> list[Compatibil
             node, manifest, by_id, library_types, seen_project_ids,
         )
         issues.extend(node_issues)
+    issues.extend(_validate_unplaced_nodes(manifest))
+    return issues
+
+
+def _validate_unplaced_nodes(
+    manifest: WorkspaceManifest,
+    *,
+    org_id: str | None = None,
+) -> list[CompatibilityIssue]:
+    issues: list[CompatibilityIssue] = []
+    for node in list_unplaced_nodes(manifest, org_id=org_id):
+        issues.append(CompatibilityIssue(
+            code="WORKSPACE_UNPLACED_NODE",
+            severity="block",
+            message=f'"{node.display_name}" is not placed in the hierarchy.',
+            remediation=(
+                "Connect it under the organization, a division, or a team on the structure "
+                "canvas, or delete the node."
+            ),
+        ))
     return issues
 
 
 def _validate_workspace_fixed(manifest: WorkspaceManifest) -> list[CompatibilityIssue]:
     by_id = {n.id: n for n in manifest.nodes}
-    roots = [n for n in manifest.nodes if n.parent_id is None]
+    roots = _organization_roots(manifest)
     issues = validate_roots(roots, manifest)
     seen_project_ids: set[str] = set()
     for node in manifest.nodes:
@@ -50,6 +77,7 @@ def validate_move(
     node_id: str,
     new_parent_id: str | None,
 ) -> list[CompatibilityIssue]:
+    from local_rag.workspace.structure_floating import STRUCTURE_FLOATING_TAG
     from local_rag.workspace.structure_rules import can_place_under
     from local_rag.workspace.validator_checks import _has_cycle
 
@@ -83,6 +111,9 @@ def validate_move(
         if n.id != node_id:
             trial_nodes.append(StructureNode.from_dict(n.to_dict()))
             continue
+        trial_tags = dict(node.default_tags)
+        if new_parent_id is not None:
+            trial_tags.pop(STRUCTURE_FLOATING_TAG, None)
         trial_nodes.append(StructureNode(
             id=node.id,
             type=node.type,
@@ -91,7 +122,7 @@ def validate_move(
             sort_order=node.sort_order,
             project_id=node.project_id,
             org_id=node.org_id,
-            default_tags=dict(node.default_tags),
+            default_tags=trial_tags,
         ))
     trial = WorkspaceManifest(
         schema_version=manifest.schema_version,
@@ -107,6 +138,5 @@ def validate_move(
             message="This move would create a cycle in the tree.",
             remediation="Choose an ancestor or sibling parent, not a descendant.",
         )]
-    if manifest.is_flexible_structure():
-        issues.extend(_validate_workspace_flexible(trial))
+    issues.extend(_validate_workspace_flexible(trial))
     return issues

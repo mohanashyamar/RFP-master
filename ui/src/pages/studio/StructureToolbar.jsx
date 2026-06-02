@@ -7,8 +7,6 @@ export const StructureToolbar = ({
   busy,
   onAdd,
   onDelete,
-  canUndo,
-  onUndo,
 }) => {
   const parentType = selectedNode?.type ?? 'organization'
   const addOptions = addOptionsFromRules(structureRules)
@@ -42,16 +40,6 @@ export const StructureToolbar = ({
           Delete
         </button>
       )}
-      {canUndo && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onUndo}
-          className="px-3 py-1.5 text-sm text-slate-700 border border-slate-300 rounded-lg hover:bg-white disabled:opacity-50"
-        >
-          Undo
-        </button>
-      )}
     </div>
   )
 }
@@ -69,6 +57,4 @@ StructureToolbar.propTypes = {
   busy: PropTypes.bool,
   onAdd: PropTypes.func.isRequired,
   onDelete: PropTypes.func.isRequired,
-  canUndo: PropTypes.bool,
-  onUndo: PropTypes.func.isRequired,
 }

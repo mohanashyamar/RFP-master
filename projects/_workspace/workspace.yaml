@@ -1,50 +1,42 @@
 schema_version: 3
 structure:
   nodes:
-  - id: node-a861170c5c28
+  - id: node-6e2bfe96379c
     type: organization
-    display_name: RFP
-    parent_id: null
-    sort_order: 0
-    org_id: rfp
-  - id: node-810d4770a5df
-    type: collection
-    display_name: RFP
-    parent_id: node-a861170c5c28
-    sort_order: 0
-    org_id: rfp
-    project_id: rfp
-  - id: node-ce2444080057
-    type: organization
-    display_name: Org A
-    parent_id: null
-    sort_order: 1
-    org_id: org-a
-  - id: node-32a2b7aa9cfa
-    type: collection
     display_name: Test
-    parent_id: node-ce2444080057
+    parent_id: null
     sort_order: 0
-    org_id: org-a
-    project_id: test
+    org_id: default
+  - id: node-d6ea8022bd2a
+    type: collection
+    display_name: RFP
+    parent_id: node-5283f7ca9ff7
+    sort_order: 0
+    org_id: default
+    project_id: rfp
+  - id: node-5283f7ca9ff7
+    type: division
+    display_name: Test D
+    parent_id: node-6e2bfe96379c
+    sort_order: 0
+    org_id: default
   schema:
     node_types:
     - organization
     - division
     - team
     - collection
-    - library
     library_types:
     - collection
     - library
     root_type: organization
 organizations:
-- id: rfp
-  display_name: RFP
-  storage_profile: local
-- id: org-a
-  display_name: Org A
+- id: default
+  display_name: Test
   storage_profile: local
 organization:
-  display_name: RFP
+  display_name: Test
   storage_profile: local
+metadata_stale_projects:
+- c
+- test

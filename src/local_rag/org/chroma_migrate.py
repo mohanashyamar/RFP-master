@@ -7,14 +7,12 @@ from typing import Any
 from local_rag.org.storage import (
     org_database,
     org_tenant,
-    org_vector_db_path,
     project_collection_name,
     resolve_vector_index_for_project,
 )
 from local_rag.org.storage import validate_org_id_segment
 from local_rag.project.loader import load_manifest
 from local_rag.vectorstore.chroma_client import (
-    chroma_http_enabled,
     create_chroma_client,
     provision_org_chroma,
 )
@@ -54,11 +52,9 @@ def migrate_org_chroma_report(org_id: str, *, provision: bool = True) -> dict[st
     legacy collection names vs current per-project collections.
     """
     validate_org_id_segment(org_id)
-    if provision and chroma_http_enabled():
+    if provision:
         provision_org_chroma(org_id)
-    db_path = org_vector_db_path(org_id)
     client = create_chroma_client(
-        path=str(db_path),
         tenant=org_tenant(org_id),
         database=org_database(org_id),
     )
@@ -81,7 +77,7 @@ def migrate_org_chroma_report(org_id: str, *, provision: bool = True) -> dict[st
         }
     return {
         "org_id": org_id,
-        "http_mode": chroma_http_enabled(),
+        "http_mode": True,
         "legacy_collections": legacy,
         "projects": projects,
     }

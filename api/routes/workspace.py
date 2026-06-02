@@ -38,6 +38,7 @@ from local_rag.workspace import (
     build_structure_response,
     collection_project_ids_for_scope,
     delete_node,
+    detach_node,
     load_workspace,
     move_node,
     update_node,
@@ -198,14 +199,23 @@ async def get_structure(
     org_id: Annotated[str, Depends(resolve_authorized_org_id)],
 ) -> dict[str, Any]:
     with log_context(phase="studio"):
+        from local_rag.workspace.structure_floating import list_unplaced_nodes
+        from local_rag.workspace.validator import _validate_unplaced_nodes
+
         manifest = load_workspace()
         issues = validate_workspace_issues(manifest)
+        issues_out = [i for i in issues if i.code != "WORKSPACE_UNPLACED_NODE"]
+        issues_out.extend(_validate_unplaced_nodes(manifest, org_id=org_id))
+        unplaced = list_unplaced_nodes(manifest, org_id=org_id)
         return {
             "structure": build_structure_response(manifest, org_id=org_id),
             "issues": [
                 {"code": i.code, "severity": i.severity, "message": i.message}
-                for i in issues
+                for i in issues_out
             ],
+            "structure_complete": len(unplaced) == 0,
+            "unplaced_count": len(unplaced),
+            "unplaced_node_ids": [n.id for n in unplaced],
         }
 
 
@@ -228,8 +238,9 @@ async def create_structure_node(req: CreateNodeRequest) -> dict[str, Any]:
             log.warning(f"Structure node create failed type={req.type} parent={req.parent_id}: {exc}")
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         log.info(f"Structure node created type={req.type} id={node.id}")
+        org_id = _assert_org_access_for_node(req.parent_id)
         manifest = load_workspace()
-        return {"node": node.to_dict(), "structure": build_structure_response(manifest)}
+        return {"node": node.to_dict(), "structure": build_structure_response(manifest, org_id=org_id)}
 
 
 @router.patch("/structure/nodes/{node_id}", responses=RESPONSE_400)
@@ -246,8 +257,32 @@ async def patch_structure_node(node_id: str, req: UpdateNodeRequest) -> dict[str
         except ValueError as exc:
             log.warning(f"Structure node patch failed node={node_id}: {exc}")
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        org_id = _assert_org_access_for_node(node_id)
         manifest = load_workspace()
-        return {"node": node.to_dict(), "structure": build_structure_response(manifest)}
+        return {"node": node.to_dict(), "structure": build_structure_response(manifest, org_id=org_id)}
+
+
+@router.post("/structure/nodes/{node_id}/detach", responses=RESPONSE_400)
+async def detach_structure_node(node_id: str) -> dict[str, Any]:
+    with log_context(phase="studio"):
+        _assert_org_access_for_node(node_id)
+        try:
+            node = detach_node(node_id)
+        except ValueError as exc:
+            log.warning(f"Structure node detach failed node={node_id}: {exc}")
+            detail = str(exc)
+            if "Ingest is running" in detail:
+                raise HTTPException(status_code=409, detail=detail) from exc
+            raise HTTPException(status_code=400, detail=detail) from exc
+        except Exception as exc:
+            log.exception("Structure node detach failed node=%s", node_id)
+            raise HTTPException(
+                status_code=500,
+                detail=str(exc) or "Structure detach failed.",
+            ) from exc
+        org_id = _assert_org_access_for_node(node_id)
+        manifest = load_workspace()
+        return {"node": node.to_dict(), "structure": build_structure_response(manifest, org_id=org_id)}
 
 
 @router.post("/structure/nodes/{node_id}/move", responses=RESPONSE_400)
@@ -264,8 +299,24 @@ async def move_structure_node(node_id: str, req: MoveNodeRequest) -> dict[str, A
             if "Ingest is running" in detail:
                 raise HTTPException(status_code=409, detail=detail) from exc
             raise HTTPException(status_code=400, detail=detail) from exc
-        manifest = load_workspace()
-        return {"node": node.to_dict(), "structure": build_structure_response(manifest)}
+        except Exception as exc:
+            log.exception("Structure node move failed node=%s parent=%s", node_id, req.parent_id)
+            raise HTTPException(
+                status_code=500,
+                detail=str(exc) or "Structure move failed.",
+            ) from exc
+        try:
+            org_id = _assert_org_access_for_node(node_id)
+            manifest = load_workspace()
+            return {"node": node.to_dict(), "structure": build_structure_response(manifest, org_id=org_id)}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            log.exception("Structure move response build failed node=%s", node_id)
+            raise HTTPException(
+                status_code=500,
+                detail=str(exc) or "Structure move succeeded but response failed.",
+            ) from exc
 
 
 @router.delete("/structure/nodes/{node_id}", responses=RESPONSE_400)
@@ -275,16 +326,19 @@ async def remove_structure_node(
     hard_project: bool = False,
 ) -> dict[str, Any]:
     with log_context(phase="studio"):
-        _assert_org_access_for_node(node_id)
+        org_id = _assert_org_access_for_node(node_id)
         try:
             removed = delete_node(node_id, cascade=cascade, hard_project=hard_project)
         except ValueError as exc:
             log.warning(f"Structure node delete failed node={node_id}: {exc}")
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            detail = str(exc)
+            if "not found" in detail.lower():
+                raise HTTPException(status_code=404, detail=detail) from exc
+            raise HTTPException(status_code=400, detail=detail) from exc
         manifest = load_workspace()
         return {
             "removed_project_ids": removed,
-            "structure": build_structure_response(manifest),
+            "structure": build_structure_response(manifest, org_id=org_id),
         }
 
 

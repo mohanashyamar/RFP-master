@@ -17,7 +17,12 @@ import { consumeGenerateStream } from '../studio/stream-generate'
 import { normalizeSearchResult } from '../studio/normalize-result'
 import { orgQuery, orgQueryStream } from '../studio/org-api'
 import { StudioSearchFilters, emptySearchFilters } from './studio/StudioSearchFilters'
-import { hasStaleMetadataInNodes, getStaleMetadataPresentation } from '../lib/workspace-status'
+import {
+  hasStaleMetadataInNodes,
+  getStaleMetadataPresentation,
+  isOrgStructureIncomplete,
+  getUnplacedStructurePresentation,
+} from '../lib/workspace-status'
 
 const buildFilterPayload = (filters) => {
   const payload = {}
@@ -56,6 +61,11 @@ export default function QueryPage() {
     [structureNodes],
   )
   const staleMetadataCopy = getStaleMetadataPresentation()
+  const orgStructureIncomplete = useMemo(
+    () => isOrgStructureIncomplete(structureData),
+    [structureData],
+  )
+  const unplacedCopy = getUnplacedStructurePresentation(structureData?.unplaced_count ?? 0)
   const [projectId, setProjectId] = useState('')
   const [scopeNodeId, setScopeNodeId] = useState('')
   const [useScope, setUseScope] = useState(false)
@@ -91,10 +101,20 @@ export default function QueryPage() {
   }, [contextProjectId, projectId])
 
   useEffect(() => {
-    if (orgRootId && !scopeNodeId) {
+    if (orgRootId) {
       setScopeNodeId(orgRootId)
+    } else {
+      setScopeNodeId('')
     }
-  }, [orgRootId, scopeNodeId])
+  }, [activeOrgId, orgRootId])
+
+  useEffect(() => {
+    if (!projectId) return
+    const valid = libraries.some((lib) => lib.project_id === projectId)
+    if (!valid) {
+      setProjectId('')
+    }
+  }, [activeOrgId, libraries, projectId])
 
   const scopeOptions = useMemo(() => {
     const nodes = structureData?.structure?.nodes || []
@@ -111,6 +131,10 @@ export default function QueryPage() {
 
   const handleSearchOnly = async () => {
     if (!query.trim()) return
+    if (useScope && orgStructureIncomplete) {
+      toast.error(unplacedCopy.body)
+      return
+    }
     pushQuery(query.trim())
     setSearching(true)
     resetSearchFeedback()
@@ -153,6 +177,10 @@ export default function QueryPage() {
     if (!query.trim()) return
     if (!projectId && !useScope) return
     if (!scopeNodeId && useScope) return
+    if (useScope && orgStructureIncomplete) {
+      toast.error(unplacedCopy.body)
+      return
+    }
     pushQuery(query.trim())
     setGenerating(true)
     resetSearchFeedback()
@@ -243,6 +271,18 @@ export default function QueryPage() {
           <p className="mt-1 opacity-90">{staleMetadataCopy.body}</p>
         </output>
       )}
+      {kbReady && useScope && orgStructureIncomplete && (
+        <output className={`block text-sm border rounded-lg p-3 ${unplacedCopy.className}`}>
+          <p className="font-medium">{unplacedCopy.title}</p>
+          <p className="mt-1 opacity-90">{unplacedCopy.body}</p>
+          <Link
+            to="/app/organization/structure"
+            className="inline-block mt-2 text-sm font-medium text-amber-900 underline"
+          >
+            Open structure canvas
+          </Link>
+        </output>
+      )}
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
         <label className="block text-sm font-medium text-slate-700">
           <span className="block">Library</span>
@@ -325,7 +365,14 @@ export default function QueryPage() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={!kbReady || searching || !query.trim() || (!useScope && !projectId) || (useScope && !scopeNodeId)}
+            disabled={
+              !kbReady
+              || searching
+              || !query.trim()
+              || (!useScope && !projectId)
+              || (useScope && !scopeNodeId)
+              || (useScope && orgStructureIncomplete)
+            }
             onClick={handleSearchOnly}
             className="px-4 py-2 text-sm bg-slate-800 text-white rounded-lg disabled:opacity-40"
           >
@@ -333,7 +380,14 @@ export default function QueryPage() {
           </button>
           <button
             type="button"
-            disabled={!kbReady || generating || !query.trim() || (!useScope && !projectId) || (useScope && !scopeNodeId)}
+            disabled={
+              !kbReady
+              || generating
+              || !query.trim()
+              || (!useScope && !projectId)
+              || (useScope && !scopeNodeId)
+              || (useScope && orgStructureIncomplete)
+            }
             onClick={handleGenerate}
             className="px-4 py-2 text-sm bg-indigo-600 text-white rounded-lg disabled:opacity-40"
           >

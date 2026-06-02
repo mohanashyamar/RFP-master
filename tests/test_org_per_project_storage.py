@@ -47,6 +47,6 @@ def test_create_chroma_client_passes_tenant_database(monkeypatch: pytest.MonkeyP
     import local_rag.vectorstore.chroma_client as mod
 
     monkeypatch.setattr(mod.chromadb, "HttpClient", FakeHttpClient)
-    mod.create_chroma_client(tenant="t1", database="db1", path="/ignored")
+    mod.create_chroma_client(tenant="t1", database="db1")
     assert captured.get("tenant") == "t1"
     assert captured.get("database") == "db1"

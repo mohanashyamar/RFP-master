@@ -37,7 +37,6 @@ def test_open_chroma_collection_uses_tenant_database_under_http(
             dry_run=False,
         )
     open_index.assert_called_once_with(
-        path=cfg.active_vector_db_path.return_value,
         tenant="org-a",
         database="org-a_db",
     )

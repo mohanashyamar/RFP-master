@@ -26,7 +26,7 @@ const TYPE_ICONS = {
 
 const flattenTree = (tree, depth = 0, parentId = null) => {
   const rows = []
-  ;(tree || []).forEach((node, index) => {
+  ;(tree || []).forEach((node, index, siblings) => {
     rows.push({
       id: node.id,
       type: node.type,
@@ -35,6 +35,9 @@ const flattenTree = (tree, depth = 0, parentId = null) => {
       depth,
       parentId,
       sortIndex: index,
+      ariaLevel: depth + 1,
+      ariaSetSize: siblings.length,
+      ariaPosInSet: index + 1,
     })
     if (node.children?.length) {
       rows.push(...flattenTree(node.children, depth + 1, node.id))
@@ -56,6 +59,7 @@ const SortableRow = ({
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.4 : 1,
+    paddingLeft: `${row.depth * 12}px`,
   }
   const isSelected = selectedId === row.id
   const isDropTarget = dropTargetId === row.id
@@ -68,6 +72,9 @@ const SortableRow = ({
       } ${isDropTarget ? 'ring-2 ring-emerald-400 bg-emerald-50' : ''}`}
       role="treeitem"
       aria-selected={isSelected}
+      aria-level={row.ariaLevel}
+      aria-setsize={row.ariaSetSize}
+      aria-posinset={row.ariaPosInSet}
       tabIndex={0}
       onClick={() => onSelect(row.id)}
       onKeyDown={(e) => {
@@ -84,16 +91,14 @@ const SortableRow = ({
         {...attributes}
         {...listeners}
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
       >
         ⠿
       </button>
-      <span className="text-sm" aria-hidden>
+      <span className="text-sm shrink-0" aria-hidden>
         {TYPE_ICONS[row.type] || '•'}
       </span>
-      <span
-        className="text-sm text-slate-900 truncate"
-        style={{ paddingLeft: `${row.depth * 12}px` }}
-      >
+      <span className="text-sm text-slate-900 truncate flex-1 min-w-0">
         {row.display_name}
       </span>
       {row.type === 'collection' && row.project_id && (
@@ -113,6 +118,7 @@ export const StructureTree = ({
   onMove,
   structureRules,
   busy,
+  panelClassName,
 }) => {
   const rows = useMemo(() => flattenTree(tree), [tree])
   const [activeId, setActiveId] = useState(null)
@@ -155,7 +161,10 @@ export const StructureTree = ({
         setDropTargetId(null)
       }}
     >
-      <div className="border border-slate-200 rounded-lg p-2 max-h-[28rem] overflow-y-auto bg-white" role="tree">
+      <div
+        className={panelClassName || 'border border-slate-200 rounded-lg p-2 max-h-[28rem] overflow-y-auto bg-white'}
+        role="tree"
+      >
         <SortableContext items={rows.map((r) => r.id)} strategy={verticalListSortingStrategy}>
           {rows.map((row) => (
             <SortableRow
@@ -190,6 +199,9 @@ const structureRowPropType = PropTypes.shape({
   depth: PropTypes.number,
   parentId: PropTypes.string,
   sortIndex: PropTypes.number,
+  ariaLevel: PropTypes.number,
+  ariaSetSize: PropTypes.number,
+  ariaPosInSet: PropTypes.number,
 })
 
 const structureNodePropType = PropTypes.shape({
@@ -216,4 +228,5 @@ StructureTree.propTypes = {
   onMove: PropTypes.func.isRequired,
   structureRules: PropTypes.object,
   busy: PropTypes.bool,
+  panelClassName: PropTypes.string,
 }

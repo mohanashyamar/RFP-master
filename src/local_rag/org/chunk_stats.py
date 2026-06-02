@@ -5,7 +5,6 @@ from __future__ import annotations
 from local_rag.org.storage import (
     org_database,
     org_tenant,
-    org_vector_db_path,
     project_collection_name,
     resolve_vector_index_for_project,
 )
@@ -29,7 +28,6 @@ def org_chunk_stats(org_id: str) -> dict[str, int]:
     database = org_database(org_id)
     try:
         client = create_chroma_client(
-            path=str(org_vector_db_path(org_id)),
             tenant=tenant,
             database=database,
         )

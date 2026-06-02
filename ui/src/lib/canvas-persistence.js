@@ -14,6 +14,15 @@ export const loadCanvasPositions = (storageKey) => {
   }
 }
 
+export const clearCanvasPositions = (storageKey) => {
+  if (!storageKey) return
+  try {
+    localStorage.removeItem(storageKey)
+  } catch {
+    /* private mode */
+  }
+}
+
 export const saveCanvasPositions = (storageKey, nodes) => {
   if (!storageKey || !nodes?.length) return
   const positions = {}

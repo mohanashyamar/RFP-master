@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import {
   createStructureNode,
   deleteStructureNode,
+  detachStructureNode,
   moveStructureNode,
   updateStructureNode,
 } from '../studio/workspace-api'
@@ -30,7 +31,21 @@ export const useStructureMutations = () => {
   const moveNode = useMutation({
     mutationFn: ({ nodeId, body }) => moveStructureNode(nodeId, body),
     onSuccess: () => invalidate(),
-    onError: (err) => toast.error(err.message),
+    onError: (err) => {
+      const message = err?.message || 'Failed to update hierarchy'
+      console.error(`Structure move failed: ${message}`)
+      toast.error(message)
+    },
+  })
+
+  const detachNode = useMutation({
+    mutationFn: ({ nodeId }) => detachStructureNode(nodeId),
+    onSuccess: () => invalidate(),
+    onError: (err) => {
+      const message = err?.message || 'Failed to remove hierarchy link'
+      console.error(`Structure detach failed: ${message}`)
+      toast.error(message)
+    },
   })
 
   const deleteNode = useMutation({
@@ -39,8 +54,19 @@ export const useStructureMutations = () => {
       invalidate()
       toast.success('Node removed')
     },
-    onError: (err) => toast.error(err.message),
+    onError: (err, { nodeId }) => {
+      const message = err?.message || 'Failed to remove node'
+      const alreadyGone =
+        /not found/i.test(message) && /node/i.test(message)
+      if (alreadyGone) {
+        invalidate()
+        toast.info('This node was already removed. Structure refreshed.')
+        return
+      }
+      console.error(`Structure delete failed node=${nodeId}: ${message}`)
+      toast.error(message)
+    },
   })
 
-  return { createNode, updateNode, moveNode, deleteNode, invalidate }
+  return { createNode, updateNode, moveNode, detachNode, deleteNode, invalidate }
 }

@@ -36,6 +36,7 @@ export const StructureEditorPanel = ({
   const [addDialog, setAddDialog] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [duplicateOpen, setDuplicateOpen] = useState(false)
+  const [dismissedIssueKeys, setDismissedIssueKeys] = useState(() => new Set())
   const queryClient = useQueryClient()
 
   const structure = data?.structure
@@ -82,7 +83,7 @@ export const StructureEditorPanel = ({
     }
   }, [selectedNode, onCollectionSelect])
 
-  const breadcrumb = selectedNodeId ? findNodePath(nodes, selectedNodeId).join(' → ') : ''
+  const breadcrumb = selectedNodeId ? findNodePath(nodesById, selectedNodeId).join(' → ') : ''
   useEffect(() => {
     if (onStructurePath) onStructurePath(breadcrumb)
   }, [breadcrumb, onStructurePath])
@@ -174,18 +175,35 @@ export const StructureEditorPanel = ({
       )}
       {issues.length > 0 && (
         <ul className="space-y-1">
-          {issues.map((issue) => (
-            <li
-              key={`${issue.code}-${issue.message}`}
-              className={`text-xs rounded-lg px-2 py-1.5 ${
-                issue.severity === 'block'
-                  ? 'bg-red-50 text-red-900 border border-red-200'
-                  : 'bg-amber-50 text-amber-900 border border-amber-200'
-              }`}
-            >
-              {issue.message}
-            </li>
-          ))}
+          {issues
+            .filter((issue) => !dismissedIssueKeys.has(`${issue.code}-${issue.message}`))
+            .map((issue) => {
+              const issueKey = `${issue.code}-${issue.message}`
+              return (
+                <li
+                  key={issueKey}
+                  className={`text-xs rounded-lg px-2 py-1.5 flex items-start justify-between gap-2 ${
+                    issue.severity === 'block'
+                      ? 'bg-red-50 text-red-900 border border-red-200'
+                      : 'bg-amber-50 text-amber-900 border border-amber-200'
+                  }`}
+                >
+                  <span>{issue.message}</span>
+                  {issue.severity !== 'block' && (
+                    <button
+                      type="button"
+                      className="shrink-0 text-slate-500 hover:text-slate-800"
+                      aria-label="Dismiss warning"
+                      onClick={() => {
+                        setDismissedIssueKeys((prev) => new Set(prev).add(issueKey))
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </li>
+              )
+            })}
         </ul>
       )}
       {collections.length === 0 && showHeader && (
@@ -199,8 +217,6 @@ export const StructureEditorPanel = ({
         busy={busy}
         onAdd={handleAddRequest}
         onDelete={() => selectedNode && setDeleteTarget(selectedNode)}
-        canUndo={false}
-        onUndo={() => {}}
       />
       <div className={layoutClass}>
         <StructureTree

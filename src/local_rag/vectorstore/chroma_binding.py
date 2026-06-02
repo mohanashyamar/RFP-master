@@ -115,7 +115,6 @@ class VectorStoreManager:
             from local_rag.vectorstore.chroma_client import create_chroma_client
 
             client = create_chroma_client(
-                path=str(config.active_vector_db_path()),
                 tenant=config.active_tenant(),
                 database=config.active_database(),
             )

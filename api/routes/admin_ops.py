@@ -88,7 +88,6 @@ def rebuild_bm25_admin(
         ensure_project_bm25_dir,
         org_database,
         org_tenant,
-        org_vector_db_path,
         project_collection_name,
         resolve_vector_index_for_project,
     )
@@ -97,11 +96,7 @@ def rebuild_bm25_admin(
     from local_rag.workspace.org import project_ids_for_org
 
     org_id = req.org_id
-    db_path = org_vector_db_path(org_id)
-    if not db_path.is_dir():
-        raise HTTPException(status_code=404, detail=f"No vector store for org: {org_id}")
     client = create_chroma_client(
-        path=str(db_path),
         tenant=org_tenant(org_id),
         database=org_database(org_id),
     )
@@ -123,4 +118,4 @@ def rebuild_bm25_admin(
     from local_rag.vectorstore import bump_kb_revision_marker
 
     bump_kb_revision_marker()
-    return {"status": "ok", "org_id": org_id, "db_path": str(db_path), "rebuilt": rebuilt}
+    return {"status": "ok", "org_id": org_id, "rebuilt": rebuilt}

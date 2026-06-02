@@ -10,7 +10,8 @@ from local_rag.project.loader import load_manifest, save_manifest
 from local_rag.project.manifest import new_project_manifest
 from local_rag.workspace.loader import load_workspace, workspace_path
 from local_rag.workspace.migrate import adopt_legacy_projects
-from local_rag.workspace.operations import add_node, delete_node, move_node
+from local_rag.workspace.operations import add_node, delete_node, detach_node, move_node
+from local_rag.workspace.structure_floating import is_structure_floating
 from local_rag.workspace.project_factory import project_dir
 from local_rag.workspace.schema import NODE_COLLECTION, NODE_DIVISION, NODE_TEAM, allowed_child_types
 from local_rag.workspace.validator import validate_workspace
@@ -61,7 +62,7 @@ def test_collection_under_division(isolated_workspace: Path) -> None:
     assert coll.parent_id == div.id
 
 
-def test_sub_collection_under_collection(isolated_workspace: Path) -> None:
+def test_nested_collection_under_collection_rejected(isolated_workspace: Path) -> None:
     ws = load_workspace()
     root = ws.root()
     assert root is not None
@@ -70,13 +71,12 @@ def test_sub_collection_under_collection(isolated_workspace: Path) -> None:
         display_name="Parent Lib",
         parent_id=root.id,
     )[1]
-    child_coll = add_node(
-        node_type=NODE_COLLECTION,
-        display_name="Sub 2025",
-        parent_id=parent_coll.id,
-    )[1]
-    assert child_coll.parent_id == parent_coll.id
-    assert child_coll.project_id != parent_coll.project_id
+    with pytest.raises(ValueError, match="Cannot place"):
+        add_node(
+            node_type=NODE_COLLECTION,
+            display_name="Sub 2025",
+            parent_id=parent_coll.id,
+        )
 
 
 def test_reject_organization_as_non_root_child(isolated_workspace: Path) -> None:
@@ -93,7 +93,7 @@ def test_reject_organization_as_non_root_child(isolated_workspace: Path) -> None
         )
 
 
-def test_move_cycle_rejected(isolated_workspace: Path) -> None:
+def test_move_division_under_team_rejected(isolated_workspace: Path) -> None:
     from local_rag.workspace.validator import validate_move
 
     ws = load_workspace()
@@ -102,21 +102,21 @@ def test_move_cycle_rejected(isolated_workspace: Path) -> None:
     div = add_node(node_type=NODE_DIVISION, display_name="D", parent_id=root.id)[1]
     team = add_node(node_type=NODE_TEAM, display_name="T", parent_id=div.id)[1]
     issues = validate_move(load_workspace(), div.id, new_parent_id=team.id)
-    assert any(i.code == "WORKSPACE_CYCLE" for i in issues)
+    assert any(i.code == "WORKSPACE_INVALID_MOVE" for i in issues)
 
 
-def test_structure_rules_include_sub_collection_parents(isolated_workspace: Path) -> None:
+def test_structure_rules_no_nested_collections(isolated_workspace: Path) -> None:
     from local_rag.workspace.structure_rules import build_structure_rules
 
     ws = load_workspace()
     rules = build_structure_rules(ws)
     coll_parents = rules["allowed_parent_types"].get(NODE_COLLECTION, [])
-    assert "collection" in coll_parents
-    add_types = {opt["type"] for opt in rules["add_options"]}
-    assert NODE_COLLECTION in add_types
+    assert "collection" not in coll_parents
+    assert rules["allowed_child_types"].get(NODE_COLLECTION, []) == []
 
 
 def test_static_child_types_allow_sub_collection() -> None:
+    """Fixed (non-flexible) schema still allows nested collections under collection."""
     assert NODE_COLLECTION in allowed_child_types(NODE_COLLECTION)
 
 
@@ -157,6 +157,78 @@ def test_move_team_updates_parent(isolated_workspace: Path) -> None:
     assert moved.parent_id == div_b.id
 
 
+def test_detach_team_removes_parent_without_org_link(isolated_workspace: Path) -> None:
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    div = add_node(node_type=NODE_DIVISION, display_name="Eng", parent_id=root.id)[1]
+    team = add_node(node_type=NODE_TEAM, display_name="T1", parent_id=div.id)[1]
+    detached = detach_node(team.id)
+    assert detached.parent_id is None
+    assert is_structure_floating(detached)
+    assert detached.parent_id != root.id
+    blocking = [i for i in validate_workspace(load_workspace()) if i.severity == "block"]
+    assert any(i.code == "WORKSPACE_UNPLACED_NODE" for i in blocking)
+    assert not [i for i in blocking if i.code != "WORKSPACE_UNPLACED_NODE"]
+
+
+def test_move_from_floating_clears_floating_and_sets_parent(isolated_workspace: Path) -> None:
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    div_a = add_node(node_type=NODE_DIVISION, display_name="A", parent_id=root.id)[1]
+    div_b = add_node(node_type=NODE_DIVISION, display_name="B", parent_id=root.id)[1]
+    team = add_node(node_type=NODE_TEAM, display_name="T1", parent_id=div_a.id)[1]
+    detach_node(team.id)
+    moved = move_node(team.id, parent_id=div_b.id)
+    assert moved.parent_id == div_b.id
+    assert not is_structure_floating(moved)
+
+
+def test_detach_collection_preserves_floating_and_validates(isolated_workspace: Path) -> None:
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    coll = add_node(
+        node_type=NODE_COLLECTION,
+        display_name="Policies",
+        parent_id=root.id,
+    )[1]
+    assert coll.project_id
+    detached = detach_node(coll.id)
+    assert detached.parent_id is None
+    assert is_structure_floating(detached)
+    reloaded = load_workspace().node_by_id(coll.id)
+    assert reloaded is not None
+    assert is_structure_floating(reloaded)
+    blocking = [i for i in validate_workspace(load_workspace()) if i.severity == "block"]
+    assert any(i.code == "WORKSPACE_UNPLACED_NODE" for i in blocking)
+
+
+def test_detach_already_unlinked_is_idempotent(isolated_workspace: Path) -> None:
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    div = add_node(node_type=NODE_DIVISION, display_name="Eng", parent_id=root.id)[1]
+    team = add_node(node_type=NODE_TEAM, display_name="T1", parent_id=div.id)[1]
+    detach_node(team.id)
+    again = detach_node(team.id)
+    assert again.parent_id is None
+    assert is_structure_floating(again)
+    blocking = [i for i in validate_workspace(load_workspace()) if i.severity == "block"]
+    assert any(i.code == "WORKSPACE_UNPLACED_NODE" for i in blocking)
+
+
+def test_move_without_parent_rejected(isolated_workspace: Path) -> None:
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    div = add_node(node_type=NODE_DIVISION, display_name="Eng", parent_id=root.id)[1]
+    team = add_node(node_type=NODE_TEAM, display_name="T1", parent_id=div.id)[1]
+    with pytest.raises(ValueError, match="Remove the hierarchy link"):
+        move_node(team.id, parent_id=None)
+
+
 def test_collection_scope_resolves_descendants(isolated_workspace: Path) -> None:
     from local_rag.workspace.operations import collection_project_ids_for_scope
 
@@ -184,6 +256,35 @@ def test_delete_collection_hard(isolated_workspace: Path) -> None:
     assert pid
     delete_node(coll.id, cascade=True, hard_project=True)
     assert load_manifest(pid) is None
+
+
+def test_add_node_rejects_invalid_parent_type_early(isolated_workspace: Path) -> None:
+    from local_rag.workspace.schema import NODE_ORGANIZATION
+
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    team = add_node(node_type=NODE_TEAM, display_name="T", parent_id=root.id)[1]
+    with pytest.raises(ValueError, match="Cannot place"):
+        add_node(
+            node_type=NODE_ORGANIZATION,
+            display_name="Nested Org",
+            parent_id=team.id,
+        )
+
+
+def test_build_structure_response_scoped_by_org_id(isolated_workspace: Path) -> None:
+    from local_rag.workspace.operations import build_structure_response
+    from local_rag.workspace.org import create_organization
+
+    create_organization(display_name="Other", org_id="org-other")
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    org_id = root.org_id or "default"
+    scoped = build_structure_response(ws, org_id=org_id)
+    assert all(n.get("org_id") in (org_id, None) for n in scoped["nodes"])
+    assert len(scoped["nodes"]) <= len(ws.nodes)
 
 
 def test_delete_collection_archives_when_cascade_soft(isolated_workspace: Path) -> None:

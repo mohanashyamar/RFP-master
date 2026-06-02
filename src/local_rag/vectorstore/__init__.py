@@ -74,24 +74,23 @@ def bm25_index_loaded() -> bool:
 
 def peek_kb_disk_summary() -> KBStatus:
     """
-    Read persisted Chroma chunk count from disk without loading SentenceTransformer.
+    Read persisted Chroma chunk count from Chroma server without loading models.
     """
     try:
         cfg = active_rag_config()
-        db_path = cfg.active_vector_db_path()
         from local_rag.vectorstore.chroma_client import open_chroma_for_index
 
         client = open_chroma_for_index(
-            path=db_path,
             tenant=cfg.active_tenant(),
             database=cfg.active_database(),
         )
         coll = client.get_collection(name=cfg.active_collection_name())
         count = int(coll.count())
+        db_path = cfg.active_vector_db_path()
         bm25_path = db_path / "bm25_index.pkl"
         hint = (
             "Embedding/rerank models still loading — semantic search will work once startup completes. "
-            "Chunk count below is read directly from the vector store on disk."
+            "Chunk count below is read directly from the Chroma server."
         )
         if not bm25_path.exists():
             hint += " No bm25_index.pkl yet — run ingest for BM25 hybrid retrieval."

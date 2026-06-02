@@ -14,6 +14,7 @@ export const NAV = {
   libraries: 'Libraries',
   documents: 'Documents',
   search: 'Search',
+  connection: 'Connection',
   settings: 'Settings',
   groupPlatform: 'Platform',
   groupContent: 'Content',

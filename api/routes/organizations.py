@@ -67,19 +67,13 @@ async def list_organizations_api() -> dict[str, Any]:
             if not _is_org_allowed(oid):
                 continue
             st = registry.org_runtime_status(oid)
-            try:
-                chunks = org_chunk_stats(oid)
-            except Exception as exc:
-                log.warning("[chroma] chunk stats unavailable for %r: %s", oid, exc)
-                chunks = {"chunk_count": 0, "collection_count": 0}
+            st_dict = st.to_dict()
             statuses.append({
                 **org,
-                "running": st.running,
-                "warmed_count": st.warmed_count,
-                "total_collections": st.total_collections,
-                "cache_warning": st.cache_warning,
+                **st_dict,
+                "query_allowed": not registry.is_org_stopped(oid),
+                "runtime_error": registry.get_runtime_error(oid),
                 "collection_count": st.total_collections,
-                "chunk_count": chunks["chunk_count"],
             })
         allowed_org_ids = {org["id"] for org in statuses}
         running_org_ids = registry.running_org_ids_for_scope(allowed_org_ids)
@@ -179,8 +173,10 @@ async def start_organization(org_id: str) -> dict[str, Any]:
         from local_rag.ingest.errors import DimensionMismatch
 
         if isinstance(exc, DimensionMismatch):
+            registry.set_runtime_error(org_id, str(exc))
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         raise
+    registry.clear_runtime_error(org_id)
     return status.to_dict()
 
 

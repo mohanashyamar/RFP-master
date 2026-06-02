@@ -1,7 +1,9 @@
 import PropTypes from 'prop-types'
 import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { useOrg } from '../../context/OrgContext'
 import { VENDOR_ROUTES } from '../../components/navigation/nav-routes'
+import { fetchCapabilities } from '../../studio/api'
 import { StackUrlsCard } from './StackUrlsCard'
 
 const TONE_CLASSES = {
@@ -28,58 +30,70 @@ SummaryMetric.propTypes = {
 }
 
 export const VendorDeploymentSummary = ({ apiReachable, loading, llmConfigured }) => {
-  const { organizations, runningOrgIds } = useOrg()
+  const { organizations } = useOrg()
+  const { data: capabilities } = useQuery({
+    queryKey: ['environment', 'capabilities'],
+    queryFn: fetchCapabilities,
+    staleTime: 60_000,
+  })
   const orgCount = organizations.length
-  const runningCount = runningOrgIds.length
-  const totalChunks = organizations.reduce((sum, org) => sum + (org.chunk_count ?? 0), 0)
-  const chunksLabel = loading && orgCount === 0 ? '—' : totalChunks.toLocaleString()
+  const queryableCount = organizations.filter((o) => o.query_allowed !== false).length
+  const totalWarmSlots = organizations.reduce((sum, org) => sum + (org.warmed_count ?? 0), 0)
+  const cacheMax = capabilities?.manager_cache_max ?? 3
+  const cacheTone = totalWarmSlots >= cacheMax ? 'warn' : 'neutral'
+  let queryableTone = 'neutral'
+  if (orgCount > 0 && queryableCount < orgCount) {
+    queryableTone = 'warn'
+  } else if (orgCount > 0) {
+    queryableTone = 'ok'
+  }
 
   return (
     <div className="space-y-4">
-    <section
-      className="bg-white border border-slate-200 rounded-xl p-5"
-      aria-label="Deployment summary"
-    >
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-        <SummaryMetric
-          label="API"
-          value={apiReachable ? 'Reachable' : 'Unreachable'}
-          tone={apiReachable ? 'ok' : 'bad'}
-        />
-        <SummaryMetric
-          label="Organizations"
-          value={loading && orgCount === 0 ? '—' : String(orgCount)}
-        />
-        <SummaryMetric
-          label="Running"
-          value={
-            orgCount === 0
-              ? '—'
-              : `${runningCount} of ${orgCount}`
-          }
-          tone={orgCount > 0 && runningCount === 0 ? 'warn' : 'neutral'}
-        />
-        <SummaryMetric label="Indexed chunks" value={chunksLabel} />
-        <div className="min-w-0">
-          <p className="text-xs text-slate-500 font-medium uppercase tracking-wide">
-            Default LLM
-          </p>
-          {llmConfigured ? (
-            <p className="text-sm font-semibold mt-1 text-emerald-700">Configured</p>
-          ) : (
-            <p className="text-sm mt-1">
-              <Link
-                to={VENDOR_ROUTES.platform}
-                className="font-semibold text-indigo-600 hover:text-indigo-800 hover:underline"
-              >
-                Set in Platform settings
-              </Link>
+      <section
+        className="bg-white border border-slate-200 rounded-xl p-5"
+        aria-label="Deployment summary"
+      >
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+          <SummaryMetric
+            label="API"
+            value={apiReachable ? 'Reachable' : 'Unreachable'}
+            tone={apiReachable ? 'ok' : 'bad'}
+          />
+          <SummaryMetric
+            label="Tenants"
+            value={loading && orgCount === 0 ? '—' : String(orgCount)}
+          />
+          <SummaryMetric
+            label="Queryable"
+            value={orgCount === 0 ? '—' : `${queryableCount} of ${orgCount}`}
+            tone={queryableTone}
+          />
+          <SummaryMetric
+            label="Cache"
+            value={orgCount === 0 ? '—' : `${totalWarmSlots}/${cacheMax} slots`}
+            tone={cacheTone}
+          />
+          <div className="min-w-0">
+            <p className="text-xs text-slate-500 font-medium uppercase tracking-wide">
+              Default LLM
             </p>
-          )}
+            {llmConfigured ? (
+              <p className="text-sm font-semibold mt-1 text-emerald-700">Configured</p>
+            ) : (
+              <p className="text-sm mt-1">
+                <Link
+                  to={VENDOR_ROUTES.platform}
+                  className="font-semibold text-indigo-600 hover:text-indigo-800 hover:underline"
+                >
+                  Set in Platform settings
+                </Link>
+              </p>
+            )}
+          </div>
         </div>
-      </div>
-    </section>
-    <StackUrlsCard />
+      </section>
+      <StackUrlsCard />
     </div>
   )
 }

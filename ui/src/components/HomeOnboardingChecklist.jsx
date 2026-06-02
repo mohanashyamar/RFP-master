@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { useInferenceStack } from '../context/InferenceStackContext'
 import { useOrg } from '../context/OrgContext'
 import { useHealth, useWorkspaceStructure } from '../hooks/useApiQuery'
+import { listProjects } from '../studio/api'
 import { PRODUCT_ONBOARDING_STEPS } from '../studio/onboarding-steps'
 import { Button } from './ui/button'
 
@@ -16,23 +18,27 @@ export const HomeOnboardingChecklist = () => {
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
   const { cfg } = useInferenceStack()
   const libraries = (structureData?.structure?.nodes || []).filter((n) => n.project_id)
+  const { data: projectsData } = useQuery({
+    queryKey: ['projects-list', activeOrgId, 'onboarding'],
+    queryFn: () => listProjects(activeOrgId),
+    enabled: Boolean(activeOrgId),
+  })
   const llmSet = Boolean(cfg?.LLM_PROVIDER && cfg?.LLM_MODEL)
 
   const stepDone = useMemo(() => {
     const hasOrg = organizations.length > 0
     const hasCollections = libraries.length > 0
     const dbReady = health?.db_ready !== false
-    const activeOrg = organizations.find((o) => o.id === activeOrgId)
-    const hasChunks = (activeOrg?.chunk_count ?? 0) > 0
+    const hasIndexed = (projectsData?.projects || []).some((p) => p.has_index)
     return {
       1: hasOrg,
       2: hasCollections,
       3: dbReady,
-      4: hasChunks,
+      4: hasIndexed,
       5: llmSet,
       6: hasCollections && llmSet,
     }
-  }, [organizations, activeOrgId, libraries.length, health, llmSet])
+  }, [organizations, activeOrgId, libraries.length, health, llmSet, projectsData])
 
   if (dismissed) return null
 

@@ -1,4 +1,5 @@
 import PropTypes from 'prop-types'
+import { cascadeArchiveDescription, childContextPrefix } from './delete-node-dialog-copy'
 
 export const DeleteNodeDialog = ({ open, node, busy, childCount = 0, onClose, onConfirm }) => {
   if (!open || !node) return null
@@ -6,6 +7,8 @@ export const DeleteNodeDialog = ({ open, node, busy, childCount = 0, onClose, on
   const hasChildren = childCount > 0
   const isDivision = node.type === 'division'
   const isTeam = node.type === 'team'
+  const contextPrefix = childContextPrefix({ hasChildren, isDivision, isTeam, childCount })
+  const archiveDescription = cascadeArchiveDescription({ hasChildren, isCollection })
 
   return (
     <dialog
@@ -22,9 +25,7 @@ export const DeleteNodeDialog = ({ open, node, busy, childCount = 0, onClose, on
           Remove {node.display_name}?
         </h3>
         <p className="text-sm text-slate-600">
-          {hasChildren && (isDivision || isTeam)
-            ? `This ${isDivision ? 'division' : 'team'} has ${childCount} child node(s). `
-            : ''}
+          {contextPrefix}
           Choose how this node and any children should be removed from the organization tree.
         </p>
         {hasChildren && (isDivision || isTeam) && (
@@ -57,9 +58,7 @@ export const DeleteNodeDialog = ({ open, node, busy, childCount = 0, onClose, on
               {hasChildren ? 'Remove subtree (cascade)' : 'Remove and archive documents'}
             </span>
             <span className="block text-xs text-amber-800 mt-0.5">
-              {hasChildren
-                ? 'Deletes this node and all child teams/collections (archives libraries).'
-                : 'Removes child nodes; archives collection libraries.'}
+              {archiveDescription}
             </span>
           </button>
           {isCollection && (

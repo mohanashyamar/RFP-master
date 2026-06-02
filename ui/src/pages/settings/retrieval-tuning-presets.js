@@ -7,8 +7,8 @@ export const TUNING_PERMISSIVE = 'permissive'
 export const TUNING_PRESET_OPTIONS = [
   {
     id: TUNING_STRICT,
-    label: 'Strict',
-    description: 'Fewer results — only very confident matches',
+    label: 'Strict matching',
+    description: 'Retrieval confidence preset — fewer results, only very confident matches',
     updates: {
       RETRIEVAL_CONFIDENCE_THRESHOLD: '0.65',
       RERANK_POOL_MULTIPLIER: '3',
@@ -51,7 +51,7 @@ export function inferTuningPresetLabel(cfg) {
   const found = TUNING_PRESET_OPTIONS.find(p => p.id === id)
   if (found) return found.label
   const thresh = parseFloat(cfg.RETRIEVAL_CONFIDENCE_THRESHOLD || '0.55')
-  if (thresh >= 0.6) return 'Strict'
+  if (thresh >= 0.6) return 'Strict matching'
   if (thresh <= 0.5) return 'Permissive'
   return 'Balanced'
 }

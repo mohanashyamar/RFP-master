@@ -7,6 +7,7 @@ import {
   deleteExplorerDocument,
   fetchExplorerDocuments,
   fetchExplorerFacets,
+  getStructure,
 } from '../../studio/workspace-api'
 
 const FILTER_FIELDS = [
@@ -33,7 +34,7 @@ const facetOptions = (facets, field) => facets?.[field] || []
 export const TenantDocumentExplorer = () => {
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { activeOrgId } = useOrg()
+  const { activeOrgId, setActiveOrgId } = useOrg()
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [removeUpload, setRemoveUpload] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
@@ -53,11 +54,31 @@ export const TenantDocumentExplorer = () => {
     [structureNodes],
   )
   const [scopeNodeId, setScopeNodeId] = useState('')
+  const filterProjectId = filters.filter_project_id.trim()
+  const { data: crossOrgStructure } = useQuery({
+    queryKey: ['workspace', 'structure', 'all'],
+    queryFn: () => getStructure(undefined),
+    enabled: Boolean(filterProjectId),
+  })
+  const crossOrgNodes = crossOrgStructure?.structure?.nodes || []
+  const crossOrgLibrary = useMemo(
+    () => crossOrgNodes.find((node) => node.project_id === filterProjectId) || null,
+    [crossOrgNodes, filterProjectId],
+  )
   useEffect(() => {
-    if (!scopeNodeId && orgRootId) {
-      setScopeNodeId(orgRootId)
+    if (!filterProjectId || !crossOrgLibrary) return
+    if (crossOrgLibrary.org_id && crossOrgLibrary.org_id !== activeOrgId) {
+      setActiveOrgId(crossOrgLibrary.org_id)
     }
-  }, [scopeNodeId, orgRootId])
+  }, [filterProjectId, crossOrgLibrary, activeOrgId, setActiveOrgId])
+  useEffect(() => {
+    if (orgRootId) {
+      setScopeNodeId(orgRootId)
+      setPage(1)
+    } else {
+      setScopeNodeId('')
+    }
+  }, [activeOrgId, orgRootId])
   useEffect(() => {
     const next = new URLSearchParams(globalThis.window?.location?.search || '')
     if (filters.filter_project_id) {
@@ -67,6 +88,15 @@ export const TenantDocumentExplorer = () => {
     }
     setSearchParams(next, { replace: true })
   }, [filters.filter_project_id, setSearchParams])
+  const selectedProjectInActiveOrg = useMemo(
+    () => structureNodes.some((node) => node.project_id === filterProjectId),
+    [structureNodes, filterProjectId],
+  )
+  const isProjectFilterUnknown = Boolean(filterProjectId) && !crossOrgLibrary
+  const isProjectFilterOutOfScope = Boolean(filterProjectId) && !selectedProjectInActiveOrg && Boolean(crossOrgLibrary)
+  const isScopeReady = Boolean(activeOrgId) && Boolean(orgRootId) && scopeNodeId === orgRootId
+  const isOrgSwitchPending = Boolean(filterProjectId) && Boolean(crossOrgLibrary?.org_id) && crossOrgLibrary.org_id !== activeOrgId
+  const canQueryExplorer = isScopeReady && !isOrgSwitchPending && !isProjectFilterUnknown
 
   const queryParams = {
     scope_node_id: scopeNodeId,
@@ -78,20 +108,35 @@ export const TenantDocumentExplorer = () => {
   }
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['documents-explorer', queryParams],
+    queryKey: ['documents-explorer', activeOrgId, queryParams],
     queryFn: () => fetchExplorerDocuments({ params: queryParams, orgId: activeOrgId }),
-    enabled: Boolean(activeOrgId) && Boolean(scopeNodeId),
+    enabled: canQueryExplorer,
   })
 
   const { data: facetData } = useQuery({
-    queryKey: ['documents-explorer-facets', scopeNodeId, filters],
+    queryKey: ['documents-explorer-facets', activeOrgId, scopeNodeId, filters],
     queryFn: () => fetchExplorerFacets({ params: { scope_node_id: scopeNodeId, ...filters }, orgId: activeOrgId }),
-    enabled: Boolean(activeOrgId) && Boolean(scopeNodeId),
+    enabled: canQueryExplorer,
   })
 
   const rows = data?.items || []
   const total = Number(data?.total || 0)
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
+  const hasOrgCollections = structureNodes.some((node) => node.project_id)
+  let emptyStateMessage = 'No indexed documents match these filters.'
+  if (isProjectFilterUnknown) {
+    emptyStateMessage = `Collection "${filterProjectId}" was not found in this workspace.`
+  } else if (isProjectFilterOutOfScope) {
+    emptyStateMessage = `Collection "${filterProjectId}" belongs to a different organization than the current scope.`
+  } else if (!hasOrgCollections) {
+    emptyStateMessage = 'No collections exist in this organization scope yet.'
+  }
+  let statusText = `${total.toLocaleString()} document(s)`
+  if (!canQueryExplorer) {
+    statusText = 'Preparing organization scope…'
+  } else if (isLoading) {
+    statusText = 'Loading…'
+  }
 
   const handleDeleteConfirm = async () => {
     if (!deleteTarget || !activeOrgId) return
@@ -204,15 +249,15 @@ export const TenantDocumentExplorer = () => {
       </div>
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-4 py-2 border-b border-slate-200 text-sm text-slate-600">
-          {isLoading ? 'Loading…' : `${total.toLocaleString()} document(s)`}
+          {statusText}
         </div>
         {error && (
           <p className="m-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
             {error.message}
           </p>
         )}
-        {!error && rows.length === 0 && !isLoading && (
-          <p className="m-4 text-sm text-slate-600">No indexed documents match these filters.</p>
+        {!error && rows.length === 0 && !isLoading && canQueryExplorer && (
+          <p className="m-4 text-sm text-slate-600">{emptyStateMessage}</p>
         )}
         {rows.length > 0 && (
           <div className="overflow-auto">

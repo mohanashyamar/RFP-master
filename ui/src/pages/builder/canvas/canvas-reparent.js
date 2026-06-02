@@ -1,5 +1,7 @@
 import { canDropOnParent } from '../../studio/structure-rules-utils'
 
+export const DRAG_REPARENT_MIN_PX = 8
+
 const NODE_WIDTH = 210
 const NODE_HEIGHT = 120
 
@@ -33,6 +35,20 @@ function pointInNode(center, position) {
     && center.y >= position.y
     && center.y <= position.y + NODE_HEIGHT
   )
+}
+
+/** Node under drag center, regardless of placement rules. */
+export function findOverlappedNode({ draggedNode, rfNodes, nodesById }) {
+  if (!draggedNode) return null
+  const center = nodeCenter(draggedNode.position)
+  const descendants = collectDescendantIds(nodesById, draggedNode.id)
+  for (const candidate of rfNodes) {
+    if (candidate.id === draggedNode.id) continue
+    if (descendants.has(candidate.id)) continue
+    if (!pointInNode(center, candidate.position)) continue
+    return nodesById[candidate.id] || null
+  }
+  return null
 }
 
 /** Find valid parent when dragged node center overlaps another node. */

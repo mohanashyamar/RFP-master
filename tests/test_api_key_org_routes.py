@@ -111,22 +111,34 @@ def test_scoped_key_cannot_start_other_org(org_api_client: TestClient) -> None:
     assert r.status_code == 403
 
 
+def test_scoped_key_cannot_list_other_org_projects(org_api_client: TestClient) -> None:
+    r = org_api_client.get(
+        "/api/projects",
+        params={"org_id": "org-b"},
+        headers={"X-API-Key": "key-a"},
+    )
+    assert r.status_code == 403
+
+
 def test_scoped_key_lists_only_allowed_organizations(org_api_client: TestClient) -> None:
+    from local_rag.org_registry import OrgRuntimeStatus
+
+    status = OrgRuntimeStatus(
+        org_id="org-a",
+        running=True,
+        warmed_count=0,
+        total_collections=0,
+        project_ids_running=[],
+        cache_warning=False,
+        warm_mode="stopped",
+    )
     with patch("api.routes.organizations.get_org_registry_service") as mock_registry:
-        mock_registry.return_value.running_org_ids_for_scope.return_value = ["org-a"]
-        mock_registry.return_value.active_org_id.return_value = "org-a"
-        mock_registry.return_value.org_runtime_status.side_effect = [
-            type(
-                "Status",
-                (),
-                {
-                    "running": True,
-                    "warmed_count": 0,
-                    "total_collections": 0,
-                    "cache_warning": False,
-                },
-            )(),
-        ]
+        registry = mock_registry.return_value
+        registry.running_org_ids_for_scope.return_value = ["org-a"]
+        registry.active_org_id.return_value = "org-a"
+        registry.org_runtime_status.return_value = status
+        registry.is_org_stopped.return_value = False
+        registry.get_runtime_error.return_value = None
         r = org_api_client.get(
             "/api/organizations",
             headers={"X-API-Key": "key-a"},

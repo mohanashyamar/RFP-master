@@ -21,6 +21,13 @@ _ADD_LABELS: dict[str, str] = {
     "library": "Library",
 }
 
+# Flexible placement (product default): org/division/team grouping + libraries on org|div|team only.
+_FLEX_GROUPING_CHILDREN: dict[str, frozenset[str]] = {
+    NODE_ORGANIZATION: frozenset({NODE_DIVISION, NODE_TEAM}),
+    NODE_DIVISION: frozenset({NODE_TEAM}),
+    NODE_TEAM: frozenset(),
+}
+
 
 def node_types_for(manifest: WorkspaceManifest) -> frozenset[str]:
     schema = manifest.structure_schema or {}
@@ -38,15 +45,13 @@ def allowed_child_types_for(manifest: WorkspaceManifest, parent_type: str | None
     if not manifest.is_flexible_structure():
         return allowed_child_types(parent_type)
     library_types = manifest.library_types()
-    grouping = grouping_types(manifest)
     if parent_type is None:
         return frozenset({NODE_ORGANIZATION})
-    if parent_type == NODE_ORGANIZATION:
-        return grouping | library_types
     if parent_type in library_types:
-        return frozenset(library_types)
-    if parent_type in grouping:
-        return grouping | library_types
+        return frozenset()
+    grouping_children = _FLEX_GROUPING_CHILDREN.get(parent_type, frozenset())
+    if parent_type in (NODE_ORGANIZATION, NODE_DIVISION, NODE_TEAM):
+        return grouping_children | library_types
     return frozenset()
 
 

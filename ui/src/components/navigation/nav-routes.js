@@ -9,6 +9,8 @@ export const VENDOR_ROUTES = {
 }
 
 export const TENANT_ROUTES = {
+  home: '/app/home',
+  connection: '/app/connection',
   organization: '/app/organization',
   organizationStructure: '/app/organization/structure',
   organizationInfrastructure: '/app/organization/infrastructure',

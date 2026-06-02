@@ -16,6 +16,8 @@ import Dashboard from '../pages/Dashboard'
 import QueryPage from '../pages/QueryPage'
 import OnboardingWizardPage from '../pages/OnboardingWizardPage'
 import { TenantDocumentExplorer } from '../pages/tenant/TenantDocumentExplorer'
+import { TenantConnectionPage } from '../pages/tenant/TenantConnectionPage'
+import { TenantHomePage } from '../pages/tenant/TenantHomePage'
 import { AuditLogPanel } from '../pages/settings/AuditLogPanel'
 import { TenantLayout } from './TenantLayout'
 import { VendorLayout } from './VendorLayout'
@@ -51,7 +53,7 @@ const LegacyToAdminModels = () => <Navigate to="/admin/models" replace />
 export default function ProductApp() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/admin" replace />} />
+      <Route path="/" element={<Navigate to="/app/home" replace />} />
 
       <Route element={<VendorLayout />}>
         <Route path="/admin" element={wrap(<Dashboard vendorMode />)} />
@@ -62,6 +64,8 @@ export default function ProductApp() {
       </Route>
 
       <Route element={<TenantLayout />}>
+        <Route path="/app/home" element={wrap(<TenantHomePage />)} />
+        <Route path="/app/connection" element={wrap(<TenantConnectionPage />)} />
         <Route path="/app/organization" element={wrap(<OrganizationLayout />)}>
           <Route index element={<Navigate to="structure" replace />} />
           <Route path="structure" element={<PlatformCanvas view="structure" />} />

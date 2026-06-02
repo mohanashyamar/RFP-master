@@ -1,9 +1,18 @@
-import { computeHierarchyLayout, mergePositions } from './layout'
+import { isStructureFloating } from '../../studio/structure-floating'
+import { resolveCanvasPositions } from './canvas-layout-merge'
+import { computeHierarchyLayout } from './layout'
+import { getAddOptionsForParent, nodeAllowsOutgoingConnections } from './node-add-options'
 
-export const buildReactFlowData = (flatNodes, tree, callbacks, savedPositions) => {
-  if (!flatNodes?.length) return { rfNodes: [], rfEdges: [] }
-  const computed = computeHierarchyLayout(tree)
-  const positions = mergePositions(computed, savedPositions)
+export const buildReactFlowData = (flatNodes, tree, callbacks, savedPositions, structureRules) => {
+  if (!flatNodes?.length) {
+    return { rfNodes: [], rfEdges: [], discardedStretchedSaved: false }
+  }
+  const computed = computeHierarchyLayout(tree, flatNodes.length)
+  const { positions, discardedStretchedSaved } = resolveCanvasPositions({
+    computed,
+    saved: savedPositions,
+    nodeCount: flatNodes.length,
+  })
   const childCountMap = {}
   flatNodes.forEach((n) => {
     if (n.parent_id) childCountMap[n.parent_id] = (childCountMap[n.parent_id] || 0) + 1
@@ -22,18 +31,24 @@ export const buildReactFlowData = (flatNodes, tree, callbacks, savedPositions) =
         ? 'stale'
         : (node.summary?.status ?? 'default'),
       callbacks,
+      allowedAddOptions: getAddOptionsForParent(structureRules, node.type),
+      showSourceHandle:
+        !isStructureFloating(node)
+        && nodeAllowsOutgoingConnections(structureRules, node.type),
+      isFloating: isStructureFloating(node),
     },
     deletable: node.type !== 'organization',
   }))
   const rfEdges = flatNodes
-    .filter((n) => n.parent_id)
+    .filter((n) => n.parent_id && !isStructureFloating(n))
     .map((n) => ({
       id: `h-${n.parent_id}-${n.id}`,
       source: n.parent_id,
       target: n.id,
       type: 'hierarchy',
       animated: false,
-      reconnectable: true,
+      reconnectable: false,
+      data: { detachDisabled: false },
     }))
-  return { rfNodes, rfEdges }
+  return { rfNodes, rfEdges, discardedStretchedSaved }
 }

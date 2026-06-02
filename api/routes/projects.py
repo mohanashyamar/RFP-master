@@ -108,12 +108,15 @@ def _issue_to_response(issue: CompatibilityIssue) -> IssueResponse:
 def _manifest_summary(manifest: ProjectManifest) -> dict[str, Any]:
     raw = manifest.to_dict()
     issues = validate_project(raw)
+    fp = manifest.index_fingerprint if isinstance(manifest.index_fingerprint, dict) else {}
+    indexed_chunks = int(fp.get("chunk_count") or 0) if fp else 0
     return {
         "project_id": manifest.project_id,
         "display_name": manifest.display_name,
         "search_stack": manifest.search_stack,
         "status": resolve_user_status(issues),
         "has_index": manifest.index_fingerprint is not None,
+        "indexed_chunks": indexed_chunks,
     }
 
 
@@ -176,12 +179,14 @@ async def get_projects(
 ) -> dict[str, Any]:
     from local_rag.project.context import get_active_project_id
     from api.services.project_runtime import get_registry
+    from api.deps.api_key_scope import assert_caller_may_access_org
     from local_rag.org.context import get_active_org_id
     from local_rag.workspace.org import project_ids_for_org
 
     filter_org = org_id or get_active_org_id()
     allowed: set[str] | None = None
     if filter_org:
+        assert_caller_may_access_org(filter_org)
         allowed = set(project_ids_for_org(filter_org))
     items = []
     for pid in list_projects():

@@ -20,6 +20,7 @@ export const TenantLayout = () => {
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
   const activeOrg = organizations.find((o) => o.id === activeOrgId)
   const wide = isWideLayoutPath(pathname)
+  const isStructureCanvas = pathname.includes('/organization/structure')
   const routeProjectId = parseLibraryProjectId(pathname)
   const libraries = (structureData?.structure?.nodes || []).filter((n) => n.project_id)
   const libNode = libraries.find((l) => l.project_id === routeProjectId)
@@ -35,12 +36,16 @@ export const TenantLayout = () => {
     [pathname, activeOrg?.display_name, libraryName],
   )
 
-  const mainClass = wide
-    ? 'w-full max-w-none px-4 sm:px-6 py-6'
-    : 'max-w-6xl mx-auto px-6 py-8'
+  const mainClass = (() => {
+    if (!wide) return 'max-w-6xl mx-auto px-6 py-8'
+    if (isStructureCanvas) {
+      return 'flex-1 min-h-0 overflow-hidden w-full max-w-none px-4 sm:px-6 pt-2 flex flex-col'
+    }
+    return 'w-full max-w-none px-4 sm:px-6 py-6'
+  })()
 
   return (
-    <div className="min-h-screen bg-slate-50 font-sans">
+    <div className={`${isStructureCanvas ? 'h-screen flex flex-col' : 'min-h-screen'} bg-slate-50 font-sans`}>
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
         <div className="max-w-[100rem] mx-auto px-4 sm:px-6 py-4 flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-indigo-600">
@@ -59,7 +64,7 @@ export const TenantLayout = () => {
         <ContextBar />
       </header>
       <main className={mainClass}>
-        <Breadcrumbs items={breadcrumbs} />
+        {!isStructureCanvas && <Breadcrumbs items={breadcrumbs} />}
         <TenantSupportBanner />
         <TenantOrgGate>
           <Outlet />

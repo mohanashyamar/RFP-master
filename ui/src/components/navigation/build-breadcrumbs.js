@@ -77,6 +77,13 @@ export const buildBreadcrumbs = ({ pathname, orgName, libraryName }) => {
     return buildLibraryCrumbs(pathname, libraryName)
   }
 
+  if (pathname.startsWith('/app/home')) {
+    return [{ label: NAV.home, to: TENANT_ROUTES.home }]
+  }
+  if (pathname.startsWith('/app/connection')) {
+    return [{ label: NAV.connection, to: TENANT_ROUTES.connection }]
+  }
+
   if (pathname.startsWith('/app/query') || pathname.startsWith('/query')) {
     return [{ label: NAV.search }]
   }
@@ -92,5 +99,5 @@ export const buildBreadcrumbs = ({ pathname, orgName, libraryName }) => {
     return [{ label: NAV.vendorHome, to: VENDOR_ROUTES.home }]
   }
 
-  return [{ label: NAV.home, to: VENDOR_ROUTES.home }]
+  return [{ label: NAV.home, to: TENANT_ROUTES.home }]
 }

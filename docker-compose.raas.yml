@@ -68,8 +68,8 @@ services:
     ports:
       - "${SMARTD_API_PORT:-8000}:8000"
     environment:
-      CHROMA_HOST: chroma
-      CHROMA_PORT: "8000"
+      CHROMA_HOST: ${CHROMA_HOST:?CHROMA_HOST is required}
+      CHROMA_PORT: ${CHROMA_PORT:?CHROMA_PORT is required}
       REDIS_URL: redis://redis:6379/0
       <<: *raas-database-env
       PROJECT_STORE: ${PROJECT_STORE:-yaml}
@@ -104,8 +104,8 @@ services:
       - path: .env.local
         required: false
     environment:
-      CHROMA_HOST: chroma
-      CHROMA_PORT: "8000"
+      CHROMA_HOST: ${CHROMA_HOST:?CHROMA_HOST is required}
+      CHROMA_PORT: ${CHROMA_PORT:?CHROMA_PORT is required}
       REDIS_URL: redis://redis:6379/0
       <<: *raas-database-env
       INGEST_QUEUE_ENABLED: "1"

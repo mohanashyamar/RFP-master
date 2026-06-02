@@ -23,6 +23,12 @@ export const moveStructureNode = (nodeId, body) =>
     body: JSON.stringify(body),
   })
 
+export const detachStructureNode = (nodeId) =>
+  requestJson(`/api/workspace/structure/nodes/${encodeURIComponent(nodeId)}/detach`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+
 export const deleteStructureNode = (nodeId, { cascade = false, hardProject = false } = {}) => {
   const params = new URLSearchParams()
   if (cascade) params.set('cascade', 'true')

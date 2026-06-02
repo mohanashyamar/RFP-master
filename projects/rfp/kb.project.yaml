@@ -4,11 +4,11 @@ display_name: RFP
 search_stack: multilingual
 index:
   backend: chroma
-  tenant: rfp
-  database: rfp_db
-  path: projects/_workspace/orgs/rfp/vector_db
+  tenant: default
+  database: default_db
+  path: projects/_workspace/orgs/default/vector_db
   collection: rfp_kb
-  bm25_path: projects/_workspace/orgs/rfp/bm25/rfp
+  bm25_path: projects/_workspace/orgs/default/bm25/rfp
 corpus:
   allowed_extensions:
   - pdf
@@ -20,13 +20,10 @@ corpus:
   - xlsx
   - xls
   - csv
-  tags:
-    team: ''
-    doc_year: ''
-    corpus_type: ''
-    business_unit: ''
+  tags: {}
 ingest:
   enrich_metadata: false
+  pdf_table_mode: auto
 chunking:
   prose:
     chunk_tokens: 512
@@ -38,7 +35,7 @@ chunking:
     anchor_column_index: 0
 embedding:
   provider: model_server
-  model: jinaai/jina-embeddings-v3
+  model: BAAI/bge-small-en-v1.5
   family: bge
   tier: curated
 retrieval:
@@ -47,7 +44,7 @@ retrieval:
   variant_mode: smart
   rerank:
     provider: model_server
-    model: jinaai/jina-reranker-v3
+    model: BAAI/bge-reranker-base
 generation:
   enabled: false
   credential_ref: null
@@ -67,12 +64,12 @@ security:
   db_encryption: false
 index_fingerprint:
   embedding_model: BAAI/bge-small-en-v1.5
-  embedding_provider: local
+  embedding_provider: model_server
   dimensions: 384
   embedding_family: bge
   chunk_tokens: 512
   overlap_tokens: 64
-  ingested_at: '2026-06-01T17:36:21.383429+00:00'
-  chunk_count: 284
-  search_stack: balanced
+  ingested_at: '2026-06-02T11:38:34.356717+00:00'
+  chunk_count: 282
+  search_stack: multilingual
   reranker_model: BAAI/bge-reranker-base

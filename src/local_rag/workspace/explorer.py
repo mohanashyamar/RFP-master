@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+import logging
 from typing import Any
 
 import chromadb
@@ -14,7 +15,6 @@ from local_rag.org.storage import (
     ensure_project_bm25_dir,
     org_database,
     org_tenant,
-    org_vector_db_path,
     project_collection_name,
     resolve_project_org_context,
     resolve_vector_index_for_project,
@@ -35,6 +35,7 @@ _FACET_FIELDS = (
     "corpus_type",
     "business_unit",
 )
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -63,24 +64,21 @@ def _clean(value: str | None) -> str:
     return str(value or "").strip()
 
 
-def _chroma_client_for_org(org_id: str):
+def _open_project_collection(org_id: str, project_id: str):
     from local_rag.vectorstore.chroma_client import create_chroma_client
 
-    return create_chroma_client(
-        path=str(org_vector_db_path(org_id)),
-        tenant=org_tenant(org_id),
-        database=org_database(org_id),
-    )
-
-
-def _open_project_collection(org_id: str, project_id: str):
-    client = _chroma_client_for_org(org_id)
     manifest = load_manifest(project_id)
     index = resolve_vector_index_for_project(
         project_id,
         manifest.index if manifest else None,
     )
     coll_name = str(index.get("collection", project_collection_name(project_id)))
+    tenant = str(index.get("tenant", "")).strip() or org_tenant(org_id)
+    database = str(index.get("database", "")).strip() or org_database(org_id)
+    client = create_chroma_client(
+        tenant=tenant,
+        database=database,
+    )
     return client.get_collection(name=coll_name)
 
 
@@ -163,8 +161,10 @@ def _scan_grouped_rows(
     where: dict[str, Any] | None,
     project_names: dict[str, str],
     source_query: str,
+    fallback_project_id: str,
 ) -> list[dict[str, Any]]:
     grouped: dict[tuple[str, str], dict[str, Any]] = {}
+    skipped_missing_scope_meta = 0
     offset = 0
     source_q = _clean(source_query).lower()
     while True:
@@ -178,16 +178,21 @@ def _scan_grouped_rows(
         metas = list(batch.get("metadatas") or [])
         if not ids:
             break
-        for meta in metas:
-            _apply_grouped_row(
-                grouped=grouped,
-                meta=meta,
-                project_names=project_names,
-                source_query=source_q,
-            )
+        skipped_missing_scope_meta += _process_meta_batch(
+            metas=metas,
+            grouped=grouped,
+            project_names=project_names,
+            source_query=source_q,
+            fallback_project_id=fallback_project_id,
+        )
         if len(ids) < _DEFAULT_BATCH_SIZE:
             break
         offset += len(ids)
+    if skipped_missing_scope_meta:
+        _log.warning(
+            "Explorer skipped %s chunk metadata rows missing project_id/source.",
+            skipped_missing_scope_meta,
+        )
     return list(grouped.values())
 
 
@@ -197,14 +202,15 @@ def _apply_grouped_row(
     meta: dict[str, Any] | None,
     project_names: dict[str, str],
     source_query: str,
-) -> None:
+    fallback_project_id: str,
+) -> bool:
     row = dict(meta or {})
-    project_id = _clean(row.get("project_id"))
+    project_id = _clean(row.get("project_id")) or _clean(fallback_project_id)
     source = _clean(row.get("source"))
     if not project_id or not source:
-        return
+        return False
     if source_query and source_query not in source.lower():
-        return
+        return False
     key = (project_id, source)
     current = grouped.get(key)
     if current is None:
@@ -221,6 +227,34 @@ def _apply_grouped_row(
         }
         grouped[key] = current
     current["chunk_count"] = int(current["chunk_count"]) + 1
+    return True
+
+
+def _meta_missing_scope_fields(meta: dict[str, Any] | None) -> bool:
+    row = dict(meta or {})
+    return not _clean(row.get("project_id")) or not _clean(row.get("source"))
+
+
+def _process_meta_batch(
+    *,
+    metas: list[dict[str, Any] | None],
+    grouped: dict[tuple[str, str], dict[str, Any]],
+    project_names: dict[str, str],
+    source_query: str,
+    fallback_project_id: str,
+) -> int:
+    skipped_missing_scope_meta = 0
+    for meta in metas:
+        added = _apply_grouped_row(
+            grouped=grouped,
+            meta=meta,
+            project_names=project_names,
+            source_query=source_query,
+            fallback_project_id=fallback_project_id,
+        )
+        if not added and _meta_missing_scope_fields(meta):
+            skipped_missing_scope_meta += 1
+    return skipped_missing_scope_meta
 
 
 def _allowed_project_ids(scope_node_id: str, filter_project_id: str) -> list[str]:
@@ -228,10 +262,14 @@ def _allowed_project_ids(scope_node_id: str, filter_project_id: str) -> list[str
     chosen = _clean(filter_project_id)
     if not chosen:
         return project_ids
-    return [pid for pid in project_ids if pid == chosen]
+    if chosen in project_ids:
+        return [chosen]
+    raise ValueError(
+        f"Collection {chosen!r} is outside the selected organization scope.",
+    )
 
 
-def _chroma_where_for_scope(project_ids: list[str], filters: ExplorerFilters) -> dict[str, Any] | None:
+def _chroma_where_for_scope(filters: ExplorerFilters) -> dict[str, Any] | None:
     return build_chroma_where(
         filter_source=_clean(filters.filter_source) or None,
         filter_doc_type=_clean(filters.filter_doc_type) or None,
@@ -239,7 +277,9 @@ def _chroma_where_for_scope(project_ids: list[str], filters: ExplorerFilters) ->
         filter_doc_year=_clean(filters.filter_doc_year) or None,
         filter_corpus_type=_clean(filters.filter_corpus_type) or None,
         filter_business_unit=_clean(filters.filter_business_unit) or None,
-        project_ids=project_ids,
+        # Explorer scans one collection per project; do not require project_id
+        # metadata because legacy ingests may not include it.
+        project_ids=None,
     )
 
 
@@ -254,17 +294,22 @@ def _scoped_grouped_rows(scope_node_id: str, filters: ExplorerFilters) -> list[d
     source_query = filters.filter_source_query
     merged: list[dict[str, Any]] = []
     for project_id in project_ids:
+        proj_org, _ = resolve_project_org_context(project_id)
+        use_org = proj_org or org_id
+        if not use_org:
+            continue
         try:
-            collection = _open_project_collection(org_id, project_id)
+            collection = _open_project_collection(use_org, project_id)
         except NotFoundError:
             continue
-        where = _chroma_where_for_scope([project_id], filters)
+        where = _chroma_where_for_scope(filters)
         merged.extend(
             _scan_grouped_rows(
                 collection=collection,
                 where=where,
                 project_names=project_names,
                 source_query=source_query,
+                fallback_project_id=project_id,
             ),
         )
     return merged

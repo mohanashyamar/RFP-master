@@ -36,11 +36,11 @@ export const ProductLayout = () => {
   )
 
   const mainClass = wide
-    ? 'w-full max-w-none px-4 sm:px-6 py-6'
+    ? 'flex-1 min-h-0 overflow-auto w-full max-w-none px-4 sm:px-6 pt-6 flex flex-col'
     : 'max-w-6xl mx-auto px-6 py-8'
 
   return (
-    <div className="min-h-screen bg-slate-50 font-sans">
+    <div className={`${wide ? 'h-screen flex flex-col' : 'min-h-screen'} bg-slate-50 font-sans`}>
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
         <div className="max-w-[100rem] mx-auto px-4 sm:px-6 py-4 flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-indigo-600">

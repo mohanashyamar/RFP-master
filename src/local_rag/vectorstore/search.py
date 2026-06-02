@@ -57,7 +57,6 @@ def make_query_variants(
 
 
 def _fused_hits_for_query(
-    store,
     query: str,
     fetch_n: int,
     where: dict | None,
@@ -69,7 +68,6 @@ def _fused_hits_for_query(
 
 
 def _collect_variant_hits(
-    store,
     queries: list[str],
     fetch_n: int,
     where: dict | None,
@@ -81,7 +79,7 @@ def _collect_variant_hits(
     variant_failures = 0
     for query in queries:
         try:
-            fused_hits = _fused_hits_for_query(store, query, fetch_n, where, retrieval)
+            fused_hits = _fused_hits_for_query(query, fetch_n, where, retrieval)
             for hit in fused_hits:
                 key = _result_fusion_key(hit)
                 if key not in seen:
@@ -125,9 +123,7 @@ def search_with_diagnostics(
     retrieval = active_rag_config().retrieval
     fetch_n = min(retrieval.vector_fetch_per_query, store.count())
     pool_cap = top_n * retrieval.rerank_pool_multiplier
-    bounded, variant_failures = _collect_variant_hits(
-        store, queries, fetch_n, where, pool_cap, retrieval
-    )
+    bounded, variant_failures = _collect_variant_hits(queries, fetch_n, where, pool_cap, retrieval)
     return bounded, SearchDiagnostics(
         variant_count=len(queries),
         variant_failures=variant_failures,

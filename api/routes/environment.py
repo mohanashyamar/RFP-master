@@ -12,6 +12,7 @@ import platform
 from fastapi import APIRouter
 
 from local_rag.compatibility.stacks import load_search_stacks
+from local_rag.runtime.chroma_status import chroma_deployment_info
 
 router = APIRouter(prefix="/api/environment", tags=["environment"])
 
@@ -22,6 +23,13 @@ def _estimate_ram_gb() -> float | None:
         return round(psutil.virtual_memory().total / (1024 ** 3), 1)
     except ImportError:
         return None
+
+
+def _manager_cache_max() -> int:
+    raw = os.getenv("LOCAL_RAG_MANAGER_CACHE_MAX", "3").strip()
+    if not raw.isdigit():
+        return 3
+    return max(1, min(int(raw), 64))
 
 
 @router.get("/capabilities")
@@ -50,4 +58,6 @@ async def get_capabilities() -> dict:
         "warnings": warnings,
         "blocks_any_stack": False,
         "llm_configured": llm_configured,
+        "manager_cache_max": _manager_cache_max(),
+        "chroma": chroma_deployment_info(),
     }

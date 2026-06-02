@@ -67,6 +67,27 @@ def test_workspace_explorer_rejects_cross_org_scope(org_a: str) -> None:
     assert "scope mismatch" in response.text
 
 
+def test_workspace_explorer_rejects_filter_outside_scope(org_a: str) -> None:
+    with (
+        patch("local_rag.workspace.org.assert_scope_in_org"),
+        patch(
+            "api.routes.workspace.list_scope_documents",
+            side_effect=ValueError("Collection 'rfp' is outside the selected organization scope."),
+        ),
+    ):
+        response = TestClient(app).get(
+            "/api/workspace/explorer",
+            params={
+                "scope_node_id": "root",
+                "org_id": org_a,
+                "filter_project_id": "rfp",
+            },
+            headers={"X-Org-Id": org_a},
+        )
+    assert response.status_code == 400
+    assert "outside the selected organization scope" in response.text
+
+
 def test_workspace_explorer_delete_requires_org_context() -> None:
     response = TestClient(app).delete(
         "/api/workspace/explorer/documents",

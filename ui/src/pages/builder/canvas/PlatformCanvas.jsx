@@ -1,9 +1,8 @@
 import PropTypes from 'prop-types'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Background,
-  Controls,
   MiniMap,
   ReactFlow,
   useEdgesState,
@@ -14,6 +13,7 @@ import { toast } from 'sonner'
 import { useOrg } from '../../../context/OrgContext'
 import { useWorkspaceStructure } from '../../../hooks/useApiQuery'
 import { useStructureMutations } from '../../../hooks/useStructureMutations'
+import { isStructureFloating } from '../../studio/structure-floating'
 import { buildNodesById } from '../../studio/structure-utils'
 import { patchOrganization } from '../../../studio/workspace-api'
 import {
@@ -26,10 +26,23 @@ import {
   testCredential,
   deleteCredential,
 } from '../../../studio/builder-api'
-import { getCanvasStorageKey, loadCanvasPositions, saveCanvasPositions } from '../../../lib/canvas-persistence'
+import {
+  clearCanvasPositions,
+  getCanvasStorageKey,
+  loadCanvasPositions,
+  saveCanvasPositions,
+} from '../../../lib/canvas-persistence'
 import { buildReactFlowData } from './platformCanvasLayout'
+import { CanvasToolbar } from './CanvasToolbar'
+import { StructureEditorShell } from './StructureEditorShell'
 import { InfraAccordion, NodeDetailPanel } from './PlatformSidePanels'
-import { findReparentTarget, isValidHierarchyConnect } from './canvas-reparent'
+import {
+  DRAG_REPARENT_MIN_PX,
+  findOverlappedNode,
+  findReparentTarget,
+  isValidHierarchyConnect,
+} from './canvas-reparent'
+import { canDropOnParent, describeInvalidPlacement } from '../../studio/structure-rules-utils'
 import { OrgNode } from './nodes/OrgNode'
 import { DivisionNode } from './nodes/DivisionNode'
 import { TeamNode } from './nodes/TeamNode'
@@ -40,9 +53,13 @@ import { SetupGuideStrip } from './SetupGuideStrip'
 import { AddStructureNodeDialog } from '../AddStructureNodeDialog'
 import { DeleteNodeDialog } from '../DeleteNodeDialog'
 import { defaultCredentialForm } from '../../../components/CredentialForm'
+import { ConfirmModal } from '../../../components/ConfirmModal'
+import { isEditableTarget } from '../../../lib/keyboard-guards'
+import { useOrganizationStructureSelection } from '../OrganizationStructureContext'
 
 const LEGACY_CANVAS_KEY = 'rfp-product:canvas:platform-v2'
 const CANVAS_STORAGE_KEY = getCanvasStorageKey('platform', 2)
+const COMPACT_LAYOUT_TOAST_KEY = 'rfp-product:structure-compact-layout-toast'
 
 const NODE_TYPES = {
   organization: OrgNode,
@@ -59,6 +76,7 @@ const EDGE_TYPES = {
 export function PlatformCanvas({ view = 'structure' }) {
   const showStructure = view === 'structure'
   const showInfrastructure = view === 'infrastructure'
+  const compactChrome = showStructure
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { organizations, activeOrgId, setActiveOrgId } = useOrg()
@@ -72,8 +90,13 @@ export function PlatformCanvas({ view = 'structure' }) {
   }, [urlOrg, activeOrgId, setActiveOrgId])
 
   // Workspace structure (hierarchy)
-  const { data: structureData, isLoading: structureLoading, error: structureError } =
-    useWorkspaceStructure(canvasOrgId)
+  const {
+    data: structureData,
+    isLoading: structureLoading,
+    error: structureError,
+    refetch: refetchStructure,
+  } = useWorkspaceStructure(canvasOrgId)
+  const { selectedNodeId, setSelectedNodeId } = useOrganizationStructureSelection()
   const mutations = useStructureMutations()
 
   // Platform design (infrastructure blocks)
@@ -88,12 +111,21 @@ export function PlatformCanvas({ view = 'structure' }) {
   // Canvas state
   const [nodes, setNodes, onNodesChange] = useNodesState([])
   const [edges, setEdges, onEdgesChange] = useEdgesState([])
-  const [selectedNodeId, setSelectedNodeId] = useState(null)
+  const [selectedEdgeId, setSelectedEdgeId] = useState(null)
   const [addDialog, setAddDialog] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [dropTargetId, setDropTargetId] = useState(null)
+  const [confirmDialog, setConfirmDialog] = useState(null)
+  const [canvasHelpOpen, setCanvasHelpOpen] = useState(false)
+  const [canvasHeight, setCanvasHeight] = useState('calc(100vh - 9rem)')
+  const chromeRef = useRef(null)
+  const hadDropTargetRef = useRef(false)
+  const dragStartRef = useRef(null)
   const savedPositionsRef = useRef(null)
   const structureSnapshotRef = useRef('')
+  const rfInstanceRef = useRef(null)
+  const canvasAreaRef = useRef(null)
+  const fitDebounceRef = useRef(null)
 
   // Load saved canvas positions from localStorage once
   useEffect(() => {
@@ -126,6 +158,9 @@ export function PlatformCanvas({ view = 'structure' }) {
 
   // Derive nodesById from structure (must be before canvas callbacks)
   const structure = structureData?.structure
+  const structureIssues = structureData?.issues ?? []
+  const unplacedCount = structureData?.unplaced_count ?? 0
+  const unplacedNodeIds = structureData?.unplaced_node_ids ?? []
   const flatNodes = structure?.nodes ?? []
   const tree = structure?.tree ?? []
   const organization = structure?.organization
@@ -134,9 +169,28 @@ export function PlatformCanvas({ view = 'structure' }) {
     flatNodes.length === 0
       ? ''
       : `${JSON.stringify(tree)}::${flatNodes
-          .map((n) => `${n.id}|${n.display_name}|${n.parent_id ?? ''}|${n.type}`)
+          .map((n) => {
+            const floating = isStructureFloating(n) ? '1' : '0'
+            return `${n.id}|${n.display_name}|${n.parent_id ?? ''}|${n.type}|${floating}`
+          })
           .join(';')}`
-  const nodesById = useMemo(() => buildNodesById(flatNodes), [structureLayoutKey])
+  const nodesById = useMemo(() => buildNodesById(flatNodes), [flatNodes])
+  const fitViewOptions = useMemo(() => {
+    const compactGraph = flatNodes.length <= 8
+    return {
+      padding: compactGraph ? 0.12 : 0.15,
+      maxZoom: compactGraph ? 1.3 : 1.5,
+      minZoom: 0.25,
+    }
+  }, [flatNodes.length])
+
+  const scheduleStructureFit = useCallback(() => {
+    requestAnimationFrame(() => {
+      const inst = rfInstanceRef.current
+      if (!inst || inst.getNodes().length === 0) return
+      inst.fitView({ ...fitViewOptions, duration: 200 })
+    })
+  }, [fitViewOptions])
 
   const mutationsRef = useRef(mutations)
   mutationsRef.current = mutations
@@ -169,6 +223,29 @@ export function PlatformCanvas({ view = 'structure' }) {
         body: { parent_id: parentId, sort_order: 0 },
       })
     },
+    onDisconnectLink: (childId) => {
+      if (!childId) return
+      callbacksRef.current.handleDetachNode(childId)
+    },
+    handleDetachNode: async (childId) => {
+      const child = nodesByIdRef.current[childId]
+      if (!child || child.type === 'organization') return
+      if (!child.parent_id || isStructureFloating(child)) {
+        setSelectedEdgeId(null)
+        setEdges((eds) => eds.filter((e) => e.target !== childId))
+        toast.info('This node is already unlinked. Draw a connection to place it.')
+        return
+      }
+      try {
+        await mutationsRef.current.detachNode.mutateAsync({ nodeId: childId })
+        setSelectedEdgeId(null)
+        setEdges((eds) => eds.filter((e) => e.target !== childId))
+        toast.success('Link removed. Draw a connection to place this node.')
+      } catch (err) {
+        const message = err?.message || 'Failed to remove hierarchy link'
+        console.error(`Structure detach failed: ${message}`)
+      }
+    },
   }
   const nodeCallbacks = useMemo(
     () => ({
@@ -178,6 +255,7 @@ export function PlatformCanvas({ view = 'structure' }) {
       onDelete: (id) => callbacksRef.current.onDelete(id),
       onOpenLibrary: (id) => callbacksRef.current.onOpenLibrary(id),
       onReparent: (childId, parentId) => callbacksRef.current.onReparent(childId, parentId),
+      onDisconnectLink: (childId) => callbacksRef.current.onDisconnectLink(childId),
     }),
     [],
   )
@@ -188,15 +266,77 @@ export function PlatformCanvas({ view = 'structure' }) {
     if (structureLayoutKey === structureSnapshotRef.current) return
     structureSnapshotRef.current = structureLayoutKey
 
-    const { rfNodes, rfEdges } = buildReactFlowData(
+    const liveIds = new Set(flatNodes.map((n) => n.id))
+    if (savedPositionsRef.current) {
+      const pruned = Object.fromEntries(
+        Object.entries(savedPositionsRef.current).filter(([id]) => liveIds.has(id)),
+      )
+      savedPositionsRef.current = pruned
+      saveCanvasPositions(
+        CANVAS_STORAGE_KEY,
+        Object.entries(pruned).map(([id, position]) => ({ id, position })),
+      )
+    }
+    if (selectedNodeId && !liveIds.has(selectedNodeId)) {
+      setSelectedNodeId(null)
+    }
+
+    const { rfNodes, rfEdges, discardedStretchedSaved } = buildReactFlowData(
       flatNodes,
       tree,
       nodeCallbacks,
       savedPositionsRef.current,
+      structureRules,
     )
+    if (discardedStretchedSaved) {
+      const compact = Object.fromEntries(rfNodes.map((n) => [n.id, n.position]))
+      savedPositionsRef.current = compact
+      saveCanvasPositions(
+        CANVAS_STORAGE_KEY,
+        Object.entries(compact).map(([id, position]) => ({ id, position })),
+      )
+      if (!sessionStorage.getItem(COMPACT_LAYOUT_TOAST_KEY)) {
+        toast.info(
+          'Applied compact layout. Use Reset layout on the canvas if you had custom positions.',
+        )
+        sessionStorage.setItem(COMPACT_LAYOUT_TOAST_KEY, '1')
+      }
+    }
     setNodes(rfNodes)
     setEdges(rfEdges)
-  }, [structure, structureLayoutKey, flatNodes, tree, nodeCallbacks, setNodes, setEdges])
+    scheduleStructureFit()
+  }, [
+    structure,
+    structureLayoutKey,
+    flatNodes,
+    tree,
+    nodeCallbacks,
+    structureRules,
+    selectedNodeId,
+    setSelectedNodeId,
+    setNodes,
+    setEdges,
+    scheduleStructureFit,
+  ])
+
+  const mutationBusy =
+    mutations.createNode.isPending
+    || mutations.deleteNode.isPending
+    || mutations.moveNode.isPending
+    || mutations.detachNode.isPending
+    || mutations.updateNode.isPending
+
+  useEffect(() => {
+    setEdges((eds) => {
+      let changed = false
+      const next = eds.map((e) => {
+        if (e.data?.detachDisabled === mutationBusy) return e
+        changed = true
+        return { ...e, data: { ...e.data, detachDisabled: mutationBusy } }
+      })
+      return changed ? next : eds
+    })
+  }, [mutationBusy, setEdges])
 
   useEffect(() => {
     setNodes((nds) => {
@@ -225,13 +365,19 @@ export function PlatformCanvas({ view = 'structure' }) {
   const handleStructureReparent = useCallback(
     async (childId, parentId) => {
       if (!childId || !parentId) return
+      const child = nodesByIdRef.current[childId]
+      if (child?.parent_id === parentId) {
+        toast.info('This node is already under that parent.')
+        return
+      }
       try {
         await mutations.moveNode.mutateAsync({
           nodeId: childId,
           body: { parent_id: parentId, sort_order: 0 },
         })
-      } catch {
-        /* toast from mutation */
+      } catch (err) {
+        const message = err?.message || 'Failed to update hierarchy'
+        console.error(`Structure reparent failed: ${message}`)
       }
     },
     [mutations],
@@ -240,8 +386,11 @@ export function PlatformCanvas({ view = 'structure' }) {
   const onConnect = useCallback(
     (connection) => {
       const { source, target } = connection
+      const child = nodesById[target]
+      const parent = nodesById[source]
+      if (!child || !parent) return
       if (!isValidHierarchyConnect({ sourceId: source, targetId: target, nodesById, structureRules })) {
-        toast.error('Invalid hierarchy connection for this node type.')
+        toast.error(describeInvalidPlacement(child.type, parent.type))
         return
       }
       handleStructureReparent(target, source)
@@ -253,14 +402,43 @@ export function PlatformCanvas({ view = 'structure' }) {
     (_oldEdge, newConnection) => {
       const source = newConnection.source
       const target = newConnection.target
-      if (!source || !target) return
+      if (!source || !target) {
+        toast.info('Release on a valid parent node to reconnect.')
+        return
+      }
       if (!isValidHierarchyConnect({ sourceId: source, targetId: target, nodesById, structureRules })) {
-        toast.error('Invalid hierarchy connection for this node type.')
+        const child = nodesById[target]
+        const parent = nodesById[source]
+        if (child && parent) {
+          toast.error(describeInvalidPlacement(child.type, parent.type))
+        }
         return
       }
       handleStructureReparent(target, source)
     },
     [nodesById, structureRules, handleStructureReparent],
+  )
+
+  const onNodeDragStart = useCallback((evt, node) => {
+    dragStartRef.current = { id: node.id, x: evt.clientX, y: evt.clientY }
+  }, [])
+
+  const detachEdgeLink = useCallback(
+    (edgeId) => {
+      const edge = edges.find((e) => e.id === edgeId)
+      if (!edge?.target) return
+      const child = nodesById[edge.target]
+      if (!child?.parent_id || child.parent_id !== edge.source || isStructureFloating(child)) {
+        setSelectedEdgeId(null)
+        setEdges((eds) => eds.filter((e) => e.id !== edgeId))
+        if (child && child.type !== 'organization') {
+          toast.info('This node is already unlinked. Draw a connection to place it.')
+        }
+        return
+      }
+      callbacksRef.current.handleDetachNode(edge.target)
+    },
+    [edges, nodesById, setEdges],
   )
 
   const onNodeDrag = useCallback(
@@ -276,6 +454,7 @@ export function PlatformCanvas({ view = 'structure' }) {
         structureRules,
       })
       setDropTargetId(targetId)
+      hadDropTargetRef.current = Boolean(targetId)
     },
     [nodes, nodesById, structureRules],
   )
@@ -283,6 +462,13 @@ export function PlatformCanvas({ view = 'structure' }) {
   const onNodeDragStop = useCallback(
     (evt, node) => {
       setDropTargetId(null)
+      const start = dragStartRef.current
+      dragStartRef.current = null
+      const movedEnough =
+        start
+        && start.id === node.id
+        && (Math.abs(evt.clientX - start.x) > DRAG_REPARENT_MIN_PX
+          || Math.abs(evt.clientY - start.y) > DRAG_REPARENT_MIN_PX)
       if (node.type === 'organization') {
         persistNodePosition(node)
         return
@@ -297,27 +483,144 @@ export function PlatformCanvas({ view = 'structure' }) {
         nodesById,
         structureRules,
       })
-      if (newParentId && newParentId !== nodesById[node.id]?.parent_id) {
+      const dragged = nodesById[node.id]
+      if (newParentId && newParentId !== dragged?.parent_id) {
         handleStructureReparent(node.id, newParentId)
+      } else if (movedEnough && dragged) {
+        const overlapped = findOverlappedNode({ draggedNode: node, rfNodes: nodes, nodesById })
+        if (isStructureFloating(dragged)) {
+          toast.info(
+            'Drag this node onto a valid parent (organization, division, or team) to place it.',
+          )
+        } else if (overlapped && !canDropOnParent(structureRules, dragged.type, overlapped.type)) {
+          toast.error(describeInvalidPlacement(dragged.type, overlapped.type))
+        }
       }
+      hadDropTargetRef.current = false
       persistNodePosition(node)
     },
     [nodes, nodesById, structureRules, persistNodePosition, handleStructureReparent],
   )
 
-  const mutationBusy = mutations.createNode.isPending || mutations.deleteNode.isPending
+  useLayoutEffect(() => {
+    if (!showStructure || compactChrome) return undefined
+    const el = chromeRef.current
+    if (!el) return undefined
+    const updateHeight = () => {
+      const top = el.getBoundingClientRect().bottom
+      setCanvasHeight(`calc(100vh - ${Math.ceil(top)}px)`)
+    }
+    updateHeight()
+    const observer = new ResizeObserver(updateHeight)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [showStructure, compactChrome, structureError, organizations.length, structureRules?.flexible])
 
-  // Delete key on selected node
+  const applyFlowLayout = useCallback(
+    (savedOverride) => {
+      if (!structure) return
+      const { rfNodes, rfEdges, discardedStretchedSaved } = buildReactFlowData(
+        flatNodes,
+        tree,
+        nodeCallbacks,
+        savedOverride ?? savedPositionsRef.current,
+        structureRules,
+      )
+      if (discardedStretchedSaved) {
+        const compact = Object.fromEntries(rfNodes.map((n) => [n.id, n.position]))
+        savedPositionsRef.current = compact
+        saveCanvasPositions(
+          CANVAS_STORAGE_KEY,
+          Object.entries(compact).map(([id, position]) => ({ id, position })),
+        )
+      }
+      setNodes(rfNodes)
+      setEdges(rfEdges)
+    },
+    [structure, flatNodes, tree, nodeCallbacks, structureRules, setNodes, setEdges],
+  )
+
+  const handleFitView = useCallback(() => {
+    rfInstanceRef.current?.fitView({ ...fitViewOptions, duration: 200 })
+  }, [fitViewOptions])
+
+  const handleZoomIn = useCallback(() => {
+    rfInstanceRef.current?.zoomIn({ duration: 150 })
+  }, [])
+
+  const handleZoomOut = useCallback(() => {
+    rfInstanceRef.current?.zoomOut({ duration: 150 })
+  }, [])
+
+  const handleAutoLayout = useCallback(() => {
+    clearCanvasPositions(CANVAS_STORAGE_KEY)
+    savedPositionsRef.current = {}
+    structureSnapshotRef.current = ''
+    applyFlowLayout({})
+    toast.success('Applied hierarchy layout.')
+    requestAnimationFrame(() => handleFitView())
+  }, [applyFlowLayout, handleFitView])
+
+  const handleResetLayout = useCallback(() => {
+    handleAutoLayout()
+  }, [handleAutoLayout])
+
+  const handleTreeSelect = useCallback(
+    (nodeId) => {
+      setSelectedNodeId(nodeId)
+      requestAnimationFrame(() => {
+        rfInstanceRef.current?.fitView({
+          nodes: [{ id: nodeId }],
+          padding: 0.2,
+          maxZoom: 1,
+          duration: 200,
+        })
+      })
+    },
+    [setSelectedNodeId],
+  )
+
+  useEffect(() => {
+    if (!showStructure || !compactChrome) return undefined
+    const el = canvasAreaRef.current
+    if (!el) return undefined
+    const observer = new ResizeObserver(() => {
+      clearTimeout(fitDebounceRef.current)
+      fitDebounceRef.current = setTimeout(() => {
+        scheduleStructureFit()
+      }, 250)
+    })
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      clearTimeout(fitDebounceRef.current)
+    }
+  }, [showStructure, compactChrome, scheduleStructureFit])
+
+  const handleTreeMove = useCallback(
+    (nodeId, body) => mutations.moveNode.mutateAsync({ nodeId, body }),
+    [mutations.moveNode],
+  )
+
+  // Delete key on selected node or edge
   useEffect(() => {
     const handler = (e) => {
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId && !mutationBusy) {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return
+      if (isEditableTarget(document.activeElement)) return
+      if (mutationBusy) return
+      if (selectedEdgeId) {
+        e.preventDefault()
+        detachEdgeLink(selectedEdgeId)
+        return
+      }
+      if (selectedNodeId) {
         const n = nodesById[selectedNodeId]
         if (n && n.type !== 'organization') setDeleteTarget(n)
       }
     }
     globalThis.addEventListener('keydown', handler)
     return () => globalThis.removeEventListener('keydown', handler)
-  }, [selectedNodeId, nodesById, mutationBusy])
+  }, [selectedNodeId, selectedEdgeId, nodesById, mutationBusy, detachEdgeLink])
 
   // Create node handler
   const handleAddConfirm = async (fields) => {
@@ -339,16 +642,18 @@ export function PlatformCanvas({ view = 'structure' }) {
   // Delete node handler
   const handleDeleteConfirm = async ({ cascade, hardProject }) => {
     if (!deleteTarget) return
+    const targetId = deleteTarget.id
     try {
       await mutations.deleteNode.mutateAsync({
-        nodeId: deleteTarget.id,
+        nodeId: targetId,
         options: { cascade, hardProject },
       })
-      setDeleteTarget(null)
-      setSelectedNodeId(null)
-    } catch {
-      /* toast */
+    } catch (err) {
+      const message = err?.message || ''
+      if (!/not found/i.test(message)) return
     }
+    setDeleteTarget(null)
+    if (selectedNodeId === targetId) setSelectedNodeId(null)
   }
 
   const handleInfraSave = async () => {
@@ -366,20 +671,28 @@ export function PlatformCanvas({ view = 'structure' }) {
   }
 
   const handleInfraReset = async () => {
-    if (!globalThis.confirm('Reset organization defaults to product defaults?')) return
-    setInfraBusy(true)
-    setInfraError('')
-    try {
-      const res = await resetPlatformDesign(canvasOrgId)
-      const plat = await getPlatformDesign(canvasOrgId)
-      setDesign(plat.design)
-      setInfraPostSaveHint(res.post_save_hint || 'ready')
-      toast.success('Reset to defaults.')
-    } catch (e) {
-      setInfraError(e.message)
-    } finally {
-      setInfraBusy(false)
-    }
+    setConfirmDialog({
+      message: 'Reset organization defaults to product defaults?',
+      confirmLabel: 'Reset defaults',
+      confirmClassName:
+        'px-4 py-2 text-sm font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-lg',
+      onConfirm: async () => {
+        setConfirmDialog(null)
+        setInfraBusy(true)
+        setInfraError('')
+        try {
+          const res = await resetPlatformDesign(canvasOrgId)
+          const plat = await getPlatformDesign(canvasOrgId)
+          setDesign(plat.design)
+          setInfraPostSaveHint(res.post_save_hint || 'ready')
+          toast.success('Reset to defaults.')
+        } catch (e) {
+          setInfraError(e.message)
+        } finally {
+          setInfraBusy(false)
+        }
+      },
+    })
   }
 
   const handleSaveCredential = async () => {
@@ -408,20 +721,26 @@ export function PlatformCanvas({ view = 'structure' }) {
   }
 
   const handleDeleteCredential = async (credId) => {
-    if (!globalThis.confirm('Delete this credential? Designs referencing it will need a new key.')) return
-    setInfraBusy(true)
-    setInfraError('')
-    try {
-      await deleteCredential(credId)
-      const creds = await listCredentials()
-      setCredentials(creds.credentials || [])
-      toast.success('Credential deleted.')
-    } catch (e) {
-      setInfraError(e.message)
-      toast.error(e.message)
-    } finally {
-      setInfraBusy(false)
-    }
+    setConfirmDialog({
+      message: 'Delete this credential? Designs referencing it will need a new key.',
+      confirmLabel: 'Delete credential',
+      onConfirm: async () => {
+        setConfirmDialog(null)
+        setInfraBusy(true)
+        setInfraError('')
+        try {
+          await deleteCredential(credId)
+          const creds = await listCredentials()
+          setCredentials(creds.credentials || [])
+          toast.success('Credential deleted.')
+        } catch (e) {
+          setInfraError(e.message)
+          toast.error(e.message)
+        } finally {
+          setInfraBusy(false)
+        }
+      },
+    })
   }
 
   // Setup guide state
@@ -445,8 +764,26 @@ export function PlatformCanvas({ view = 'structure' }) {
     connectState,
   }
 
-  const onNodeClick = useCallback((_evt, node) => setSelectedNodeId(node.id), [])
-  const onPaneClick = useCallback(() => setSelectedNodeId(null), [])
+  const onSelectionChange = useCallback(
+    ({ nodes: selNodes, edges: selEdges }) => {
+      if (selNodes.length > 0) {
+        setSelectedNodeId(selNodes[0].id)
+        setSelectedEdgeId(null)
+      } else if (selEdges.length > 0) {
+        setSelectedEdgeId(selEdges[0].id)
+        setSelectedNodeId(null)
+      } else {
+        setSelectedNodeId(null)
+        setSelectedEdgeId(null)
+      }
+    },
+    [setSelectedNodeId],
+  )
+
+  const onPaneClick = useCallback(() => {
+    setSelectedNodeId(null)
+    setSelectedEdgeId(null)
+  }, [setSelectedNodeId])
 
   // Minimap node color
   const minimapNodeColor = useCallback((n) => {
@@ -467,10 +804,30 @@ export function PlatformCanvas({ view = 'structure' }) {
     )
   }
 
+  if (structureError && showStructure) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-4 h-64 px-6 text-center">
+        <p className="text-sm text-red-700 font-medium">Could not load organization structure</p>
+        <p className="text-sm text-slate-600 max-w-md">{structureError.message}</p>
+        <button
+          type="button"
+          onClick={() => refetchStructure()}
+          className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg"
+        >
+          Retry
+        </button>
+      </div>
+    )
+  }
+
+  const onlyOrgRoot =
+    showStructure && flatNodes.length === 1 && flatNodes[0]?.type === 'organization'
+
   return (
-    <div className="flex flex-col">
-      <SetupGuideStrip {...guideStates} />
-      {organizations.length > 0 && (
+    <div className={`flex flex-col ${compactChrome ? 'flex-1 min-h-0' : ''}`}>
+      <div ref={chromeRef}>
+      {!compactChrome && <SetupGuideStrip {...guideStates} />}
+      {organizations.length > 1 && (
         <div className="px-4 py-2 border-b border-slate-200 bg-white flex items-center gap-2">
           <label htmlFor="platform-org-select" className="text-xs text-slate-500 font-medium">
             Organization
@@ -490,53 +847,149 @@ export function PlatformCanvas({ view = 'structure' }) {
         </div>
       )}
 
-      {(structureError || infraError) && (
+      {showStructure && unplacedCount > 0 && (
+        <div
+          className="px-4 py-2 border-b border-amber-200 bg-amber-50 text-sm text-amber-950"
+          role="alert"
+        >
+          <p className="font-medium">
+            {unplacedCount}
+            {' '}
+            node
+            {unplacedCount === 1 ? '' : 's'}
+            {' '}
+            need placement before org query and ingest.
+          </p>
+          <p className="text-xs mt-1 text-amber-900">
+            Connect each unplaced node under the organization, a division, or a team on the canvas.
+            Canvas layout is saved locally; hierarchy updates when you connect or remove links.
+          </p>
+          {unplacedNodeIds.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {unplacedNodeIds.map((nodeId) => {
+                const n = nodesById[nodeId]
+                if (!n) return null
+                return (
+                  <button
+                    key={nodeId}
+                    type="button"
+                    className="text-xs px-2 py-0.5 rounded-full bg-white border border-amber-300 hover:bg-amber-100"
+                    onClick={() => handleTreeSelect(nodeId)}
+                  >
+                    {n.display_name || nodeId}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {showStructure && structureIssues.length > 0 && unplacedCount === 0 && (
+        <ul className="px-4 py-2 border-b border-red-100 bg-red-50 space-y-1">
+          {structureIssues
+            .filter((issue) => issue.severity === 'block' && issue.code !== 'WORKSPACE_UNPLACED_NODE')
+            .slice(0, 3)
+            .map((issue) => (
+              <li key={`${issue.code}-${issue.message}`} className="text-xs text-red-900">
+                {issue.message}
+              </li>
+            ))}
+        </ul>
+      )}
+
+      {(structureError || infraError) && !showStructure && (
         <div className="px-4 py-2 bg-red-50 border-b border-red-200 text-sm text-red-700">
           {structureError?.message || infraError}
         </div>
       )}
+      {infraError && showInfrastructure && (
+        <div className="px-4 py-2 bg-red-50 border-b border-red-200 text-sm text-red-700">
+          {infraError}
+        </div>
+      )}
+      </div>
 
       {showStructure && (
-      <div className="flex overflow-hidden" style={{ height: 'calc(100vh - 9rem)' }}>
-        <div className="flex-1 bg-slate-50">
-          {/* Custom SVG marker for hierarchy arrows */}
-          <svg style={{ position: 'absolute', width: 0, height: 0 }}>
-            <defs>
-              <marker id="hierarchy-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
-                <path d="M0,0 L0,6 L6,3 z" fill="#94a3b8" />
-              </marker>
-            </defs>
-          </svg>
-
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            nodeTypes={NODE_TYPES}
-            edgeTypes={EDGE_TYPES}
-            onNodeClick={onNodeClick}
-            onPaneClick={onPaneClick}
-            onConnect={onConnect}
-            onReconnect={onReconnect}
-            onNodeDrag={onNodeDrag}
-            onNodeDragStop={onNodeDragStop}
-            nodesConnectable
-            edgesReconnectable
-            fitView
-            fitViewOptions={{ padding: 0.15 }}
-            minZoom={0.2}
-            maxZoom={2}
-            nodeDragThreshold={5}
-            deleteKeyCode={null}
-          >
-            <Background gap={20} color="#e2e8f0" />
-            <Controls />
-            <MiniMap nodeColor={minimapNodeColor} zoomable pannable />
-          </ReactFlow>
-        </div>
-
-        {/* Right panel: selected node details */}
+      <div
+        className={`flex overflow-hidden border border-slate-200 rounded-lg bg-white shadow-sm ${
+          compactChrome ? 'flex-1 min-h-0' : ''
+        }`}
+        style={compactChrome ? undefined : { height: canvasHeight }}
+      >
+        <StructureEditorShell
+          tree={tree}
+          nodesById={nodesById}
+          selectedNodeId={selectedNodeId}
+          onSelectNode={handleTreeSelect}
+          onMoveNode={handleTreeMove}
+          structureRules={structureRules}
+          mutationBusy={mutationBusy}
+        >
+          <div ref={canvasAreaRef} className="flex-1 min-h-0 relative">
+            <svg className="absolute w-0 h-0" aria-hidden>
+              <defs>
+                <marker id="hierarchy-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L0,6 L6,3 z" fill="#94a3b8" />
+                </marker>
+              </defs>
+            </svg>
+            <CanvasToolbar
+              onZoomIn={handleZoomIn}
+              onZoomOut={handleZoomOut}
+              onFitView={handleFitView}
+              onAutoLayout={handleAutoLayout}
+              onResetLayout={handleResetLayout}
+              helpOpen={canvasHelpOpen}
+              onHelpOpenChange={setCanvasHelpOpen}
+            />
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              nodeTypes={NODE_TYPES}
+              edgeTypes={EDGE_TYPES}
+              onInit={(instance) => {
+                rfInstanceRef.current = instance
+                scheduleStructureFit()
+              }}
+              onPaneClick={onPaneClick}
+              onSelectionChange={onSelectionChange}
+              onConnect={onConnect}
+              onReconnect={onReconnect}
+              onNodeDrag={onNodeDrag}
+              onNodeDragStart={onNodeDragStart}
+              onNodeDragStop={onNodeDragStop}
+              nodesConnectable
+              edgesReconnectable={false}
+              minZoom={0.2}
+              maxZoom={2}
+              nodeDragThreshold={5}
+              deleteKeyCode={null}
+              className="w-full h-full"
+            >
+              <Background gap={20} color="#e2e8f0" />
+              <MiniMap
+                position="bottom-right"
+                className="!m-3 !rounded-md !border !border-slate-200 !shadow-sm"
+                nodeColor={minimapNodeColor}
+                zoomable
+                pannable
+              />
+            </ReactFlow>
+            {onlyOrgRoot && (
+              <div
+                className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                aria-hidden
+              >
+                <p className="text-sm text-slate-500 bg-white/90 border border-slate-200 rounded-lg px-4 py-2 shadow-sm max-w-xs text-center">
+                  Use the + buttons on your organization node to add divisions, teams, or collections.
+                </p>
+              </div>
+            )}
+          </div>
+        </StructureEditorShell>
         {selectedNodeId && (
           <NodeDetailPanel
             selectedNodeId={selectedNodeId}
@@ -544,6 +997,7 @@ export function PlatformCanvas({ view = 'structure' }) {
             organization={organization}
             mutations={mutations}
             onClose={() => setSelectedNodeId(null)}
+            onDeleteNode={(node) => setDeleteTarget(node)}
           />
         )}
       </div>
@@ -551,9 +1005,6 @@ export function PlatformCanvas({ view = 'structure' }) {
 
       {showInfrastructure && (
       <>
-      {infraError && (
-        <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">{infraError}</p>
-      )}
       <PostSaveHintBanner hint={infraPostSaveHint} active={null} />
       <InfraAccordion
         design={design}
@@ -596,6 +1047,15 @@ export function PlatformCanvas({ view = 'structure' }) {
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDeleteConfirm}
       />
+      {confirmDialog && (
+        <ConfirmModal
+          message={confirmDialog.message}
+          confirmLabel={confirmDialog.confirmLabel}
+          confirmClassName={confirmDialog.confirmClassName}
+          onConfirm={confirmDialog.onConfirm}
+          onCancel={() => setConfirmDialog(null)}
+        />
+      )}
     </div>
   )
 }

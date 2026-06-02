@@ -2,28 +2,19 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
+import { OrgStatusBadges } from '../../components/OrgStatusBadges'
 import { TENANT_ROUTES } from '../../components/navigation/nav-routes'
 import { useOrg } from '../../context/OrgContext'
+import { deriveQueryGate, isOrgWarm } from '../../lib/org-status'
 import { OrgConnectionDetails } from './OrgConnectionDetails'
-import { OrgStructureSummary } from './OrgStructureSummary'
 import {
   createOrganization,
   deleteOrganizationApi,
   loadCursorMcpConfig,
-  retagOrganization,
   startOrganization,
   stopOrganization,
-  syncOrgProjects,
   updateOrganizationApi,
 } from '../../studio/org-api'
-
-function orgWarmLabel(org, running) {
-  if (org.warm_mode === 'full') return 'running'
-  if (org.warm_mode === 'partial') return 'partial'
-  if (running) return 'running'
-  return 'stopped'
-}
 
 export const OrganizationsPanel = () => {
   const navigate = useNavigate()
@@ -31,7 +22,6 @@ export const OrganizationsPanel = () => {
   const {
     organizations,
     activeOrgId,
-    runningOrgIds,
     setActiveOrgId,
     refetchOrganizations,
     isLoading: orgsLoading,
@@ -39,10 +29,8 @@ export const OrganizationsPanel = () => {
   const [busyOrg, setBusyOrg] = useState('')
   const [newOrgName, setNewOrgName] = useState('')
   const [connectionOrgId, setConnectionOrgId] = useState(null)
+  const [menuOrgId, setMenuOrgId] = useState(null)
   const [copyingMcpAll, setCopyingMcpAll] = useState(false)
-
-  const activeOrg = organizations.find((o) => o.id === activeOrgId)
-  const runningSet = new Set(runningOrgIds)
 
   const handleOpenOrg = async (orgId) => {
     setBusyOrg(orgId)
@@ -56,15 +44,36 @@ export const OrganizationsPanel = () => {
     }
   }
 
-  const handleStartOrg = async (orgId) => {
+  const handleWarmOrg = async (orgId) => {
     setBusyOrg(orgId)
     try {
-      await setActiveOrgId(orgId)
       await startOrganization(orgId)
       await refetchOrganizations()
       queryClient.invalidateQueries({ queryKey: ['workspace', 'structure'] })
       queryClient.invalidateQueries({ queryKey: ['projects-list'] })
-      toast.success('Organization started')
+      toast.success('Organization warmed')
+    } catch (err) {
+      toast.error(err.message)
+      await refetchOrganizations()
+    } finally {
+      setBusyOrg('')
+    }
+  }
+
+  const handleBlockOrg = async (orgId) => {
+    if (
+      !globalThis.confirm(
+        'Block this organization? Queries and MCP tools will be rejected until you unblock.',
+      )
+    ) {
+      return
+    }
+    setBusyOrg(orgId)
+    try {
+      await stopOrganization(orgId)
+      await refetchOrganizations()
+      queryClient.invalidateQueries({ queryKey: ['projects-list'] })
+      toast.success('Organization blocked')
     } catch (err) {
       toast.error(err.message)
     } finally {
@@ -72,15 +81,16 @@ export const OrganizationsPanel = () => {
     }
   }
 
-  const handleStopOrg = async (orgId) => {
+  const handleUnblockOrg = async (orgId) => {
     setBusyOrg(orgId)
     try {
-      await stopOrganization(orgId)
+      await startOrganization(orgId)
       await refetchOrganizations()
       queryClient.invalidateQueries({ queryKey: ['projects-list'] })
-      toast.success('Organization stopped')
+      toast.success('Organization unblocked')
     } catch (err) {
       toast.error(err.message)
+      await refetchOrganizations()
     } finally {
       setBusyOrg('')
     }
@@ -133,19 +143,7 @@ export const OrganizationsPanel = () => {
       toast.error(err.message)
     } finally {
       setBusyOrg('')
-    }
-  }
-
-  const handleRetag = async () => {
-    if (!activeOrgId) return
-    setBusyOrg('retag')
-    try {
-      const res = await retagOrganization(activeOrgId)
-      toast.success(`Updated ${res.chunks_updated ?? 0} chunk metadata rows`)
-    } catch (err) {
-      toast.error(err.message)
-    } finally {
-      setBusyOrg('')
+      setMenuOrgId(null)
     }
   }
 
@@ -165,18 +163,50 @@ export const OrganizationsPanel = () => {
     }
   }
 
-  const handleSync = async () => {
-    if (!activeOrgId) return
-    setBusyOrg('sync')
-    try {
-      await syncOrgProjects(activeOrgId)
-      queryClient.invalidateQueries({ queryKey: ['workspace', 'structure', activeOrgId] })
-      toast.success('Unlinked libraries attached to organization')
-    } catch (err) {
-      toast.error(err.message)
-    } finally {
-      setBusyOrg('')
+  const toggleMenu = (orgId) => {
+    setMenuOrgId((prev) => (prev === orgId ? null : orgId))
+    setConnectionOrgId(null)
+  }
+
+  const openConnectionFromMenu = (orgId) => {
+    setMenuOrgId(null)
+    setConnectionOrgId((prev) => (prev === orgId ? null : orgId))
+  }
+  const renderOrgActionButton = ({ blocked, warm, org, gate, busyOrg, handleUnblockOrg, handleBlockOrg, handleWarmOrg }) => {
+    if (blocked) {
+      return (
+        <button
+          type="button"
+          disabled={busyOrg === org.id}
+          onClick={() => handleUnblockOrg(org.id)}
+          className="text-xs px-2 py-1 border border-emerald-600 text-emerald-800 rounded-md"
+        >
+          Unblock
+        </button>
+      )
     }
+    if (warm) {
+      return (
+        <button
+          type="button"
+          disabled={busyOrg === org.id}
+          onClick={() => handleBlockOrg(org.id)}
+          className="text-xs px-2 py-1 border border-slate-300 rounded-md"
+        >
+          Block
+        </button>
+      )
+    }
+    return (
+      <button
+        type="button"
+        disabled={busyOrg === org.id || gate === 'error'}
+        onClick={() => handleWarmOrg(org.id)}
+        className="text-xs px-2 py-1 border border-emerald-600 text-emerald-800 rounded-md disabled:opacity-50"
+      >
+        Warm
+      </button>
+    )
   }
 
   if (orgsLoading && !organizations.length) {
@@ -187,7 +217,7 @@ export const OrganizationsPanel = () => {
     <div className="space-y-4">
       <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Organizations</p>
+          <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Tenants</p>
           <div className="flex flex-wrap gap-2 items-center">
             <button
               type="button"
@@ -217,9 +247,10 @@ export const OrganizationsPanel = () => {
         </div>
         <ul className="space-y-2">
           {organizations.map((org) => {
-            const running = runningSet.has(org.id) || (org.warmed_count ?? 0) > 0
-            const warmLabel = orgWarmLabel(org, running)
+            const gate = deriveQueryGate(org)
             const isActive = org.id === activeOrgId
+            const warm = isOrgWarm(org)
+            const blocked = gate === 'blocked'
             return (
               <li
                 key={org.id}
@@ -228,20 +259,21 @@ export const OrganizationsPanel = () => {
                 }`}
               >
                 <span className="font-medium text-slate-800">{org.display_name}</span>
-                <ProjectStatusBadge status={warmLabel === 'partial' ? 'stopped' : warmLabel} />
-                {warmLabel === 'partial' && (
-                  <span className="text-xs text-amber-700 font-medium">partial warm</span>
+                {isActive && (
+                  <span className="text-xs text-indigo-600 font-medium">Active</span>
                 )}
+                <OrgStatusBadges org={org} />
                 {org.cache_warning && (
-                  <span className="text-xs text-amber-700">cache limit</span>
+                  <span className="text-xs text-amber-700" title="Collection count exceeds vector cache budget">
+                    cache limit
+                  </span>
                 )}
-                <span className="text-xs text-slate-400">
-                  {org.warmed_count ?? 0}/{org.total_collections ?? 0} libraries warm
-                  {typeof org.chunk_count === 'number' && (
-                    <> · {org.chunk_count.toLocaleString()} chunks</>
-                  )}
-                </span>
-                <div className="ml-auto flex gap-1">
+                {org.runtime_error && (
+                  <span className="text-xs text-amber-800 truncate max-w-xs" title={org.runtime_error}>
+                    {org.runtime_error}
+                  </span>
+                )}
+                <div className="ml-auto flex gap-1 relative">
                   <button
                     type="button"
                     disabled={busyOrg === org.id}
@@ -250,50 +282,54 @@ export const OrganizationsPanel = () => {
                   >
                     Open
                   </button>
-                  {running ? (
-                    <button
-                      type="button"
-                      disabled={busyOrg === org.id}
-                      onClick={() => handleStopOrg(org.id)}
-                      className="text-xs px-2 py-1 border border-slate-300 rounded-md"
-                    >
-                      Stop
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busyOrg === org.id}
-                      onClick={() => handleStartOrg(org.id)}
-                      className="text-xs px-2 py-1 border border-emerald-600 text-emerald-800 rounded-md"
-                    >
-                      Start
-                    </button>
-                  )}
+                  {renderOrgActionButton({
+                    blocked,
+                    warm,
+                    org,
+                    gate,
+                    busyOrg,
+                    handleUnblockOrg,
+                    handleBlockOrg,
+                    handleWarmOrg,
+                  })}
                   <button
                     type="button"
                     disabled={busyOrg === org.id}
-                    onClick={() => handleRenameOrg(org.id, org.display_name)}
+                    onClick={() => toggleMenu(org.id)}
                     className="text-xs px-2 py-1 border border-slate-300 rounded-md"
+                    aria-expanded={menuOrgId === org.id}
+                    aria-label={`More actions for ${org.display_name}`}
                   >
-                    Rename
+                    ···
                   </button>
-                  <button
-                    type="button"
-                    disabled={busyOrg === org.id}
-                    onClick={() => setConnectionOrgId((prev) => (prev === org.id ? null : org.id))}
-                    className="text-xs px-2 py-1 border border-indigo-300 text-indigo-800 rounded-md"
-                    aria-expanded={connectionOrgId === org.id}
-                  >
-                    Connection
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyOrg === org.id}
-                    onClick={() => handleDeleteOrg(org.id)}
-                    className="text-xs px-2 py-1 border border-red-300 text-red-700 rounded-md"
-                  >
-                    Delete
-                  </button>
+                  {menuOrgId === org.id && (
+                    <div className="absolute right-0 top-full mt-1 z-10 bg-white border border-slate-200 rounded-md shadow-lg py-1 min-w-[9rem]">
+                      <button
+                        type="button"
+                        className="block w-full text-left text-xs px-3 py-1.5 hover:bg-slate-50"
+                        onClick={() => openConnectionFromMenu(org.id)}
+                      >
+                        Connection
+                      </button>
+                      <button
+                        type="button"
+                        className="block w-full text-left text-xs px-3 py-1.5 hover:bg-slate-50"
+                        onClick={() => handleRenameOrg(org.id, org.display_name)}
+                      >
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        className="block w-full text-left text-xs px-3 py-1.5 text-red-700 hover:bg-red-50"
+                        onClick={() => {
+                          setMenuOrgId(null)
+                          handleDeleteOrg(org.id)
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  )}
                 </div>
                 {connectionOrgId === org.id && (
                   <div className="w-full basis-full pt-2">
@@ -311,42 +347,6 @@ export const OrganizationsPanel = () => {
           })}
         </ul>
       </div>
-
-      {activeOrg && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Active organization</p>
-              <h3 className="text-sm font-semibold text-slate-900">{activeOrg.display_name}</h3>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleSync}
-                disabled={busyOrg === 'sync'}
-                className="text-xs text-indigo-600 hover:text-indigo-800"
-              >
-                Link disk libraries
-              </button>
-              <button
-                type="button"
-                onClick={handleRetag}
-                disabled={busyOrg === 'retag'}
-                className="text-xs text-indigo-600 hover:text-indigo-800"
-              >
-                Re-tag chunks
-              </button>
-            </div>
-          </div>
-          <OrgStructureSummary orgId={activeOrgId} orgDisplayName={activeOrg.display_name} />
-          <OrgConnectionDetails
-            orgId={activeOrgId}
-            orgDisplayName={activeOrg.display_name}
-            organizations={organizations}
-            defaultOpen={false}
-          />
-        </div>
-      )}
     </div>
   )
 }

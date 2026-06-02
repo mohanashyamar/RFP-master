@@ -27,6 +27,8 @@ _COMPOSE_REQUIRED_KEYS: tuple[str, ...] = (
     "POSTGRES_PASSWORD",
     "POSTGRES_DB",
     "DATABASE_URL",
+    "CHROMA_HOST",
+    "CHROMA_PORT",
 )
 
 _FORBIDDEN_PREFIXES = (
@@ -38,7 +40,7 @@ _FORBIDDEN_PREFIXES = (
     "RERANKER_SERVER_URL=",
 )
 
-_KEY_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=")
+_KEY_RE = re.compile(r"^\s*(\w+)\s*=")
 
 
 def _parse_env_lines(text: str) -> dict[str, str]:
@@ -102,11 +104,10 @@ def _validate_postgres_dev(profile: str, env: dict[str, str]) -> list[str]:
         )
     user = env.get("POSTGRES_USER", "").strip()
     db = env.get("POSTGRES_DB", "").strip()
-    if user and db and dsn:
-        if user not in dsn or f"/{db}" not in dsn:
-            warnings.append(
-                "DATABASE_URL may not match POSTGRES_USER / POSTGRES_DB — verify credentials."
-            )
+    if user and db and dsn and (user not in dsn or f"/{db}" not in dsn):
+        warnings.append(
+            "DATABASE_URL may not match POSTGRES_USER / POSTGRES_DB — verify credentials."
+        )
     return warnings
 
 

@@ -99,6 +99,14 @@ def _load_workspace_yaml(*, create_if_missing: bool = True) -> WorkspaceManifest
     return manifest
 
 
+def _blocking_persist_issues(issues: list[CompatibilityIssue]) -> list[CompatibilityIssue]:
+    """Blocking issues that prevent persisting workspace.yaml (unplaced nodes are allowed)."""
+    return [
+        i for i in issues
+        if i.severity == "block" and i.code != "WORKSPACE_UNPLACED_NODE"
+    ]
+
+
 def save_workspace(manifest: WorkspaceManifest) -> Path:
     global _workspace_cache, _workspace_cache_fingerprint
     import os
@@ -107,7 +115,7 @@ def save_workspace(manifest: WorkspaceManifest) -> Path:
         from local_rag.workspace.store import resolve_workspace_store
 
         issues = validate_workspace(manifest)
-        blocking = [i for i in issues if i.severity == "block"]
+        blocking = _blocking_persist_issues(issues)
         if blocking:
             raise ValueError(blocking[0].message)
         store = resolve_workspace_store()
@@ -124,7 +132,7 @@ def save_workspace(manifest: WorkspaceManifest) -> Path:
             _workspace_cache_fingerprint = ""
         return workspace_path()
     issues = validate_workspace(manifest)
-    blocking = [i for i in issues if i.severity == "block"]
+    blocking = _blocking_persist_issues(issues)
     if blocking:
         raise ValueError(blocking[0].message)
     path = workspace_path()

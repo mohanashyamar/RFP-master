@@ -7,6 +7,7 @@ export const canvasNodeCallbacksPropType = PropTypes.shape({
   onDelete: PropTypes.func,
   onOpenLibrary: PropTypes.func,
   onReparent: PropTypes.func,
+  onDisconnectLink: PropTypes.func,
 })
 
 export const canvasNodeDataPropType = PropTypes.shape({
@@ -16,6 +17,8 @@ export const canvasNodeDataPropType = PropTypes.shape({
   status: PropTypes.string,
   childCount: PropTypes.number,
   isDropTarget: PropTypes.bool,
+  isFloating: PropTypes.bool,
+  showSourceHandle: PropTypes.bool,
   callbacks: canvasNodeCallbacksPropType,
 })
 

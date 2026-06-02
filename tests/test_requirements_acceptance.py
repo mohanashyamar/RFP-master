@@ -59,8 +59,26 @@ def test_org_search_rejects_foreign_scope(acceptance_env: TestClient) -> None:
     assert r.status_code == 403
 
 
-def test_list_organizations_includes_chunk_count(acceptance_env: TestClient) -> None:
+def test_list_organizations_includes_runtime_fields(acceptance_env: TestClient) -> None:
     r = acceptance_env.get("/api/organizations")
     assert r.status_code == 200
     org = next(o for o in r.json()["organizations"] if o["id"] == "org-a")
-    assert "chunk_count" in org
+    assert "query_allowed" in org
+    assert "warm_mode" in org
+    assert "chunk_count" not in org
+
+
+def test_list_organizations_does_not_call_chroma_stats(
+    acceptance_env: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    def _track(org_id: str) -> dict[str, int]:
+        calls.append(org_id)
+        return {"chunk_count": 99, "collection_count": 1}
+
+    monkeypatch.setattr("api.routes.organizations.org_chunk_stats", _track)
+    r = acceptance_env.get("/api/organizations")
+    assert r.status_code == 200
+    assert calls == []

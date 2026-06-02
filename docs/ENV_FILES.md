@@ -4,7 +4,7 @@
 
 | File | Who maintains it | Contents |
 |------|------------------|----------|
-| [`.env`](../.env) | **You** (secrets, profile). Updated by `scripts/sync_env.py` for missing keys only. | Postgres, Chroma, Redis-related hosts, dev/prod flags, optional LLM keys |
+| [`.env`](../.env) | **You** (secrets, profile). Updated by `scripts/sync_env.py` for missing keys only. | Postgres, Redis, and required Chroma server keys (`CHROMA_HOST`, `CHROMA_PORT`), dev/prod flags, optional LLM keys |
 | [`.env.local`](../.env.local) | **Generated** — do not edit | Host ports, public URLs, `MODEL_SERVER_*_URL`, default embed/rerank from `models/*.json` |
 
 Canonical model routing: [`models/catalog.json`](../models/catalog.json), [`models/servers.json`](../models/servers.json), [`models/search_stacks.json`](../models/search_stacks.json).
@@ -66,15 +66,17 @@ make prod
 
 ## Split-host / remote ingest worker
 
-On the **worker host**, maintain that machine’s `.env` (not `.env.local` from your laptop). Typical keys:
+On the **worker host**, maintain that machine’s `.env` (not `.env.local` from your laptop). Required keys:
 
 - `SMARTD_DEPLOY_PROFILE=split-remote`
-- `CHROMA_HOST`, `CHROMA_PORT` — hostname reachable from the worker
+- `CHROMA_HOST`, `CHROMA_PORT` — required; hostname reachable from the worker
 - `REDIS_URL` — queue broker
 - `DATABASE_URL` — only if `PROJECT_STORE=postgres`
 - Model server URLs from `models/servers.json` `url_env` keys (reachable from worker)
 
 Validate: `python scripts/validate_backend_urls.py`
+
+Local `vector_db` fallback mode is deprecated/unsupported. Chroma server is the only vector source of truth.
 
 ## Other env files (not the Docker stack)
 

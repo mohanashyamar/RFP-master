@@ -49,6 +49,7 @@ class OrgRegistry:
         self._stopped_orgs: set[str] = set()
         self._org_warm: dict[str, OrgWarmState] = {}
         self._active_org_id: str | None = None
+        self._runtime_errors: dict[str, str] = {}
 
     def start_org(self, org_id: str) -> OrgRuntimeStatus:
         registry = get_project_registry()
@@ -87,6 +88,7 @@ class OrgRegistry:
             )
             self._org_warm[org_id] = warm
             self._running_orgs.add(org_id)
+            self._runtime_errors.pop(org_id, None)
         return self.org_runtime_status(org_id)
 
     def stop_org(self, org_id: str) -> OrgRuntimeStatus:
@@ -111,6 +113,19 @@ class OrgRegistry:
         """True after ``stop_org`` until the next ``start_org`` (in-process only)."""
         with self._lock:
             return org_id in self._stopped_orgs
+
+    def get_runtime_error(self, org_id: str) -> str | None:
+        with self._lock:
+            text = self._runtime_errors.get(org_id)
+            return text if text else None
+
+    def set_runtime_error(self, org_id: str, message: str) -> None:
+        with self._lock:
+            self._runtime_errors[org_id] = str(message).strip()
+
+    def clear_runtime_error(self, org_id: str) -> None:
+        with self._lock:
+            self._runtime_errors.pop(org_id, None)
 
     def running_org_ids(self) -> list[str]:
         registry = get_project_registry()

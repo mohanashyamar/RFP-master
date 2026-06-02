@@ -142,6 +142,12 @@ def start_project_ingest(
 
     if load_manifest(project_id) is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
+    from api.deps.structure_completeness import require_org_structure_complete
+    from local_rag.org.context import get_active_org_id
+
+    org_id = get_active_org_id()
+    if org_id:
+        require_org_structure_complete(org_id)
     require_embedding_ready_for_ingest(project_id)
     ns = _job_namespace(project_id)
     job, lock = job_store.namespace(ns)

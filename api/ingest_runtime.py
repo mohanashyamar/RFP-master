@@ -37,19 +37,22 @@ def new_job_state() -> dict:
     }
 
 
-def merge_manifest_ingest_env(env: dict, project_id: str | None = None) -> None:
-    """Apply project manifest ingest keys to a subprocess env."""
-    from local_rag.project.loader import load_manifest, manifest_to_env_updates
+_MANIFEST_ENV_KEYS = frozenset({
+    "COLLECTION_NAME",
+    "KNOWLEDGE_BASE_PATH",
+    "EMBEDDING_MODEL",
+    "RERANKER_MODEL",
+    "EMBEDDING_SERVER_URL",
+    "RERANKER_SERVER_URL",
+})
 
-    if not project_id:
-        return
-    manifest = load_manifest(project_id)
-    if manifest is None:
-        return
+
+def _attach_model_server_urls(updates: dict, manifest) -> None:
     from local_rag.models.routing import resolve_embedding_server_url, resolve_reranker_server_url
 
-    updates = manifest_to_env_updates(manifest)
-    embed_model = str(updates.get("EMBEDDING_MODEL", "") or manifest.embedding.get("model", "") or "").strip()
+    embed_model = str(
+        updates.get("EMBEDDING_MODEL", "") or manifest.embedding.get("model", "") or ""
+    ).strip()
     rerank_model = str(
         updates.get("RERANKER_MODEL", "")
         or (manifest.retrieval.get("rerank") or {}).get("model", "")
@@ -63,22 +66,29 @@ def merge_manifest_ingest_env(env: dict, project_id: str | None = None) -> None:
         rerank_url = resolve_reranker_server_url(rerank_model)
         if rerank_url:
             updates["RERANKER_SERVER_URL"] = rerank_url
+
+
+def _copy_manifest_updates_to_env(env: dict, updates: dict) -> None:
     for key, value in updates.items():
-        if key.startswith("INGEST_") or key in INGEST_KEYS:
-            env[key] = value
-        if key in (
-            "VECTOR_DB_PATH",
-            "COLLECTION_NAME",
-            "KNOWLEDGE_BASE_PATH",
-            "EMBEDDING_MODEL",
-            "RERANKER_MODEL",
-            "EMBEDDING_SERVER_URL",
-            "RERANKER_SERVER_URL",
-        ):
+        if key.startswith("INGEST_") or key in INGEST_KEYS or key in _MANIFEST_ENV_KEYS:
             env[key] = value
     for key in INGEST_KEYS:
         if key in os.environ:
             env[key] = os.environ[key]
+
+
+def merge_manifest_ingest_env(env: dict, project_id: str | None = None) -> None:
+    """Apply project manifest ingest keys to a subprocess env."""
+    from local_rag.project.loader import load_manifest, manifest_to_env_updates
+
+    if not project_id:
+        return
+    manifest = load_manifest(project_id)
+    if manifest is None:
+        return
+    updates = manifest_to_env_updates(manifest)
+    _attach_model_server_urls(updates, manifest)
+    _copy_manifest_updates_to_env(env, updates)
 
 
 def merge_product_ingest_env(env: dict, project_id: str | None = None) -> None:

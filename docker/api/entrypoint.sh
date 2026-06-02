@@ -5,7 +5,6 @@ APP_USER=appuser
 
 prepare_dirs() {
   mkdir -p \
-    /app/vector_db \
     /app/logs \
     /app/knowledge_base \
     /app/projects/_workspace
@@ -37,7 +36,6 @@ EOF
 
 chown_mounts() {
   chown -R "${APP_USER}:${APP_USER}" \
-    /app/vector_db \
     /app/logs \
     /app/knowledge_base \
     /app/projects

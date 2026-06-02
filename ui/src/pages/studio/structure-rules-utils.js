@@ -1,11 +1,11 @@
-/** Fallback when /api/workspace/structure has no rules block yet. */
+/** Flexible hierarchy defaults when API rules are present but add_options is empty. */
 export const DEFAULT_ADD_OPTIONS = [
   { type: 'division', label: 'Division', parent_types: ['organization'] },
   { type: 'team', label: 'Team', parent_types: ['organization', 'division'] },
   {
     type: 'collection',
     label: 'Collection',
-    parent_types: ['organization', 'division', 'team', 'collection'],
+    parent_types: ['organization', 'division', 'team'],
   },
 ]
 
@@ -25,8 +25,23 @@ export const addOptionsFromRules = (rules) => {
   }))
 }
 
+const TYPE_LABELS = {
+  organization: 'organization',
+  division: 'division',
+  team: 'team',
+  collection: 'collection',
+  library: 'library',
+}
+
+export const describeInvalidPlacement = (childType, parentType) => {
+  const child = TYPE_LABELS[childType] || childType
+  const parent = TYPE_LABELS[parentType] || parentType
+  return `A ${child} cannot be placed under a ${parent}.`
+}
+
 export const canDropOnParent = (rules, childType, parentType) => {
-  const allowed = rules?.allowed_parent_types?.[childType]
+  if (!rules) return false
+  const allowed = rules.allowed_parent_types?.[childType]
   if (Array.isArray(allowed)) {
     return allowed.includes(parentType)
   }

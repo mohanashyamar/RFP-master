@@ -1,20 +1,9 @@
 import PropTypes from 'prop-types'
 import { useState } from 'react'
 import { StructureEditorPanel } from './StructureEditorPanel'
+import { VectorStoreInspector } from './VectorStoreInspector'
 
 const BLOCK_FIELDS = {
-  vector_store: [
-    {
-      key: 'provider',
-      label: 'Database type',
-      type: 'select',
-      options: [
-        { value: 'chroma', label: 'chroma', disabled: false, title: '' },
-        { value: 'qdrant', label: 'qdrant', disabled: true, title: 'Qdrant is planned but not available yet.' },
-      ],
-    },
-    { key: 'path_template', label: 'Path template', type: 'text' },
-  ],
   embedding_default: [
     { key: 'model_id', label: 'Model', type: 'model', role: 'embedding' },
     { key: 'source', label: 'Source', type: 'select', options: ['offline_catalog', 'provider'] },
@@ -46,6 +35,9 @@ export const BlockInspector = ({
         Manage API credentials in the Credentials panel below the canvas.
       </p>
     )
+  }
+  if (blockId === 'vector_store') {
+    return <VectorStoreInspector />
   }
   const fields = BLOCK_FIELDS[blockId] || []
   const values = blockData || {}

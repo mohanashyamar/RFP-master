@@ -15,8 +15,14 @@ import {
 } from '../../studio/api'
 import { ConfirmModal, IngestBm25Notice } from '../knowledge-base-parts'
 import { ingestBm25WarningFromJob } from '../../lib/retrieval-status'
+import {
+  getUnplacedStructurePresentation,
+  isOrgStructureIncomplete,
+} from '../../lib/workspace-status'
 import { IngestProgressBar } from '../../components/IngestProgressBar'
 import { StudioCorpusTags } from './StudioCorpusTags'
+import { useOrg } from '../../context/OrgContext'
+import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 
 export const StudioFilesStep = ({
   projectId,
@@ -32,6 +38,10 @@ export const StudioFilesStep = ({
   onPersistManifest,
   explorerHref = '',
 }) => {
+  const { activeOrgId } = useOrg()
+  const { data: structureData } = useWorkspaceStructure(activeOrgId)
+  const structureIncomplete = isOrgStructureIncomplete(structureData)
+  const unplacedCopy = getUnplacedStructurePresentation(structureData?.unplaced_count ?? 0)
   const [files, setFiles] = useState([])
   const [previews, setPreviews] = useState([])
   const [job, setJob] = useState(null)
@@ -139,6 +149,10 @@ export const StudioFilesStep = ({
 
   const handleIndex = async (cleanFirst = false) => {
     if (!projectId) return
+    if (structureIncomplete) {
+      setError(unplacedCopy.body)
+      return
+    }
     setBusy(true)
     setError('')
     setBm25Warning(false)
@@ -215,6 +229,12 @@ export const StudioFilesStep = ({
     <section className="space-y-4">
       <h2 className="text-lg font-semibold text-slate-900">{COPY.step3Title}</h2>
       <p className="text-sm text-slate-600">{COPY.step3Hint}</p>
+      {structureIncomplete && (
+        <output className={`block text-sm border rounded-lg p-3 ${unplacedCopy.className}`}>
+          <p className="font-medium">{unplacedCopy.title}</p>
+          <p className="mt-1 opacity-90">{unplacedCopy.body}</p>
+        </output>
+      )}
       {FILE_GROUPS.map((group) => (
         <div key={group.id} className="border border-slate-200 rounded-lg p-4">
           <p className="font-medium text-slate-800 mb-2">{group.label}</p>
@@ -389,7 +409,7 @@ export const StudioFilesStep = ({
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          disabled={busy || !projectId || pending.length === 0}
+          disabled={busy || !projectId || pending.length === 0 || structureIncomplete}
           onClick={() => handleIndex(false)}
           className="px-4 py-2 bg-slate-800 text-white text-sm rounded-lg disabled:opacity-50"
         >
@@ -407,7 +427,7 @@ export const StudioFilesStep = ({
         )}
         <button
           type="button"
-          disabled={busy || !projectId || isIngestJobActive(job)}
+          disabled={busy || !projectId || isIngestJobActive(job) || structureIncomplete}
           onClick={() => handleIndex(true)}
           className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
         >

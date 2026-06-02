@@ -28,13 +28,32 @@ jobs:
             tests/test_api_key_registry.py \
             tests/test_api_key_org_routes.py
 
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate merged compose
+        run: |
+          python scripts/sync_env.py --profile prod --create --merge-missing
+          docker compose -f docker-compose.yml -f docker-compose.raas.yml --env-file .env config -q
+      - name: Build all images (core)
+        run: bash scripts/docker/build-all.sh --dual-tag-api --skip-sync-env
+      - name: Build Jina image
+        if: github.event_name == 'workflow_dispatch'
+        run: bash scripts/docker/build-all.sh --include-jina --skip-ui --dual-tag-api --skip-sync-env
+
   compose-smoke:
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - name: Validate compose file
-        run: docker compose config -q
+        run: |
+          python scripts/sync_env.py --profile dev --create --merge-missing
+          docker compose -f docker-compose.yml -f docker-compose.raas.yml --env-file .env config -q
       - name: Build and start stack
         run: |
           python scripts/sync_env.py --profile dev --create --merge-missing

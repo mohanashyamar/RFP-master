@@ -9,7 +9,6 @@ from local_rag.ingest.dimension_guard import collection_embedding_model
 from local_rag.ingest.doc_enricher import is_enrich_metadata_enabled
 from local_rag.logger import log
 from local_rag.models.routing import resolve_embedding_server_url, resolve_reranker_server_url
-from local_rag.vectorstore.chroma_client import chroma_http_enabled
 
 
 def _org_context() -> tuple[str | None, str | None]:
@@ -28,13 +27,11 @@ def _org_context() -> tuple[str | None, str | None]:
 
 
 def _chroma_target_label(cfg) -> str:
-    if chroma_http_enabled():
-        host = os.getenv("CHROMA_HOST", "").strip() or "localhost"
-        port = os.getenv("CHROMA_PORT", "8000").strip()
-        tenant = cfg.active_tenant() or "default_tenant"
-        database = cfg.active_database() or "default_database"
-        return f"Chroma HTTP {host}:{port} tenant={tenant} database={database}"
-    return f"Chroma local {cfg.active_vector_db_path()}"
+    host = os.getenv("CHROMA_HOST", "").strip() or "localhost"
+    port = os.getenv("CHROMA_PORT", "8000").strip()
+    tenant = cfg.active_tenant() or "default_tenant"
+    database = cfg.active_database() or "default_database"
+    return f"Chroma HTTP {host}:{port} tenant={tenant} database={database}"
 
 
 def _embedding_server_label(model_id: str) -> str:
@@ -201,7 +198,7 @@ def log_ingest_pipeline_complete(
     log.info("")
     log.info("=" * 60)
     log.info(f"  [DONE]  +{stats.added} chunks  |  {collection.count()} total")
-    log.info(f"  Database           : {cfg.active_vector_db_path()}")
+    log.info(f"  Chroma target      : {_chroma_target_label(cfg)}")
     log.info(f"  Collection         : {cfg.active_collection_name()}")
     log.info(f"  Embedding model    : {cfg.models.embedding_model}")
     log.info(f"  Reranker (search)  : {cfg.models.reranker_model}")

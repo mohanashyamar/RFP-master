@@ -12,6 +12,7 @@ from local_rag.workspace.schema import (
     WorkspaceManifest,
     allowed_child_types,
 )
+from local_rag.workspace.structure_floating import is_structure_floating
 from local_rag.workspace.structure_rules import can_place_under, node_types_for
 
 MAX_TREE_DEPTH = 32
@@ -255,12 +256,12 @@ def validate_flexible_node(
     parent_type = parent.type if parent else None
     issues.extend(validate_org_boundary(node, parent))
     if node.parent_id is None:
-        if node.type != NODE_ORGANIZATION:
+        if node.type != NODE_ORGANIZATION and not is_structure_floating(node):
             issues.append(CompatibilityIssue(
                 code="WORKSPACE_INVALID_ROOT_TYPE",
                 severity="block",
                 message=f"Only organization nodes may be root; found {node.type}.",
-                remediation="Move this node under the organization root.",
+                remediation="Connect this node under a parent or remove it.",
             ))
     elif not can_place_under(manifest, child_type=node.type, parent_type=parent_type):
         issues.append(CompatibilityIssue(

@@ -1,9 +1,8 @@
-"""Chroma client factory — PersistentClient (local) or HttpClient (RaaS)."""
+"""Chroma client factory — HTTP Chroma only."""
 
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from typing import Any
 
 import chromadb
@@ -17,7 +16,16 @@ def chroma_http_enabled() -> bool:
     return bool(os.getenv("CHROMA_HOST", "").strip())
 
 
+def _require_http_mode() -> None:
+    if chroma_http_enabled():
+        return
+    raise RuntimeError(
+        "CHROMA_HOST is required. Local Chroma vector_db mode is no longer supported.",
+    )
+
+
 def _chroma_connection_settings() -> Settings:
+    _require_http_mode()
     host = os.getenv("CHROMA_HOST", "").strip() or "localhost"
     port_raw = os.getenv("CHROMA_PORT", "8000").strip()
     try:
@@ -49,57 +57,37 @@ def chroma_server_heartbeat() -> None:
 
 def open_chroma_for_index(
     *,
-    path: str | Path | None = None,
     tenant: str | None = None,
     database: str | None = None,
 ) -> Any:
-    """
-    Open a Chroma client for a project/org index block.
-
-    HTTP/RaaS: requires ``tenant`` and ``database`` (``path`` ignored).
-    Local: uses ``path`` (PersistentClient directory).
-    """
-    path_str = str(path.resolve()) if isinstance(path, Path) else path
-    if chroma_http_enabled():
-        if not tenant or not database:
-            raise ValueError(
-                "Chroma HTTP mode requires tenant and database on the index block.",
-            )
-        return create_chroma_client(tenant=tenant, database=database)
-    return create_chroma_client(path=path_str)
+    """Open tenant/database-scoped HTTP Chroma client for a project/org index block."""
+    _require_http_mode()
+    if not tenant or not database:
+        raise ValueError(
+            "CHROMA_HOST mode requires tenant and database on the index block.",
+        )
+    return create_chroma_client(tenant=tenant, database=database)
 
 
 def create_chroma_client(
     *,
-    path: str | None = None,
     tenant: str | None = None,
     database: str | None = None,
 ) -> Any:
-    """
-    Return a Chroma client for the active deployment mode.
-
-    When CHROMA_HOST is set, uses HttpClient with tenant/database (RaaS).
-    Org tenants are auto-provisioned when missing (idempotent; survives Chroma resets).
-    Otherwise uses PersistentClient at ``path`` (local dev; isolation via path).
-    """
-    if chroma_http_enabled():
-        resolved_tenant = tenant or DEFAULT_CHROMA_TENANT
-        resolved_database = database or DEFAULT_CHROMA_DATABASE
-        if resolved_tenant != DEFAULT_CHROMA_TENANT:
-            provision_org_chroma(resolved_tenant, database_name=database)
-        settings = _chroma_connection_settings()
-        return chromadb.HttpClient(
-            host=settings.chroma_server_host,
-            port=settings.chroma_server_http_port,
-            ssl=settings.chroma_server_ssl_enabled,
-            tenant=resolved_tenant,
-            database=resolved_database,
-        )
-    if not path:
-        from local_rag import config
-
-        path = str(config.active_vector_db_path())
-    return chromadb.PersistentClient(path=path)
+    """Return HTTP Chroma client for the active deployment."""
+    _require_http_mode()
+    resolved_tenant = tenant or DEFAULT_CHROMA_TENANT
+    resolved_database = database or DEFAULT_CHROMA_DATABASE
+    if resolved_tenant != DEFAULT_CHROMA_TENANT:
+        provision_org_chroma(resolved_tenant, database_name=database)
+    settings = _chroma_connection_settings()
+    return chromadb.HttpClient(
+        host=settings.chroma_server_host,
+        port=settings.chroma_server_http_port,
+        ssl=settings.chroma_server_ssl_enabled,
+        tenant=resolved_tenant,
+        database=resolved_database,
+    )
 
 
 def _admin_client() -> Any:
@@ -108,8 +96,7 @@ def _admin_client() -> Any:
 
 def provision_org_chroma(org_id: str, database_name: str | None = None) -> None:
     """Create Chroma tenant and database for an organisation (HTTP mode only; idempotent)."""
-    if not chroma_http_enabled():
-        return
+    _require_http_mode()
     from local_rag.logger import log
     from local_rag.org.storage import org_database, org_tenant, validate_org_id_segment
 
@@ -146,8 +133,7 @@ def ensure_workspace_orgs_chroma() -> list[str]:
 
     Call at API startup (HTTP/RaaS) so a wiped Chroma server matches workspace metadata.
     """
-    if not chroma_http_enabled():
-        return []
+    _require_http_mode()
     from local_rag.workspace.org import list_organizations
 
     ensured: list[str] = []
@@ -159,8 +145,7 @@ def ensure_workspace_orgs_chroma() -> list[str]:
 
 def purge_org_chroma(org_id: str) -> list[str]:
     """Delete all Chroma collections for an organisation (HTTP mode only)."""
-    if not chroma_http_enabled():
-        return []
+    _require_http_mode()
     from local_rag.logger import log
     from local_rag.org.storage import org_database, org_tenant, validate_org_id_segment
 

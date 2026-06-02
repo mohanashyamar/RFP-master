@@ -53,13 +53,13 @@ def _create_chroma_call_violations(path: Path) -> list[str]:
         if name != "create_chroma_client":
             continue
         keys = {kw.arg for kw in node.keywords if kw.arg}
-        if "path" in keys and "tenant" not in keys:
+        if "tenant" not in keys or "database" not in keys:
             violations.append(f"{path.relative_to(_ROOT)}:{node.lineno}")
     return violations
 
 
-def test_create_chroma_client_path_only_includes_tenant_or_marker() -> None:
-    """Path-only create_chroma_client is allowed only in chroma_client.py (local mode)."""
+def test_create_chroma_client_requires_tenant_and_database() -> None:
+    """All create_chroma_client callsites must pass tenant/database explicitly."""
     violations: list[str] = []
     for base in (_SRC, _API):
         for path in _iter_py_files(base):
@@ -67,7 +67,6 @@ def test_create_chroma_client_path_only_includes_tenant_or_marker() -> None:
                 continue
             violations.extend(_create_chroma_call_violations(path))
     assert not violations, (
-        "create_chroma_client(path=...) without tenant= breaks RaaS; "
-        "use open_chroma_for_index or pass tenant/database: "
+        "create_chroma_client() must pass tenant/database in strict HTTP mode: "
         + ", ".join(violations)
     )

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from local_rag.workspace.schema import StructureNode, WorkspaceManifest
+from local_rag.ingest.corpus_tags import ALLOWED_CORPUS_TAG_KEYS
 from local_rag.workspace.operations import _ancestor_tags
+from local_rag.workspace.schema import StructureNode, WorkspaceManifest
 
 
 def group_projects_by_org(
@@ -45,11 +46,17 @@ def build_retagged_metadatas(
     new_metas: list[dict[str, Any]] = []
     for meta in metas:
         row = dict(meta or {})
+        for key in ALLOWED_CORPUS_TAG_KEYS:
+            row.pop(key, None)
         row["project_id"] = project_id
         row["org_id"] = org_id
         if node_id:
             row["structure_node_id"] = node_id
+        else:
+            row.pop("structure_node_id", None)
         for key, value in tags.items():
+            if key not in ALLOWED_CORPUS_TAG_KEYS:
+                continue
             if value:
                 row[key] = str(value)
         new_metas.append(row)

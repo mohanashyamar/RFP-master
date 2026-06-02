@@ -14,13 +14,31 @@ export const LEVEL_X = {
   collection: 1240,
 }
 
-export function computeHierarchyLayout(tree) {
+const COMPACT_LEVEL_X = {
+  organization: 40,
+  division: 220,
+  team: 400,
+  collection: 560,
+}
+
+const COMPACT_LAYOUT_MAX_NODES = 8
+
+/** Tighter columns when the org has few nodes (avoids huge empty canvas). */
+export function resolveLevelX(nodeCount = 0) {
+  if (nodeCount > 0 && nodeCount <= COMPACT_LAYOUT_MAX_NODES) {
+    return COMPACT_LEVEL_X
+  }
+  return LEVEL_X
+}
+
+export function computeHierarchyLayout(tree, nodeCount = 0) {
   if (!tree?.length) return {}
+  const levelX = resolveLevelX(nodeCount)
   const positions = {}
   let nextLeafY = 0
 
   function layoutNode(node) {
-    const x = LEVEL_X[node.type] ?? LEVEL_X.organization
+    const x = levelX[node.type] ?? levelX.organization
     const children = node.children || []
 
     if (children.length === 0) {

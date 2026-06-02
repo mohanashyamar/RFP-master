@@ -14,7 +14,6 @@ from local_rag.org.metadata_retag import (
 from local_rag.org.storage import (
     org_database,
     org_tenant,
-    org_vector_db_path,
     project_collection_name,
     resolve_project_org_context,
     resolve_vector_index_for_project,
@@ -35,7 +34,6 @@ def _collection_for_project(project_id: str, org_id: str):
     db_override = index.get("database")
     db_name = str(db_override).strip() if db_override else None
     client = create_chroma_client(
-        path=str(org_vector_db_path(org_id)),
         tenant=org_tenant(org_id),
         database=org_database(org_id, db_name),
     )
