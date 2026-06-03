@@ -186,6 +186,9 @@ spec:
 
                         echo "Trivy Summary: ${env.criticalCount} CRITICAL, ${env.highCount} HIGH, ${env.mediumCount} MEDIUM, ${env.lowCount} LOW"
 
+                        writeFile file: '${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html', text: (changes ?: 'No vulnerabilities')
+                                        archiveArtifacts artifacts: '${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html', allowEmptyArchive: true
+
                 }
 				}
 			}
