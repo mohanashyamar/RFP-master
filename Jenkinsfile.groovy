@@ -81,56 +81,48 @@ spec:
                                 env.Image_version = "953432264391.dkr.ecr.us-east-1.amazonaws.com/${params.Component}/product:${params.Component}_Release-2606_b$BUILD_NUMBER"
                                 container('kaniko') {
                                 if(params.Component == "api") {
-                                dir("docker/api/"){
                                 sh """
                                     /kaniko/executor \
-                                        --context . \
-                                        --dockerfile \$(pwd)/Dockerfile \
+                                        --context docker/api/ \
+                                        --dockerfile Dockerfile \
                                         --destination ${env.Image_version} \
                                         --build-arg JAR_VERSION=${env.Image_version} \
                                         --cache=true \
                                         --skip-tls-verify
                                 """
-                                }
                                 }
                                 else if(params.Component == "ui"){
-                                dir("docker/ui/"){
                                 sh """
                                     /kaniko/executor \
-                                        --context . \
-                                        --dockerfile \$(pwd)/Dockerfile \
+                                        --context docker/ui/ \
+                                        --dockerfile Dockerfile \
                                         --destination ${env.Image_version} \
                                         --build-arg JAR_VERSION=${env.Image_version} \
                                         --cache=true \
                                         --skip-tls-verify
                                 """
-                                }
                                 }
                                 else if(params.Component == "bge"){
-                                dir("docker/model-server/bge/"){
                                     sh """
                                     /kaniko/executor \
-                                        --context . \
-                                        --dockerfile \$(pwd)/Dockerfile \
+                                        --context docker/model-server/bge/ \
+                                        --dockerfile Dockerfile \
                                         --destination ${env.Image_version} \
                                         --build-arg JAR_VERSION=${env.Image_version} \
                                         --cache=true \
                                         --skip-tls-verify
                                 """
-                                    }
                                 }
                                 else if(params.Component == "jina"){
-                                dir("docker/model-server/jina/"){
                                     sh """
                                     /kaniko/executor \
-                                        --context . \
-                                        --dockerfile \$(pwd)/Dockerfile \
+                                        --context docker/model-server/jina/ \
+                                        --dockerfile Dockerfile \
                                         --destination ${env.Image_version} \
                                         --build-arg JAR_VERSION=${env.Image_version} \
                                         --cache=true \
                                         --skip-tls-verify
                                 """
-                                }
                                 }
 
                                 echo "✅ Image built and pushed: ${env.Image_version}"
