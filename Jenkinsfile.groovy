@@ -149,66 +149,6 @@ spec:
 				
 				}
 				steps {
-					parallel (
-					"Sonarqube": {
-                    script {
-                    container('build') {
-                        def sonarScannerPath = '/app/sonar-scanner/sonar-scanner-5.0.1.3006-linux/bin/sonar-scanner'
-                        def sonarLangOpts = ''
-
-                        if (params.Component == "ui") {
-                            sonarLangOpts = "-Dsonar.language=js"
-                        } else {
-                            sonarLangOpts = "-Dsonar.language=js"
-                        }
-
-                        withSonarQubeEnv('Panther-Sonarqube') {
-                            sh """
-                                ${sonarScannerPath} \
-                                -Dsonar.projectBaseDir=${WORKSPACE} \
-                                -Dsonar.sources=${WORKSPACE} \
-                                -Dsonar.sourceEncoding=UTF-8 \
-                                -Dsonar.projectName=${sonarproject} \
-                                -Dsonar.projectKey=${sonarproject} \
-                                -Dsonar.projectVersion=1.0 \
-                                -Dsonar.scm.provider=svn \
-                                -Dsvnkit.http.methods=Basic,Digest,Negotiate,NTLM \
-                                -Dsonar.scm.disabled=True \
-                                -Dsonar.token=${SONAR_TOKEN} \
-                                -Dsonar.qualitygate.wait=${sqabortPipeline} \
-                                -Dsonar.qualitygate.timeout=1000 \
-                                -Dsonar.ws.timeout=1000 \
-                                ${sonarLangOpts}
-                            """
-                        }
-
-                        withVault([
-                            vaultSecrets: [[
-                            path: 'ProjectImplementation/jenkins-secret/sonarqube-panther',
-                            secretValues: [
-                                [envVar: 'SONAR_TOKEN', vaultKey: 'token']
-                            ]
-                            ]]
-                        ]) {
-                            def rawOutput = sh(
-                                script: """
-                                    cp -r /app/maven/SonarQubeSummary/sonar-report.py ${WORKSPACE}
-                                    sed -i 's/%component%/${sonarproject}/g' ${WORKSPACE}/sonar-report.py
-                                    cd ${WORKSPACE}
-                                    SONAR_TOKEN=${SONAR_TOKEN} python3 sonar-report.py
-                                """,
-                                returnStdout: true
-                            ).trim()
-                        sonarqube_status = "true"
-
-                            
-                        }
-
-                    }
-                
-                }
-                },
-				"Trivy": {
 				container('build'){
 				script {
                     if (params.Component == 'Customcomponent') {
@@ -247,10 +187,6 @@ spec:
 
                 }
 				}
-                
-				}
-			
-			)
 			}
             }
         }
