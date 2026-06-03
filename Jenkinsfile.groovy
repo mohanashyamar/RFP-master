@@ -158,6 +158,10 @@ spec:
 					def containerId = "${imagename}"
                             def outputFile = "${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html"
                             def htmlContent = generatePipelineReportHtml(stageData, meta, security)
+                            def failedNames = []
+                            stageData.each { s ->
+                                if (s.status in ['FAILED','UNSTABLE']) failedNames.add("S${s.num}: ${s.name}")
+                            }
 
                             sh """
                                 trivy image \
