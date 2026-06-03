@@ -136,6 +136,7 @@ spec:
 
                     }
             }
+            }
             
            stage('Scan') {
 				environment {
@@ -255,4 +256,3 @@ spec:
         }
     
     }
-}
