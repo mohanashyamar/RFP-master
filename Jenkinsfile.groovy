@@ -81,7 +81,7 @@ spec:
                                 env.Image_version = "953432264391.dkr.ecr.us-east-1.amazonaws.com/${params.Component}/product:${params.Component}_Release-2606_b$BUILD_NUMBER"
                                 container('kaniko') {
                                 if(params.Component == "api") {
-                                dir("/docker/api/"){
+                                dir("docker/api/"){
                                 sh """
                                     /kaniko/executor \
                                         --context . \
@@ -94,7 +94,7 @@ spec:
                                 }
                                 }
                                 else if(params.Component == "ui"){
-                                dir("/docker/ui/"){
+                                dir("docker/ui/"){
                                 sh """
                                     /kaniko/executor \
                                         --context . \
@@ -107,7 +107,7 @@ spec:
                                 }
                                 }
                                 else if(params.Component == "bge"){
-                                dir("/docker/model-server/bge/"){
+                                dir("docker/model-server/bge/"){
                                     sh """
                                     /kaniko/executor \
                                         --context . \
@@ -120,7 +120,7 @@ spec:
                                     }
                                 }
                                 else if(params.Component == "jina"){
-                                dir("/docker/model-server/jina/"){
+                                dir("docker/model-server/jina/"){
                                     sh """
                                     /kaniko/executor \
                                         --context . \
