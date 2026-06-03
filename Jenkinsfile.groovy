@@ -82,8 +82,8 @@ spec:
                                 if(params.Component == "api") {
                                 sh """
                                     /kaniko/executor \
-                                        --context docker/api/ \
-                                        --dockerfile Dockerfile \
+                                        --context . \
+                                        --dockerfile docker/api/Dockerfile \
                                         --destination ${env.Image_version} \
                                         --build-arg JAR_VERSION=${env.Image_version} \
                                         --cache=true \
@@ -93,8 +93,8 @@ spec:
                                 else if(params.Component == "ui"){
                                 sh """
                                     /kaniko/executor \
-                                        --context docker/ui/ \
-                                        --dockerfile Dockerfile \
+                                        --context . \
+                                        --dockerfile docker/ui/Dockerfile \
                                         --destination ${env.Image_version} \
                                         --build-arg JAR_VERSION=${env.Image_version} \
                                         --cache=true \
@@ -104,8 +104,8 @@ spec:
                                 else if(params.Component == "bge"){
                                     sh """
                                     /kaniko/executor \
-                                        --context docker/model-server/bge/ \
-                                        --dockerfile Dockerfile \
+                                        --context . \
+                                        --dockerfile docker/model-server/bge/Dockerfile \
                                         --destination ${env.Image_version} \
                                         --build-arg JAR_VERSION=${env.Image_version} \
                                         --cache=true \
@@ -115,8 +115,8 @@ spec:
                                 else if(params.Component == "jina"){
                                     sh """
                                     /kaniko/executor \
-                                        --context docker/model-server/jina/ \
-                                        --dockerfile Dockerfile \
+                                        --context . \
+                                        --dockerfile docker/model-server/jina/Dockerfile \
                                         --destination ${env.Image_version} \
                                         --build-arg JAR_VERSION=${env.Image_version} \
                                         --cache=true \
