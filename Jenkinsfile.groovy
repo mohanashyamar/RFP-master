@@ -155,40 +155,42 @@ spec:
                         trivy_status = "skipped"
                         return
                     }
-					def containerId = "${imagename}"
-                            def outputFile = "${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html"
+					def reportFileName = "${params.Component}_Release-2606_b${BUILD_NUMBER}-trivy_report.html"
+                    def outputFile = "${WORKSPACE}/${reportFileName}"
+                    def imageFullName = "953432264391.dkr.ecr.us-east-1.amazonaws.com/${params.Component}/product:${params.Component}_Release-2606_b${BUILD_NUMBER}"
 
-                            sh """
-                                trivy image \
-                                --timeout 30m \
-                                --format template \
-                                --template "@/app/maven/templates/my_custom_template.tpl" \
-                                -o "${outputFile}" \
-                                --scanners vuln \
-                                953432264391.dkr.ecr.us-east-1.amazonaws.com/${params.Component}/product:${params.Component}_Release-2606_b$BUILD_NUMBER
-                            """
-					        echo 'Image cleanup has been started...'
-                            sh "mkdir -p /app/maven/trivyreport/${params.Component} || true"
-                            sh "mkdir -p /app/maven/trivyreport/${params.Component}/product || true"
-					        sh "cp -r ${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html /app/maven/trivyreport/${trivy_directory}/${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html"
-                            sh "cp -r ${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html ${WORKSPACE}/${sonarproject}_trivy_report.html || true"
-							trivy_status = "true"
-                        env.criticalCount = sh(script: "grep -o 'CRITICAL</td>' ${WORKSPACE}/Smart-Documentation_${params.Component}_trivy_report.html | wc -l", returnStdout: true).trim()
-                        env.highCount = sh(script: "grep -o 'HIGH</td>' ${WORKSPACE}/Smart-Documentation_${params.Component}_trivy_report.html | wc -l", returnStdout: true).trim()
-                        env.mediumCount = sh(script: "grep -o 'MEDIUM</td>' ${WORKSPACE}/Smart-Documentation_${params.Component}_trivy_report.html | wc -l", returnStdout: true).trim()
-                        env.lowCount = sh(script: "grep -o 'LOW</td>' ${WORKSPACE}/Smart-Documentation_${params.Component}_trivy_report.html | wc -l", returnStdout: true).trim()
+                    sh """
+                        trivy image \
+                        --timeout 30m \
+                        --format template \
+                        --template "@/app/maven/templates/my_custom_template.tpl" \
+                        -o "${outputFile}" \
+                        --scanners vuln \
+                        ${imageFullName}
+                    """
 
-                        env.totalVulnerabilities = (env.criticalCount as Integer) +
-                           (env.highCount as Integer) +
-                           (env.mediumCount as Integer) +
-                           (env.lowCount as Integer)
+                    echo 'Image cleanup has been started...'
+                    sh "mkdir -p /app/maven/trivyreport/${params.Component} || true"
+                    sh "mkdir -p /app/maven/trivyreport/${params.Component}/product || true"
+                    sh "cp -r ${outputFile} /app/maven/trivyreport/${trivy_directory}/${reportFileName}"
+                    sh "cp -r ${outputFile} ${WORKSPACE}/${sonarproject}_trivy_report.html || true"
 
-                        echo "Trivy Summary: ${env.criticalCount} CRITICAL, ${env.highCount} HIGH, ${env.mediumCount} MEDIUM, ${env.lowCount} LOW"
+                    env.criticalCount = sh(script: "grep -o 'CRITICAL' ${WORKSPACE}/${sonarproject}_trivy_report.html | wc -l", returnStdout: true).trim()
+                    env.highCount = sh(script: "grep -o 'HIGH' ${WORKSPACE}/${sonarproject}_trivy_report.html | wc -l", returnStdout: true).trim()
+                    env.mediumCount = sh(script: "grep -o 'MEDIUM' ${WORKSPACE}/${sonarproject}_trivy_report.html | wc -l", returnStdout: true).trim()
+                    env.lowCount = sh(script: "grep -o 'LOW' ${WORKSPACE}/${sonarproject}_trivy_report.html | wc -l", returnStdout: true).trim()
 
-                        archiveArtifacts artifacts: outputFile, allowEmptyArchive: true
-                        
-                        echo "Trivy report saved and archived: ${reportFile}"
+                    env.totalVulnerabilities = (env.criticalCount as Integer) +
+                    (env.highCount as Integer) +
+                    (env.mediumCount as Integer) +
+                    (env.lowCount as Integer)
 
+                    echo "Trivy Summary: ${env.criticalCount} CRITICAL, ${env.highCount} HIGH, ${env.mediumCount} MEDIUM, ${env.lowCount} LOW"
+
+                    // Archive the original report from workspace
+                    archiveArtifacts artifacts: reportFileName, allowEmptyArchive: true
+
+                    echo "Trivy report saved and archived: ${reportFileName}"
                 }
 				}
 			}
