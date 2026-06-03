@@ -170,6 +170,7 @@ spec:
                             """
 					        echo 'Image cleanup has been started...'
                             sh "mkdir -p /app/maven/trivyreport/${params.Component} || true"
+                            sh "mkdir -p /app/maven/trivyreport/${params.Component}/product || true"
 					        sh "cp -r ${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html /app/maven/trivyreport/${trivy_directory}/${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html"
                             sh "cp -r ${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html ${WORKSPACE}/${sonarproject}_trivy_report.html || true"
 							trivy_status = "true"
