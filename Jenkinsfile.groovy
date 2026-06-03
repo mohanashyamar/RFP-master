@@ -157,7 +157,7 @@ spec:
                         return
                     }
 					def containerId = "${imagename}"
-                            def outputFile = "${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER_trivy_report.html"
+                            def outputFile = "${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html"
 
                             sh """
                                 trivy image \
@@ -170,8 +170,8 @@ spec:
                             """
 					        echo 'Image cleanup has been started...'
                             sh "mkdir -p /app/maven/trivyreport/${params.Component} || true"
-					        sh "cp -r ${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER_trivy_report.html /app/maven/trivyreport/${trivy_directory}/${params.Component}_Release-2606_b$BUILD_NUMBER_trivy_report.html"
-                            sh "cp -r ${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER_trivy_report.html ${WORKSPACE}/${sonarproject}_trivy_report.html || true"
+					        sh "cp -r ${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html /app/maven/trivyreport/${trivy_directory}/${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html"
+                            sh "cp -r ${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER-trivy_report.html ${WORKSPACE}/${sonarproject}_trivy_report.html || true"
 							trivy_status = "true"
                         env.criticalCount = sh(script: "grep -o 'CRITICAL</td>' ${WORKSPACE}/Smart-Documentation_${params.Component}_trivy_report.html | wc -l", returnStdout: true).trim()
                         env.highCount = sh(script: "grep -o 'HIGH</td>' ${WORKSPACE}/Smart-Documentation_${params.Component}_trivy_report.html | wc -l", returnStdout: true).trim()
