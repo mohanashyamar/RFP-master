@@ -65,7 +65,6 @@ spec:
         stages {
             stage('Build') {
                 steps {
-                    dir("${params.Component}-${env.BUILD_NUMBER}") {
                         script {
                             currentBuild.displayName = "(${env.BUILD_NUMBER}) ${params.Component}"
 					
@@ -136,8 +135,6 @@ spec:
                     }
 
                     }
-                }
-            }
             }
             
            stage('Scan') {
@@ -154,7 +151,6 @@ spec:
 					parallel (
 					"Sonarqube": {
                     script {
-                    dir("${params.Component}-${env.BUILD_NUMBER}") {
                     container('build') {
                         def sonarScannerPath = '/app/sonar-scanner/sonar-scanner-5.0.1.3006-linux/bin/sonar-scanner'
                         def sonarLangOpts = ''
@@ -168,8 +164,8 @@ spec:
                         withSonarQubeEnv('Panther-Sonarqube') {
                             sh """
                                 ${sonarScannerPath} \
-                                -Dsonar.projectBaseDir=${WORKSPACE}/${params.Component}-${env.BUILD_NUMBER} \
-                                -Dsonar.sources=${WORKSPACE}/${params.Component}-${env.BUILD_NUMBER} \
+                                -Dsonar.projectBaseDir=${WORKSPACE} \
+                                -Dsonar.sources=${WORKSPACE} \
                                 -Dsonar.sourceEncoding=UTF-8 \
                                 -Dsonar.projectName=${sonarproject} \
                                 -Dsonar.projectKey=${sonarproject} \
@@ -195,9 +191,9 @@ spec:
                         ]) {
                             def rawOutput = sh(
                                 script: """
-                                    cp -r /app/maven/SonarQubeSummary/sonar-report.py ${WORKSPACE}/${params.Component}-${env.BUILD_NUMBER}
-                                    sed -i 's/%component%/${sonarproject}/g' ${WORKSPACE}/${params.Component}-${env.BUILD_NUMBER}/sonar-report.py
-                                    cd ${WORKSPACE}/${params.Component}-${env.BUILD_NUMBER}
+                                    cp -r /app/maven/SonarQubeSummary/sonar-report.py ${WORKSPACE}
+                                    sed -i 's/%component%/${sonarproject}/g' ${WORKSPACE}/sonar-report.py
+                                    cd ${WORKSPACE}
                                     SONAR_TOKEN=${SONAR_TOKEN} python3 sonar-report.py
                                 """,
                                 returnStdout: true
@@ -210,11 +206,9 @@ spec:
                     }
                 
                 }
-                }
                 },
 				"Trivy": {
 				container('build'){
-                dir("${params.Component}-${env.BUILD_NUMBER}") {
 				script {
                     if (params.Component == 'Customcomponent') {
                         echo "Skipping Trivy for Customcomponent"
@@ -222,7 +216,7 @@ spec:
                         return
                     }
 					def containerId = "${imagename}"
-                            def outputFile = "${WORKSPACE}/${params.Component}-${env.BUILD_NUMBER}/${params.Component}_Release-2606_b$BUILD_NUMBER_trivy_report.html"
+                            def outputFile = "${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER_trivy_report.html"
 
                             sh """
                                 trivy image \
@@ -235,8 +229,8 @@ spec:
                             """
 					        echo 'Image cleanup has been started...'
                             sh "mkdir -p /app/maven/trivyreport/${params.Component} || true"
-					        sh "cp -r ${WORKSPACE}/${params.Component}-${env.BUILD_NUMBER}/${params.Component}_Release-2606_b$BUILD_NUMBER_trivy_report.html /app/maven/trivyreport/${trivy_directory}/${params.Component}_Release-2606_b$BUILD_NUMBER_trivy_report.html"
-                            sh "cp -r ${WORKSPACE}/${params.Component}-${env.BUILD_NUMBER}/${params.Component}_Release-2606_b$BUILD_NUMBER_trivy_report.html ${WORKSPACE}/${sonarproject}_trivy_report.html || true"
+					        sh "cp -r ${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER_trivy_report.html /app/maven/trivyreport/${trivy_directory}/${params.Component}_Release-2606_b$BUILD_NUMBER_trivy_report.html"
+                            sh "cp -r ${WORKSPACE}/${params.Component}_Release-2606_b$BUILD_NUMBER_trivy_report.html ${WORKSPACE}/${sonarproject}_trivy_report.html || true"
 							trivy_status = "true"
                         env.criticalCount = sh(script: "grep -o 'CRITICAL</td>' ${WORKSPACE}/Smart-Documentation_${params.Component}_trivy_report.html | wc -l", returnStdout: true).trim()
                         env.highCount = sh(script: "grep -o 'HIGH</td>' ${WORKSPACE}/Smart-Documentation_${params.Component}_trivy_report.html | wc -l", returnStdout: true).trim()
