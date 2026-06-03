@@ -155,7 +155,7 @@ spec:
                         trivy_status = "skipped"
                         return
                     }
-					def reportFileName = "${params.Component}_Release-2606_b${BUILD_NUMBER}-trivy_report.html"
+					def reportFileName = "${params.Component}_b${BUILD_NUMBER}-trivy_report.html"
                     def outputFile = "${WORKSPACE}/${reportFileName}"
                     def imageFullName = "953432264391.dkr.ecr.us-east-1.amazonaws.com/${params.Component}/product:${params.Component}_Release-2606_b${BUILD_NUMBER}"
 
