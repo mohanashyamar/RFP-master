@@ -85,7 +85,7 @@ spec:
                                 sh """
                                     /kaniko/executor \
                                         --context . \
-                                        --dockerfile Dockerfile \
+                                        --dockerfile \$(pwd)/Dockerfile \
                                         --destination ${env.Image_version} \
                                         --build-arg JAR_VERSION=${env.Image_version} \
                                         --cache=true \
@@ -98,7 +98,7 @@ spec:
                                 sh """
                                     /kaniko/executor \
                                         --context . \
-                                        --dockerfile Dockerfile \
+                                        --dockerfile \$(pwd)/Dockerfile \
                                         --destination ${env.Image_version} \
                                         --build-arg JAR_VERSION=${env.Image_version} \
                                         --cache=true \
@@ -111,7 +111,7 @@ spec:
                                     sh """
                                     /kaniko/executor \
                                         --context . \
-                                        --dockerfile Dockerfile \
+                                        --dockerfile \$(pwd)/Dockerfile \
                                         --destination ${env.Image_version} \
                                         --build-arg JAR_VERSION=${env.Image_version} \
                                         --cache=true \
@@ -124,7 +124,7 @@ spec:
                                     sh """
                                     /kaniko/executor \
                                         --context . \
-                                        --dockerfile Dockerfile \
+                                        --dockerfile \$(pwd)/Dockerfile \
                                         --destination ${env.Image_version} \
                                         --build-arg JAR_VERSION=${env.Image_version} \
                                         --cache=true \
