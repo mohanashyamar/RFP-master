@@ -1,0 +1,29 @@
+# Snyk policy — https://docs.snyk.io/snyk-cli/commands/ignore
+version: v1.25.0
+
+ignore:
+  SNYK-CC-K8S-11:
+    - k8s/chroma-statefulset.yaml:
+        reason: chromadb/chroma image runs as UID 1000
+        expires: 2027-06-01T00:00:00.000Z
+    - k8s/redis-deployment.yaml:
+        reason: redis 7-alpine runs as UID 999
+        expires: 2027-06-01T00:00:00.000Z
+    - k8s/ui-deployment.yaml:
+        reason: nginx 1.27-alpine runs as UID 101
+        expires: 2027-06-01T00:00:00.000Z
+
+  python/HardcodedNonCryptoSecret/test:
+    - tests/**:
+        reason: Pytest fixtures use synthetic keys via tests/fixture_secrets.py
+        expires: 2027-06-01T00:00:00.000Z
+
+  python/PT:
+    - scripts/add_openapi_responses.py:
+        reason: Developer-only CLI; paths constrained to project root
+        expires: 2027-06-01T00:00:00.000Z
+
+  javascript/DOMXSS:
+    - tools/model-manager/index.html:
+        reason: Internal dev tool; remote data rendered via DOM APIs only
+        expires: 2027-06-01T00:00:00.000Z

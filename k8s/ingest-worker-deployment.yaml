@@ -13,17 +13,41 @@ spec:
         app: smartd-ingest-worker
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: app-logs
+          emptyDir:
+            sizeLimit: 1Gi
       containers:
         - name: ingest-worker
           image: smartd-api-cpu:local
+          imagePullPolicy: Always
+          command: ["python", "-m", "api.workers.ingest_worker"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: app-logs
+              mountPath: /app/logs
           resources:
             requests:
               cpu: "250m"
               memory: "512Mi"
               ephemeral-storage: "1Gi"
             limits:
-              memory: "2Gi"
-          command: ["python", "-m", "api.workers.ingest_worker"]
+              cpu: "2"
+              memory: "8Gi"
           env:
             - name: REDIS_URL
               value: redis://redis:6379/0
@@ -33,3 +57,13 @@ spec:
               value: chroma
             - name: CHROMA_PORT
               value: "8000"
+            - name: MODEL_SERVER_BGE_URL
+              value: http://model-server:8002
+            - name: HF_OFFLINE
+              value: "true"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            initialDelaySeconds: 30
+            periodSeconds: 15

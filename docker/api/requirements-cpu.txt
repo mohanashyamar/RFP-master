@@ -1,5 +1,13 @@
 # CPU-only API / ingest-worker — no torch, sentence-transformers, or CUDA stack.
 # Inference runs on per-family model-server containers (HTTP embed/rerank).
+#
+# SOURCE OF TRUTH: pyproject.toml [project.dependencies] + [project.optional-dependencies.raas]
+# This file is the input to: uv pip compile docker/api/requirements-cpu.txt -o docker/api/requirements-cpu.lock
+# To regenerate the lock file run: make lock
+#
+# Keep versions here in sync with pyproject.toml.
+# chromadb version must also match CHROMA_VERSION in versions.env.
+
 typer==0.16.0
 fastapi==0.136.1
 uvicorn==0.46.0
@@ -15,11 +23,16 @@ langchain-text-splitters==1.1.2
 rank-bm25==0.2.2
 tqdm==4.67.3
 python-dotenv==1.2.2
-cryptography==44.0.2
+cryptography==46.0.5
 rich==15.0.0
 httpx==0.28.1
 pydantic==2.13.3
+pydantic-settings==2.12.0
+pyyaml==6.0.2
 redis==5.2.1
 psycopg[binary,pool]==3.3.4
 alembic==1.16.4
 sqlalchemy==2.0.41
+# pip and wheel are upgraded explicitly to fix CVEs (CVE-2025-8869, CVE-2026-24049)
+pip==26.1
+wheel==0.46.2

@@ -1,3 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: chroma
+spec:
+  clusterIP: None
+  selector:
+    app: chroma
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -13,17 +25,59 @@ spec:
       labels:
         app: chroma
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
       containers:
         - name: chroma
-          image: chromadb/chroma:latest
+          image: chromadb/chroma:1.5.8
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           ports:
             - containerPort: 8000
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "2Gi"
+              ephemeral-storage: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+              ephemeral-storage: "2Gi"
           env:
             - name: IS_PERSISTENT
               value: "TRUE"
+            - name: ANONYMIZED_TELEMETRY
+              value: "FALSE"
           volumeMounts:
             - name: chroma-data
               mountPath: /chroma/chroma
+          livenessProbe:
+            httpGet:
+              path: /api/v2/heartbeat
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /api/v2/heartbeat
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
   volumeClaimTemplates:
     - metadata:
         name: chroma-data

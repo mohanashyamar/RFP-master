@@ -1,34 +1,21 @@
-# RaaS overlay — remote Chroma, Redis, Postgres, ingest workers, model servers.
+# RaaS overlay — Postgres + DB/telemetry env (stack services live in docker-compose.yml)
 #
 # Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.raas.yml up --build
-#   docker compose -f docker-compose.yml -f docker-compose.raas.yml up --scale api=2 --scale ingest-worker=2
+#   docker compose ... up --scale ingest-worker=2
 #
-# Postgres credentials: POSTGRES_* and DATABASE_URL in .env (scripts/sync_env.py). Do not commit real passwords.
+# Optional Jina model server (second instance, port 8001):
+#   docker compose ... -f docker-compose.raas.yml --profile model-jina up --build
+#
+# Image versions are managed in versions.env — edit there, not here.
+# versions.env is loaded via --env-file in the Makefile and compose commands.
 
 x-raas-database-env: &raas-database-env
   DATABASE_URL: ${DATABASE_URL}
 
 services:
-  chroma:
-    image: chromadb/chroma:latest
-    environment:
-      IS_PERSISTENT: "TRUE"
-      ANONYMIZED_TELEMETRY: "FALSE"
-    volumes:
-      - smartd-chroma-data:/chroma/chroma
-    expose:
-      - "8000"
-    restart: unless-stopped
-
-  redis:
-    image: redis:7-alpine
-    expose:
-      - "6379"
-    restart: unless-stopped
-
   postgres:
-    image: postgres:16-alpine
+    image: postgres:${POSTGRES_VERSION}
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -39,152 +26,30 @@ services:
       - "5432"
     restart: unless-stopped
 
-  mcp-gateway:
-    build:
-      context: .
-      dockerfile: docker/api/Dockerfile
-      args:
-        INFERENCE_MODE: cpu
-    image: smartd-api-cpu:local
-    environment:
-      MCP_THIN_PROXY: ${MCP_THIN_PROXY:-1}
-      MODEL_SERVER_BGE_URL: ${MODEL_SERVER_BGE_URL:-}
-      MODEL_SERVER_JINA_URL: ${MODEL_SERVER_JINA_URL:-}
-      LOCAL_RAG_DEV_MODE: "0"
-      HF_OFFLINE: "true"
-
   api:
-    build:
-      context: .
-      dockerfile: docker/api/Dockerfile
-      args:
-        INFERENCE_MODE: cpu
-    image: smartd-api-cpu:local
-    env_file:
-      - path: .env
-        required: false
-      - path: .env.local
-        required: false
-    ports:
-      - "${SMARTD_API_PORT:-8000}:8000"
     environment:
-      CHROMA_HOST: ${CHROMA_HOST:?CHROMA_HOST is required}
-      CHROMA_PORT: ${CHROMA_PORT:?CHROMA_PORT is required}
-      REDIS_URL: redis://redis:6379/0
       <<: *raas-database-env
       PROJECT_STORE: ${PROJECT_STORE:-yaml}
-      INGEST_QUEUE_ENABLED: ${INGEST_QUEUE_ENABLED:-1}
-      MODEL_SERVER_BGE_URL: ${MODEL_SERVER_BGE_URL:-}
-      MODEL_SERVER_JINA_URL: ${MODEL_SERVER_JINA_URL:-}
-      LOCAL_RAG_DEV_MODE: "0"
-      HF_OFFLINE: "true"
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       LOG_FORMAT: ${LOG_FORMAT:-json}
     depends_on:
-      chroma:
-        condition: service_started
-      redis:
-        condition: service_started
       postgres:
         condition: service_started
-      model-server-bge:
-        condition: service_healthy
 
   ingest-worker:
-    build:
-      context: .
-      dockerfile: docker/api/Dockerfile
-      args:
-        INFERENCE_MODE: cpu
-    image: smartd-api-cpu:local
-    command: ["python", "-m", "api.workers.ingest_worker"]
-    env_file:
-      - path: .env
-        required: false
-      - path: .env.local
-        required: false
     environment:
-      CHROMA_HOST: ${CHROMA_HOST:?CHROMA_HOST is required}
-      CHROMA_PORT: ${CHROMA_PORT:?CHROMA_PORT is required}
-      REDIS_URL: redis://redis:6379/0
       <<: *raas-database-env
-      INGEST_QUEUE_ENABLED: "1"
-      MODEL_SERVER_BGE_URL: ${MODEL_SERVER_BGE_URL:-}
-      MODEL_SERVER_JINA_URL: ${MODEL_SERVER_JINA_URL:-}
-      LOCAL_RAG_DEV_MODE: "0"
-      HF_OFFLINE: "true"
-    volumes:
-      - smartd-projects:/app/projects
-      - smartd-knowledge-base:/app/knowledge_base
-      - smartd-logs:/app/logs
-    expose:
-      - "8001"
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/health"]
-      interval: 30s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-    depends_on:
-      redis:
-        condition: service_started
-      chroma:
-        condition: service_started
-      model-server-bge:
-        condition: service_healthy
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 8G
-
-  model-server-bge:
-    build:
-      context: .
-      dockerfile: docker/model-server/bge/Dockerfile
-    image: smartd-model-server-bge:local
-    environment:
-      SERVER_ID: model-server-bge
-      LOCAL_MODELS_DIR: /app/models/local
-      HF_HOME: /app/.cache/huggingface
-      TRANSFORMERS_CACHE: /app/.cache/huggingface
-      SENTENCE_TRANSFORMERS_HOME: /app/.cache/huggingface
-      # Hub access for model-server only (API/worker use HF_OFFLINE). First start downloads
-      # into the bind-mounted cache below; set MODEL_SERVER_HF_OFFLINE=true after that.
-      HF_HUB_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
-      TRANSFORMERS_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
-    volumes:
-      - ./models/local:/app/models/local:ro
-      # Host cache survives container recreate (do not use compose down -v for this path).
-      - ./.data/model-server-bge-hf:/app/.cache/huggingface
-    expose:
-      - "8002"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import sys, urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=5); sys.exit(0 if r.status == 200 else 1)",
-        ]
-      interval: 15s
-      timeout: 10s
-      start_period: 180s
-      retries: 5
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 16G
+      PROJECT_STORE: ${PROJECT_STORE:-yaml}
 
   model-server-jina:
     profiles: ["model-jina"]
     build:
       context: .
-      dockerfile: docker/model-server/jina/Dockerfile
+      dockerfile: docker/model-server/Dockerfile
     image: smartd-model-server-jina:local
     environment:
       SERVER_ID: model-server-jina
+      MODEL_SERVER_PORT: "8001"
       LOCAL_MODELS_DIR: /app/models/local
       HF_HOME: /app/.cache/huggingface
       TRANSFORMERS_CACHE: /app/.cache/huggingface
@@ -193,7 +58,7 @@ services:
       TRANSFORMERS_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
     volumes:
       - ./models/local:/app/models/local:ro
-      - ./.data/model-server-jina-hf:/app/.cache/huggingface
+      - smartd-model-jina-hf-cache:/app/.cache/huggingface
     expose:
       - "8001"
     healthcheck:
@@ -215,5 +80,5 @@ services:
           memory: 16G
 
 volumes:
-  smartd-chroma-data:
   smartd-postgres-data:
+  smartd-model-jina-hf-cache:

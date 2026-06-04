@@ -1,99 +1,207 @@
-# SmartD / RFP Knowledge Base — container stack (product UI + API)
+# SmartD / RFP Knowledge Base — production base (6 containers)
 #
-# Quick start:
-#   python scripts/sync_env.py --profile dev --create --merge-missing  (see docs/ENV_FILES.md)
 #   docker compose up --build
 #   open http://localhost:8080
 #
-# See docs/DOCKER.md for models, volumes, and production notes.
+# Dev (bind mounts + hot reload):
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# RaaS (adds Postgres + DB/telemetry env):
+#   docker compose -f docker-compose.yml -f docker-compose.raas.yml up --build
+#
+# See docs/DOCKER.md
+#
+# Image versions are managed in versions.env — edit there, not here.
+# versions.env is loaded via --env-file in the Makefile and compose commands.
 
 services:
-  api:
-    build:
-      context: .
-      dockerfile: docker/api/Dockerfile
-    image: smartd-api:local
-    env_file:
-      - path: .env
-        required: false
+  chroma:
+    image: chromadb/chroma:${CHROMA_VERSION}
     environment:
-      CHROMA_HOST: ${CHROMA_HOST:?CHROMA_HOST is required}
-      CHROMA_PORT: ${CHROMA_PORT:?CHROMA_PORT is required}
-      LOCAL_RAG_DEV_MODE: ${LOCAL_RAG_DEV_MODE:-0}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080}
-      SMARTD_API_KEY: ${SMARTD_API_KEY:-}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
-      RERANKER_MODEL: ${RERANKER_MODEL:-}
-      COLLECTION_NAME: ${COLLECTION_NAME:-smartd_kb}
-      RETRIEVAL_PRESET: ${RETRIEVAL_PRESET:-recommended}
-      HF_OFFLINE: ${HF_OFFLINE:-true}
-      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
-      LOG_DIR: /app/logs
-      LLM_PROVIDER: ${LLM_PROVIDER:-}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:-}
-      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      IS_PERSISTENT: "TRUE"
+      ANONYMIZED_TELEMETRY: "FALSE"
     volumes:
-      - smartd-projects:/app/projects
-      - smartd-knowledge-base:/app/knowledge_base
-      - smartd-logs:/app/logs
+      - smartd-chroma-data:/chroma/chroma
     expose:
       - "8000"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
-      interval: 30s
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v2/heartbeat', timeout=5)",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:${REDIS_VERSION}
+    volumes:
+      - smartd-redis-data:/data
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  model-server:
+    build:
+      context: .
+      dockerfile: docker/model-server/Dockerfile
+    image: smartd-model-server:local
+    environment:
+      SERVER_ID: model-server
+      MODEL_SERVER_PORT: "8002"
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
+      RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}
+      LOCAL_MODELS_DIR: /app/models/local
+      HF_HOME: /app/.cache/huggingface
+      TRANSFORMERS_CACHE: /app/.cache/huggingface
+      SENTENCE_TRANSFORMERS_HOME: /app/.cache/huggingface
+      HF_HUB_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
+      TRANSFORMERS_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
+      MODEL_SERVER_PRELOAD: ${MODEL_SERVER_PRELOAD:-true}
+    volumes:
+      - ./models/local:/app/models/local:ro
+      - smartd-model-hf-cache:/app/.cache/huggingface
+    expose:
+      - "8002"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=5); sys.exit(0 if r.status == 200 else 1)",
+        ]
+      interval: 15s
       timeout: 10s
-      start_period: 900s
+      start_period: 180s
       retries: 5
     restart: unless-stopped
     deploy:
       resources:
         limits:
-          memory: 12G
+          memory: ${MODEL_SERVER_MEMORY:-16G}
 
-  mcp-gateway:
+  api:
     build:
       context: .
       dockerfile: docker/api/Dockerfile
-    image: smartd-api:local
-    command: ["python", "-m", "services.mcp_gateway"]
+    image: smartd-api-cpu:local
+    command: ["/usr/bin/supervisord", "-n", "-c", "/app/supervisord.conf"]
     env_file:
       - path: .env
         required: false
       - path: .env.local
         required: false
     environment:
-      MCP_TRANSPORT: streamable-http
-      MCP_HOST: 0.0.0.0
-      MCP_PORT: "8081"
-      SMARTD_API_KEY: ${SMARTD_API_KEY:-}
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+      REDIS_URL: redis://redis:6379/0
+      INGEST_QUEUE_ENABLED: "1"
       LOCAL_RAG_DEV_MODE: ${LOCAL_RAG_DEV_MODE:-0}
-      LOCAL_RAG_MANAGER_CACHE_MAX: ${LOCAL_RAG_MANAGER_CACHE_MAX:-8}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080}
+      SMARTD_API_KEY: ${SMARTD_API_KEY:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
       RERANKER_MODEL: ${RERANKER_MODEL:-}
-      HF_OFFLINE: ${HF_OFFLINE:-true}
+      MODEL_SERVER_BGE_URL: http://model-server:8002
+      MODEL_SERVER_JINA_URL: ${MODEL_SERVER_JINA_URL:-}
+      COLLECTION_NAME: ${COLLECTION_NAME:-smartd_kb}
+      RETRIEVAL_PRESET: ${RETRIEVAL_PRESET:-recommended}
+      HF_OFFLINE: "true"
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
       LOG_DIR: /app/logs
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      MCP_TRANSPORT: streamable-http
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: "8081"
+      MCP_THIN_PROXY: ${MCP_THIN_PROXY:-1}
+      LOCAL_RAG_MANAGER_CACHE_MAX: ${LOCAL_RAG_MANAGER_CACHE_MAX:-8}
     volumes:
       - smartd-projects:/app/projects
+      - smartd-knowledge-base:/app/knowledge_base
       - smartd-logs:/app/logs
     depends_on:
-      api:
+      chroma:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/health"]
-      interval: 30s
-      timeout: 10s
-      start_period: 180s
-      retries: 3
+      redis:
+        condition: service_healthy
+      model-server:
+        condition: service_healthy
     expose:
+      - "8000"
       - "8081"
     ports:
+      - "${SMARTD_API_PORT:-8000}:8000"
       - "${MCP_HOST_PORT:-8081}:8081"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 5
     restart: unless-stopped
     deploy:
       resources:
         limits:
-          memory: 12G
+          memory: ${API_MEMORY:-12G}
+
+  ingest-worker:
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
+    image: smartd-api-cpu:local
+    command: ["python", "-m", "api.workers.ingest_worker"]
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+    environment:
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+      REDIS_URL: redis://redis:6379/0
+      INGEST_QUEUE_ENABLED: "1"
+      MODEL_SERVER_BGE_URL: http://model-server:8002
+      MODEL_SERVER_JINA_URL: ${MODEL_SERVER_JINA_URL:-}
+      LOCAL_RAG_DEV_MODE: ${LOCAL_RAG_DEV_MODE:-0}
+      HF_OFFLINE: "true"
+      LOG_DIR: /app/logs
+    volumes:
+      - smartd-projects:/app/projects
+      - smartd-knowledge-base:/app/knowledge_base
+      - smartd-logs:/app/logs
+    depends_on:
+      redis:
+        condition: service_healthy
+      chroma:
+        condition: service_healthy
+      model-server:
+        condition: service_healthy
+    expose:
+      - "8001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 8G
 
   ui:
     build:
@@ -102,8 +210,6 @@ services:
     image: smartd-ui:local
     depends_on:
       api:
-        condition: service_healthy
-      mcp-gateway:
         condition: service_healthy
     environment:
       SMARTD_API_KEY: ${SMARTD_API_KEY:-}
@@ -118,6 +224,9 @@ services:
           cpus: "1"
 
 volumes:
+  smartd-chroma-data:
+  smartd-redis-data:
+  smartd-model-hf-cache:
   smartd-projects:
   smartd-knowledge-base:
   smartd-logs:

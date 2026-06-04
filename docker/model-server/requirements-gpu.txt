@@ -1,12 +1,19 @@
 # GPU model-server inference stack (per-family containers).
-typer==0.16.0
+#
+# SOURCE OF TRUTH: pyproject.toml [project.dependencies] (core) + [project.optional-dependencies.gpu]
+# This file is the input to: uv pip compile docker/model-server/requirements-gpu.txt -o docker/model-server/requirements-gpu.lock
+# To regenerate the lock file run: make lock
+
 fastapi==0.136.1
 uvicorn==0.46.0
+httpx==0.28.1
+pydantic==2.13.3
 einops==0.8.2
 sentence-transformers==5.4.1
-transformers==4.46.3
+transformers==4.53.0
 torch==2.11.0
 accelerate==1.13.0
 bitsandbytes==0.49.2
-httpx==0.28.1
-pydantic==2.13.3
+# pip and wheel are upgraded explicitly to fix CVEs (CVE-2025-8869, CVE-2026-24049)
+pip==26.1
+wheel==0.46.2

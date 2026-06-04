@@ -11,7 +11,8 @@ RUN npm run build
 
 FROM nginx:1.27-alpine
 
-RUN apk add --no-cache gettext
+RUN apk upgrade --no-cache \
+    && apk add --no-cache gettext
 
 COPY --from=build /ui/dist /usr/share/nginx/html
 COPY docker/ui/nginx.conf.template /etc/nginx/templates/default.conf.template

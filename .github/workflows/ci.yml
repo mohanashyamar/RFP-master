@@ -45,6 +45,35 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: bash scripts/docker/build-all.sh --include-jina --skip-ui --dual-tag-api --skip-sync-env
 
+  trivy-scan:
+    runs-on: ubuntu-latest
+    needs: docker-build
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images for scanning
+        run: bash scripts/docker/build-all.sh --dual-tag-api --skip-sync-env
+      - name: Install Trivy
+        run: |
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+      - name: Scan API image
+        run: |
+          trivy image \
+            --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 1 \
+            --format table \
+            smartd-api-cpu:local
+      - name: Scan model-server image
+        run: |
+          trivy image \
+            --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 1 \
+            --format table \
+            smartd-model-server:local
+
   compose-smoke:
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch'
