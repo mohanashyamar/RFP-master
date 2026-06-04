@@ -103,13 +103,13 @@ echo "Syncing compose defaults into .env..."
 echo "Resolving dev stack ports and URLs..."
 "$PYTHON" scripts/dev_stack_preflight.py --for-compose-up
 
-if [ -d .data/model-server-bge-hf ] && find .data/model-server-bge-hf -type d -name hub 2>/dev/null | grep -q .; then
-  echo "Model-server HF cache present at .data/model-server-bge-hf."
+if [ -d .data/model-server-hf ] && find .data/model-server-hf -type d -name hub 2>/dev/null | grep -q .; then
+  echo "Model-server HF cache present at .data/model-server-hf."
 else
-  echo "First model-server start will download weights into .data/model-server-bge-hf (one-time; large download)."
+  echo "First model-server start will download weights into .data/model-server-hf (one-time; large download)."
 fi
 
-services=(api mcp-gateway ingest-worker model-server-bge)
+services=(api model-server ingest-worker)
 if [ "$INCLUDE_JINA" -eq 1 ]; then
   services+=(model-server-jina)
 fi

@@ -92,7 +92,7 @@ if (-not $SkipSyncEnv) {
     if ($LASTEXITCODE -ne 0) { throw "sync_env failed" }
 }
 
-$services = @("api", "mcp-gateway", "ingest-worker", "model-server-bge")
+$services = @("api", "model-server")
 if (-not $SkipUi) { $services += "ui" }
 if ($IncludeJina) { $services += "model-server-jina" }
 
@@ -111,7 +111,7 @@ if ($Registry) {
     if (-not $SkipUi) {
         Publish-Image -LocalName "smartd-ui" -RemoteName "smartd-ui"
     }
-    Publish-Image -LocalName "smartd-model-server-bge" -RemoteName "smartd-model-server-bge"
+    Publish-Image -LocalName "smartd-model-server" -RemoteName "smartd-model-server"
     if ($IncludeJina) {
         Publish-Image -LocalName "smartd-model-server-jina" -RemoteName "smartd-model-server-jina"
     }

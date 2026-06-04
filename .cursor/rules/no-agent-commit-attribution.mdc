@@ -1,0 +1,10 @@
+---
+description: Never add Cursor or other AI co-author trailers to git commits
+alwaysApply: true
+---
+
+# Git commit messages
+
+- Never add `Co-authored-by`, `Co-Authored-By`, `Made-with`, or similar attribution for Cursor, cursoragent, or any AI agent.
+- Never use `git commit --trailer` for agent attribution.
+- Use plain `git commit -m "subject"` / `-F` only; message body must not mention Cursor or AI tooling unless the product change itself requires it.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wait for docker compose api + mcp-gateway health (run from repo root).
+# Wait for docker compose api + MCP (api:8081) health (run from repo root).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -41,7 +41,7 @@ wait_api_in_container() {
 echo "Waiting for API health (compose exec)"
 wait_api_in_container
 
-echo "Waiting for MCP gateway health: $MCP_URL"
-wait_url "$MCP_URL" "mcp-gateway"
+echo "Waiting for MCP health: $MCP_URL"
+wait_url "$MCP_URL" "mcp"
 
 echo "Compose smoke passed."

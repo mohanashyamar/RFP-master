@@ -105,6 +105,42 @@ def embedding_server_required_for_model(model_id: str) -> bool:
     return bool(_embedding_server_base_url(model_id))
 
 
+def _embedding_model_loaded(caps: dict[str, Any], model_id: str) -> bool:
+    loaded_block = caps.get("loaded") if isinstance(caps.get("loaded"), dict) else {}
+    loaded = {str(m) for m in (loaded_block.get("embedding") or []) if m}
+    local_models = {str(m) for m in (caps.get("local_models") or []) if m}
+    return bool(model_id and (model_id in loaded or model_id in local_models))
+
+
+def _ready_from_server_capabilities(caps: dict[str, Any], model_id: str) -> bool:
+    defaults = caps.get("defaults") if isinstance(caps.get("defaults"), dict) else {}
+    embed_default = str(defaults.get("embedding", "") or "").strip()
+    if not embed_default:
+        return False
+    policy = str(caps.get("policy", "") or "").strip().lower()
+    if policy == "lazy_hf":
+        return True
+    return _embedding_model_loaded(caps, model_id)
+
+
+def _ready_from_health_endpoint(base: str, timeout_s: float) -> bool:
+    import httpx
+
+    try:
+        with httpx.Client(timeout=timeout_s) as client:
+            response = client.get(f"{base.rstrip('/')}/health")
+            if response.status_code != 200:
+                return False
+            payload = response.json()
+            if isinstance(payload, dict) and payload.get("ready") is False:
+                return False
+            if isinstance(payload, dict) and payload.get("status") == "loading":
+                return False
+            return True
+    except Exception:
+        return False
+
+
 def embedding_server_ready_for_ingest(
     *,
     model_id: str | None = None,
@@ -124,34 +160,8 @@ def embedding_server_ready_for_ingest(
         caps = fetch_server_capabilities(server_id, timeout_s=timeout_s, use_cache=False)
         if caps is None:
             return False
-        defaults = caps.get("defaults") if isinstance(caps.get("defaults"), dict) else {}
-        embed_default = str(defaults.get("embedding", "") or "").strip()
-        if not embed_default:
-            return False
-        policy = str(caps.get("policy", "") or "").strip().lower()
-        if policy == "lazy_hf":
-            return True
-        loaded_block = caps.get("loaded") if isinstance(caps.get("loaded"), dict) else {}
-        loaded = {str(m) for m in (loaded_block.get("embedding") or []) if m}
-        local_models = {str(m) for m in (caps.get("local_models") or []) if m}
-        if mid and (mid in loaded or mid in local_models):
-            return True
-        return False
-    import httpx
-
-    try:
-        with httpx.Client(timeout=timeout_s) as client:
-            response = client.get(f"{base.rstrip('/')}/health")
-            if response.status_code != 200:
-                return False
-            payload = response.json()
-            if isinstance(payload, dict) and payload.get("ready") is False:
-                return False
-            if isinstance(payload, dict) and payload.get("status") == "loading":
-                return False
-            return True
-    except Exception:
-        return False
+        return _ready_from_server_capabilities(caps, mid)
+    return _ready_from_health_endpoint(base, timeout_s)
 
 
 def embedding_not_ready_message(

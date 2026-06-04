@@ -11,6 +11,8 @@ from api.main import app
 from local_rag.workspace.loader import workspace_path
 from local_rag.workspace.org import create_organization
 
+from tests.fixture_secrets import fixture_header_api_key
+
 
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
@@ -20,7 +22,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
     monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: projects / "_workspace")
     monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "true")
-    monkeypatch.setenv("SMARTD_API_KEY", "test-key-for-connection-details")
+    monkeypatch.setenv("SMARTD_API_KEY", fixture_header_api_key())
     monkeypatch.setenv("SMARTD_PUBLIC_MCP_URL", "http://127.0.0.1:8081/mcp")
     monkeypatch.setenv("SMARTD_PUBLIC_API_URL", "http://127.0.0.1:9000")
     if workspace_path().is_file():
@@ -32,7 +34,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def test_connection_details_returns_org_fields(client: TestClient) -> None:
     response = client.get(
         "/api/organizations/test-org-1/connection-details",
-        headers={"X-API-Key": "test-key-for-connection-details"},
+        headers={"X-API-Key": fixture_header_api_key()},
     )
     assert response.status_code == 200
     body = response.json()

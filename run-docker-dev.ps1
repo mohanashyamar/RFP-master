@@ -5,7 +5,7 @@
 
 .DESCRIPTION
   - Merges env/compose.defaults.env into .env via scripts/sync_env.py
-  - model-server-bge downloads weights once into .data/model-server-bge-hf/ (survives recreate)
+  - model-server downloads weights once into .data/model-server-hf/ (dev bind-mount; survives recreate)
   - Starts RaaS stack (Chroma HTTP + model-server + API + ingest-worker) - prod-like
   - Waits for health and opens the UI in your browser
 

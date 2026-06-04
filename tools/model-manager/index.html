@@ -212,6 +212,27 @@
 </div>
 
 <script>
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function setButtonLoading(btn, isLoading) {
+  btn.disabled = isLoading;
+  btn.replaceChildren();
+  if (isLoading) {
+    const spinner = document.createElement('span');
+    spinner.className = 'spinner';
+    btn.append(spinner, document.createTextNode(' Searching...'));
+    return;
+  }
+  btn.textContent = '🔍 Search';
+}
+
 // ── State ──────────────────────────────────────────────────────────────────────
 let selectedModel = null;
 let activeJobId = null;
@@ -260,8 +281,7 @@ function showPage(page) {
 async function doSearch() {
   const q = document.getElementById('search-q').value.trim();
   const btn = document.getElementById('search-btn');
-  btn.innerHTML = '<span class="spinner"></span> Searching...';
-  btn.disabled = true;
+  setButtonLoading(btn, true);
 
   try {
     const s = getSettings();
@@ -272,33 +292,63 @@ async function doSearch() {
     const data = await res.json();
     renderSearchResults(data.models || []);
   } catch (e) {
-    document.getElementById('search-results').innerHTML = `<div style="color:var(--red);padding:20px;">Error: ${e.message}</div>`;
+    const errBox = document.createElement('div');
+    errBox.style.color = 'var(--red)';
+    errBox.style.padding = '20px';
+    errBox.textContent = 'Error: ' + (e && e.message ? e.message : String(e));
+    const results = document.getElementById('search-results');
+    results.replaceChildren(errBox);
   } finally {
-    btn.innerHTML = '🔍 Search';
-    btn.disabled = false;
+    setButtonLoading(btn, false);
   }
 }
 
 function renderSearchResults(models) {
   const el = document.getElementById('search-results');
-  if (!models.length) { el.innerHTML = '<div style="color:var(--muted);padding:20px;">No models found.</div>'; return; }
-  el.innerHTML = models.map(m => `
-    <div class="model-card" onclick="selectModel('${m.id}')" id="mc-${m.id.replace(/\//g,'__')}">
-      <div class="model-name">
-        ${m.private ? '🔒 ' : ''}${m.gated ? '🛡️ ' : ''}${m.id}
-      </div>
-      <div class="model-meta">
-        <span>⬇️ ${(m.downloads/1000).toFixed(0)}k</span>
-        <span>❤️ ${m.likes}</span>
-      </div>
-      <div class="model-tags">${(m.tags||[]).map(t=>`<span class="tag">${t}</span>`).join('')}</div>
-    </div>
-  `).join('');
+  el.replaceChildren();
+  if (!models.length) {
+    const empty = document.createElement('div');
+    empty.style.color = 'var(--muted)';
+    empty.style.padding = '20px';
+    empty.textContent = 'No models found.';
+    el.appendChild(empty);
+    return;
+  }
+  models.forEach(m => {
+    const card = document.createElement('div');
+    card.className = 'model-card';
+    card.id = 'mc-' + String(m.id).replaceAll('/', '__');
+    card.addEventListener('click', () => selectModel(String(m.id)));
+
+    const name = document.createElement('div');
+    name.className = 'model-name';
+    name.textContent = `${m.private ? '🔒 ' : ''}${m.gated ? '🛡️ ' : ''}${m.id}`;
+
+    const meta = document.createElement('div');
+    meta.className = 'model-meta';
+    const downloads = document.createElement('span');
+    downloads.textContent = `⬇️ ${(Number(m.downloads || 0) / 1000).toFixed(0)}k`;
+    const likes = document.createElement('span');
+    likes.textContent = `❤️ ${m.likes ?? 0}`;
+    meta.append(downloads, likes);
+
+    const tags = document.createElement('div');
+    tags.className = 'model-tags';
+    (m.tags || []).forEach(tag => {
+      const tagEl = document.createElement('span');
+      tagEl.className = 'tag';
+      tagEl.textContent = tag;
+      tags.appendChild(tagEl);
+    });
+
+    card.append(name, meta, tags);
+    el.appendChild(card);
+  });
 }
 
 async function selectModel(id) {
   document.querySelectorAll('.model-card').forEach(c => c.classList.remove('selected'));
-  const safeId = id.replace(/\//g,'__');
+  const safeId = id.replaceAll('/', '__');
   document.getElementById(`mc-${safeId}`)?.classList.add('selected');
   selectedModel = id;
   document.getElementById('model-detail').style.display = 'none';
@@ -393,20 +443,41 @@ async function loadLocalModels() {
   const data = await res.json();
   const tbody = document.getElementById('local-models-body');
   if (!data.models.length) {
-    tbody.innerHTML = '<tr><td colspan="4" style="color:var(--muted);text-align:center;padding:30px;">No models downloaded yet.</td></tr>';
+    const row = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = 4;
+    cell.style.color = 'var(--muted)';
+    cell.style.textAlign = 'center';
+    cell.style.padding = '30px';
+    cell.textContent = 'No models downloaded yet.';
+    row.appendChild(cell);
+    tbody.replaceChildren(row);
     return;
   }
-  tbody.innerHTML = data.models.map(m => `
-    <tr>
-      <td style="font-weight:600;">${m.model_id}</td>
-      <td>${m.files} files</td>
-      <td>${m.size_gb} GB</td>
-      <td>
-        <button class="btn btn-secondary btn-sm" onclick="uploadLocal('${m.model_id}')">☁️ Upload to E2E</button>
-        <button class="btn btn-danger btn-sm" onclick="deleteLocal('${m.folder}')" style="margin-left:6px;">🗑️ Delete</button>
-      </td>
-    </tr>
-  `).join('');
+  tbody.replaceChildren();
+  data.models.forEach(m => {
+    const row = document.createElement('tr');
+    const idCell = document.createElement('td');
+    idCell.style.fontWeight = '600';
+    idCell.textContent = m.model_id;
+    const filesCell = document.createElement('td');
+    filesCell.textContent = `${m.files} files`;
+    const sizeCell = document.createElement('td');
+    sizeCell.textContent = `${m.size_gb} GB`;
+    const actionsCell = document.createElement('td');
+    const uploadBtn = document.createElement('button');
+    uploadBtn.className = 'btn btn-secondary btn-sm';
+    uploadBtn.textContent = '☁️ Upload to E2E';
+    uploadBtn.addEventListener('click', () => uploadLocal(m.model_id));
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'btn btn-danger btn-sm';
+    deleteBtn.style.marginLeft = '6px';
+    deleteBtn.textContent = '🗑️ Delete';
+    deleteBtn.addEventListener('click', () => deleteLocal(m.folder));
+    actionsCell.append(uploadBtn, deleteBtn);
+    row.append(idCell, filesCell, sizeCell, actionsCell);
+    tbody.appendChild(row);
+  });
 }
 
 // ── Bucket ─────────────────────────────────────────────────────────────────────
@@ -417,10 +488,34 @@ async function loadBucket() {
   const res = await fetch(`/api/bucket-models?${params}`);
   const data = await res.json();
   const tbody = document.getElementById('bucket-body');
-  if (!data.objects?.length) { tbody.innerHTML = '<tr><td colspan="3" style="color:var(--muted);text-align:center;padding:20px;">Bucket is empty.</td></tr>'; return; }
-  tbody.innerHTML = data.objects.map(o => `
-    <tr><td style="font-family:monospace;font-size:12px;">${o.key}</td><td>${o.size_mb} MB</td><td style="color:var(--muted);font-size:12px;">${o.last_modified.substring(0,19)}</td></tr>
-  `).join('');
+  if (!data.objects?.length) {
+    const row = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = 3;
+    cell.style.color = 'var(--muted)';
+    cell.style.textAlign = 'center';
+    cell.style.padding = '20px';
+    cell.textContent = 'Bucket is empty.';
+    row.appendChild(cell);
+    tbody.replaceChildren(row);
+    return;
+  }
+  tbody.replaceChildren();
+  data.objects.forEach(o => {
+    const row = document.createElement('tr');
+    const keyCell = document.createElement('td');
+    keyCell.style.fontFamily = 'monospace';
+    keyCell.style.fontSize = '12px';
+    keyCell.textContent = o.key;
+    const sizeCell = document.createElement('td');
+    sizeCell.textContent = `${o.size_mb} MB`;
+    const timeCell = document.createElement('td');
+    timeCell.style.color = 'var(--muted)';
+    timeCell.style.fontSize = '12px';
+    timeCell.textContent = String(o.last_modified || '').substring(0, 19);
+    row.append(keyCell, sizeCell, timeCell);
+    tbody.appendChild(row);
+  });
 }
 
 // Init

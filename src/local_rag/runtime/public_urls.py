@@ -29,7 +29,7 @@ INTERNAL_DEFAULTS: dict[str, str] = {
     "redis": "redis://redis:6379/0",
     "ingest_worker_health": f"http://ingest-worker:8001{HEALTH_PATH}",
     "smartd_api_target": "http://api:8000",
-    "smartd_mcp_target": "http://mcp-gateway:8081",
+    "smartd_mcp_target": "http://api:8081",
 }
 
 

@@ -76,16 +76,16 @@ function Invoke-SmartdDevPreflight {
 }
 
 function Show-SmartdModelCacheHint {
-    $cacheDir = Join-Path $SmartdRoot ".data\model-server-bge-hf"
+    $cacheDir = Join-Path $SmartdRoot ".data\model-server-hf"
     if (Test-Path $cacheDir) {
         $hasHub = @(Get-ChildItem -Path $cacheDir -Recurse -Directory -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -eq 'hub' }).Count -gt 0
         if ($hasHub) {
-            Write-Host "Model-server HF cache present at .data/model-server-bge-hf."
+            Write-Host "Model-server HF cache present at .data/model-server-hf."
             return
         }
     }
-    Write-Host "First model-server start will download weights into .data/model-server-bge-hf (one-time; large download)."
+    Write-Host "First model-server start will download weights into .data/model-server-hf (one-time; large download)."
 }
 
 function Get-SmartdComposeEnvFileArgs {
@@ -103,7 +103,7 @@ function Test-SmartdApiImageMissing {
 
 function Invoke-SmartdDevImageBuild {
     param([switch]$IncludeJina)
-    $services = @("api", "mcp-gateway", "ingest-worker", "model-server-bge")
+    $services = @("api", "model-server", "ingest-worker")
     if ($IncludeJina) { $services += "model-server-jina" }
     $profileArgs = @()
     if ($IncludeJina) { $profileArgs = @("--profile", "model-jina") }

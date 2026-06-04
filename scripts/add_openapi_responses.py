@@ -175,10 +175,18 @@ def _apply_responses_to_route(lines: list[str], node: ast.AST) -> bool:
 
 
 def _resolve_target_path(root: Path, rel: str) -> Path:
-    path = Path(rel)
-    if path.is_file():
-        return path
-    return root / rel
+    root_resolved = root.resolve()
+    rel_path = Path(rel)
+    if rel_path.is_absolute():
+        raise SystemExit(f"absolute paths not allowed: {rel}")
+    if ".." in rel_path.parts:
+        raise SystemExit(f"path traversal not allowed: {rel}")
+    path = (root_resolved / rel_path).resolve()
+    if not path.is_file():
+        raise SystemExit(f"not a file under project root: {rel}")
+    if path != root_resolved and root_resolved not in path.parents:
+        raise SystemExit(f"path escapes project root: {rel}")
+    return path
 
 
 def patch_file(path: Path) -> bool:
