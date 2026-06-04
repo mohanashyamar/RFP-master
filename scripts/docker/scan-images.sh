@@ -12,12 +12,11 @@ set -euo pipefail
 
 TAG="${TAG:-local}"
 SEVERITY="HIGH,CRITICAL"
-EXTRA_FLAGS="--ignore-unfixed"
+EXTRA_FLAGS=""
 
 while [[ $# -gt 0 ]]; do
   case $1 in
     --include-low) SEVERITY="UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL" ;;
-    --no-ignore-unfixed) EXTRA_FLAGS="" ;;
   esac
   shift
 done
@@ -31,6 +30,7 @@ fi
 IMAGES=(
   "smartd-api-cpu:${TAG}"
   "smartd-model-server:${TAG}"
+  "smartd-ui:${TAG}"
 )
 
 FAILED=0
@@ -44,9 +44,9 @@ done
 
 if [[ $FAILED -ne 0 ]]; then
   echo ""
-  echo "Trivy found fixable vulnerabilities. Fix them or run with --no-ignore-unfixed to review all."
+  echo "Trivy found HIGH/CRITICAL vulnerabilities."
   exit 1
 fi
 
 echo ""
-echo "Scan complete — no fixable HIGH/CRITICAL vulnerabilities found."
+echo "Scan complete — no HIGH/CRITICAL vulnerabilities found."
