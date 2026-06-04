@@ -58,9 +58,9 @@ function Add-DualApiTag {
     $cpu = "smartd-api-cpu:$Tag"
     $legacy = "smartd-api:$Tag"
     docker image inspect $cpu 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Missing image $cpu — build api first." }
+    if ($LASTEXITCODE -ne 0) { throw "Missing image $cpu - build api first." }
     docker tag $cpu $legacy
-    Write-Host "Tagged $legacy <- $cpu"
+    Write-Host "Tagged $legacy from $cpu"
 }
 
 function Publish-Image {
@@ -102,7 +102,7 @@ if ($DualTagApi) { Add-DualApiTag }
 
 if ($Registry) {
     if ($Push -and -not $env:DOCKERHUB_TOKEN) {
-        Write-Host "Push requested — ensure 'docker login' succeeded or set DOCKERHUB_TOKEN."
+        Write-Host "Push requested - ensure 'docker login' succeeded or set DOCKERHUB_TOKEN."
     }
     Publish-Image -LocalName "smartd-api-cpu" -RemoteName "smartd-api-cpu"
     if ($DualTagApi) {
