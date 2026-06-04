@@ -52,7 +52,7 @@ def is_smartd_container(row: dict[str, str]) -> bool:
     image = (row.get("image") or "").lower()
     name = (row.get("name") or "").lower()
     labels = (row.get("labels") or "").lower()
-    markers = ("smartd", "chromadb/chroma", "mcp-gateway", "ingest-worker", "model-server")
+    markers = ("smartd", "chromadb/chroma", "ingest-worker", "model-server", "redis")
     return any(marker in image or marker in name or marker in labels for marker in markers)
 
 

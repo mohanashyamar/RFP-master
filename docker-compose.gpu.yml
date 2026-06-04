@@ -1,28 +1,30 @@
-# GPU overlay — attach GPU to model-server services only (RaaS v2).
+# GPU overlay — attach GPU to model-server services only
 #
 # Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.raas.yml -f docker-compose.gpu.yml up -d
-#   docker compose ... -f docker-compose.gpu.yml --profile model-jina up -d   # optional Jina model server
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+#   docker compose ... -f docker-compose.raas.yml -f docker-compose.gpu.yml --profile model-jina up -d
 
 services:
   api:
     deploy:
       resources: {}
 
-  mcp-gateway:
+  ingest-worker:
     deploy:
       resources: {}
 
-  model-server-jina:
+  model-server:
     deploy:
       resources:
+        limits:
+          memory: ${MODEL_SERVER_MEMORY:-16G}
         reservations:
           devices:
             - driver: nvidia
               count: all
               capabilities: [gpu]
 
-  model-server-bge:
+  model-server-jina:
     deploy:
       resources:
         reservations:

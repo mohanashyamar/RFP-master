@@ -12,6 +12,8 @@ import pytest
 from local_rag.db_crypto import reset_key_cache_for_tests
 from local_rag.design import credentials as cred_mod
 
+from tests.fixture_secrets import fixture_api_key, upsert_test_credential_fields
+
 
 @pytest.fixture
 def cred_store_path(tmp_path, monkeypatch):
@@ -38,16 +40,18 @@ def test_list_never_returns_api_key(cred_store_path) -> None:
         reload_runtime_config()
         reset_key_cache_for_tests()
         cred_mod.upsert_credential(
-            label="OpenAI",
-            provider="openai",
-            api_key="sk-secret",
+            **upsert_test_credential_fields(
+                label="OpenAI",
+                provider="openai",
+                key_label="list",
+            ),
         )
     listed = cred_mod.list_credentials()
     assert len(listed) == 1
     assert "api_key" not in listed[0]
     raw = json.loads(cred_store_path.read_text(encoding="utf-8"))
     stored = raw["scopes"]["default"]["credentials"][0]["api_key"]
-    assert stored != "sk-secret"
+    assert stored != fixture_api_key("list")
     assert stored.startswith("enc:v1:")
 
 
@@ -58,13 +62,15 @@ def test_round_trip_decrypt(cred_store_path) -> None:
         reload_runtime_config()
         reset_key_cache_for_tests()
         created = cred_mod.upsert_credential(
-            label="TIR",
-            provider="tir",
-            api_key="key-123",
+            **upsert_test_credential_fields(
+                label="TIR",
+                provider="tir",
+                key_label="round-trip",
+            ),
         )
     secret = cred_mod.get_credential_secret(created["id"])
     assert secret is not None
-    assert secret["api_key"] == "key-123"
+    assert secret["api_key"] == fixture_api_key("round-trip")
 
 
 def test_legacy_plaintext_migrates_on_read(cred_store_path) -> None:
@@ -91,22 +97,26 @@ def test_legacy_plaintext_migrates_on_read(cred_store_path) -> None:
 
 def test_scope_isolation(cred_store_path) -> None:
     cred_mod.upsert_credential(
-        label="A",
-        provider="openai",
-        api_key="key-a",
-        scope="tenant-a",
+        **upsert_test_credential_fields(
+            label="A",
+            provider="openai",
+            key_label="tenant-a",
+            scope="tenant-a",
+        ),
     )
     cred_mod.upsert_credential(
-        label="B",
-        provider="openai",
-        api_key="key-b",
-        scope="tenant-b",
+        **upsert_test_credential_fields(
+            label="B",
+            provider="openai",
+            key_label="tenant-b",
+            scope="tenant-b",
+        ),
     )
     assert len(cred_mod.list_credentials(scope="tenant-a")) == 1
     assert cred_mod.get_credential_secret(
         cred_mod.list_credentials(scope="tenant-a")[0]["id"],
         scope="tenant-a",
-    )["api_key"] == "key-a"
+    )["api_key"] == fixture_api_key("tenant-a")
     assert cred_mod.get_credential_secret(
         cred_mod.list_credentials(scope="tenant-a")[0]["id"],
         scope="tenant-b",

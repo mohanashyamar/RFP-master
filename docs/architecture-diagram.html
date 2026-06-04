@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SmartD Architecture Diagrams</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 1200px; margin: 2rem auto; padding: 0 1rem; }
+    h1 { font-size: 1.5rem; }
+    h2 { margin-top: 2.5rem; border-bottom: 1px solid #ccc; padding-bottom: 0.25rem; }
+    .mermaid { margin: 1.5rem 0; overflow-x: auto; }
+    .note { background: #f4f4f5; padding: 1rem; border-radius: 6px; font-size: 0.95rem; }
+    a { color: #2563eb; }
+  </style>
+</head>
+<body>
+  <h1>SmartD / RAG Studio — Architecture Diagrams</h1>
+  <p class="note">
+    Open this file in a browser (double-click or drag into Chrome/Edge/Firefox).
+    Source: <a href="ARCHITECTURE.md">ARCHITECTURE.md</a> ·
+    <a href="DOCKER.md">DOCKER.md</a>
+  </p>
+
+  <h2>1. End-to-end system (6 containers)</h2>
+  <pre class="mermaid">
+flowchart TB
+  subgraph external [External systems]
+    Browser["RAG Studio browser"]
+    Cursor["Cursor MCP clients"]
+    LLM["LLM API BYOK"]
+  end
+  subgraph host ["Host ports"]
+    H8080["8080 UI"]
+    H8000["8000 API"]
+    H8081["8081 MCP"]
+  end
+  subgraph compose [Docker Compose]
+    UIc["ui nginx or Vite :8080"]
+    subgraph api_svc [api container]
+      SD[supervisord]
+      UV[uvicorn :8000]
+      MCP[mcp-gateway :8081]
+      SD --> UV
+      SD --> MCP
+    end
+    Worker[ingest-worker :8001]
+    MS[model-server :8002]
+    Redis[redis :6379]
+    Chroma[chroma :8000]
+  end
+  Browser --> H8080 --> UIc
+  Cursor --> H8081 --> MCP
+  UIc -->|/api/| UV
+  UIc -->|/mcp/| MCP
+  UV --> Redis
+  UV --> Chroma
+  UV --> MS
+  UV --> LLM
+  Worker --> Redis
+  Worker --> Chroma
+  Worker --> MS
+  </pre>
+
+  <h2>2. Code layers</h2>
+  <pre class="mermaid">
+flowchart TB
+  Browser[RAG Studio] --> UI[ui React]
+  Cursor[Cursor] --> MCPGW[mcp_gateway]
+  UI --> API[api FastAPI]
+  UI --> MCPGW
+  API --> LR[local_rag kernel]
+  MCPGW --> LR
+  Worker[ingest_worker] --> LR
+  LR --> Chroma[(Chroma)]
+  LR --> MS[model-server]
+  API --> Redis[(Redis)]
+  Worker --> Redis
+  </pre>
+
+  <h2>3. Docker network</h2>
+  <pre class="mermaid">
+flowchart LR
+  UIc[ui :8080] -->|/api/| API[api :8000]
+  UIc -->|/mcp/| MCP[mcp :8081]
+  API --> Redis[redis]
+  API --> Chroma[chroma]
+  API --> MS[model-server]
+  Worker[ingest-worker] --> Redis
+  Worker --> Chroma
+  Worker --> MS
+  </pre>
+
+  <h2>4. Ingest via Redis</h2>
+  <pre class="mermaid">
+sequenceDiagram
+  participant UI as UI
+  participant API as api
+  participant Redis as redis
+  participant W as ingest-worker
+  participant MS as model-server
+  participant C as chroma
+  UI->>API: ingest/start
+  API->>Redis: enqueue job
+  W->>Redis: BRPOP
+  W->>MS: embed ready
+  W->>C: index chunks
+  UI->>API: ingest/status
+  API->>Redis: read job
+  </pre>
+
+  <h2>5. Retrieval</h2>
+  <pre class="mermaid">
+sequenceDiagram
+  participant C as Client
+  participant E as api or mcp
+  participant LR as local_rag
+  participant Ch as chroma
+  participant MS as model-server
+  C->>E: search
+  E->>LR: hybrid retrieval
+  LR->>Ch: dense
+  LR->>MS: rerank
+  LR-->>E: chunks
+  E-->>C: response
+  </pre>
+
+  <h2>6. Kubernetes</h2>
+  <pre class="mermaid">
+flowchart TB
+  UI[ui Deployment] --> API[api Deployment supervisord]
+  API --> Redis[redis]
+  API --> Chroma[StatefulSet chroma]
+  API --> MS[model-server]
+  Worker[ingest-worker N replicas] --> Redis
+  Worker --> Chroma
+  Worker --> MS
+  </pre>
+
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs";
+    mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+  </script>
+</body>
+</html>

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import os
 import traceback
 import warnings
@@ -18,13 +17,22 @@ from local_rag.engine import RetrievalEngine
 from local_rag.logger import log
 from local_rag.runtime.security_flags import freeze_runtime_security_flags
 from local_rag.runtime.dev_mode import is_dev_mode
+from api.middleware.api_key import ApiKeyMiddleware
+from api.middleware.rate_limit import RateLimitMiddleware
+
+_DEFAULT_API_KEY_MIDDLEWARE = "api.middleware.api_key.ApiKeyMiddleware"
+_MIDDLEWARE_REGISTRY: dict[str, type] = {
+    _DEFAULT_API_KEY_MIDDLEWARE: ApiKeyMiddleware,
+    "api.middleware.rate_limit.RateLimitMiddleware": RateLimitMiddleware,
+}
 
 
 def _load_middleware_class(dotted_path: str) -> type:
-    module_path, class_name = dotted_path.rsplit(".", 1)
-    module = importlib.import_module(module_path)
-    return getattr(module, class_name)
-
+    key = (dotted_path or _DEFAULT_API_KEY_MIDDLEWARE).strip()
+    middleware_cls = _MIDDLEWARE_REGISTRY.get(key)
+    if middleware_cls is None:
+        raise ValueError(f"Unknown middleware class: {key!r}")
+    return middleware_cls
 
 def _cors_allowed_origins() -> list[str]:
     raw = os.environ.get("CORS_ALLOWED_ORIGINS", "").strip()
@@ -68,7 +76,7 @@ def _bootstrap_retrieval_engine(
 def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -> None:
     middleware_path = os.environ.get(
         "API_KEY_MIDDLEWARE_CLASS",
-        "api.middleware.api_key.ApiKeyMiddleware",
+        _DEFAULT_API_KEY_MIDDLEWARE,
     )
     application.add_middleware(_load_middleware_class(middleware_path))
     application.add_middleware(_load_middleware_class("api.middleware.rate_limit.RateLimitMiddleware"))

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Git pre-push hook — scans Docker images for fixable HIGH/CRITICAL CVEs.
+#
+# Runs automatically on `git push` if hooks are configured:
+#   git config core.hooksPath .githooks
+#
+# To skip in emergencies (not recommended):
+#   git push --no-verify
+#
+# To install hooks on a fresh clone:
+#   make hooks   (or: git config core.hooksPath .githooks)
+
+set -euo pipefail
+
+# Only run if Docker images exist locally (skip on machines that don't build)
+if ! docker image inspect smartd-api-cpu:local &>/dev/null; then
+  echo "[pre-push] smartd-api-cpu:local not found locally — skipping Trivy scan."
+  exit 0
+fi
+
+# Only run if Trivy is installed
+if ! command -v trivy &>/dev/null; then
+  echo "[pre-push] Trivy not installed — skipping image scan."
+  echo "           Install: https://aquasecurity.github.io/trivy/latest/getting-started/installation/"
+  exit 0
+fi
+
+echo "[pre-push] Running Trivy scan before push..."
+bash "$(git rev-parse --show-toplevel)/scripts/docker/scan-images.sh"

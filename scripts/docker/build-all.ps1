@@ -58,9 +58,9 @@ function Add-DualApiTag {
     $cpu = "smartd-api-cpu:$Tag"
     $legacy = "smartd-api:$Tag"
     docker image inspect $cpu 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Missing image $cpu — build api first." }
+    if ($LASTEXITCODE -ne 0) { throw "Missing image $cpu - build api first." }
     docker tag $cpu $legacy
-    Write-Host "Tagged $legacy <- $cpu"
+    Write-Host "Tagged $legacy from $cpu"
 }
 
 function Publish-Image {
@@ -92,7 +92,7 @@ if (-not $SkipSyncEnv) {
     if ($LASTEXITCODE -ne 0) { throw "sync_env failed" }
 }
 
-$services = @("api", "mcp-gateway", "ingest-worker", "model-server-bge")
+$services = @("api", "model-server")
 if (-not $SkipUi) { $services += "ui" }
 if ($IncludeJina) { $services += "model-server-jina" }
 
@@ -102,7 +102,7 @@ if ($DualTagApi) { Add-DualApiTag }
 
 if ($Registry) {
     if ($Push -and -not $env:DOCKERHUB_TOKEN) {
-        Write-Host "Push requested — ensure 'docker login' succeeded or set DOCKERHUB_TOKEN."
+        Write-Host "Push requested - ensure 'docker login' succeeded or set DOCKERHUB_TOKEN."
     }
     Publish-Image -LocalName "smartd-api-cpu" -RemoteName "smartd-api-cpu"
     if ($DualTagApi) {
@@ -111,7 +111,7 @@ if ($Registry) {
     if (-not $SkipUi) {
         Publish-Image -LocalName "smartd-ui" -RemoteName "smartd-ui"
     }
-    Publish-Image -LocalName "smartd-model-server-bge" -RemoteName "smartd-model-server-bge"
+    Publish-Image -LocalName "smartd-model-server" -RemoteName "smartd-model-server"
     if ($IncludeJina) {
         Publish-Image -LocalName "smartd-model-server-jina" -RemoteName "smartd-model-server-jina"
     }

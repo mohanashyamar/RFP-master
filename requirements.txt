@@ -1,3 +1,12 @@
+# Dev convenience install (all groups combined for local development).
+#
+# SOURCE OF TRUTH: pyproject.toml
+# Install with:  pip install -e ".[gpu,raas]"   (preferred — respects pyproject.toml)
+#           or:  pip install -r requirements.txt (quick flat install, no editable mode)
+#
+# Keep versions here in sync with pyproject.toml.
+# To regenerate lock files for Docker run: make lock
+
 typer==0.16.0
 fastapi==0.136.1
 uvicorn==0.46.0
@@ -17,9 +26,11 @@ cryptography==44.0.2
 rich==15.0.0
 httpx==0.28.1
 pydantic==2.13.3
+pydantic-settings==2.12.0
+pyyaml==6.0.2
 einops==0.8.2
 sentence-transformers==5.4.1
-transformers==4.46.3
+transformers==5.6.2
 torch==2.11.0
 accelerate==1.13.0
 bitsandbytes==0.49.2

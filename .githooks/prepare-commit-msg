@@ -1,0 +1,10 @@
+#!/bin/sh
+# Strip AI/agent attribution from commit messages (local hook).
+msg="$1"
+[ -f "$msg" ] || exit 0
+tmp="${msg}.$$"
+sed -e '/Co-[Aa]uthored-[Bb]y:.*[Cc]ursor/d' \
+    -e '/Co-[Aa]uthored-[Bb]y:.*cursoragent/d' \
+    -e '/Made-[Ww]ith:.*[Cc]ursor/d' \
+    -e '/cursoragent@cursor\.com/d' \
+    "$msg" > "$tmp" && mv "$tmp" "$msg"

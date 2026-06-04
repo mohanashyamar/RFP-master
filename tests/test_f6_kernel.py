@@ -22,6 +22,8 @@ from local_rag.project.manifest import ProjectManifest
 from local_rag.project.mcp_snippet import build_mcp_snippet
 from local_rag.workspace import loader as ws_loader
 
+from tests.fixture_secrets import upsert_test_credential_fields
+
 @pytest.fixture
 def cred_store_path(tmp_path, monkeypatch):
     ws = tmp_path / "projects" / "_workspace"
@@ -45,9 +47,11 @@ def test_delete_credential_removes_entry(cred_store_path) -> None:
         reload_runtime_config()
         reset_key_cache_for_tests()
         created = cred_mod.upsert_credential(
-            label="OpenAI",
-            provider="openai",
-            api_key="sk-secret",
+            **upsert_test_credential_fields(
+                label="OpenAI",
+                provider="openai",
+                key_label="delete",
+            ),
         )
     assert cred_mod.delete_credential(created["id"]) is True
     assert cred_mod.list_credentials() == []

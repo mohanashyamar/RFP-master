@@ -1,0 +1,49 @@
+# k8s/kustomization.yaml — Kustomize overlay for SmartD
+#
+# This is the single source of truth for all K8s image versions.
+# It mirrors versions.env (used by Docker Compose).
+#
+# HOW TO UPDATE AN IMAGE VERSION
+#   1. Change the newTag below.
+#   2. Change the matching variable in ../versions.env.
+#   3. Commit both files together in one PR.
+#
+# HOW TO APPLY
+#   kubectl apply -k k8s/
+#   # or via make:
+#   make k8s-apply
+#
+# HOW TO PREVIEW (dry-run, no changes applied)
+#   kubectl diff -k k8s/
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - chroma-statefulset.yaml
+  - redis-deployment.yaml
+  - api-deployment.yaml
+  - ingest-worker-deployment.yaml
+  - model-server-deployment.yaml
+  - ui-deployment.yaml
+
+# ── Image versions ────────────────────────────────────────────────────────────
+# Keep newTag values in sync with versions.env.
+images:
+  - name: chromadb/chroma
+    newTag: "1.5.8"          # sync: CHROMA_VERSION in versions.env
+
+  - name: redis
+    newTag: "7-alpine"       # sync: REDIS_VERSION in versions.env
+
+  - name: smartd-api-cpu
+    newName: smartd-api-cpu
+    newTag: "local"          # replace with your registry tag in production
+
+  - name: smartd-model-server
+    newName: smartd-model-server
+    newTag: "local"          # replace with your registry tag in production
+
+  - name: smartd-ui
+    newName: smartd-ui
+    newTag: "local"          # replace with your registry tag in production

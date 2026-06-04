@@ -1,4 +1,6 @@
 # SmartD API — CPU-only (inference runs on dedicated model-server containers)
+# Base image digest is pinned in versions.env (PYTHON_BASE) and updated via make lock.
+# Using tag-only here so `docker build` always pulls the latest patched Debian packages.
 FROM python:3.11-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -10,11 +12,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
-        build-essential \
-        curl \
-        git \
         gosu \
+        supervisor \
     && rm -rf /var/lib/apt/lists/*
 
 COPY docker/api/requirements-cpu.lock ./requirements.txt
@@ -37,12 +38,13 @@ RUN useradd --create-home --uid 10001 appuser \
     && chown -R appuser:appuser /app
 
 COPY docker/api/entrypoint.sh /entrypoint.sh
+COPY docker/api/supervisord.conf /app/supervisord.conf
 RUN chmod +x /entrypoint.sh
 
 EXPOSE 8000 8081
 
-HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:8000/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"
 
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["python", "-m", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]

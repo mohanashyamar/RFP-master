@@ -1,3 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: smartd-api
+spec:
+  selector:
+    app: smartd-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+    - name: mcp
+      port: 8081
+      targetPort: 8081
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,18 +28,44 @@ spec:
         app: smartd-api
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: app-logs
+          emptyDir:
+            sizeLimit: 1Gi
       containers:
         - name: api
           image: smartd-api-cpu:local
+          imagePullPolicy: Always
+          command: ["/usr/bin/supervisord", "-n", "-c", "/app/supervisord.conf"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: app-logs
+              mountPath: /app/logs
           resources:
             requests:
               cpu: "250m"
               memory: "512Mi"
               ephemeral-storage: "1Gi"
             limits:
-              memory: "2Gi"
+              cpu: "2"
+              memory: "12Gi"
           ports:
             - containerPort: 8000
+            - containerPort: 8081
           env:
             - name: CHROMA_HOST
               value: chroma
@@ -34,11 +75,25 @@ spec:
               value: redis://redis:6379/0
             - name: INGEST_QUEUE_ENABLED
               value: "1"
+            - name: MODEL_SERVER_BGE_URL
+              value: http://model-server:8002
+            - name: HF_OFFLINE
+              value: "true"
+            - name: MCP_HOST
+              value: "0.0.0.0"
+            - name: MCP_PORT
+              value: "8081"
+            - name: MCP_TRANSPORT
+              value: streamable-http
           readinessProbe:
             httpGet:
               path: /api/health/ready
               port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /api/health/live
               port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 15

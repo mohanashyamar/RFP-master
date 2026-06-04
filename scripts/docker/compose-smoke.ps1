@@ -1,4 +1,4 @@
-# Wait for docker compose api + mcp-gateway health (run from repo root).
+# Wait for docker compose api + MCP (api:8081) health (run from repo root).
 param(
     [string]$McpUrl = "http://127.0.0.1:8081/health",
     [int]$TimeoutSec = 300
@@ -39,5 +39,5 @@ while ($elapsed -lt $TimeoutSec -and -not $apiOk) {
 }
 if (-not $apiOk) { throw "Timeout waiting for api inside compose network" }
 Write-Host "Waiting for MCP gateway health: $McpUrl"
-Wait-Url -Url $McpUrl -Label "mcp-gateway"
+Wait-Url -Url $McpUrl -Label "mcp"
 Write-Host "Compose smoke passed."

@@ -3,7 +3,7 @@
     {
       "id": "model-server-bge",
       "url_env": "MODEL_SERVER_BGE_URL",
-      "default_url": "http://model-server-bge:8002",
+      "default_url": "http://model-server:8002",
       "capabilities_path": "/capabilities",
       "default_embedding": "BAAI/bge-m3",
       "default_reranker": "BAAI/bge-reranker-v2-m3"

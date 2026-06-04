@@ -1,10 +1,12 @@
-# Development overlay — host bind-mounts + auto-restart on code/registry/config changes.
-# UI: Vite HMR. API / worker / MCP / model-server: watchfiles (default filter).
+# Development overlay — bind mounts + hot reload on top of docker-compose.yml
 #
-# Usage: make dev  or  .\run-docker-dev.ps1
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#   make dev   (also merges docker-compose.raas.yml for Postgres)
 #
-# Rebuild images only when: requirements.lock, Dockerfile, or entrypoint.sh change.
-# projects/ is bind-mounted for live manifests; not in watch paths (ingest writes often).
+# Logs:
+#   tail -f logs/api.stdout.log
+#   tail -f logs/mcp.stdout.log
 
 x-dev-watch-env: &dev-watch-env
   WATCHFILES_FORCE_POLLING: "true"
@@ -14,73 +16,41 @@ services:
     ports:
       - "${CHROMA_HOST_PORT:-8100}:8000"
 
-  api:
-    env_file:
-      - path: .env
-        required: false
-      - path: .env.local
-        required: false
+  redis:
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+
+  model-server:
     command:
       - python
       - -m
-      - watchfiles
-      - --filter
-      - default
-      - python -m uvicorn api.main:app --host 0.0.0.0 --port 8000
-      - /app/src
-      - /app/api
-      - /app/apps
-      - /app/services
-      - /app/config
-      - /app/templates
-      - /app/models
-      - /app/.env
-      - /app/.env.local
+      - uvicorn
+      - app:app
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8002"
+      - --reload
+      - --reload-dir
+      - /app
+      - --reload-delay
+      - "1"
+    environment:
+      <<: *dev-watch-env
+    volumes:
+      - ./docker/model-server/app.py:/app/app.py
+      - ./models:/app/models
+      - ./.data/model-server-hf:/app/.cache/huggingface
+    ports:
+      - "${MODEL_SERVER_HOST_PORT:-8002}:8002"
+
+  api:
     environment:
       <<: *dev-watch-env
       LOCAL_RAG_DEV_MODE: "1"
-      HF_OFFLINE: "false"
       RATE_LIMIT_ENABLED: "0"
     volumes:
-      - ./src:/app/src
-      - ./api:/app/api
-      - ./apps:/app/apps
-      - ./services:/app/services
-      - ./config:/app/config
-      - ./templates:/app/templates
-      - ./models:/app/models
-      - ./.env:/app/.env
-      - ./.env.local:/app/.env.local
-      - ./projects:/app/projects
-      - ./knowledge_base:/app/knowledge_base
-      - ./logs:/app/logs
-
-  mcp-gateway:
-    env_file:
-      - path: .env
-        required: false
-      - path: .env.local
-        required: false
-    command:
-      - python
-      - -m
-      - watchfiles
-      - --filter
-      - default
-      - python -m services.mcp_gateway
-      - /app/src
-      - /app/api
-      - /app/apps
-      - /app/services
-      - /app/config
-      - /app/templates
-      - /app/models
-      - /app/.env
-      - /app/.env.local
-    environment:
-      <<: *dev-watch-env
-      LOCAL_RAG_DEV_MODE: "1"
-    volumes:
+      - ./docker/api/supervisord.dev.conf:/app/supervisord.conf
       - ./src:/app/src
       - ./api:/app/api
       - ./apps:/app/apps
@@ -95,11 +65,6 @@ services:
       - ./logs:/app/logs
 
   ingest-worker:
-    env_file:
-      - path: .env
-        required: false
-      - path: .env.local
-        required: false
     command:
       - python
       - -m
@@ -119,7 +84,6 @@ services:
     environment:
       <<: *dev-watch-env
       LOCAL_RAG_DEV_MODE: "1"
-      HF_OFFLINE: "false"
     volumes:
       - ./src:/app/src
       - ./api:/app/api
@@ -134,63 +98,13 @@ services:
       - ./knowledge_base:/app/knowledge_base
       - ./logs:/app/logs
 
-  model-server-bge:
-    command:
-      - python
-      - -m
-      - uvicorn
-      - app:app
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8002"
-      - --reload
-      - --reload-dir
-      - /app
-      - --reload-delay
-      - "1"
-    environment:
-      <<: *dev-watch-env
-    volumes:
-      - ./docker/model-server/app.py:/app/app.py
-      - ./models:/app/models
-      - ./.data/model-server-bge-hf:/app/.cache/huggingface
-
-  model-server-jina:
-    profiles: ["model-jina"]
-    command:
-      - python
-      - -m
-      - uvicorn
-      - app:app
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8001"
-      - --reload
-      - --reload-dir
-      - /app
-      - --reload-delay
-      - "1"
-    environment:
-      <<: *dev-watch-env
-    volumes:
-      - ./docker/model-server/app.py:/app/app.py
-      - ./models:/app/models
-      - ./.data/model-server-jina-hf:/app/.cache/huggingface
-
   ui:
-    env_file:
-      - path: .env
-        required: false
-      - path: .env.local
-        required: false
     image: node:20-alpine
     working_dir: /ui
     command: ["sh", "-c", "npm install --prefer-offline && npx vite --host 0.0.0.0 --port 8080"]
     environment:
       SMARTD_API_TARGET: http://api:8000
-      SMARTD_MCP_TARGET: http://mcp-gateway:8081
+      SMARTD_MCP_TARGET: http://api:8081
       SMARTD_API_KEY: ${SMARTD_API_KEY:-}
     volumes:
       - ./ui:/ui
