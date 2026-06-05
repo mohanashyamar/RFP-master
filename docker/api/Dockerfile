@@ -1,7 +1,8 @@
 # SmartD API — CPU-only (inference runs on dedicated model-server containers)
-# Base image digest is pinned in versions.env (PYTHON_BASE) and updated via make lock.
-# Using tag-only here so `docker build` always pulls the latest patched Debian packages.
-FROM python:3.11-slim-bookworm
+# Base image digest is pinned in versions.env (PYTHON_BASE) and passed via --build-arg.
+# docker compose and CI both source versions.env so PYTHON_BASE is always set.
+ARG PYTHON_BASE=python:3.11-slim-bookworm
+FROM ${PYTHON_BASE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

@@ -38,7 +38,7 @@ if [ "$INCLUDE_JINA" -eq 1 ]; then
   compose_args+=(--profile model-jina)
 fi
 
-env_files=()
+env_files=(--env-file versions.env)
 [ -f .env ] && env_files+=(--env-file .env)
 [ -f .env.local ] && env_files+=(--env-file .env.local)
 
