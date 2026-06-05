@@ -1,0 +1,45 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "labels": ["dependencies", "security"],
+  "packageRules": [
+    {
+      "description": "Group Docker base image digest bumps from versions.env",
+      "matchManagers": ["regex"],
+      "matchFileNames": ["versions.env"],
+      "groupName": "docker-base-digests",
+      "schedule": ["every weekday"]
+    },
+    {
+      "description": "Group Python lock file updates",
+      "matchManagers": ["pip-compile"],
+      "groupName": "python-lockfiles",
+      "schedule": ["every weekday"]
+    }
+  ],
+  "regexManagers": [
+    {
+      "fileMatch": ["^versions\\.env$"],
+      "matchStrings": [
+        "PYTHON_BASE=(?<depName>python):(?<currentValue>[0-9.]+-slim-bookworm)@(?<currentDigest>sha256:[a-f0-9]+)"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "fileMatch": ["^versions\\.env$"],
+      "matchStrings": [
+        "CHROMA_VERSION=(?<currentValue>[0-9.]+)"
+      ],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "chromadb/chroma",
+      "versioningTemplate": "semver"
+    }
+  ],
+  "pip-compile": {
+    "fileMatch": [
+      "docker/api/requirements-cpu.txt",
+      "docker/model-server/requirements-gpu.txt"
+    ]
+  }
+}

@@ -10,7 +10,7 @@
 param(
     [string]$Tag = "local",
     [switch]$IncludeLow,
-    [switch]$IgnoreUnfixed = $true
+    [switch]$IgnoreUnfixed = $false
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,7 +24,7 @@ $images = @(
     "smartd-ui:$Tag"
 )
 
-$severity = if ($IncludeLow) { "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL" } else { "MEDIUM,HIGH,CRITICAL" }
+$severity = if ($IncludeLow) { "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL" } else { "HIGH,CRITICAL" }
 
 foreach ($image in $images) {
     Write-Host "`n=== $image ===" -ForegroundColor Cyan

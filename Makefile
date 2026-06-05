@@ -32,11 +32,11 @@ lock:
 	uv pip compile docker/api/requirements-cpu.txt \
 	    -o docker/api/requirements-cpu.lock \
 	    --generate-hashes --only-binary :all: \
-	    --python-version 3.11 --python-platform linux
+	    --python-version 3.13 --python-platform linux
 	uv pip compile docker/model-server/requirements-gpu.txt \
 	    -o docker/model-server/requirements-gpu.lock \
 	    --generate-hashes --only-binary :all: \
-	    --python-version 3.11 --python-platform linux
+	    --python-version 3.13 --python-platform linux
 
 ## Install git hooks (run once after cloning).
 hooks:

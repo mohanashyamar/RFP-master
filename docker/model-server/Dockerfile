@@ -1,6 +1,6 @@
-# Base image: tag-only so each build pulls the latest patched Debian packages.
-# Digest is tracked in versions.env (PYTHON_BASE) for audit purposes.
-FROM python:3.11-slim-bookworm
+# Base image digest pinned in versions.env (PYTHON_BASE) and ARG default for Jenkins Kaniko.
+ARG PYTHON_BASE=python:3.13-slim-bookworm@sha256:e4fa1f978c539608a10cdf74700ac32a3f719dfc6e8b6b6001da82deb36302a2
+FROM ${PYTHON_BASE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -11,6 +11,9 @@ WORKDIR /app
 
 RUN apt-get update \
     && apt-get upgrade -y \
+    && apt-get purge -y --auto-remove \
+        python3.11 python3.11-minimal libpython3.11-minimal libpython3.11-stdlib \
+        python3 python3-minimal libpython3-stdlib python3-pkg-resources \
     && rm -rf /var/lib/apt/lists/*
 
 COPY docker/model-server/requirements-gpu.lock ./requirements.txt

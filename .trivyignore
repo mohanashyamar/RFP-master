@@ -1,0 +1,22 @@
+# Accepted OS CVE risk on python:3.13-slim-bookworm (Debian Bookworm).
+# Review quarterly — exp:2026-09-01 on each entry.
+# Policy: full Trivy scans (no --ignore-unfixed); per-CVE documentation only.
+
+# zlib1g — CVE-2023-45853: Debian marks not applicable to Bookworm zlib1g (minizip not built)
+CVE-2023-45853 exp:2026-09-01
+
+# perl-base — no Debian Bookworm fix yet
+CVE-2026-42496 exp:2026-09-01
+CVE-2026-8376 exp:2026-09-01
+CVE-2026-42497 exp:2026-09-01
+CVE-2026-48962 exp:2026-09-01
+CVE-2026-9538 exp:2026-09-01
+
+# libsqlite3-0 — no Debian fix yet; monitor security-tracker
+CVE-2025-7458 exp:2026-09-01
+
+# ncurses* — no Debian fix yet (libncursesw6, ncurses-base, ncurses-bin, libtinfo6)
+CVE-2025-69720 exp:2026-09-01
+
+# chromadb — upgraded to 1.5.9; Trivy metadata has no fixed version yet (vendor patch unconfirmed in DB)
+CVE-2026-45829 exp:2026-09-01

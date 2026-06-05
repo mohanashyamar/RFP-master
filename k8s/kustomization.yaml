@@ -31,7 +31,7 @@ resources:
 # Keep newTag values in sync with versions.env.
 images:
   - name: chromadb/chroma
-    newTag: "1.5.8"          # sync: CHROMA_VERSION in versions.env
+    newTag: "1.5.9"          # sync: CHROMA_VERSION in versions.env
 
   - name: redis
     newTag: "7-alpine"       # sync: REDIS_VERSION in versions.env

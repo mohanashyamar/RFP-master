@@ -37,7 +37,7 @@ spec:
             sizeLimit: 256Mi
       containers:
         - name: chroma
-          image: chromadb/chroma:1.5.8
+          image: chromadb/chroma:1.5.9
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Git pre-push hook — scans Docker images for fixable HIGH/CRITICAL CVEs.
+# Git pre-push hook — full Trivy scan for HIGH/CRITICAL CVEs (no --ignore-unfixed).
 #
 # Runs automatically on `git push` if hooks are configured:
 #   git config core.hooksPath .githooks

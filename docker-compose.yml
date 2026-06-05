@@ -55,6 +55,8 @@ services:
     build:
       context: .
       dockerfile: docker/model-server/Dockerfile
+      args:
+        PYTHON_BASE: ${PYTHON_BASE}
     image: smartd-model-server:local
     environment:
       SERVER_ID: model-server

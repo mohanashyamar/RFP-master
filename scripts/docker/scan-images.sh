@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Scan SmartD images with Trivy. Fails on fixable HIGH/CRITICAL.
+# Scan SmartD images with Trivy. Full scan for HIGH/CRITICAL (no --ignore-unfixed).
 #
 # Usage:
 #   ./scripts/docker/scan-images.sh              # scan both images
