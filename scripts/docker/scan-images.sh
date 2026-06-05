@@ -37,14 +37,19 @@ FAILED=0
 for image in "${IMAGES[@]}"; do
   echo ""
   echo "=== $image ==="
-  if ! trivy image --scanners vuln --severity "$SEVERITY" $EXTRA_FLAGS "$image"; then
+  if [[ "$image" == *model-server* ]]; then
+    TIMEOUT="45m"
+  else
+    TIMEOUT="15m"
+  fi
+  if ! trivy image --scanners vuln --severity "$SEVERITY" --timeout "$TIMEOUT" $EXTRA_FLAGS "$image"; then
     FAILED=1
   fi
 done
 
 if [[ $FAILED -ne 0 ]]; then
   echo ""
-  echo "Trivy found HIGH/CRITICAL vulnerabilities."
+  echo "Trivy scan failed (HIGH/CRITICAL findings or scan timeout). Retry after rebuild, or increase --timeout for large images."
   exit 1
 fi
 
