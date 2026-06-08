@@ -52,8 +52,8 @@ async def health_ready(request: Request):
     }
 
 
-@router.get("/health", response_model=HealthResponse, summary="Health check")
-async def health(request: Request):
+@router.get("/health", summary="Health check")
+async def health(request: Request) -> HealthResponse:
     kb = vectorstore.status()
     kernel = _kernel_health(request)
     llm_ready = bool(kernel.get("llm", False))
@@ -80,8 +80,8 @@ async def health(request: Request):
     )
 
 
-@router.get("/status", response_model=StatusResponse, summary="Knowledge base status")
-async def status(request: Request):
+@router.get("/status", summary="Knowledge base status")
+async def status(request: Request) -> StatusResponse:
     kb = vectorstore.status()
     kernel = _kernel_health(request)
     return StatusResponse(

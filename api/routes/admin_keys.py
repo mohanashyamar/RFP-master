@@ -9,7 +9,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from api.errors import raise_from_exception
+from api.errors import PROJECT_STORE_POSTGRES_REQUIRED_FOR_KEYS, raise_from_exception
 from pydantic import BaseModel, Field
 
 from api.deps.admin import require_platform_admin
@@ -35,6 +35,11 @@ def _actor_context(request: Request) -> tuple[str | None, str | None]:
     return None, client_ip
 
 
+def _require_postgres_key_store() -> None:
+    if os.getenv("PROJECT_STORE", "").strip().lower() != "postgres":
+        raise HTTPException(status_code=501, detail=PROJECT_STORE_POSTGRES_REQUIRED_FOR_KEYS)
+
+
 @router.get("", responses=RESPONSE_503)
 def list_api_keys(
     _: Annotated[None, Depends(require_platform_admin)],
@@ -58,8 +63,7 @@ def create_api_key(
     req: ApiKeyCreateRequest,
     _: Annotated[None, Depends(require_platform_admin)],
 ) -> ApiKeyCreateResponse:
-    if os.getenv("PROJECT_STORE", "").strip().lower() != "postgres":
-        raise HTTPException(status_code=501, detail="Set PROJECT_STORE=postgres for DB-backed keys.")
+    _require_postgres_key_store()
     from local_rag.security.api_key_cache import invalidate_api_key_cache
     from local_rag.security.postgres_api_keys import insert_api_key
 
@@ -86,8 +90,7 @@ def revoke_api_key(
     key_id: int,
     _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, str]:
-    if os.getenv("PROJECT_STORE", "").strip().lower() != "postgres":
-        raise HTTPException(status_code=501, detail="Set PROJECT_STORE=postgres for DB-backed keys.")
+    _require_postgres_key_store()
     from local_rag.security.api_key_cache import invalidate_api_key_cache
     from local_rag.security.postgres_api_keys import revoke_api_key_by_id
 
@@ -104,8 +107,7 @@ def rotate_api_key(
     key_id: int,
     _: Annotated[None, Depends(require_platform_admin)],
 ) -> ApiKeyCreateResponse:
-    if os.getenv("PROJECT_STORE", "").strip().lower() != "postgres":
-        raise HTTPException(status_code=501, detail="Set PROJECT_STORE=postgres for DB-backed keys.")
+    _require_postgres_key_store()
     from local_rag.security.api_key_cache import invalidate_api_key_cache
     from local_rag.security.postgres_api_keys import rotate_api_key_by_id
 

@@ -420,10 +420,10 @@ async def post_generate_preview(
         )
     except ValueError as exc:
         log.warning(f"Generate preview failed project={project_id}: {exc}")
-        raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
+        raise_from_exception(exc, status_code=400)
     except Exception as exc:
         log.error(f"Generate preview error project={project_id}: {exc}")
-        raise_from_exception(exc, status_code=502, fallback_detail="Request could not be processed.")
+        raise_from_exception(exc, status_code=502)
     outcome = result.outcome
     chunks = [
         {
@@ -460,7 +460,7 @@ async def get_models(
             models = await list_live_models(role=role or "embedding", credential_id=credential_id)
         except Exception as exc:
             log.warning(f"List live models failed role={role} cred={credential_id}: {exc}")
-            raise_from_exception(exc, status_code=502, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=502)
         return {"models": models, "source": "provider"}
     models = list_builder_models(role=role, source=source)
     return {"models": models, "source": "offline"}

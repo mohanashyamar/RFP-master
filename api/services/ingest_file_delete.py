@@ -69,7 +69,7 @@ def delete_ingest_file(*, project_id: str, filename: str) -> dict:
                 remove_upload=False,
             )
         except ValueError as exc:
-            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=400)
         log.info("INGEST delete indexed: project=%s file=%s", project_id, safe_name)
         return {"status": "deleted", "from": "index", **payload}
     from local_rag import vectorstore

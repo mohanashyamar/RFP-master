@@ -79,7 +79,7 @@ def _resolve_scope_or_http(org_id: str, scope_node_id: str | None):
     except OrgIsolationError as exc:
         raise_from_exception(exc, status_code=403)
     except ValueError as exc:
-        raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
+        raise_from_exception(exc, status_code=404)
 
 
 def _question_text(req: OrgQueryRequest) -> str:

@@ -104,7 +104,7 @@ async def create_organization_api(
                 org_id=req.org_id,
             )
         except ValueError as exc:
-            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=400)
         from local_rag.vectorstore.chroma_client import provision_org_chroma
 
         provision_org_chroma(record.id)
@@ -127,7 +127,7 @@ async def patch_organization_api(org_id: str, req: UpdateOrganizationRequest) ->
                 storage_profile=req.storage_profile,
             )
         except ValueError as exc:
-            raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=404)
         manifest = load_workspace()
         return {
             "organization": record.to_dict(),
@@ -147,7 +147,7 @@ async def delete_organization_api(org_id: str, req: DeleteOrganizationRequest) -
         try:
             removed = delete_organization(org_id, hard_projects=req.hard_projects)
         except ValueError as exc:
-            raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=404)
         from local_rag.vectorstore.chroma_client import deprovision_org_chroma
 
         deprovision_org_chroma(org_id)
@@ -161,7 +161,7 @@ async def activate_organization(org_id: str) -> dict[str, Any]:
     try:
         registry.activate_org(org_id, stop_previous=False)
     except KeyError as exc:
-        raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
+        raise_from_exception(exc, status_code=404)
     return {"active_org_id": org_id}
 
 
@@ -172,13 +172,13 @@ async def start_organization(org_id: str) -> dict[str, Any]:
     try:
         status = registry.start_org(org_id)
     except KeyError as exc:
-        raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
+        raise_from_exception(exc, status_code=404)
     except RuntimeError as exc:
         from local_rag.ingest.errors import DimensionMismatch
 
         if isinstance(exc, DimensionMismatch):
             registry.set_runtime_error(org_id, str(exc))
-            raise_from_exception(exc, status_code=409, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=409)
         raise
     registry.clear_runtime_error(org_id)
     return status.to_dict()
@@ -191,7 +191,7 @@ async def stop_organization(org_id: str) -> dict[str, Any]:
     try:
         status = registry.stop_org(org_id)
     except KeyError as exc:
-        raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
+        raise_from_exception(exc, status_code=404)
     return status.to_dict()
 
 
@@ -214,7 +214,7 @@ async def organization_connection_details(org_id: str, request: Request) -> dict
         base = str(request.base_url).rstrip("/")
         return build_org_connection_details(org_id, api_base=base)
     except ValueError as exc:
-        raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
+        raise_from_exception(exc, status_code=404)
 
 
 @router.get("/{org_id}/projects", responses=_ORG_ROUTE_RESPONSES)

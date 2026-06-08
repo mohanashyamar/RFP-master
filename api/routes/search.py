@@ -58,7 +58,7 @@ async def search(
     except OrgIsolationError as exc:
         raise_from_exception(exc, status_code=403)
     except ValueError as exc:
-        raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
+        raise_from_exception(exc, status_code=404)
     filters = OrgQueryFilters(
         filter_source=req.filter_source,
         filter_doc_type=req.filter_doc_type,

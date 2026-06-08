@@ -5,7 +5,7 @@ from __future__ import annotations
 from local_rag.db.postgres import is_postgres_store_enabled
 from local_rag.logger import log
 from local_rag.security.bootstrap_credentials import (
-    BOOTSTRAP_PASSWORD,
+    BOOTSTRAP_DEFAULT_SECRET,
     VENDOR_BOOTSTRAP_EMAIL,
     org_bootstrap_email,
 )
@@ -38,7 +38,7 @@ def _ensure_bootstrap_user(
         return
     user = create_user(
         email,
-        BOOTSTRAP_PASSWORD,
+        BOOTSTRAP_DEFAULT_SECRET,
         display_name="Administrator",
         is_platform_admin=is_platform_admin,
         org_ids=org_ids or [],

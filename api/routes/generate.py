@@ -167,7 +167,7 @@ async def generate_answer(req: GenerateRequest):
             )
         except ValueError as exc:
             log.warning("Generate: pipeline validation error: %s", exc)
-            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=400)
         except Exception as exc:
             log.exception("Generate: pipeline failed")
             raise HTTPException(status_code=502, detail=f"LLM error: {exc}") from exc

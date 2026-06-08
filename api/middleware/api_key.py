@@ -7,8 +7,9 @@ import os
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
+from api.deps.auth import INVALID_OR_EXPIRED_TOKEN_DETAIL
 from local_rag.logger import log
 from local_rag.runtime.dev_mode import is_dev_mode
 from local_rag.runtime.security_flags import get_runtime_security_flags
@@ -20,10 +21,9 @@ from local_rag.security.api_key_registry import (
     production_requires_api_key,
     resolve_api_key_from_headers,
 )
-from api.deps.auth import INVALID_OR_EXPIRED_TOKEN_DETAIL
-from local_rag.security.jwt_auth import decode_access_token, is_jwt_configured, resolve_bearer_token
+from local_rag.security.jwt_auth import AccessTokenClaims, decode_access_token, is_jwt_configured, resolve_bearer_token
 from local_rag.security.jwt_denylist import is_access_token_jti_denied
-from local_rag.security.user_scope_cache import load_user_scope_snapshot
+from local_rag.security.user_scope_cache import UserScopeSnapshot, load_user_scope_snapshot
 
 _PRODUCTION_PROFILES = frozenset({"prod", "production", "staging"})
 
@@ -76,20 +76,7 @@ def _password_change_allowed_paths() -> frozenset[str]:
     )
 
 
-def _resolve_scope_from_bearer(headers: object) -> frozenset[str] | None:
-    bearer = resolve_bearer_token(str(headers.get("Authorization") or ""))
-    if not bearer:
-        return None
-    if not is_jwt_configured():
-        return None
-    claims = decode_access_token(bearer)
-    if claims is None:
-        return None
-    if is_access_token_jti_denied(claims.jti):
-        return None
-    snapshot = load_user_scope_snapshot(claims.user_id)
-    if snapshot is None:
-        return None
+def _scope_from_snapshot(claims: AccessTokenClaims, snapshot: UserScopeSnapshot) -> frozenset[str] | None:
     if not snapshot.is_active:
         return None
     if snapshot.token_version != claims.token_version:
@@ -101,66 +88,104 @@ def _resolve_scope_from_bearer(headers: object) -> frozenset[str] | None:
     return snapshot.org_grants
 
 
+def _resolve_scope_from_bearer(headers: object) -> frozenset[str] | None:
+    bearer = resolve_bearer_token(str(headers.get("Authorization") or ""))
+    if not bearer or not is_jwt_configured():
+        return None
+    claims = decode_access_token(bearer)
+    if claims is None or is_access_token_jti_denied(claims.jti):
+        return None
+    snapshot = load_user_scope_snapshot(claims.user_id)
+    if snapshot is None:
+        return None
+    return _scope_from_snapshot(claims, snapshot)
+
+
+def _password_change_required_response(path: str, authorization: str | None) -> JSONResponse | None:
+    bearer = resolve_bearer_token(authorization)
+    if not bearer or path in _password_change_allowed_paths():
+        return None
+    claims = decode_access_token(bearer)
+    if claims is None:
+        return None
+    snapshot = load_user_scope_snapshot(claims.user_id)
+    if snapshot is None or not snapshot.must_change_password:
+        return None
+    return JSONResponse(
+        status_code=403,
+        content={
+            "detail": "Password change required.",
+            "code": "must_change_password",
+        },
+    )
+
+
+def _missing_api_key_response() -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": (
+                "SMARTD_API_KEY or SMARTD_API_KEYS is required in production. "
+                "Set SMARTD_ALLOW_INSECURE_API=true for dev only."
+            ),
+        },
+    )
+
+
 class ApiKeyMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
-        path = request.url.path
-        if path == "/metrics" and _metrics_requires_auth():
-            if not _metrics_authorized(request):
-                return JSONResponse(
-                    status_code=401,
-                    content={"detail": "Metrics token required."},
-                )
+    async def _dispatch_with_scope(
+        self,
+        request: Request,
+        call_next,
+        scope: frozenset[str] | None,
+    ) -> Response:
+        bind_request_api_key_scope(scope)
+        try:
             return await call_next(request)
-        if path in _exempt_paths() or not path.startswith("/api"):
-            return await call_next(request)
+        finally:
+            bind_request_api_key_scope(None)
+
+    async def _handle_metrics(self, request: Request, call_next) -> Response | None:
+        if request.url.path != "/metrics" or not _metrics_requires_auth():
+            return None
+        if not _metrics_authorized(request):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Metrics token required."},
+            )
+        return await call_next(request)
+
+    async def _handle_bearer_auth(self, request: Request, call_next) -> Response | None:
+        bearer = resolve_bearer_token(request.headers.get("Authorization"))
+        if not bearer:
+            return None
         bearer_scope = _resolve_scope_from_bearer(request.headers)
-        if resolve_bearer_token(request.headers.get("Authorization")):
-            if bearer_scope is None:
-                return JSONResponse(
-                    status_code=401,
-                    content={"detail": INVALID_OR_EXPIRED_TOKEN_DETAIL},
-                )
-            bearer = resolve_bearer_token(request.headers.get("Authorization"))
-            claims = decode_access_token(bearer) if bearer else None
-            if claims is not None:
-                snapshot = load_user_scope_snapshot(claims.user_id)
-                if (
-                    snapshot is not None
-                    and snapshot.must_change_password
-                    and path not in _password_change_allowed_paths()
-                ):
-                    return JSONResponse(
-                        status_code=403,
-                        content={
-                            "detail": "Password change required.",
-                            "code": "must_change_password",
-                        },
-                    )
-            bind_request_api_key_scope(bearer_scope)
-            try:
-                return await call_next(request)
-            finally:
-                bind_request_api_key_scope(None)
+        if bearer_scope is None:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": INVALID_OR_EXPIRED_TOKEN_DETAIL},
+            )
+        password_block = _password_change_required_response(
+            request.url.path,
+            request.headers.get("Authorization"),
+        )
+        if password_block is not None:
+            return password_block
+        return await self._dispatch_with_scope(request, call_next, bearer_scope)
+
+    async def _handle_api_key_auth(self, request: Request, call_next) -> Response:
         registry = load_scoped_api_keys()
         legacy = legacy_admin_key()
+        path = request.url.path
         if not registry and not legacy:
             if production_requires_api_key():
-                return JSONResponse(
-                    status_code=503,
-                    content={
-                        "detail": (
-                            "SMARTD_API_KEY or SMARTD_API_KEYS is required in production. "
-                            "Set SMARTD_ALLOW_INSECURE_API=true for dev only."
-                        ),
-                    },
-                )
-            bind_request_api_key_scope(None)
+                return _missing_api_key_response()
             if path.startswith("/api"):
                 log.warning(
                     "[security] API key scope is unset for %s — all org isolation checks are bypassed.",
                     path,
                 )
-            return await call_next(request)
+            return await self._dispatch_with_scope(request, call_next, None)
         provided = resolve_api_key_from_headers(request.headers)
         auth = authenticate_api_key_with_registry(provided, registry=registry)
         if auth is None:
@@ -168,8 +193,16 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
                 status_code=401,
                 content={"detail": "Invalid or missing API key."},
             )
-        bind_request_api_key_scope(auth.org_scope)
-        try:
+        return await self._dispatch_with_scope(request, call_next, auth.org_scope)
+
+    async def dispatch(self, request: Request, call_next):
+        path = request.url.path
+        metrics_response = await self._handle_metrics(request, call_next)
+        if metrics_response is not None:
+            return metrics_response
+        if path in _exempt_paths() or not path.startswith("/api"):
             return await call_next(request)
-        finally:
-            bind_request_api_key_scope(None)
+        bearer_response = await self._handle_bearer_auth(request, call_next)
+        if bearer_response is not None:
+            return bearer_response
+        return await self._handle_api_key_auth(request, call_next)

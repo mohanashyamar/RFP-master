@@ -49,7 +49,7 @@ const ChangePasswordPage = () => {
         </p>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-medium text-slate-700">
-            Current password
+            <span className="block">Current password</span>
             <input
               type="password"
               autoComplete="current-password"
@@ -61,7 +61,7 @@ const ChangePasswordPage = () => {
             />
           </label>
           <label className="block text-sm font-medium text-slate-700">
-            New password
+            <span className="block">New password</span>
             <input
               type="password"
               autoComplete="new-password"
@@ -74,7 +74,7 @@ const ChangePasswordPage = () => {
             />
           </label>
           <label className="block text-sm font-medium text-slate-700">
-            Confirm new password
+            <span className="block">Confirm new password</span>
             <input
               type="password"
               autoComplete="new-password"

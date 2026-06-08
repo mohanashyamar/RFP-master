@@ -236,10 +236,10 @@ async def create_structure_node(req: CreateNodeRequest) -> dict[str, Any]:
             )
         except FileExistsError as exc:
             log.warning(f"Structure node conflict type={req.type} parent={req.parent_id}: {exc}")
-            raise_from_exception(exc, status_code=409, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=409)
         except ValueError as exc:
             log.warning(f"Structure node create failed type={req.type} parent={req.parent_id}: {exc}")
-            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=400)
         log.info(f"Structure node created type={req.type} id={node.id}")
         org_id = _assert_org_access_for_node(req.parent_id)
         manifest = load_workspace()
@@ -259,7 +259,7 @@ async def patch_structure_node(node_id: str, req: UpdateNodeRequest) -> dict[str
             )
         except ValueError as exc:
             log.warning(f"Structure node patch failed node={node_id}: {exc}")
-            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=400)
         org_id = _assert_org_access_for_node(node_id)
         manifest = load_workspace()
         return {"node": node.to_dict(), "structure": build_structure_response(manifest, org_id=org_id)}
@@ -439,7 +439,7 @@ async def scoped_search(
                 ],
             }
         except ValueError as exc:
-            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=400)
         finally:
             reset_active_org_id(token)
 
@@ -465,7 +465,7 @@ async def workspace_document_explorer(
         )
         return list_scope_documents(request)
     except ValueError as exc:
-        raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
+        raise_from_exception(exc, status_code=400)
     finally:
         reset_active_org_id(token)
 
@@ -501,7 +501,7 @@ async def workspace_delete_explorer_document(
                 remove_upload=remove_upload,
             )
         except ValueError as exc:
-            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=400)
     except OrgIsolationError as exc:
         raise_from_exception(exc, status_code=403)
     finally:
@@ -524,7 +524,7 @@ async def workspace_document_explorer_facets(
             filters=query.filters,
         )
     except ValueError as exc:
-        raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
+        raise_from_exception(exc, status_code=400)
     finally:
         reset_active_org_id(token)
 

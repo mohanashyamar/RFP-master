@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from api.deps.admin import require_admin
 from api.deps.auth import AuthenticatedUser, require_authenticated_user
 from api.errors import ErrorCode, problem_detail
+from local_rag.security.messages import INVALID_CREDENTIALS_DETAIL
 from api.middleware.auth_rate_limit import login_rate_limit_status
 from local_rag.security.rate_limit.service import LoginRateLimitStatus
 from local_rag.security.security_events import log_auth_login_failure
@@ -147,7 +148,7 @@ def _invalid_credentials_response() -> HTTPException:
         status_code=401,
         detail=problem_detail(
             code=ErrorCode.INVALID_CREDENTIALS,
-            detail="Invalid credentials.",
+            detail=INVALID_CREDENTIALS_DETAIL,
         ),
     )
 
@@ -215,10 +216,10 @@ def login_vendor(request: Request, body: PortalLoginRequest) -> TokenResponse:
     try:
         email = resolve_portal_login_email(portal="vendor", username=body.username)
     except ValueError as exc:
-        raise HTTPException(status_code=401, detail="Invalid credentials.") from exc
+        raise _invalid_credentials_response() from exc
     user = _authenticate_password_login(request, email=email, password=body.password)
     if not user.is_platform_admin:
-        raise HTTPException(status_code=401, detail="Invalid credentials.")
+        raise _invalid_credentials_response()
     return _issue_token_pair(user)
 
 
@@ -229,13 +230,13 @@ def login_org(request: Request, body: OrgLoginRequest) -> TokenResponse:
     try:
         email = resolve_portal_login_email(portal="org", username=body.username, org_id=org_id)
     except ValueError as exc:
-        raise HTTPException(status_code=401, detail="Invalid credentials.") from exc
+        raise _invalid_credentials_response() from exc
     user = _authenticate_password_login(request, email=email, password=body.password)
     if user.is_platform_admin:
-        raise HTTPException(status_code=401, detail="Invalid credentials.")
+        raise _invalid_credentials_response()
     grants = get_user_org_grants(user.id)
     if org_id not in grants:
-        raise HTTPException(status_code=401, detail="Invalid credentials.")
+        raise _invalid_credentials_response()
     return _issue_token_pair(user)
 
 

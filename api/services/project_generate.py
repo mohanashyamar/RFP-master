@@ -135,7 +135,7 @@ async def run_project_generate(project_id: str, req: GenerateRequest) -> dict[st
                 where=where,
             )
         except ValueError as exc:
-            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
+            raise_from_exception(exc, status_code=400)
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"LLM error: {exc}") from exc
         outcome = result.outcome

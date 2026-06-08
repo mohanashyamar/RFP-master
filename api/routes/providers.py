@@ -104,10 +104,9 @@ async def _fetch_gemini_models(api_key: str) -> list[str]:
 
 @router.post(
     "/models",
-    response_model=ProviderModelsResponse,
     summary="Fetch available models live from any LLM provider",
 )
-async def get_provider_models(req: ProviderModelsRequest):
+async def get_provider_models(req: ProviderModelsRequest) -> ProviderModelsResponse:
     """
     Dynamically fetches available models from any LLM endpoint.
 

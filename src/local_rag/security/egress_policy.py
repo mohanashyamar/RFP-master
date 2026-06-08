@@ -6,7 +6,7 @@ import ipaddress
 import os
 import socket
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urlparse
 
 from local_rag.runtime.dev_mode import is_dev_mode
 from local_rag.runtime.security_flags import get_runtime_security_flags
@@ -95,15 +95,42 @@ def _resolve_host_ips(hostname: str) -> list[ipaddress.IPv4Address | ipaddress.I
     return addresses
 
 
+def _validate_url_scheme(parsed: ParseResult) -> EgressValidationResult | None:
+    if parsed.scheme not in {"http", "https"}:
+        return EgressValidationResult(allowed=False, reason="Only http and https URLs are allowed.")
+    if parsed.scheme == "http" and not _allow_http():
+        return EgressValidationResult(allowed=False, reason="HTTP is not allowed in this environment.")
+    return None
+
+
+def _validate_literal_hostname(hostname: str) -> EgressValidationResult | None:
+    try:
+        literal = ipaddress.ip_address(hostname)
+    except ValueError:
+        return None
+    if _is_blocked_ip(literal) and not (_allow_localhost() and literal.is_loopback):
+        return EgressValidationResult(allowed=False, reason="URL resolves to a blocked address.")
+    return EgressValidationResult(allowed=True)
+
+
+def _validate_resolved_hostname(hostname: str) -> EgressValidationResult:
+    resolved = _resolve_host_ips(hostname)
+    if not resolved:
+        return EgressValidationResult(allowed=False, reason="URL host could not be resolved.")
+    for address in resolved:
+        if _is_blocked_ip(address) and not (_allow_localhost() and address.is_loopback):
+            return EgressValidationResult(allowed=False, reason="URL resolves to a blocked address.")
+    return EgressValidationResult(allowed=True)
+
+
 def validate_provider_base_url(base_url: str) -> EgressValidationResult:
     raw = (base_url or "").strip()
     if not raw:
         return EgressValidationResult(allowed=False, reason="URL is required.")
     parsed = urlparse(raw)
-    if parsed.scheme not in {"http", "https"}:
-        return EgressValidationResult(allowed=False, reason="Only http and https URLs are allowed.")
-    if parsed.scheme == "http" and not _allow_http():
-        return EgressValidationResult(allowed=False, reason="HTTP is not allowed in this environment.")
+    scheme_result = _validate_url_scheme(parsed)
+    if scheme_result is not None:
+        return scheme_result
     hostname = (parsed.hostname or "").lower()
     if not hostname:
         return EgressValidationResult(allowed=False, reason="URL host is required.")
@@ -111,20 +138,7 @@ def validate_provider_base_url(base_url: str) -> EgressValidationResult:
         return EgressValidationResult(allowed=True)
     if _hostname_blocked(hostname):
         return EgressValidationResult(allowed=False, reason="URL host is not allowed.")
-    try:
-        literal = ipaddress.ip_address(hostname)
-    except ValueError:
-        literal = None
-    if literal is not None:
-        if _is_blocked_ip(literal) and not (_allow_localhost() and literal.is_loopback):
-            return EgressValidationResult(allowed=False, reason="URL resolves to a blocked address.")
-        return EgressValidationResult(allowed=True)
-    resolved = _resolve_host_ips(hostname)
-    if not resolved:
-        return EgressValidationResult(allowed=False, reason="URL host could not be resolved.")
-    for address in resolved:
-        if _is_blocked_ip(address):
-            if _allow_localhost() and address.is_loopback:
-                continue
-            return EgressValidationResult(allowed=False, reason="URL resolves to a blocked address.")
-    return EgressValidationResult(allowed=True)
+    literal_result = _validate_literal_hostname(hostname)
+    if literal_result is not None:
+        return literal_result
+    return _validate_resolved_hostname(hostname)

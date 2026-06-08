@@ -21,7 +21,7 @@ def _kernel_health(request: Request) -> dict:
     return probe_health(use_active_context=True).to_dict()
 
 
-@router.get("/diagnostics", response_model=AdminDiagnosticsResponse)
+@router.get("/diagnostics")
 def admin_diagnostics(
     request: Request,
     _: Annotated[None, Depends(require_platform_admin)],

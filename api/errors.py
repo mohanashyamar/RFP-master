@@ -9,6 +9,9 @@ from fastapi import HTTPException
 
 from local_rag.org.isolation import OrgIsolationError
 
+REQUEST_COULD_NOT_BE_PROCESSED = "Request could not be processed."
+PROJECT_STORE_POSTGRES_REQUIRED_FOR_KEYS = "Set PROJECT_STORE=postgres for DB-backed keys."
+
 
 class ErrorCode(str, Enum):
     INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
@@ -70,7 +73,7 @@ def raise_from_exception(
     exc: Exception,
     *,
     status_code: int = 400,
-    fallback_detail: str = "Request could not be processed.",
+    fallback_detail: str = REQUEST_COULD_NOT_BE_PROCESSED,
     correlation_id: str | None = None,
 ) -> None:
     if isinstance(exc, OrgIsolationError):

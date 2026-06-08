@@ -105,8 +105,8 @@ def _parse_uploaded_file(content: bytes, suffix: str) -> str:
         Path(tmp_path).unlink(missing_ok=True)
 
 
-@router.post("/fill", response_model=RFPFillResponse, summary="Fill RFP from question list", responses=RESPONSE_503)
-async def fill_from_questions(req: RFPFillRequest):
+@router.post("/fill", summary="Fill RFP from question list", responses=RESPONSE_503)
+async def fill_from_questions(req: RFPFillRequest) -> RFPFillResponse:
     """
     Given a list of RFP questions, search the knowledge base for
     relevant passages for each one.
