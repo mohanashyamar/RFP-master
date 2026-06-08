@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
 
+from local_rag.runtime.service_urls import compose_service_url
+
 HEALTH_PATH = "/health"
 
 DEFAULT_HOST_PORTS: dict[str, int] = {
@@ -24,12 +26,12 @@ HOST_PORT_ENV_KEYS: dict[str, str] = {
 }
 
 INTERNAL_DEFAULTS: dict[str, str] = {
-    "api": "http://api:8000",
-    "chroma": "http://chroma:8000",
+    "api": compose_service_url("api", 8000, internal=True),
+    "chroma": compose_service_url("chroma", 8000, internal=True),
     "redis": "redis://redis:6379/0",
-    "ingest_worker_health": f"http://ingest-worker:8001{HEALTH_PATH}",
-    "smartd_api_target": "http://api:8000",
-    "smartd_mcp_target": "http://api:8081",
+    "ingest_worker_health": compose_service_url("ingest-worker", 8001, HEALTH_PATH, internal=True),
+    "smartd_api_target": compose_service_url("api", 8000, internal=True),
+    "smartd_mcp_target": compose_service_url("api", 8081, internal=True),
 }
 
 
@@ -134,12 +136,7 @@ def host_ports_from_env() -> dict[str, int]:
 
 
 def derive_public_url(host: str, port: int, path: str = "") -> str:
-    base = f"http://{host}:{port}"
-    if not path:
-        return base
-    if not path.startswith("/"):
-        path = f"/{path}"
-    return f"{base}{path}"
+    return compose_service_url(host, port, path, internal=False)
 
 
 def apply_ports_to_env_dict(
@@ -215,8 +212,11 @@ def internal_stack_urls() -> dict[str, str]:
     """Tier 2 — Docker network service URLs."""
     urls: dict[str, str] = {
         "api": os.getenv("SMARTD_API_TARGET", INTERNAL_DEFAULTS["api"]).strip() or INTERNAL_DEFAULTS["api"],
-        "chroma": f"http://{os.getenv('CHROMA_HOST', 'chroma').strip() or 'chroma'}:"
-        f"{os.getenv('CHROMA_PORT', '8000').strip() or '8000'}",
+        "chroma": compose_service_url(
+            os.getenv("CHROMA_HOST", "chroma").strip() or "chroma",
+            os.getenv("CHROMA_PORT", "8000").strip() or "8000",
+            internal=True,
+        ),
         "redis": os.getenv("REDIS_URL", INTERNAL_DEFAULTS["redis"]).strip() or INTERNAL_DEFAULTS["redis"],
         "ingest_worker_health": INTERNAL_DEFAULTS["ingest_worker_health"],
     }

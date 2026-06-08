@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
-import re
 import socket
 import subprocess
 import sys
+
+
+def _parse_excluded_port_range(line: str) -> tuple[int, int] | None:
+    parts = line.strip().split("-", maxsplit=1)
+    if len(parts) != 2:
+        return None
+    try:
+        start = int(parts[0].strip())
+        end = int(parts[1].strip())
+    except ValueError:
+        return None
+    return start, end
 
 
 def is_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
@@ -32,10 +43,10 @@ def windows_excluded_ports() -> set[int]:
         return set()
     excluded: set[int] = set()
     for line in proc.stdout.splitlines():
-        match = re.search(r"(\d+)\s*-\s*(\d+)", line)
-        if not match:
+        parsed = _parse_excluded_port_range(line)
+        if parsed is None:
             continue
-        start, end = int(match.group(1)), int(match.group(2))
+        start, end = parsed
         if end - start > 500:
             continue
         excluded.update(range(start, end + 1))

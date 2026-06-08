@@ -19,6 +19,7 @@ _KNOWN_PROVIDER_HOSTS = frozenset(
         "generativelanguage.googleapis.com",
     }
 )
+_AWS_METADATA_IPV4 = ipaddress.ip_address("169.254.169.254")
 _BLOCKED_HOSTNAMES = frozenset(
     {
         "localhost",
@@ -58,7 +59,7 @@ def _is_blocked_ip(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bo
         or address.is_link_local
         or address.is_reserved
         or address.is_multicast
-        or str(address) == "169.254.169.254"
+        or address == _AWS_METADATA_IPV4
     )
 
 
