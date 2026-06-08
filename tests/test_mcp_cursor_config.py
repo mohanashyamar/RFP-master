@@ -110,7 +110,7 @@ def test_cursor_config_api_scoped_to_caller_org(
 
     from api.main import app
 
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "0")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "prod-docker")
     monkeypatch.delenv("SMARTD_ALLOW_INSECURE_API", raising=False)
     monkeypatch.setenv(
         "SMARTD_API_KEYS",

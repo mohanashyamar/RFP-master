@@ -1,7 +1,7 @@
 """
 Opt-in E2E: ingest a real document then retrieve (requires Chroma + embedding model).
 
-Set LOCAL_RAG_DEV_MODE=1 to run; skipped by default on CI and laptops without models.
+Set SMARTD_DEPLOY_PROFILE=dev-docker to run; skipped by default on CI and laptops without models.
 """
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    os.environ.get("LOCAL_RAG_DEV_MODE") != "1",
-    reason="E2E requires LOCAL_RAG_DEV_MODE=1 and a local embedding model",
+    os.environ.get("SMARTD_DEPLOY_PROFILE", "") != "dev-docker",
+    reason="E2E requires SMARTD_DEPLOY_PROFILE=dev-docker and a local embedding model",
 )
 
 
@@ -22,7 +22,7 @@ def test_ingest_then_retrieve(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     collection = "e2e_kb"
     monkeypatch.setenv("VECTOR_DB_PATH", str(db_dir))
     monkeypatch.setenv("COLLECTION_NAME", collection)
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "1")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "dev-docker")
 
     doc = tmp_path / "support.txt"
     doc.write_text(

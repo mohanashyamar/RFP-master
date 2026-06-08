@@ -1,4 +1,4 @@
-"""OpenAPI docs URLs follow LOCAL_RAG_DEV_MODE in factory."""
+"""OpenAPI docs URLs follow local dev deploy profile in factory."""
 
 from __future__ import annotations
 

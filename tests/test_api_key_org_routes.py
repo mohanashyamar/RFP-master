@@ -23,7 +23,7 @@ def org_api_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
     monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: ws)
     monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "0")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "prod-docker")
     monkeypatch.delenv("SMARTD_ALLOW_INSECURE_API", raising=False)
     monkeypatch.setenv(
         "SMARTD_API_KEYS",

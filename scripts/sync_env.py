@@ -11,6 +11,15 @@ from urllib.parse import urlparse
 
 _ROOT = Path(__file__).resolve().parent.parent
 _ENV_PATH = _ROOT / ".env"
+_SRC = _ROOT / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+from local_rag.security.secret_placeholders import (
+    is_forbidden_production_database_url,
+    is_forbidden_production_jwt_secret,
+    is_forbidden_production_postgres_password,
+)
 
 _PROFILE_FILES: dict[str, list[Path]] = {
     "dev": [
@@ -27,6 +36,8 @@ _COMPOSE_REQUIRED_KEYS: tuple[str, ...] = (
     "POSTGRES_PASSWORD",
     "POSTGRES_DB",
     "DATABASE_URL",
+    "PROJECT_STORE",
+    "JWT_SECRET_KEY",
     "CHROMA_HOST",
     "CHROMA_PORT",
 )
@@ -41,6 +52,17 @@ _FORBIDDEN_PREFIXES = (
 )
 
 _KEY_RE = re.compile(r"^\s*(\w+)\s*=")
+
+# Operators must set these in .env — never auto-merge from committed defaults.
+_OPERATOR_SECRET_KEYS: frozenset[str] = frozenset(
+    {
+        "JWT_SECRET_KEY",
+        "POSTGRES_PASSWORD",
+        "DATABASE_URL",
+        "BOOTSTRAP_ADMIN_EMAIL",
+        "BOOTSTRAP_ADMIN_PASSWORD",
+    }
+)
 
 
 def _parse_env_lines(text: str) -> dict[str, str]:
@@ -89,6 +111,32 @@ def _validate_defaults_manifest(profile: str, defaults: dict[str, str]) -> None:
                 )
 
 
+def _validate_operator_secrets(env: dict[str, str]) -> list[str]:
+    """Return fatal errors when .env uses missing or known placeholder secrets."""
+    errors: list[str] = []
+    jwt_secret = env.get("JWT_SECRET_KEY", "").strip()
+    if not jwt_secret:
+        errors.append("JWT_SECRET_KEY must be set in .env (openssl rand -base64 48).")
+    elif is_forbidden_production_jwt_secret(jwt_secret):
+        errors.append("JWT_SECRET_KEY must not use a known placeholder value.")
+    postgres_password = env.get("POSTGRES_PASSWORD", "").strip()
+    if not postgres_password:
+        errors.append("POSTGRES_PASSWORD must be set in .env (openssl rand -base64 24).")
+    elif is_forbidden_production_postgres_password(postgres_password):
+        errors.append("POSTGRES_PASSWORD must not use the placeholder 'changeme'.")
+    database_url = env.get("DATABASE_URL", "").strip()
+    if not database_url:
+        errors.append("DATABASE_URL must be set in .env.")
+    elif is_forbidden_production_database_url(database_url):
+        errors.append("DATABASE_URL must not embed the placeholder Postgres password.")
+    if env.get("BOOTSTRAP_ADMIN_EMAIL", "").strip() or env.get("BOOTSTRAP_ADMIN_PASSWORD", "").strip():
+        errors.append(
+            "BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must be unset; "
+            "use scripts/create_admin.py."
+        )
+    return errors
+
+
 def _validate_postgres_dev(profile: str, env: dict[str, str]) -> list[str]:
     warnings: list[str] = []
     if profile != "dev":
@@ -127,7 +175,7 @@ def merge_missing(
             return [], []
         env_path.write_text(
             "# SmartD stack configuration — merged from env/compose.*.defaults.env\n"
-            "# Edit values here; run: python scripts/sync_env.py --profile dev --merge-missing\n\n",
+            "# Set secrets per docs/auth/SECRETS.md, then: python scripts/sync_env.py --profile dev --check\n\n",
             encoding="utf-8",
         )
         existing_keys = set()
@@ -136,6 +184,8 @@ def merge_missing(
     lines_to_append: list[str] = []
     for key, value in defaults.items():
         if key in existing_keys:
+            continue
+        if key in _OPERATOR_SECRET_KEYS:
             continue
         lines_to_append.append(f"{key}={value}")
         added.append(key)
@@ -150,16 +200,23 @@ def merge_missing(
 
     merged = {**defaults, **_parse_env_lines(env_path.read_text(encoding="utf-8"))}
     warnings = _validate_postgres_dev(profile, merged)
+    for error in _validate_operator_secrets(merged):
+        warnings.append(f"error: {error}")
     return added, warnings
 
 
-def check(profile: str, *, env_path: Path = _ENV_PATH) -> list[str]:
+def check(profile: str, *, env_path: Path = _ENV_PATH) -> tuple[list[str], list[str]]:
     defaults = _load_profile_defaults(profile)
     existing = _keys_in_env_file(env_path)
-    missing = [k for k in _COMPOSE_REQUIRED_KEYS if k not in existing and k in defaults]
+    required = list(_COMPOSE_REQUIRED_KEYS)
+    missing = [k for k in required if k not in existing]
     if not env_path.is_file():
-        missing = list(_COMPOSE_REQUIRED_KEYS)
-    return missing
+        missing = required
+    secret_errors: list[str] = []
+    if env_path.is_file():
+        merged = {**defaults, **_parse_env_lines(env_path.read_text(encoding="utf-8"))}
+        secret_errors = _validate_operator_secrets(merged)
+    return missing, secret_errors
 
 
 def main() -> int:
@@ -215,13 +272,16 @@ def main() -> int:
             print(f"No missing keys to add in {args.env_file}")
 
     if args.check:
-        missing = check(args.profile, env_path=args.env_file)
+        missing, secret_errors = check(args.profile, env_path=args.env_file)
         if missing:
             print(
                 f"Missing required key(s) in {args.env_file}: {', '.join(missing)}\n"
-                f"Run: python scripts/sync_env.py --profile {args.profile} --merge-missing",
+                f"Set secrets per docs/auth/SECRETS.md, then re-run --check.",
                 file=sys.stderr,
             )
+            exit_code = 1
+        for error in secret_errors:
+            print(f"error: {error}", file=sys.stderr)
             exit_code = 1
 
     return exit_code

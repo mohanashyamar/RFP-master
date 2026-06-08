@@ -21,7 +21,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
     monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
     monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: projects / "_workspace")
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "true")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "dev-docker")
     monkeypatch.setenv("SMARTD_API_KEY", fixture_header_api_key())
     monkeypatch.setenv("SMARTD_PUBLIC_MCP_URL", "http://127.0.0.1:8081/mcp")
     monkeypatch.setenv("SMARTD_PUBLIC_API_URL", "http://127.0.0.1:9000")

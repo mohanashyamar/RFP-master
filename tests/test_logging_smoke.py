@@ -71,8 +71,8 @@ def test_smoke_health_path_skips_middleware_summary(client: TestClient) -> None:
     from local_rag.logger import log_buffer
 
     before = len(log_buffer)
-    response = client.get("/api/health")
+    response = client.get("/api/health/live")
     assert response.status_code == 200
     new_entries = list(log_buffer)[before:]
     summaries = [entry for entry in new_entries if "→" in str(entry.get("message", ""))]
-    assert not summaries, "/api/health should not emit middleware summary lines"
+    assert not summaries, "/api/health/live should not emit middleware summary lines"

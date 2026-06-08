@@ -14,7 +14,7 @@ from rank_bm25 import BM25Okapi
 
 @pytest.fixture(autouse=True)
 def _bm25_dev_mode() -> Generator[None, None, None]:
-    with patch.dict(os.environ, {"LOCAL_RAG_DEV_MODE": "1"}, clear=False):
+    with patch.dict(os.environ, {"SMARTD_DEPLOY_PROFILE": "dev-docker"}, clear=False):
         yield
 
 from local_rag.index.bm25_store import (

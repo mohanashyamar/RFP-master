@@ -50,7 +50,7 @@ def test_f1_dotenv_not_imported_in_config_source():
 
 def test_f2_security_flags_frozen_at_startup_resist_env_mutation(monkeypatch):
     """
-    Once freeze_runtime_security_flags() is called, changing LOCAL_RAG_DEV_MODE
+    Once freeze_runtime_security_flags() is called, changing SMARTD_DEPLOY_PROFILE
     in os.environ must NOT change is_dev_mode(). The flag is frozen.
     """
     from local_rag.runtime.security_flags import (
@@ -60,13 +60,13 @@ def test_f2_security_flags_frozen_at_startup_resist_env_mutation(monkeypatch):
     from local_rag.runtime.dev_mode import is_dev_mode
 
     reset_runtime_security_flags_for_tests()
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "0")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "prod-docker")
 
     freeze_runtime_security_flags()
     assert is_dev_mode() is False
 
     # Mutate env — frozen flags must not change
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "1")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "dev-docker")
     assert is_dev_mode() is False, (
         "is_dev_mode() changed after freeze — security gates can shift mid-process"
     )
@@ -86,10 +86,10 @@ def test_f2_unfrozen_flags_resolve_fresh_on_each_call(monkeypatch):
 
     reset_runtime_security_flags_for_tests()
 
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "0")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "prod-docker")
     assert get_runtime_security_flags().dev_mode is False
 
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "1")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "dev-docker")
     assert get_runtime_security_flags().dev_mode is True
 
     reset_runtime_security_flags_for_tests()
@@ -187,7 +187,7 @@ def test_f6_insecure_api_blocked_when_production_profile_is_set(monkeypatch):
     from local_rag.security.api_key_registry import production_requires_api_key
 
     reset_runtime_security_flags_for_tests()
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "0")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "prod-docker")
     monkeypatch.setenv("CONFIG_PROFILE", "production")
     monkeypatch.setenv("SMARTD_ALLOW_INSECURE_API", "true")
 
@@ -200,13 +200,13 @@ def test_f6_insecure_api_blocked_when_production_profile_is_set(monkeypatch):
 def test_f6_insecure_api_blocked_when_profile_is_not_set(monkeypatch):
     """
     Without CONFIG_PROFILE set, SMARTD_ALLOW_INSECURE_API=true must still be
-    ignored when LOCAL_RAG_DEV_MODE is false.
+    ignored when SMARTD_DEPLOY_PROFILE is not a local dev stack.
     """
     from local_rag.runtime.security_flags import reset_runtime_security_flags_for_tests
     from local_rag.security.api_key_registry import production_requires_api_key
 
     reset_runtime_security_flags_for_tests()
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "0")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "prod-docker")
     monkeypatch.delenv("CONFIG_PROFILE", raising=False)
     monkeypatch.setenv("SMARTD_ALLOW_INSECURE_API", "true")
 
@@ -223,7 +223,7 @@ def test_f6_staging_profile_also_blocked(monkeypatch):
     from local_rag.security.api_key_registry import production_requires_api_key
 
     reset_runtime_security_flags_for_tests()
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "0")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "prod-docker")
     monkeypatch.setenv("CONFIG_PROFILE", "staging")
     monkeypatch.setenv("SMARTD_ALLOW_INSECURE_API", "true")
 
@@ -236,6 +236,16 @@ def test_f6_staging_profile_also_blocked(monkeypatch):
 # ---------------------------------------------------------------------------
 # F7 — Docker template placeholder key removed
 # ---------------------------------------------------------------------------
+
+def test_compose_defaults_enable_postgres_identity():
+    from pathlib import Path
+
+    defaults = Path(__file__).resolve().parent.parent / "env" / "compose.defaults.env"
+    text = defaults.read_text(encoding="utf-8")
+    assert "PROJECT_STORE=postgres" in text
+    assert "JWT_SECRET_KEY=" not in text
+    assert "SMARTD_DEPLOY_PROFILE=dev-docker" in text
+
 
 def test_f7_compose_defaults_no_hardcoded_api_key():
     """
@@ -254,6 +264,18 @@ def test_f7_compose_defaults_no_hardcoded_api_key():
             assert not stripped.startswith("SMARTD_API_KEY="), (
                 f"Hardcoded SMARTD_API_KEY found in env/{name}: {line!r}"
             )
+
+
+def test_prod_defaults_has_no_bootstrap_admin_password():
+    from pathlib import Path
+
+    prod = Path(__file__).resolve().parent.parent / "env" / "compose.prod.defaults.env"
+    content = prod.read_text(encoding="utf-8")
+    assert "BOOTSTRAP_ADMIN_PASSWORD=" not in content
+    assert "BOOTSTRAP_ADMIN_EMAIL=" not in content
+    assert "JWT_SECRET_KEY=" not in content
+    assert "POSTGRES_PASSWORD=changeme" not in content
+    assert "SMARTD_DEPLOY_PROFILE=prod-docker" in content
 
 
 def test_f7_placeholder_string_not_a_valid_credential(monkeypatch):

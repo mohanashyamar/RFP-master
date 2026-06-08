@@ -54,7 +54,7 @@ def test_resolve_mcp_public_url_override(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_build_dev_stack_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "1")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "dev-docker")
     monkeypatch.setenv("CHROMA_HOST", "chroma")
     payload = build_dev_stack_payload()
     assert "public_urls" in payload
@@ -75,7 +75,7 @@ def _freeze_security_flags(monkeypatch: pytest.MonkeyPatch, *, dev_mode: bool) -
     from local_rag.runtime.security_flags import freeze_runtime_security_flags, reset_runtime_security_flags_for_tests
 
     reset_runtime_security_flags_for_tests()
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "true" if dev_mode else "0")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "dev-docker" if dev_mode else "prod-docker")
     freeze_runtime_security_flags()
 
 
@@ -116,8 +116,12 @@ def test_preflight_skips_reclaim_without_for_compose_up(monkeypatch: pytest.Monk
         lambda port, reclaim_own: "should not run",
     )
     monkeypatch.setattr(
-        "local_rag.runtime.port_availability.is_port_available",
+        "dev_stack_port_resolve.is_port_available",
         lambda port, excluded=None: True,
+    )
+    monkeypatch.setattr(
+        "dev_stack_port_resolve.windows_excluded_ports",
+        lambda: set(),
     )
     monkeypatch.setenv("SMARTD_HTTP_PORT", "8080")
     monkeypatch.setenv("SMARTD_API_PORT", "8000")
