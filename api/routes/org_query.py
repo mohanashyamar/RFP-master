@@ -7,12 +7,17 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+
+from api.errors import raise_from_exception
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from api.deps.api_key_scope import assert_caller_may_access_org
 from api.deps.structure_completeness import require_org_structure_complete
-from api.openapi_responses import RESPONSE_400, RESPONSE_502, RESPONSE_503, merge_responses
+from api.openapi_responses import RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_502, RESPONSE_503, merge_responses
+
+_ORG_QUERY_RESPONSES = merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_502, RESPONSE_503)
+_ORG_STREAM_RESPONSES = merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_503)
 from api.services.org_query import (
     OrgQueryFilters,
     build_chroma_where,
@@ -72,9 +77,9 @@ def _resolve_scope_or_http(org_id: str, scope_node_id: str | None):
     try:
         return resolve_org_scope(org_id, scope_node_id)
     except OrgIsolationError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=403)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
 
 
 def _question_text(req: OrgQueryRequest) -> str:
@@ -83,7 +88,7 @@ def _question_text(req: OrgQueryRequest) -> str:
     return req.query.strip()
 
 
-@router.post("/{org_id}/query", responses=merge_responses(RESPONSE_400, RESPONSE_502, RESPONSE_503))
+@router.post("/{org_id}/query", responses=_ORG_QUERY_RESPONSES)
 async def query_organization(org_id: str, req: OrgQueryRequest) -> dict[str, Any]:
     """Primary org query: search by default; set generate=true for a full answer."""
     assert_caller_may_access_org(org_id)
@@ -113,10 +118,10 @@ async def query_organization(org_id: str, req: OrgQueryRequest) -> dict[str, Any
         emit_usage_event(org_id=org_id, event_type="search", metadata={"max_results": req.max_results})
         return payload
     except OrgIsolationError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=403)
 
 
-@router.post("/{org_id}/query/stream", responses=merge_responses(RESPONSE_400, RESPONSE_503))
+@router.post("/{org_id}/query/stream", responses=_ORG_STREAM_RESPONSES)
 async def query_organization_stream(org_id: str, req: OrgQueryRequest) -> StreamingResponse:
     """SSE stream for org-scoped answer generation (primary generate surface)."""
     assert_caller_may_access_org(org_id)
@@ -186,21 +191,18 @@ async def query_organization_stream(org_id: str, req: OrgQueryRequest) -> Stream
     )
 
 
-@router.post("/{org_id}/search")
+@router.post("/{org_id}/search", responses=_ORG_QUERY_RESPONSES)
 async def search_organization(org_id: str, req: OrgQueryRequest) -> dict[str, Any]:
     req.generate = False
     return await query_organization(org_id, req)
 
 
-@router.post(
-    "/{org_id}/generate",
-    responses=merge_responses(RESPONSE_400, RESPONSE_502, RESPONSE_503),
-)
+@router.post("/{org_id}/generate", responses=_ORG_QUERY_RESPONSES)
 async def generate_organization(org_id: str, req: OrgGenerateRequest) -> dict[str, Any]:
     return await query_organization(org_id, req)
 
 
-@router.post("/{org_id}/generate/stream", responses=merge_responses(RESPONSE_400, RESPONSE_503))
+@router.post("/{org_id}/generate/stream", responses=_ORG_STREAM_RESPONSES)
 async def generate_organization_stream(org_id: str, req: OrgGenerateRequest) -> StreamingResponse:
     req.generate = True
     return await query_organization_stream(org_id, req)

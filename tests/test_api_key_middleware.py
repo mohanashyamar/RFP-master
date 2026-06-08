@@ -30,7 +30,7 @@ def _client() -> TestClient:
 def test_no_key_required_when_unset() -> None:
     with patch.dict(
         os.environ,
-        {"LOCAL_RAG_DEV_MODE": "1"},
+        {"SMARTD_DEPLOY_PROFILE": "dev-docker"},
         clear=False,
     ):
         os.environ.pop("SMARTD_API_KEY", None)
@@ -45,10 +45,22 @@ def test_missing_key_returns_401() -> None:
         assert client.get("/api/search", headers={"X-API-Key": "secret"}).status_code == 200
 
 
-def test_health_exempt() -> None:
+def test_health_live_exempt() -> None:
     with patch.dict(os.environ, {"SMARTD_API_KEY": "secret"}, clear=False):
         client = _client()
-        assert client.get("/api/health").status_code == 200
+        assert client.get("/api/health").status_code == 401
+
+
+def test_health_live_probe_exempt() -> None:
+    app = FastAPI()
+    app.add_middleware(ApiKeyMiddleware)
+
+    @app.get("/api/health/live")
+    def live() -> dict[str, str]:
+        return {"status": "ok"}
+
+    with patch.dict(os.environ, {"SMARTD_API_KEY": "secret"}, clear=False):
+        assert TestClient(app).get("/api/health/live").status_code == 200
 
 
 def test_wrong_key_same_length_returns_401() -> None:
@@ -78,7 +90,8 @@ def test_exempt_paths_omits_docs_outside_dev_mode() -> None:
     with patch("api.middleware.api_key.is_dev_mode", return_value=False):
         paths = _exempt_paths()
     assert "/docs" not in paths
-    assert "/api/health" in paths
+    assert "/api/health/live" in paths
+    assert "/api/health" not in paths
 
 
 def test_exempt_paths_includes_docs_in_dev_mode() -> None:

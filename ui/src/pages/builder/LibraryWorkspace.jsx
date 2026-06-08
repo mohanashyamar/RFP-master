@@ -78,7 +78,7 @@ export const LibraryWorkspace = () => {
                   return
                 }
                 const parts = globalThis.location.pathname.split('/')
-                const segment = parts[parts.length - 1]
+                const segment = parts.at(-1)
                 const tab = ['documents', 'design', 'connect'].includes(segment) ? segment : 'documents'
                 navigate(`/app/libraries/${encodeURIComponent(id)}/${tab}`)
               }}

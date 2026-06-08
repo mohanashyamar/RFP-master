@@ -8,6 +8,26 @@ from typing import Any
 from local_rag.workspace.schema import StructureNode, WorkspaceManifest
 
 
+def _parse_json_field(value: object) -> dict[str, Any]:
+    if isinstance(value, str):
+        value = json.loads(value)
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def _row_to_structure_node(row: tuple[Any, ...]) -> StructureNode:
+    return StructureNode(
+        id=str(row[0]),
+        type=str(row[1]),
+        display_name=str(row[2] or ""),
+        parent_id=str(row[3]) if row[3] else None,
+        sort_order=int(row[4] or 0),
+        project_id=str(row[5]) if row[5] else None,
+        org_id=str(row[6]) if row[6] else None,
+        default_tags=_parse_json_field(row[7]),
+        permissions=_parse_json_field(row[8]),
+    )
+
+
 def load_nodes(conn: Any) -> list[StructureNode]:
     rows = conn.execute(
         """
@@ -16,28 +36,7 @@ def load_nodes(conn: Any) -> list[StructureNode]:
         FROM workspace_nodes ORDER BY sort_order, display_name
         """
     ).fetchall()
-    nodes: list[StructureNode] = []
-    for row in rows:
-        tags = row[7]
-        perms = row[8]
-        if isinstance(tags, str):
-            tags = json.loads(tags)
-        if isinstance(perms, str):
-            perms = json.loads(perms)
-        nodes.append(
-            StructureNode(
-                id=str(row[0]),
-                type=str(row[1]),
-                display_name=str(row[2] or ""),
-                parent_id=str(row[3]) if row[3] else None,
-                sort_order=int(row[4] or 0),
-                project_id=str(row[5]) if row[5] else None,
-                org_id=str(row[6]) if row[6] else None,
-                default_tags=dict(tags) if isinstance(tags, dict) else {},
-                permissions=dict(perms) if isinstance(perms, dict) else {},
-            )
-        )
-    return nodes
+    return [_row_to_structure_node(row) for row in rows]
 
 
 def load_stale_project_ids(conn: Any) -> list[str]:

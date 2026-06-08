@@ -1,7 +1,8 @@
 """
 api/routes/workspace.py
 -----------------------
-Organization structure tree CRUD for RAG Studio.
+Organization workspace: structure tree CRUD, scoped search, document explorer,
+and streaming generate for RAG Studio.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ import time
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+
+from api.errors import raise_from_exception
 from api.deps.api_key_scope import assert_caller_may_access_org
 from api.deps.org_scope import resolve_authorized_org_id
 from fastapi.responses import StreamingResponse
@@ -233,10 +236,10 @@ async def create_structure_node(req: CreateNodeRequest) -> dict[str, Any]:
             )
         except FileExistsError as exc:
             log.warning(f"Structure node conflict type={req.type} parent={req.parent_id}: {exc}")
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=409, fallback_detail="Request could not be processed.")
         except ValueError as exc:
             log.warning(f"Structure node create failed type={req.type} parent={req.parent_id}: {exc}")
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
         log.info(f"Structure node created type={req.type} id={node.id}")
         org_id = _assert_org_access_for_node(req.parent_id)
         manifest = load_workspace()
@@ -256,7 +259,7 @@ async def patch_structure_node(node_id: str, req: UpdateNodeRequest) -> dict[str
             )
         except ValueError as exc:
             log.warning(f"Structure node patch failed node={node_id}: {exc}")
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
         org_id = _assert_org_access_for_node(node_id)
         manifest = load_workspace()
         return {"node": node.to_dict(), "structure": build_structure_response(manifest, org_id=org_id)}
@@ -276,10 +279,11 @@ async def detach_structure_node(node_id: str) -> dict[str, Any]:
             raise HTTPException(status_code=400, detail=detail) from exc
         except Exception as exc:
             log.exception("Structure node detach failed node=%s", node_id)
-            raise HTTPException(
+            raise_from_exception(
+                exc,
                 status_code=500,
-                detail=str(exc) or "Structure detach failed.",
-            ) from exc
+                fallback_detail="Structure detach failed.",
+            )
         org_id = _assert_org_access_for_node(node_id)
         manifest = load_workspace()
         return {"node": node.to_dict(), "structure": build_structure_response(manifest, org_id=org_id)}
@@ -301,10 +305,11 @@ async def move_structure_node(node_id: str, req: MoveNodeRequest) -> dict[str, A
             raise HTTPException(status_code=400, detail=detail) from exc
         except Exception as exc:
             log.exception("Structure node move failed node=%s parent=%s", node_id, req.parent_id)
-            raise HTTPException(
+            raise_from_exception(
+                exc,
                 status_code=500,
-                detail=str(exc) or "Structure move failed.",
-            ) from exc
+                fallback_detail="Structure move failed.",
+            )
         try:
             org_id = _assert_org_access_for_node(node_id)
             manifest = load_workspace()
@@ -313,10 +318,11 @@ async def move_structure_node(node_id: str, req: MoveNodeRequest) -> dict[str, A
             raise
         except Exception as exc:
             log.exception("Structure move response build failed node=%s", node_id)
-            raise HTTPException(
+            raise_from_exception(
+                exc,
                 status_code=500,
-                detail=str(exc) or "Structure move succeeded but response failed.",
-            ) from exc
+                fallback_detail="Structure move succeeded but response failed.",
+            )
 
 
 @router.delete("/structure/nodes/{node_id}", responses=RESPONSE_400)
@@ -433,7 +439,7 @@ async def scoped_search(
                 ],
             }
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
         finally:
             reset_active_org_id(token)
 
@@ -459,7 +465,7 @@ async def workspace_document_explorer(
         )
         return list_scope_documents(request)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
     finally:
         reset_active_org_id(token)
 
@@ -467,9 +473,9 @@ async def workspace_document_explorer(
 @router.delete("/explorer/documents", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_409))
 async def workspace_delete_explorer_document(
     org_id: Annotated[str, Depends(resolve_authorized_org_id)],
-    project_id: str = Query(..., description="Collection project id"),
-    source: str = Query(..., description="Indexed source filename"),
-    remove_upload: bool = Query(default=False, description="Also delete staged upload file"),
+    project_id: Annotated[str, Query(..., description="Collection project id")],
+    source: Annotated[str, Query(..., description="Indexed source filename")],
+    remove_upload: Annotated[bool, Query(description="Also delete staged upload file")] = False,
 ) -> dict[str, Any]:
     from api.ingest_dispatch import ingest_job_is_running
     from api.ingest_jobs import job_store
@@ -495,9 +501,9 @@ async def workspace_delete_explorer_document(
                 remove_upload=remove_upload,
             )
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
     except OrgIsolationError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=403)
     finally:
         reset_active_org_id(token)
 
@@ -518,7 +524,7 @@ async def workspace_document_explorer_facets(
             filters=query.filters,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
     finally:
         reset_active_org_id(token)
 

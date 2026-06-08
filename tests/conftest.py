@@ -58,11 +58,11 @@ def isolated_projects(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _local_rag_dev_mode(monkeypatch):
+def _local_dev_deploy_profile(monkeypatch):
     """Allow API routes without SMARTD_API_KEY in unit tests."""
     from local_rag.runtime.security_flags import reset_runtime_security_flags_for_tests
 
-    monkeypatch.setenv("LOCAL_RAG_DEV_MODE", "1")
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "dev-docker")
     reset_runtime_security_flags_for_tests()
 
 

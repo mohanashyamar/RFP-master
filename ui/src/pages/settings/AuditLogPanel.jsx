@@ -23,6 +23,68 @@ const formatSources = (sources) => {
   return `${sources.slice(0, 2).join(', ')} +${sources.length - 2}`
 }
 
+const renderAuditBody = (loading, entries) => {
+  if (loading && entries.length === 0) {
+    return <p className="text-sm text-slate-500">Loading audit entries…</p>
+  }
+  if (entries.length === 0) {
+    return (
+      <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-4">
+        No audit entries yet. Run a search or MCP retrieval after audit logging is enabled.
+      </p>
+    )
+  }
+  return (
+    <div className="border border-slate-200 rounded-xl overflow-x-auto bg-white">
+      <table className="min-w-full text-sm">
+        <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600 uppercase tracking-wide">
+          <tr>
+            <th className="px-4 py-3">Time</th>
+            <th className="px-4 py-3">Tool</th>
+            <th className="px-4 py-3">Status</th>
+            <th className="px-4 py-3">Results</th>
+            <th className="px-4 py-3">Top score</th>
+            <th className="px-4 py-3">Query hash</th>
+            <th className="px-4 py-3">Sources</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {[...entries].reverse().map((row, index) => (
+            <tr key={`${row.ts}-${row.query_sha256_16}-${index}`} className="text-slate-800">
+              <td className="px-4 py-2.5 whitespace-nowrap text-xs text-slate-600">
+                {formatTimestamp(row.ts)}
+              </td>
+              <td className="px-4 py-2.5 font-mono text-xs">{row.tool || '—'}</td>
+              <td className="px-4 py-2.5">
+                <span
+                  className={`text-xs px-1.5 py-0.5 rounded ${
+                    row.status === 'ok'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {row.status || '—'}
+                </span>
+              </td>
+              <td className="px-4 py-2.5 tabular-nums">{row.result_count ?? '—'}</td>
+              <td className="px-4 py-2.5 tabular-nums">{formatScore(row.top_score)}</td>
+              <td className="px-4 py-2.5 font-mono text-xs text-slate-500">
+                {row.query_sha256_16 || '—'}
+              </td>
+              <td
+                className="px-4 py-2.5 text-xs text-slate-600 max-w-[200px] truncate"
+                title={Array.isArray(row.sources) ? row.sources.join(', ') : ''}
+              >
+                {formatSources(row.sources)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export const AuditLogPanel = () => {
   const [limit, setLimit] = useState(100)
   const [enabled, setEnabled] = useState(false)
@@ -62,7 +124,7 @@ export const AuditLogPanel = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-sm text-slate-600 flex items-center gap-2">
-            Show
+            <span>Show</span>
             <select
               value={limit}
               onChange={(e) => setLimit(Number(e.target.value))}
@@ -80,9 +142,9 @@ export const AuditLogPanel = () => {
       </div>
       <LogStatus />
       {!enabled && (
-        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3" role="status">
+        <output className="block text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
           Retrieval audit is disabled. Set <code className="text-xs bg-amber-100 px-1 rounded">RETRIEVAL_AUDIT_ENABLED=true</code> in server config and restart the API to record new entries.
-        </p>
+        </output>
       )}
       {path && (
         <p className="text-xs text-slate-500 font-mono">Log file: {path}</p>
@@ -92,60 +154,7 @@ export const AuditLogPanel = () => {
           {error}
         </p>
       )}
-      {loading && entries.length === 0 ? (
-        <p className="text-sm text-slate-500">Loading audit entries…</p>
-      ) : entries.length === 0 ? (
-        <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-4">
-          No audit entries yet. Run a search or MCP retrieval after audit logging is enabled.
-        </p>
-      ) : (
-        <div className="border border-slate-200 rounded-xl overflow-x-auto bg-white">
-          <table className="min-w-full text-sm">
-            <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600 uppercase tracking-wide">
-              <tr>
-                <th className="px-4 py-3">Time</th>
-                <th className="px-4 py-3">Tool</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Results</th>
-                <th className="px-4 py-3">Top score</th>
-                <th className="px-4 py-3">Query hash</th>
-                <th className="px-4 py-3">Sources</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {[...entries].reverse().map((row, index) => (
-                <tr key={`${row.ts}-${row.query_sha256_16}-${index}`} className="text-slate-800">
-                  <td className="px-4 py-2.5 whitespace-nowrap text-xs text-slate-600">
-                    {formatTimestamp(row.ts)}
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-xs">{row.tool || '—'}</td>
-                  <td className="px-4 py-2.5">
-                    <span
-                      className={`text-xs px-1.5 py-0.5 rounded ${
-                        row.status === 'ok'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {row.status || '—'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5 tabular-nums">{row.result_count ?? '—'}</td>
-                  <td className="px-4 py-2.5 tabular-nums">{formatScore(row.top_score)}</td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-slate-500">
-                    {row.query_sha256_16 || '—'}
-                  </td>
-                  <td className="px-4 py-2.5 text-xs text-slate-600 max-w-[200px] truncate" title={
-                    Array.isArray(row.sources) ? row.sources.join(', ') : ''
-                  }>
-                    {formatSources(row.sources)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {renderAuditBody(loading, entries)}
     </div>
   )
 }

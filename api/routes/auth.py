@@ -1,0 +1,322 @@
+"""User authentication routes (login, refresh, logout, register, profile)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from api.deps.admin import require_admin
+from api.deps.auth import AuthenticatedUser, require_authenticated_user
+from api.errors import ErrorCode, problem_detail
+from api.middleware.auth_rate_limit import login_rate_limit_status
+from local_rag.security.rate_limit.service import LoginRateLimitStatus
+from local_rag.security.security_events import log_auth_login_failure
+from api.openapi_responses import (
+    RESPONSE_400,
+    RESPONSE_401,
+    RESPONSE_403,
+    RESPONSE_409,
+    RESPONSE_429,
+    RESPONSE_503,
+    merge_responses,
+)
+from local_rag.db.postgres import is_postgres_store_enabled
+from local_rag.security.jwt_auth import (
+    access_expire_minutes,
+    create_access_token,
+    decode_access_token,
+    is_jwt_configured,
+    resolve_bearer_token,
+)
+from local_rag.security.jwt_denylist import deny_access_token_jti
+from local_rag.security.bootstrap_credentials import resolve_portal_login_email
+from local_rag.security.password import verify_password_or_dummy
+from local_rag.security.user_store import (
+    User,
+    change_user_password,
+    create_user,
+    get_refresh_token_by_plaintext,
+    get_user_by_email,
+    get_user_by_id,
+    get_user_org_grants,
+    issue_refresh_token,
+    revoke_refresh_token,
+)
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+_LOGIN_RESPONSES = merge_responses(RESPONSE_503, RESPONSE_429, RESPONSE_401, RESPONSE_403)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=1)
+
+
+class PortalLoginRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1)
+
+
+class OrgLoginRequest(PortalLoginRequest):
+    org_id: str = Field(..., min_length=1, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class RegisterRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=8)
+    display_name: str | None = Field(default=None, max_length=128)
+    is_platform_admin: bool = False
+    org_grants: list[str] = Field(default_factory=list)
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(..., min_length=16)
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: str = Field(..., min_length=16)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    must_change_password: bool = False
+
+
+class RegisterResponse(BaseModel):
+    user_id: str
+    email: str
+
+
+class MeResponse(BaseModel):
+    user_id: str
+    email: str
+    display_name: str | None
+    is_platform_admin: bool
+    org_grants: list[str]
+    must_change_password: bool = False
+
+
+def _ensure_identity_ready() -> None:
+    if not is_postgres_store_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail="User authentication requires PROJECT_STORE=postgres and DATABASE_URL.",
+        )
+    if not is_jwt_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="JWT_SECRET_KEY must be set (minimum 32 characters).",
+        )
+
+
+def _client_ip(request: Request) -> str:
+    if request.client is None:
+        return "unknown"
+    return request.client.host or "unknown"
+
+
+def _issue_token_pair(user: User) -> TokenResponse:
+    access_token, _jti = create_access_token(
+        user.id,
+        token_version=user.token_version,
+        is_platform_admin=user.is_platform_admin,
+    )
+    refresh_token, _record = issue_refresh_token(user.id)
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_in=access_expire_minutes() * 60,
+        must_change_password=user.must_change_password,
+    )
+
+
+def _invalid_credentials_response() -> HTTPException:
+    return HTTPException(
+        status_code=401,
+        detail=problem_detail(
+            code=ErrorCode.INVALID_CREDENTIALS,
+            detail="Invalid credentials.",
+        ),
+    )
+
+
+def _authenticate_password_login(
+    request: Request,
+    *,
+    email: str,
+    password: str,
+) -> User:
+    client_ip = _client_ip(request)
+    limit_status = login_rate_limit_status(client_ip=client_ip, email=email)
+    if limit_status == LoginRateLimitStatus.UNAVAILABLE:
+        raise HTTPException(
+            status_code=503,
+            detail=problem_detail(
+                code=ErrorCode.SERVICE_UNAVAILABLE,
+                detail="Login is temporarily unavailable. Try again later.",
+            ),
+        )
+    if limit_status == LoginRateLimitStatus.LIMITED:
+        log_auth_login_failure(email=email, reason="rate_limited", client_ip=client_ip)
+        raise HTTPException(
+            status_code=429,
+            detail=problem_detail(
+                code=ErrorCode.RATE_LIMIT_EXCEEDED,
+                detail="Too many login attempts. Try again later.",
+            ),
+        )
+    user = get_user_by_email(email)
+    password_hash = user.password_hash if user is not None else None
+    if not verify_password_or_dummy(password, password_hash):
+        log_auth_login_failure(email=email, reason="invalid_password", client_ip=client_ip)
+        raise _invalid_credentials_response()
+    if user is None or not user.is_active:
+        log_auth_login_failure(email=email, reason="inactive", client_ip=client_ip)
+        raise _invalid_credentials_response()
+    return user
+
+
+def _refresh_token_valid(record: object) -> bool:
+    revoked_at = getattr(record, "revoked_at", None)
+    expires_at = getattr(record, "expires_at", None)
+    if revoked_at is not None or expires_at is None:
+        return False
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    return expires_at > datetime.now(UTC)
+
+
+@router.post("/login", responses=_LOGIN_RESPONSES)
+def login(request: Request, body: LoginRequest) -> TokenResponse:
+    _ensure_identity_ready()
+    user = _authenticate_password_login(
+        request,
+        email=str(body.email),
+        password=body.password,
+    )
+    return _issue_token_pair(user)
+
+
+@router.post("/login/vendor", responses=_LOGIN_RESPONSES)
+def login_vendor(request: Request, body: PortalLoginRequest) -> TokenResponse:
+    _ensure_identity_ready()
+    try:
+        email = resolve_portal_login_email(portal="vendor", username=body.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail="Invalid credentials.") from exc
+    user = _authenticate_password_login(request, email=email, password=body.password)
+    if not user.is_platform_admin:
+        raise HTTPException(status_code=401, detail="Invalid credentials.")
+    return _issue_token_pair(user)
+
+
+@router.post("/login/org", responses=_LOGIN_RESPONSES)
+def login_org(request: Request, body: OrgLoginRequest) -> TokenResponse:
+    _ensure_identity_ready()
+    org_id = str(body.org_id).strip()
+    try:
+        email = resolve_portal_login_email(portal="org", username=body.username, org_id=org_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail="Invalid credentials.") from exc
+    user = _authenticate_password_login(request, email=email, password=body.password)
+    if user.is_platform_admin:
+        raise HTTPException(status_code=401, detail="Invalid credentials.")
+    grants = get_user_org_grants(user.id)
+    if org_id not in grants:
+        raise HTTPException(status_code=401, detail="Invalid credentials.")
+    return _issue_token_pair(user)
+
+
+@router.post(
+    "/change-password",
+    responses=merge_responses(RESPONSE_503, RESPONSE_401, RESPONSE_403, RESPONSE_400),
+)
+def change_password(
+    body: ChangePasswordRequest,
+    current: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+) -> TokenResponse:
+    _ensure_identity_ready()
+    user = get_user_by_id(current.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is inactive.")
+    if not verify_password_or_dummy(body.current_password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Current password is incorrect.")
+    if verify_password_or_dummy(body.new_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="New password must differ from the current password.")
+    updated = change_user_password(user.id, body.new_password)
+    return _issue_token_pair(updated)
+
+
+@router.post(
+    "/refresh",
+    responses=merge_responses(RESPONSE_503, RESPONSE_401, RESPONSE_403),
+)
+def refresh_tokens(body: RefreshRequest) -> TokenResponse:
+    _ensure_identity_ready()
+    record = get_refresh_token_by_plaintext(body.refresh_token)
+    if record is None or not _refresh_token_valid(record):
+        raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
+    user = get_user_by_id(record.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is inactive.")
+    revoke_refresh_token(body.refresh_token)
+    return _issue_token_pair(user)
+
+
+@router.post("/logout", responses=RESPONSE_503)
+def logout(
+    body: LogoutRequest,
+    authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+) -> dict[str, str]:
+    _ensure_identity_ready()
+    revoke_refresh_token(body.refresh_token)
+    access_token = resolve_bearer_token(authorization)
+    if access_token:
+        claims = decode_access_token(access_token)
+        if claims is not None:
+            deny_access_token_jti(claims.jti, expires_at_unix=claims.exp)
+    return {"status": "logged_out"}
+
+
+@router.post("/register", status_code=201, responses=merge_responses(RESPONSE_503, RESPONSE_409))
+def register_user(
+    body: RegisterRequest,
+    _: Annotated[None, Depends(require_admin)],
+) -> RegisterResponse:
+    _ensure_identity_ready()
+    if get_user_by_email(str(body.email)) is not None:
+        raise HTTPException(status_code=409, detail="Email is already registered.")
+    user = create_user(
+        str(body.email),
+        body.password,
+        display_name=body.display_name,
+        is_platform_admin=body.is_platform_admin,
+        org_ids=body.org_grants,
+    )
+    return RegisterResponse(user_id=user.id, email=user.email)
+
+
+@router.get("/me", responses=merge_responses(RESPONSE_503, RESPONSE_401))
+def get_me(current: Annotated[AuthenticatedUser, Depends(require_authenticated_user)]) -> MeResponse:
+    _ensure_identity_ready()
+    grants = get_user_org_grants(current.user_id)
+    return MeResponse(
+        user_id=current.user_id,
+        email=current.email,
+        display_name=current.display_name,
+        is_platform_admin=current.is_platform_admin,
+        org_grants=grants,
+        must_change_password=current.must_change_password,
+    )

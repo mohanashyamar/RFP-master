@@ -1,87 +1,118 @@
-"""Admin API key CRUD (Postgres-backed when PROJECT_STORE=postgres)."""
+"""Admin API key lifecycle (Postgres-backed when PROJECT_STORE=postgres)."""
 
 from __future__ import annotations
 
 import os
+import secrets
+from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from api.errors import raise_from_exception
 from pydantic import BaseModel, Field
+
+from api.deps.admin import require_platform_admin
+from api.openapi_responses import RESPONSE_400, RESPONSE_404, RESPONSE_501, RESPONSE_503, merge_responses
 
 router = APIRouter(prefix="/api/admin/keys", tags=["admin"])
 
 
 class ApiKeyCreateRequest(BaseModel):
-    key_secret: str = Field(..., min_length=8)
     org_scope: list[str] | str = Field(default_factory=list)
     label: str | None = None
+    expires_at: datetime | None = None
 
 
-def _require_admin() -> None:
-    from local_rag.security.api_key_registry import get_request_api_key_scope
-
-    scope = get_request_api_key_scope()
-    if scope is None or "*" not in scope:
-        raise HTTPException(status_code=403, detail="Admin API key required.")
+class ApiKeyCreateResponse(BaseModel):
+    status: str
+    id: int
+    key_secret: str
 
 
-@router.get("")
-def list_api_keys(_: Annotated[None, Depends(_require_admin)]) -> dict[str, Any]:
+def _actor_context(request: Request) -> tuple[str | None, str | None]:
+    client_ip = None if request.client is None else request.client.host
+    return None, client_ip
+
+
+@router.get("", responses=RESPONSE_503)
+def list_api_keys(
+    _: Annotated[None, Depends(require_platform_admin)],
+) -> dict[str, Any]:
     if os.getenv("PROJECT_STORE", "").strip().lower() != "postgres":
         from local_rag.security.api_key_registry import load_scoped_api_keys
 
         keys = load_scoped_api_keys()
         return {"keys": [{"org_scope": sorted(scope)} for scope in keys.values()]}
-    from local_rag.db.postgres import get_postgres_connection, is_postgres_store_enabled
+    from local_rag.db.postgres import is_postgres_store_enabled
+    from local_rag.security.postgres_api_keys import list_api_key_rows
 
     if not is_postgres_store_enabled():
         raise HTTPException(status_code=503, detail="DATABASE_URL not configured.")
-    with get_postgres_connection() as conn:
-        from local_rag.db.postgres import ensure_schema
-
-        ensure_schema(conn)
-        rows = conn.execute(
-            "SELECT id, org_scope, label, created_at FROM api_keys ORDER BY created_at DESC"
-        ).fetchall()
-    return {
-        "keys": [
-            {
-                "id": row[0],
-                "org_scope": row[1],
-                "label": row[2],
-                "created_at": row[3].isoformat() if row[3] else None,
-            }
-            for row in rows
-        ]
-    }
+    return {"keys": list_api_key_rows()}
 
 
-@router.post("")
+@router.post("", responses=merge_responses(RESPONSE_501, RESPONSE_400, RESPONSE_503))
 def create_api_key(
+    request: Request,
     req: ApiKeyCreateRequest,
-    _: Annotated[None, Depends(_require_admin)],
-) -> dict[str, str]:
+    _: Annotated[None, Depends(require_platform_admin)],
+) -> ApiKeyCreateResponse:
     if os.getenv("PROJECT_STORE", "").strip().lower() != "postgres":
         raise HTTPException(status_code=501, detail="Set PROJECT_STORE=postgres for DB-backed keys.")
     from local_rag.security.api_key_cache import invalidate_api_key_cache
     from local_rag.security.postgres_api_keys import insert_api_key
 
-    insert_api_key(req.key_secret, req.org_scope, label=req.label)
+    key_secret = secrets.token_urlsafe(32)
+    actor_user_id, actor_ip = _actor_context(request)
+    try:
+        key_id, _key_hash = insert_api_key(
+            key_secret,
+            req.org_scope,
+            label=req.label,
+            expires_at=req.expires_at,
+            actor_user_id=actor_user_id,
+            actor_ip=actor_ip,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     invalidate_api_key_cache()
-    return {"status": "ok"}
+    return ApiKeyCreateResponse(status="ok", id=key_id, key_secret=key_secret)
 
 
-@router.delete("/{key_secret}")
-def delete_api_key(
-    key_secret: str,
-    _: Annotated[None, Depends(_require_admin)],
+@router.delete("/{key_id}", responses=merge_responses(RESPONSE_501, RESPONSE_404))
+def revoke_api_key(
+    request: Request,
+    key_id: int,
+    _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, str]:
     if os.getenv("PROJECT_STORE", "").strip().lower() != "postgres":
         raise HTTPException(status_code=501, detail="Set PROJECT_STORE=postgres for DB-backed keys.")
     from local_rag.security.api_key_cache import invalidate_api_key_cache
-    from local_rag.security.postgres_api_keys import delete_api_key_by_secret
+    from local_rag.security.postgres_api_keys import revoke_api_key_by_id
 
-    if not delete_api_key_by_secret(key_secret):
+    actor_user_id, actor_ip = _actor_context(request)
+    if not revoke_api_key_by_id(key_id, actor_user_id=actor_user_id, actor_ip=actor_ip):
         raise HTTPException(status_code=404, detail="API key not found.")
     invalidate_api_key_cache()
-    return {"status": "deleted"}
+    return {"status": "revoked"}
+
+
+@router.post("/{key_id}/rotate", responses=merge_responses(RESPONSE_501, RESPONSE_404, RESPONSE_503))
+def rotate_api_key(
+    request: Request,
+    key_id: int,
+    _: Annotated[None, Depends(require_platform_admin)],
+) -> ApiKeyCreateResponse:
+    if os.getenv("PROJECT_STORE", "").strip().lower() != "postgres":
+        raise HTTPException(status_code=501, detail="Set PROJECT_STORE=postgres for DB-backed keys.")
+    from local_rag.security.api_key_cache import invalidate_api_key_cache
+    from local_rag.security.postgres_api_keys import rotate_api_key_by_id
+
+    actor_user_id, actor_ip = _actor_context(request)
+    rotated = rotate_api_key_by_id(key_id, actor_user_id=actor_user_id, actor_ip=actor_ip)
+    if rotated is None:
+        raise HTTPException(status_code=404, detail="API key not found.")
+    new_id, new_secret, _new_hash = rotated
+    invalidate_api_key_cache()
+    return ApiKeyCreateResponse(status="rotated", id=new_id, key_secret=new_secret)

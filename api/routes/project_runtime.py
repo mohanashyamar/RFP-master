@@ -31,7 +31,6 @@ class ProjectStartStopResponse(BaseModel):
 
 @router.post(
     "/{project_id}/start",
-    response_model=ProjectStartStopResponse,
     responses=merge_responses(RESPONSE_404, RESPONSE_409),
 )
 async def start_project(
@@ -53,7 +52,6 @@ async def start_project(
 
 @router.post(
     "/{project_id}/stop",
-    response_model=ProjectStartStopResponse,
     responses=RESPONSE_404,
 )
 async def stop_project(
@@ -64,10 +62,7 @@ async def stop_project(
     return ProjectStartStopResponse(status="stopped", project_id=project_id)
 
 
-@router.get(
-    "/{project_id}/runtime-status",
-    response_model=ProjectRuntimeStatusResponse,
-)
+@router.get("/{project_id}/runtime-status")
 async def project_runtime_status(
     project_id: Annotated[str, Depends(require_project_in_org)],
 ) -> ProjectRuntimeStatusResponse:

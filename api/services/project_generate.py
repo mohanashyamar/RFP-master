@@ -9,6 +9,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from api.errors import raise_from_exception
+
 from local_rag import llm, vectorstore
 from local_rag.generation.config import generation_from_manifest
 from local_rag.generation.pipeline import GenerationPipeline
@@ -133,7 +135,7 @@ async def run_project_generate(project_id: str, req: GenerateRequest) -> dict[st
                 where=where,
             )
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"LLM error: {exc}") from exc
         outcome = result.outcome

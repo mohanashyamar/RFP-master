@@ -18,8 +18,10 @@ import apps.rfp  # noqa: F401 — registers RFP domain synonym variants
 
 from local_rag.adapters.fastapi.factory import create_api_app
 from api.routes import (
+    admin_diagnostics,
     admin_keys,
     admin_ops,
+    auth,
     config,
     dev_stack,
     environment,
@@ -59,6 +61,7 @@ app = create_api_app(
     ),
     version="1.0.0",
     routers=[
+        auth.router,
         v1.router,
         health.router,
         search.router,
@@ -80,6 +83,7 @@ app = create_api_app(
         organizations.router,
         mcp_config.router,
         org_query.router,
+        admin_diagnostics.router,
         admin_keys.router,
         admin_ops.router,
     ],

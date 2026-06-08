@@ -1,4 +1,4 @@
-"""Usage metering events for billing and quotas."""
+"""Fire-and-forget usage event emission to Redis stream (no quota enforcement)."""
 
 from __future__ import annotations
 

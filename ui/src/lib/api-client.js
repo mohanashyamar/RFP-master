@@ -1,16 +1,21 @@
+import { refreshSession } from '../studio/auth-api'
 import { parseApiDetail } from '../studio/api-errors'
-import { getActiveOrgId } from './active-org-id'
+import { buildApiHeaders } from './api-headers'
+import { clearAuthSession, hasAuthSession, isAccessTokenExpired } from './auth-session'
 
-export const buildApiHeaders = (headers = {}, includeJson = true) => {
-  const next = { ...headers }
-  const orgId = getActiveOrgId()
-  if (orgId && !next['X-Org-Id']) {
-    next['X-Org-Id'] = orgId
+export { buildApiHeaders } from './api-headers'
+
+let refreshInFlight = null
+
+const ensureAccessToken = async () => {
+  if (!hasAuthSession()) return
+  if (!isAccessTokenExpired()) return
+  if (!refreshInFlight) {
+    refreshInFlight = refreshSession().finally(() => {
+      refreshInFlight = null
+    })
   }
-  if (includeJson && !next['Content-Type'] && !(next instanceof Headers && next.has('Content-Type'))) {
-    next['Content-Type'] = 'application/json'
-  }
-  return next
+  await refreshInFlight
 }
 
 const reportApiFailure = (path, method, status, message) => {
@@ -36,12 +41,22 @@ const parseErrorResponse = async (res, path, method) => {
 /**
  * JSON API request (relative /api paths).
  */
-export const requestJson = async (path, options = {}) => {
+export const requestJson = async (path, options = {}, allowRetry = true) => {
   const method = options.method || 'GET'
+  await ensureAccessToken()
   const res = await fetch(path, {
     ...options,
     headers: buildApiHeaders(options.headers || {}),
   })
+  if (res.status === 401 && allowRetry && hasAuthSession() && !path.startsWith('/api/auth/')) {
+    try {
+      await refreshSession()
+    } catch {
+      clearAuthSession()
+      await parseErrorResponse(res, path, method)
+    }
+    return requestJson(path, options, false)
+  }
   if (!res.ok) {
     await parseErrorResponse(res, path, method)
   }

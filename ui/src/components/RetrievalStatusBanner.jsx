@@ -6,7 +6,7 @@ export const RetrievalStatusBanner = ({ status, message, bm25Stale = false }) =>
   const bm25Block = bm25Stale ? getBm25StalePresentation() : null
   if (!statusBlock && !bm25Block) return null
   return (
-    <div className="space-y-2" role="status">
+    <div className="space-y-2">
       {statusBlock && (
         <output className={`block text-sm border rounded-lg p-3 ${statusBlock.className}`}>
           <p className="font-medium">{statusBlock.title}</p>

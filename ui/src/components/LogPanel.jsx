@@ -509,7 +509,12 @@ function LogPanelShell({
               {connected ? 'No logs yet — waiting…' : 'Connecting to API…'}
             </div>
           ) : (
-            filtered.map((entry, i) => <LogLine key={i} entry={entry} />)
+            filtered.map((entry) => (
+              <LogLine
+                key={`${entry.time}-${entry.source}-${entry.level}-${entry.request_id || entry.message}`}
+                entry={entry}
+              />
+            ))
           )}
         </div>
 

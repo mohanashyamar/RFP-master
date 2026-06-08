@@ -106,6 +106,10 @@ def authenticate_api_key_with_registry(
         scope = _match_scope_in_registry(provided, registry)
         if scope is None:
             return None
+        if os.getenv("PROJECT_STORE", "").strip().lower() == "postgres":
+            from local_rag.security.postgres_api_keys import touch_api_key_last_used
+
+            touch_api_key_last_used(hash_api_key_secret(provided))
         return ApiKeyAuthResult(org_scope=scope)
     expected = legacy_admin_key()
     if not expected:

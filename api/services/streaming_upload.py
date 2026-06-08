@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from anyio import open_file
 from fastapi import UploadFile
 
 from api.upload_limits import MAX_UPLOAD_BYTES
@@ -25,16 +26,19 @@ def _max_upload_bytes() -> int:
 
 async def write_upload_stream(upload: UploadFile, dest: Path) -> int:
     total = 0
+    overflow = False
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with dest.open("wb") as handle:
+    async with await open_file(dest, "wb") as handle:
         while True:
             chunk = await upload.read(_CHUNK_SIZE)
             if not chunk:
                 break
             total += len(chunk)
             if total > _max_upload_bytes():
-                handle.close()
-                dest.unlink(missing_ok=True)
-                raise ValueError(f"File exceeds maximum upload size ({_max_upload_bytes()} bytes).")
-            handle.write(chunk)
+                overflow = True
+                break
+            await handle.write(chunk)
+    if overflow:
+        dest.unlink(missing_ok=True)
+        raise ValueError(f"File exceeds maximum upload size ({_max_upload_bytes()} bytes).")
     return total

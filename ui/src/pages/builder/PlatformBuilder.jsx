@@ -138,7 +138,7 @@ export const PlatformBuilder = () => {
   const handleBlockDataChange = (blockId, data) => {
     setDesign((prev) => ({
       ...prev,
-      blocks: { ...(prev?.blocks || {}), [blockId]: data },
+      blocks: { ...prev?.blocks, [blockId]: data },
     }))
   }
 

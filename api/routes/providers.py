@@ -13,10 +13,12 @@ Supports:
   - Generic OpenAI-compatible (vLLM, llama.cpp, koboldcpp, custom)
 """
 
-from local_rag.logger import log
 import httpx
 from fastapi import APIRouter
+
 from api.models import ProviderModelsRequest, ProviderModelsResponse
+from local_rag.logger import log
+from local_rag.security.egress_policy import validate_provider_base_url
 
 # API Route
 router = APIRouter(prefix="/api/providers", tags=["providers"])
@@ -48,7 +50,7 @@ async def _fetch_openai_models(base_url: str, api_key: str) -> list[str]:
     headers = {}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False) as client:
         resp = await client.get(url, headers=headers)
         resp.raise_for_status()
         data = resp.json()
@@ -64,7 +66,7 @@ async def _fetch_ollama_models(base_url: str) -> list[str]:
         pass
     # Fall back to Ollama native API
     url = base_url.rstrip("/").replace("/v1", "") + "/api/tags"
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False) as client:
         resp = await client.get(url)
         resp.raise_for_status()
         return sorted([m["name"] for m in resp.json().get("models", [])])
@@ -76,7 +78,7 @@ async def _fetch_anthropic_models(api_key: str) -> list[str]:
         "x-api-key"        : api_key,
         "anthropic-version": "2023-06-01",
     }
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False) as client:
         resp = await client.get(
             "https://api.anthropic.com/v1/models",
             headers=headers,
@@ -87,7 +89,7 @@ async def _fetch_anthropic_models(api_key: str) -> list[str]:
 
 async def _fetch_gemini_models(api_key: str) -> list[str]:
     """Fetch available Google Gemini models."""
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False) as client:
         resp = await client.get(
             f"https://generativelanguage.googleapis.com/v1/models?key={api_key}",
         )
@@ -116,6 +118,15 @@ async def get_provider_models(req: ProviderModelsRequest):
 
     Use the returned model list to populate a model selector in your UI.
     """
+    egress = validate_provider_base_url(req.base_url)
+    if not egress.allowed:
+        return ProviderModelsResponse(
+            base_url=req.base_url,
+            detected_type="blocked",
+            models=[],
+            reachable=False,
+            error=egress.reason or "URL not allowed.",
+        )
     provider = _detect_provider(req.base_url)
     log.info(f"PROVIDERS | base_url='{req.base_url}' | detected='{provider}'")
 

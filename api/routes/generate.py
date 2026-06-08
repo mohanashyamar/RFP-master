@@ -1,7 +1,9 @@
 """
 api/routes/generate.py
 -----------------------
-POST /api/generate — hybrid search + LLM answer synthesis.
+POST /api/generate — hybrid search with optional LLM answer synthesis.
+LLM is skipped when retrieval status is empty_kb / no_match / retrieval_error,
+or when the pipeline returns no answer (retrieval-only mode).
 """
 
 from __future__ import annotations
@@ -24,6 +26,8 @@ import json
 import time
 
 from fastapi import APIRouter, HTTPException
+
+from api.errors import raise_from_exception
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -163,7 +167,7 @@ async def generate_answer(req: GenerateRequest):
             )
         except ValueError as exc:
             log.warning("Generate: pipeline validation error: %s", exc)
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
         except Exception as exc:
             log.exception("Generate: pipeline failed")
             raise HTTPException(status_code=502, detail=f"LLM error: {exc}") from exc

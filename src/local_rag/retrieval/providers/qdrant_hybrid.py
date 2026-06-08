@@ -19,7 +19,7 @@ class QdrantHybridProvider:
     def reload(self) -> None:
         return None
 
-    def search(self, query: str, top_k: int, filters: dict | None = None) -> list[SearchResult]:
+    def search(self, query: str, top_k: int, _filters: dict | None = None) -> list[SearchResult]:
         url = os.getenv("QDRANT_URL", "").strip()
         if not url:
             return []

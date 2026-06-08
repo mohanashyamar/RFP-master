@@ -46,7 +46,6 @@ def chunk_settings(chunk_block: dict[str, Any] | None) -> tuple[int, int, dict[s
 def retrieval_settings(
     retrieve_block: dict[str, Any] | None,
     *,
-    rerank_block: dict[str, Any],
     rerank_id: str,
 ) -> dict[str, Any]:
     variant_mode = "smart"
@@ -89,7 +88,6 @@ def model_block_to_slice(
     chunk_tokens, overlap_tokens, tabular = chunk_settings(chunk_block)
     retrieval = retrieval_settings(
         retrieve_block,
-        rerank_block=rerank_block,
         rerank_id=rerank_id,
     )
     return {

@@ -15,6 +15,7 @@ pip-delete-this-directory.txt
 # Environment / Secrets
 .env
 .env.local
+.admin-bootstrap-password.txt
 .env.sonar
 .sonarlint/connectedMode.local.json
 .tools/

@@ -1,5 +1,11 @@
 import PropTypes from 'prop-types'
 
+const resolveBorderClass = (selected, rootNode) => {
+  if (selected) return 'border-indigo-400 shadow-indigo-100 shadow-md'
+  if (rootNode) return 'border-indigo-300 shadow shadow-indigo-100'
+  return 'border-slate-200 shadow-sm'
+}
+
 /**
  * Shared visual shell for structure canvas node cards.
  */
@@ -19,15 +25,11 @@ export const CanvasNodeShell = ({
   footer,
   handles,
   minWidth = 'min-w-[210px]',
-}) => (
+}) => {
+  const borderClass = resolveBorderClass(selected, rootNode)
+  return (
   <div
-    className={`relative ${rootNode ? 'bg-slate-50' : 'bg-white'} rounded-xl border overflow-hidden transition-shadow ${minWidth} ${
-      selected
-        ? 'border-indigo-400 shadow-indigo-100 shadow-md'
-        : rootNode
-          ? 'border-indigo-300 shadow shadow-indigo-100'
-          : 'border-slate-200 shadow-sm'
-    } ${isDropTarget ? 'ring-2 ring-emerald-400 ring-offset-2' : ''} ${
+    className={`relative ${rootNode ? 'bg-slate-50' : 'bg-white'} rounded-xl border overflow-hidden transition-shadow ${minWidth} ${borderClass} ${isDropTarget ? 'ring-2 ring-emerald-400 ring-offset-2' : ''} ${
       isFloating ? 'border-amber-300 border-dashed' : ''
     }`}
     {...renameProps}
@@ -60,7 +62,8 @@ export const CanvasNodeShell = ({
     </div>
     {footer}
   </div>
-)
+  )
+}
 
 CanvasNodeShell.propTypes = {
   selected: PropTypes.bool,

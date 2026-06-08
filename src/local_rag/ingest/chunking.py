@@ -26,6 +26,63 @@ def file_hash(filepath: Path) -> str:
     return hashlib.sha256(filepath.read_bytes()).hexdigest()
 
 
+def _is_tabular_ingest(ext: str, excel_markdown_mode: str) -> bool:
+    excel_legacy = ext in {".xlsx", ".xls"} and excel_markdown_mode in ("pandas_gfm", "markitdown")
+    return ext in {".csv", ".xlsx", ".xls"} and not excel_legacy
+
+
+def _append_tabular_or_quarantine(
+    output: list[dict],
+    *,
+    raw_text: str,
+    section_meta: dict,
+    ingest_source: str,
+    source_label: str,
+) -> int:
+    before = len(output)
+    append_tabular_chunk(
+        output,
+        raw_text=raw_text,
+        section_meta=section_meta,
+        ingest_source=ingest_source,
+        source_label=source_label,
+    )
+    if len(output) == before and raw_text.strip():
+        return 1
+    return 0
+
+
+def _append_prose_or_quarantine(
+    output: list[dict],
+    *,
+    filepath: Path,
+    raw_text: str,
+    section_meta: dict,
+    header_splitter: MarkdownHeaderTextSplitter,
+    token_splitter,
+    ingest_source: str,
+    quarantine_suspicious: bool,
+) -> int:
+    header_docs = header_splitter.split_text(raw_text)
+    if not header_docs:
+        return 0
+    before = len(output)
+    append_prose_chunks(
+        output,
+        filepath=filepath,
+        section_meta=section_meta,
+        header_docs=header_docs,
+        token_splitter=token_splitter,
+        ingest_source=ingest_source,
+    )
+    if len(output) == before and raw_text.strip():
+        from local_rag.ingest.content_safety import sanitize_chunk_text
+        _, safety = sanitize_chunk_text(raw_text)
+        if safety.is_suspicious and quarantine_suspicious:
+            return 1
+    return 0
+
+
 def parse_file_chunks_with_quarantine(filepath_str: str) -> tuple[list[dict], int]:
     """
     Parse and chunk one file in a worker process.
@@ -38,11 +95,7 @@ def parse_file_chunks_with_quarantine(filepath_str: str) -> tuple[list[dict], in
     from local_rag.runtime_config.access import active_rag_config
 
     ingest_cfg = active_rag_config().ingest
-    excel_legacy = ext in {".xlsx", ".xls"} and ingest_cfg.excel_markdown_mode in (
-        "pandas_gfm",
-        "markitdown",
-    )
-    is_tabular = ext in {".csv", ".xlsx", ".xls"} and not excel_legacy
+    is_tabular = _is_tabular_ingest(ext, ingest_cfg.excel_markdown_mode)
     header_splitter = MarkdownHeaderTextSplitter(
         headers_to_split_on=HEADERS_TO_SPLIT_ON,
         strip_headers=False,
@@ -51,34 +104,24 @@ def parse_file_chunks_with_quarantine(filepath_str: str) -> tuple[list[dict], in
     ingest_source = "cli:build_db"
     for raw_text, section_meta in parse_file(str(filepath)):
         if is_tabular:
-            before = len(output)
-            append_tabular_chunk(
+            quarantined += _append_tabular_or_quarantine(
                 output,
                 raw_text=raw_text,
                 section_meta=section_meta,
                 ingest_source=ingest_source,
                 source_label=filepath.name,
             )
-            if len(output) == before and raw_text.strip():
-                quarantined += 1
             continue
-        header_docs = header_splitter.split_text(raw_text)
-        if not header_docs:
-            continue
-        before = len(output)
-        append_prose_chunks(
+        quarantined += _append_prose_or_quarantine(
             output,
             filepath=filepath,
+            raw_text=raw_text,
             section_meta=section_meta,
-            header_docs=header_docs,
+            header_splitter=header_splitter,
             token_splitter=token_splitter,
             ingest_source=ingest_source,
+            quarantine_suspicious=ingest_cfg.quarantine_suspicious,
         )
-        if len(output) == before and raw_text.strip():
-            from local_rag.ingest.content_safety import sanitize_chunk_text
-            _, safety = sanitize_chunk_text(raw_text)
-            if safety.is_suspicious and ingest_cfg.quarantine_suspicious:
-                quarantined += 1
     return output, quarantined
 
 

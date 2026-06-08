@@ -43,6 +43,32 @@ def collect_source_files(
     return files
 
 
+def _skip_reason_for_source_path(
+    path: Path,
+    exts_to_scan: set[str],
+    seen_resolved: set[str],
+) -> str | None:
+    if not path.exists():
+        return f"skipped:missing:{path.name}"
+    if not path.is_file():
+        return f"skipped:not_a_file:{path}"
+    if path.suffix.lower() not in exts_to_scan:
+        return f"skipped:unsupported_extension:{path.name}"
+    try:
+        if path.stat().st_size == 0:
+            return f"skipped:empty:{path.name}"
+    except OSError as exc:
+        return f"skipped:unreadable:{path.name} ({exc})"
+    size_err = check_file_size_limit(path)
+    if size_err:
+        return size_err
+    resolved_key = str(path.resolve())
+    if resolved_key in seen_resolved:
+        return f"skipped:duplicate_path:{path.name}"
+    seen_resolved.add(resolved_key)
+    return None
+
+
 def collect_source_files_with_skips(
     file_paths: list[str],
     allowed_exts: set[str] | None,
@@ -53,35 +79,14 @@ def collect_source_files_with_skips(
     skipped: list[str] = []
     seen_resolved: set[str] = set()
     for path in file_paths:
-        p = Path(path)
-        if not p.exists():
-            skipped.append(f"skipped:missing:{p.name}")
+        source_path = Path(path)
+        skip_reason = _skip_reason_for_source_path(source_path, exts_to_scan, seen_resolved)
+        if skip_reason:
+            skipped.append(skip_reason)
             continue
-        if not p.is_file():
-            skipped.append(f"skipped:not_a_file:{p}")
-            continue
-        if p.suffix.lower() not in exts_to_scan:
-            skipped.append(f"skipped:unsupported_extension:{p.name}")
-            continue
-        try:
-            if p.stat().st_size == 0:
-                skipped.append(f"skipped:empty:{p.name}")
-                continue
-        except OSError as exc:
-            skipped.append(f"skipped:unreadable:{p.name} ({exc})")
-            continue
-        size_err = check_file_size_limit(p)
-        if size_err:
-            skipped.append(size_err)
-            continue
-        resolved_key = str(p.resolve())
-        if resolved_key in seen_resolved:
-            skipped.append(f"skipped:duplicate_path:{p.name}")
-            continue
-        seen_resolved.add(resolved_key)
-        if p.is_symlink():
-            log.warning("Ingesting symlink (resolved target): %s -> %s", p, p.resolve())
-        accepted.append(p)
+        if source_path.is_symlink():
+            log.warning("Ingesting symlink (resolved target): %s -> %s", source_path, source_path.resolve())
+        accepted.append(source_path)
     return accepted, skipped
 
 

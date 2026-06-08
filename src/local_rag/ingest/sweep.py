@@ -15,6 +15,21 @@ def _allowed_keys(active_source_keys: set[str]) -> set[str]:
     return allowed
 
 
+def _orphans_in_scan_page(
+    ids: list[str],
+    metas: list[dict],
+    allowed: set[str],
+) -> tuple[list[str], set[str]]:
+    to_delete: list[str] = []
+    swept_sources: set[str] = set()
+    for chunk_id, meta in zip(ids, metas):
+        source = (meta or {}).get("source")
+        if source and str(source) not in allowed:
+            to_delete.append(chunk_id)
+            swept_sources.add(str(source))
+    return to_delete, swept_sources
+
+
 def _scan_orphan_ids(collection, allowed: set[str]) -> tuple[list[str], set[str]]:
     to_delete: list[str] = []
     swept_sources: set[str] = set()
@@ -33,11 +48,9 @@ def _scan_orphan_ids(collection, allowed: set[str]) -> tuple[list[str], set[str]
         metas = list(row.get("metadatas") or [])
         if not ids:
             break
-        for chunk_id, meta in zip(ids, metas):
-            source = (meta or {}).get("source")
-            if source and str(source) not in allowed:
-                to_delete.append(chunk_id)
-                swept_sources.add(str(source))
+        page_delete, page_sources = _orphans_in_scan_page(ids, metas, allowed)
+        to_delete.extend(page_delete)
+        swept_sources.update(page_sources)
         if len(ids) < _SWEEP_PAGE_SIZE:
             break
         offset += len(ids)

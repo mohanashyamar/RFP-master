@@ -121,7 +121,7 @@ async def upload_project_files(
     }
 
 
-@router.get("/{project_id}/ingest/files")
+@router.get("/{project_id}/ingest/files", responses=merge_responses(RESPONSE_404))
 def list_project_ingest_files(
     project_id: Annotated[str, Depends(require_project_in_org)],
 ):
@@ -319,7 +319,7 @@ def clean_project_ingest(
     return {"status": "cleaned", "project_id": project_id}
 
 
-@router.post("/{project_id}/ingest/reload")
+@router.post("/{project_id}/ingest/reload", responses=merge_responses(RESPONSE_404))
 def reload_project_vectorstore(
     project_id: Annotated[str, Depends(require_project_in_org)],
 ):
@@ -359,7 +359,7 @@ def cancel_project_ingest(
     return {"status": "cancelling", "project_id": project_id}
 
 
-@router.get("/{project_id}/ingest/job")
+@router.get("/{project_id}/ingest/job", responses=merge_responses(RESPONSE_404))
 def project_ingest_job_status(
     project_id: Annotated[str, Depends(require_project_in_org)],
 ):

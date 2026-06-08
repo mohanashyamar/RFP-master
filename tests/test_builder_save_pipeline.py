@@ -76,8 +76,6 @@ def test_compute_post_save_hint_reindex_required() -> None:
     ]
     hint = compute_post_save_hint(
         issues,
-        embedding_model="a",
-        rerank_model="b",
         warm_was_running=False,
         warm_refreshed=False,
     )

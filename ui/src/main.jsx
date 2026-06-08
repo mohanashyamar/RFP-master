@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { HashRouter } from 'react-router-dom'
+import { AuthProvider } from './context/AuthContext'
 import { InferenceStackProvider } from './context/InferenceStackContext'
 import { LibraryProvider } from './context/LibraryContext'
 import { OrgProvider } from './context/OrgContext'
@@ -18,13 +19,15 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <AppProviders>
       <HashRouter future={routerFuture}>
-        <InferenceStackProvider>
-          <OrgProvider>
-            <LibraryProvider>
-              <ProductApp />
-            </LibraryProvider>
-          </OrgProvider>
-        </InferenceStackProvider>
+        <AuthProvider>
+          <InferenceStackProvider>
+            <OrgProvider>
+              <LibraryProvider>
+                <ProductApp />
+              </LibraryProvider>
+            </OrgProvider>
+          </InferenceStackProvider>
+        </AuthProvider>
       </HashRouter>
     </AppProviders>
   </React.StrictMode>,

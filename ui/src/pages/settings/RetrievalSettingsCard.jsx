@@ -37,12 +37,14 @@ function SectionToggle({ title, subtitle, open, onToggle, children }) {
   )
 }
 
+const tuningPresetToneClass = (presetId) => {
+  if (presetId === TUNING_BALANCED) return 'bg-indigo-600 text-white hover:bg-indigo-700'
+  if (presetId === TUNING_STRICT) return 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+  return 'bg-amber-50 text-amber-950 hover:bg-amber-100'
+}
+
 function TuningPresetButton({ preset, selected, onClick }) {
-  const tone = preset.id === TUNING_BALANCED
-    ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-    : preset.id === TUNING_STRICT
-      ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
-      : 'bg-amber-50 text-amber-950 hover:bg-amber-100'
+  const tone = tuningPresetToneClass(preset.id)
   const ring = selected ? 'ring-2 ring-indigo-500 ring-offset-1' : ''
   return (
     <button

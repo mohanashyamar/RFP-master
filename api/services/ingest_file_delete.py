@@ -6,6 +6,8 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from api.errors import raise_from_exception
+
 from api.constants import PROJECT_NOT_FOUND_DETAIL
 from api.ingest_dispatch import ingest_job_is_running
 from api.ingest_jobs import job_store
@@ -67,7 +69,7 @@ def delete_ingest_file(*, project_id: str, filename: str) -> dict:
                 remove_upload=False,
             )
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
         log.info("INGEST delete indexed: project=%s file=%s", project_id, safe_name)
         return {"status": "deleted", "from": "index", **payload}
     from local_rag import vectorstore

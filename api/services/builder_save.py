@@ -71,8 +71,6 @@ def resolved_models_payload(
 def compute_post_save_hint(
     issues: list[CompatibilityIssue],
     *,
-    embedding_model: str,
-    rerank_model: str,
     warm_was_running: bool,
     warm_refreshed: bool,
 ) -> PostSaveHint:
@@ -162,8 +160,6 @@ def save_library_settings(
     active = resolved_models_payload(design, platform)
     hint = compute_post_save_hint(
         apply_issues,
-        embedding_model=active["embedding"]["model_id"],
-        rerank_model=active["reranker"]["model_id"],
         warm_was_running=warm_was_running,
         warm_refreshed=warm_refreshed,
     )
@@ -243,12 +239,8 @@ def save_platform_settings(
             continue
         refresh_warm_project(project_id)
         applied.append(project_id)
-    active_embed = str((design.blocks or {}).get("embedding_default", {}).get("model_id", ""))
-    active_rerank = str((design.blocks or {}).get("rerank_default", {}).get("model_id", ""))
     hint = compute_post_save_hint(
         all_issues,
-        embedding_model=active_embed,
-        rerank_model=active_rerank,
         warm_was_running=False,
         warm_refreshed=False,
     )

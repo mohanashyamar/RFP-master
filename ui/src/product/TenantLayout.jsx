@@ -4,6 +4,7 @@ import LogPanel from '../components/LogPanel'
 import { Breadcrumbs } from '../components/navigation/Breadcrumbs'
 import { buildBreadcrumbs } from '../components/navigation/build-breadcrumbs'
 import { ContextBar } from '../components/navigation/ContextBar'
+import { AuthUserMenu } from '../components/auth/AuthUserMenu'
 import { TenantNav } from '../components/navigation/TenantNav'
 import { TenantSupportBanner } from '../components/navigation/TenantSupportBanner'
 import { isWideLayoutPath, parseLibraryProjectId } from '../components/navigation/nav-routes'
@@ -60,6 +61,7 @@ export const TenantLayout = () => {
             </p>
           </div>
           <TenantNav />
+          <AuthUserMenu />
         </div>
         <ContextBar />
       </header>

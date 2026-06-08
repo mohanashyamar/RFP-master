@@ -9,12 +9,16 @@ export const applyDesignTemplate = (templateId) =>
 
 const orgQuery = (orgId) => (orgId ? `org_id=${encodeURIComponent(orgId)}` : '')
 
-export const getPlatformDesign = (orgId) => {
+const platformPathWithQuery = (path, orgId) => {
   const q = orgQuery(orgId)
-  return requestJson(`/api/builder/platform/design${q ? `?${q}` : ''}`)
+  const suffix = q ? `?${q}` : ''
+  return `${path}${suffix}`
 }
 
-export const savePlatformDesign = (design, compile = true, orgId) => {
+export const getPlatformDesign = (orgId) =>
+  requestJson(platformPathWithQuery('/api/builder/platform/design', orgId))
+
+export const savePlatformDesign = (design, compile, orgId) => {
   const params = new URLSearchParams()
   if (compile) params.set('compile', 'true')
   if (orgId) params.set('org_id', orgId)
@@ -25,24 +29,20 @@ export const savePlatformDesign = (design, compile = true, orgId) => {
   })
 }
 
-export const resetPlatformDesign = (orgId) => {
-  const q = orgQuery(orgId)
-  return requestJson(`/api/builder/platform/design/reset${q ? `?${q}` : ''}`, { method: 'POST' })
-}
+export const resetPlatformDesign = (orgId) =>
+  requestJson(platformPathWithQuery('/api/builder/platform/design/reset', orgId), { method: 'POST' })
 
-export const compilePlatformDesign = (orgId) => {
-  const q = orgQuery(orgId)
-  return requestJson(`/api/builder/platform/design/compile${q ? `?${q}` : ''}`, { method: 'POST' })
-}
+export const compilePlatformDesign = (orgId) =>
+  requestJson(platformPathWithQuery('/api/builder/platform/design/compile', orgId), { method: 'POST' })
 
 export const getLibraryDesign = (projectId) =>
   requestJson(`/api/builder/libraries/${encodeURIComponent(projectId)}/design`)
 
-export const saveLibraryDesign = (projectId, design, compile = true) =>
-  requestJson(
-    `/api/builder/libraries/${encodeURIComponent(projectId)}/design${compile ? '?compile=true' : ''}`,
-    { method: 'PUT', body: JSON.stringify({ design }) },
-  )
+export const saveLibraryDesign = (projectId, design, compile = true) => {
+  const base = `/api/builder/libraries/${encodeURIComponent(projectId)}/design`
+  const path = compile ? `${base}?compile=true` : base
+  return requestJson(path, { method: 'PUT', body: JSON.stringify({ design }) })
+}
 
 export const resetLibraryDesign = (projectId) =>
   requestJson(`/api/builder/libraries/${encodeURIComponent(projectId)}/design/reset`, {
@@ -61,7 +61,7 @@ export const assignPromptTemplate = (projectId, templateId) =>
     { method: 'POST' },
   )
 
-export const listBuilderModels = (role, source = 'offline', credentialId = null) => {
+export const listBuilderModels = (role, credentialId = null, source = 'offline') => {
   const params = new URLSearchParams({ source })
   if (role) params.set('role', role)
   if (credentialId) params.set('credential_id', credentialId)

@@ -57,7 +57,7 @@ def _hmac_key() -> bytes:
     if not is_dev_mode():
         raise RuntimeError(
             "SMARTD_BM25_HMAC_KEY or SMARTD_DB_ENCRYPTION_KEY is required for BM25 index signing "
-            "(or set LOCAL_RAG_DEV_MODE=1 for development only)."
+            "(or use SMARTD_DEPLOY_PROFILE=dev-docker for local development only)."
         )
     _log.warning("BM25 HMAC key not set — using dev key, not safe for production")
     return _DEFAULT_DEV_KEY.encode("utf-8")

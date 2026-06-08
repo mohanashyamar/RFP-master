@@ -38,7 +38,7 @@ export const saveCanvasPositions = (storageKey, nodes) => {
   }
 }
 
-/** Server canvas wins; then localStorage; then block defaults. */
+/** canvasNodes (ReactFlow) wins; then localStorage; then block defaults. */
 export const resolveNodePositions = (blockDefs, canvasNodes, storageKey) => {
   const stored = loadCanvasPositions(storageKey)
   const positions = new Map()

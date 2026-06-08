@@ -30,8 +30,8 @@ class SearchRequest(BaseModel):
         le=20,
         description="Number of re-ranked results to return.",
     )
-    # Future-ready: caller can pass query variants for multi-query expansion.
-    # If empty, the server generates variants automatically.
+    # Optional: caller-supplied query phrasings for multi-query expansion.
+    # Variant generation (when needed) happens in the retrieval pipeline, not here.
     query_variants: list[str] = Field(
         default_factory=list,
         description="Optional additional query phrasings for higher recall.",
@@ -186,13 +186,12 @@ class RFPFillResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    """Response for GET /api/health."""
+    """T2 operational health (authenticated)."""
 
-    status         : str        # "ok" | "degraded" | "error"
+    status         : str
     db_ready       : bool
     chunk_count    : int
     embedding_model: str
-    db_path        : str
     version        : str = "1.0.0"
     llm_ready      : bool | None = None
     reranker_ready : bool | None = None
@@ -201,6 +200,33 @@ class HealthResponse(BaseModel):
         default=None,
         description="RAG kernel context started (probe_health.started).",
     )
+
+
+class StatusResponse(BaseModel):
+    """T2 operational status (authenticated)."""
+
+    ready: bool
+    chunk_count: int
+    document_count: int
+    embedding_model: str
+    message: str
+    kernel_started: bool
+    kernel_status: str
+
+
+class AdminDiagnosticsResponse(BaseModel):
+    """T3 admin diagnostics."""
+
+    ready: bool
+    chunk_count: int
+    source_files: list[str]
+    document_count: int
+    embedding_model: str
+    db_path: str
+    message: str
+    kernel: dict[str, Any]
+    kernel_started: bool
+    disk: dict[str, Any]
 
 
 class ProviderModelsResponse(BaseModel):

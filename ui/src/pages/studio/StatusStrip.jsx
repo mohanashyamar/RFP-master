@@ -2,18 +2,21 @@ import { COPY } from '../../studio/copy'
 import { STATUS_LABELS } from '../../studio/messages'
 import PropTypes from 'prop-types'
 
+const stepDotTextClass = (active, done) => {
+  if (active) return 'text-indigo-700 font-medium'
+  if (done) return 'text-slate-600'
+  return 'text-slate-400'
+}
+
+const stepDotMarkerClass = (active, done) => {
+  if (done) return 'bg-emerald-500'
+  if (active) return 'bg-indigo-600'
+  return 'bg-slate-300'
+}
+
 const StepDot = ({ label, active, done }) => (
-  <div
-    className={`flex items-center gap-2 text-sm ${
-      active ? 'text-indigo-700 font-medium' : done ? 'text-slate-600' : 'text-slate-400'
-    }`}
-  >
-    <span
-      className={`w-2 h-2 rounded-full ${
-        done ? 'bg-emerald-500' : active ? 'bg-indigo-600' : 'bg-slate-300'
-      }`}
-      aria-hidden
-    />
+  <div className={`flex items-center gap-2 text-sm ${stepDotTextClass(active, done)}`}>
+    <span className={`w-2 h-2 rounded-full ${stepDotMarkerClass(active, done)}`} aria-hidden />
     {label}
   </div>
 )

@@ -5,7 +5,7 @@ import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { StudioFilesStep } from '../studio/StudioFilesStep'
 import { StudioTryConnect } from '../studio/StudioTryConnect'
-import { COPY, CORPUS_TAG_FIELDS, FILE_GROUPS } from '../../studio/copy'
+import { CORPUS_TAG_FIELDS, FILE_GROUPS } from '../../studio/copy'
 import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
 import {
   fetchCapabilities,

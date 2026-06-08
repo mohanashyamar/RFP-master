@@ -15,6 +15,64 @@ from local_rag.index.types import tokenize_for_bm25
 from local_rag.logger import log
 
 
+def _load_bm25_corpus_rows(db_path: Path) -> tuple[list[str], list[str], list[dict]] | None:
+    payload = load_bm25_payload(db_path)
+    if payload is None:
+        return None
+    ids = list(payload.get("ids") or [])
+    documents = list(payload.get("documents") or [])
+    metadatas = list(payload.get("metadatas") or [])
+    if len(ids) != len(documents) or len(ids) != len(metadatas):
+        return None
+    return ids, documents, metadatas
+
+
+def _apply_bm25_deletions(
+    ids: list[str],
+    documents: list[str],
+    metadatas: list[dict],
+    deleted_ids: list[str],
+) -> tuple[list[str], list[str], list[dict]]:
+    deleted_set = set(deleted_ids)
+    if not deleted_set:
+        return ids, documents, metadatas
+    kept: list[tuple[str, str, dict]] = []
+    for chunk_id, doc, meta in zip(ids, documents, metadatas):
+        if chunk_id not in deleted_set:
+            kept.append((chunk_id, doc, meta))
+    return [row[0] for row in kept], [row[1] for row in kept], [row[2] for row in kept]
+
+
+def _append_bm25_additions(
+    collection: Any,
+    ids: list[str],
+    documents: list[str],
+    metadatas: list[dict],
+    added_ids: list[str],
+) -> bool:
+    if not added_ids:
+        return True
+    row = collection.get(ids=list(added_ids), include=["documents", "metadatas"])
+    new_ids = list(row.get("ids") or [])
+    new_docs = list(row.get("documents") or [])
+    new_metas = list(row.get("metadatas") or [])
+    if len(new_ids) != len(new_docs):
+        return False
+    plain_new = decrypt_documents_batch(new_docs)
+    for chunk_id, doc, meta in zip(new_ids, plain_new, new_metas):
+        meta_out = decrypt_metadata(dict(meta or {}))
+        ids.append(chunk_id)
+        documents.append(doc)
+        metadatas.append(meta_out)
+    return True
+
+
+def _clear_empty_bm25_sidecar(db_path: Path, json_path: Path) -> None:
+    json_path.unlink(missing_ok=True)
+    _bm25_paths(db_path)[1].unlink(missing_ok=True)
+    log.warning("BM25 incremental: corpus empty after delta — index files removed.")
+
+
 def try_incremental_bm25_update(
     collection: Any,
     *,
@@ -23,49 +81,24 @@ def try_incremental_bm25_update(
     deleted_ids: list[str],
 ) -> bool:
     """
-  Update BM25 JSON sidecar using chunk id deltas only.
+    Update BM25 JSON sidecar using chunk id deltas only.
 
-  Returns True when incremental update succeeded; False when caller should full rebuild.
+    Returns True when incremental update succeeded; False when caller should full rebuild.
     """
     json_path, _ = _bm25_paths(db_path)
     if not json_path.is_file():
         return False
-    payload = load_bm25_payload(db_path)
-    if payload is None:
+    loaded = _load_bm25_corpus_rows(db_path)
+    if loaded is None:
         return False
-    ids = list(payload.get("ids") or [])
-    documents = list(payload.get("documents") or [])
-    metadatas = list(payload.get("metadatas") or [])
-    if len(ids) != len(documents) or len(ids) != len(metadatas):
-        return False
+    ids, documents, metadatas = loaded
     if not ids and not added_ids:
         return False
-    deleted_set = set(deleted_ids)
-    if deleted_set:
-        kept: list[tuple[str, str, dict]] = []
-        for chunk_id, doc, meta in zip(ids, documents, metadatas):
-            if chunk_id not in deleted_set:
-                kept.append((chunk_id, doc, meta))
-        ids = [row[0] for row in kept]
-        documents = [row[1] for row in kept]
-        metadatas = [row[2] for row in kept]
-    if added_ids:
-        row = collection.get(ids=list(added_ids), include=["documents", "metadatas"])
-        new_ids = list(row.get("ids") or [])
-        new_docs = list(row.get("documents") or [])
-        new_metas = list(row.get("metadatas") or [])
-        if len(new_ids) != len(new_docs):
-            return False
-        plain_new = decrypt_documents_batch(new_docs)
-        for chunk_id, doc, meta in zip(new_ids, plain_new, new_metas):
-            meta_out = decrypt_metadata(dict(meta or {}))
-            ids.append(chunk_id)
-            documents.append(doc)
-            metadatas.append(meta_out)
+    ids, documents, metadatas = _apply_bm25_deletions(ids, documents, metadatas, deleted_ids)
+    if not _append_bm25_additions(collection, ids, documents, metadatas, added_ids):
+        return False
     if not documents:
-        json_path.unlink(missing_ok=True)
-        _bm25_paths(db_path)[1].unlink(missing_ok=True)
-        log.warning("BM25 incremental: corpus empty after delta — index files removed.")
+        _clear_empty_bm25_sidecar(db_path, json_path)
         return True
     tokenized = [tokenize_for_bm25(d) for d in documents]
     stored_docs, stored_metas = prepare_storage_batch(documents, metadatas)

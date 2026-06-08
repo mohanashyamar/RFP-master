@@ -7,15 +7,11 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from api.deps.admin import require_platform_admin
+from api.errors import ErrorCode, problem_detail
+from api.openapi_responses import RESPONSE_503
+
 router = APIRouter(prefix="/api/admin", tags=["admin"])
-
-
-def _require_admin() -> None:
-    from local_rag.security.api_key_registry import get_request_api_key_scope
-
-    scope = get_request_api_key_scope()
-    if scope is None or "*" not in scope:
-        raise HTTPException(status_code=403, detail="Admin API key required.")
 
 
 class Bm25RebuildRequest(BaseModel):
@@ -25,7 +21,7 @@ class Bm25RebuildRequest(BaseModel):
 @router.get("/openapi.json")
 def admin_openapi_json(
     request: Request,
-    _: Annotated[None, Depends(_require_admin)],
+    _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, Any]:
     """Return OpenAPI schema when /docs is disabled in production."""
     return request.app.openapi()
@@ -34,7 +30,7 @@ def admin_openapi_json(
 @router.post("/chroma/provision-org")
 def provision_org_chroma_admin(
     req: Bm25RebuildRequest,
-    _: Annotated[None, Depends(_require_admin)],
+    _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, Any]:
     """Create Chroma tenant/database for an org (HTTP/RaaS mode only)."""
     from local_rag.vectorstore.chroma_client import provision_org_chroma
@@ -45,7 +41,7 @@ def provision_org_chroma_admin(
 
 @router.post("/chroma/provision-workspace")
 def provision_workspace_chroma_admin(
-    _: Annotated[None, Depends(_require_admin)],
+    _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, Any]:
     """Re-provision Chroma tenants/databases for all workspace orgs (after server reset)."""
     from local_rag.vectorstore.chroma_client import ensure_workspace_orgs_chroma
@@ -57,7 +53,7 @@ def provision_workspace_chroma_admin(
 @router.post("/chroma/migrate-org")
 def migrate_org_chroma_admin(
     req: Bm25RebuildRequest,
-    _: Annotated[None, Depends(_require_admin)],
+    _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, Any]:
     """Scan legacy vs per-project Chroma collections and report chunk counts (migration tool)."""
     from local_rag.org.chroma_migrate import migrate_org_chroma_report
@@ -68,7 +64,7 @@ def migrate_org_chroma_admin(
 @router.post("/chroma/purge-org")
 def purge_org_chroma_admin(
     req: Bm25RebuildRequest,
-    _: Annotated[None, Depends(_require_admin)],
+    _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, Any]:
     """Delete all Chroma collections for an org (HTTP/RaaS mode only)."""
     from local_rag.vectorstore.chroma_client import purge_org_chroma
@@ -77,10 +73,10 @@ def purge_org_chroma_admin(
     return {"status": "ok", "org_id": req.org_id, "deleted_collections": deleted}
 
 
-@router.post("/bm25/rebuild")
+@router.post("/bm25/rebuild", responses=RESPONSE_503)
 def rebuild_bm25_admin(
     req: Bm25RebuildRequest,
-    _: Annotated[None, Depends(_require_admin)],
+    _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, Any]:
     """Rebuild BM25 sidecar for each project collection in the org."""
     from local_rag.index.bm25_store import rebuild_bm25_from_collection
@@ -114,7 +110,13 @@ def rebuild_bm25_admin(
             rebuild_bm25_from_collection(collection, db_path=bm25_dir)
             rebuilt.append(project_id)
     except Exception as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=503,
+            detail=problem_detail(
+                code=ErrorCode.SERVICE_UNAVAILABLE,
+                detail="BM25 rebuild failed.",
+            ),
+        ) from exc
     from local_rag.vectorstore import bump_kb_revision_marker
 
     bump_kb_revision_marker()

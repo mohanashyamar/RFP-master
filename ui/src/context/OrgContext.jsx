@@ -1,6 +1,7 @@
 import PropTypes from 'prop-types'
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useAuth } from './AuthContext'
 import { getActiveOrgId, setActiveOrgIdCache } from '../lib/active-org-id'
 import { activateOrganization, listOrganizations } from '../studio/org-api'
 
@@ -8,6 +9,7 @@ const OrgContext = createContext(null)
 
 export const OrgProvider = ({ children }) => {
   const [activeOrgId, setActiveOrgId] = useState(() => getActiveOrgId())
+  const { isAuthenticated, isPlatformAdmin, orgGrants } = useAuth()
 
   const { data, refetch, isLoading } = useQuery({
     queryKey: ['organizations'],
@@ -15,7 +17,12 @@ export const OrgProvider = ({ children }) => {
     refetchInterval: 10_000,
   })
 
-  const organizations = data?.organizations || []
+  const organizations = useMemo(() => {
+    const all = data?.organizations || []
+    if (!isAuthenticated || isPlatformAdmin) return all
+    const allowed = new Set(orgGrants)
+    return all.filter((org) => allowed.has(org.id))
+  }, [data?.organizations, isAuthenticated, isPlatformAdmin, orgGrants])
 
   useLayoutEffect(() => {
     if (!organizations.length) return

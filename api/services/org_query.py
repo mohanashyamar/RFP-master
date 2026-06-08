@@ -1,4 +1,4 @@
-"""Organization-scoped search and generate (unified org vector store)."""
+"""Organization-scoped search and generate across multiple project scopes."""
 
 from __future__ import annotations
 

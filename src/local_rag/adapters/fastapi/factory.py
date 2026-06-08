@@ -18,7 +18,9 @@ from local_rag.logger import log
 from local_rag.runtime.security_flags import freeze_runtime_security_flags
 from local_rag.runtime.dev_mode import is_dev_mode
 from api.middleware.api_key import ApiKeyMiddleware
+from api.middleware.correlation_id import CorrelationIdMiddleware
 from api.middleware.rate_limit import RateLimitMiddleware
+from api.middleware.security_headers import SecurityHeadersMiddleware
 
 _DEFAULT_API_KEY_MIDDLEWARE = "api.middleware.api_key.ApiKeyMiddleware"
 _MIDDLEWARE_REGISTRY: dict[str, type] = {
@@ -83,12 +85,29 @@ def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -
     from api.middleware.request_log import RequestLoggingMiddleware
 
     application.add_middleware(RequestLoggingMiddleware)
+    application.add_middleware(CorrelationIdMiddleware)
+    application.add_middleware(SecurityHeadersMiddleware)
+    allowed_hosts = os.environ.get("ALLOWED_HOSTS", "").strip()
+    if allowed_hosts:
+        from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+        application.add_middleware(
+            TrustedHostMiddleware,
+            allowed_hosts=[host.strip() for host in allowed_hosts.split(",") if host.strip()],
+        )
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins or _cors_allowed_origins(),
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
-        allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-Org-Id"],
+        allow_headers=[
+            "Content-Type",
+            "Authorization",
+            "X-API-Key",
+            "X-Org-Id",
+            "X-Correlation-ID",
+            "X-Metrics-Token",
+        ],
     )
 
 
@@ -123,6 +142,12 @@ def create_api_app(
 
         run_alembic_upgrade()
         init_postgres_at_startup()
+        from local_rag.security.identity_env import validate_identity_environment
+
+        validate_identity_environment()
+        from local_rag.security.bootstrap_users import ensure_bootstrap_users
+
+        ensure_bootstrap_users()
         from local_rag.vectorstore.chroma_client import (
             ensure_workspace_orgs_chroma,
         )

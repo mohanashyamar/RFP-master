@@ -11,7 +11,7 @@ from starlette.responses import Response
 
 from local_rag.logger import log, log_request_id
 
-_SKIP_PATHS = {"/api/logs/stream", "/api/health"}
+_SKIP_PATHS = {"/api/logs/stream", "/api/health/live", "/api/health/ready"}
 
 
 class RequestLoggingMiddleware(BaseHTTPMiddleware):

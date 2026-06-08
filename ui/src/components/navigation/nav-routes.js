@@ -19,7 +19,7 @@ export const TENANT_ROUTES = {
   search: '/app/query',
 }
 
-/** @deprecated Legacy paths — redirect to admin/app */
+/** @deprecated Legacy path aliases — use VENDOR_ROUTES or TENANT_ROUTES directly */
 export const ROUTES = {
   home: VENDOR_ROUTES.home,
   organization: TENANT_ROUTES.organization,

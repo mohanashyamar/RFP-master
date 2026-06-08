@@ -23,11 +23,6 @@ ignore:
         reason: Developer-only CLI; paths constrained to project root
         expires: 2027-06-01T00:00:00.000Z
 
-  javascript/DOMXSS:
-    - tools/model-manager/index.html:
-        reason: Internal dev tool; remote data rendered via DOM APIs only
-        expires: 2027-06-01T00:00:00.000Z
-
   # Debian Bookworm OS CVEs — no fix available; documented in .trivyignore (review quarterly)
   CVE-2023-45853:
     - "*":
@@ -64,4 +59,84 @@ ignore:
   CVE-2026-45829:
     - "*":
         reason: chromadb upgraded to 1.5.9; Trivy fixed-version metadata not yet published
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-27171:
+    - "*":
+        reason: zlib1g — no Debian Bookworm fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2025-15649:
+    - "*":
+        reason: perl-base — no Debian Bookworm fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-48959:
+    - "*":
+        reason: perl-base — no Debian Bookworm fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-48961:
+    - "*":
+        reason: perl-base — no Debian Bookworm fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-7010:
+    - "*":
+        reason: perl-base — no Debian Bookworm fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2025-7709:
+    - "*":
+        reason: libsqlite3-0 — no Debian fix yet; monitor tracker
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2023-50495:
+    - "*":
+        reason: ncurses — no Debian Bookworm fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-27456:
+    - "*":
+        reason: util-linux — no Debian fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-3184:
+    - "*":
+        reason: util-linux — Debian marks will_not_fix on Bookworm
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2025-30258:
+    - "*":
+        reason: gpgv — no Debian fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2025-68972:
+    - "*":
+        reason: gpgv — no Debian fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-5435:
+    - "*":
+        reason: glibc — no Debian fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-5450:
+    - "*":
+        reason: glibc — no Debian fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-5928:
+    - "*":
+        reason: glibc — no Debian fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-6238:
+    - "*":
+        reason: glibc — no Debian fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-34743:
+    - "*":
+        reason: liblzma5 — no Debian fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2024-10041:
+    - "*":
+        reason: libpam — Debian marks will_not_fix on Bookworm
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-5704:
+    - "*":
+        reason: tar — no Debian fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-42250:
+    - "*":
+        reason: libbz2-1.0 — no Debian fix yet
+        expires: 2026-09-01T00:00:00.000Z
+  CVE-2026-1839:
+    - "*":
+        reason: transformers 5.x required; pending sentence-transformers compatibility review
         expires: 2026-09-01T00:00:00.000Z

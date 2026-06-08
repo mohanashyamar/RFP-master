@@ -9,6 +9,8 @@ from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
 
+from api.errors import raise_from_exception
+
 from local_rag.project.preview import preview_file_chunks
 
 
@@ -29,7 +31,7 @@ async def preview_upload_file(project_id: str, file: UploadFile) -> dict:
             partial(preview_file_chunks, tmp_path, max_chunks=3),
         )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
     finally:
         await asyncio.to_thread(tmp_path.unlink, True)
     return {"previews": previews, "project_id": project_id}

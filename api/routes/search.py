@@ -8,19 +8,27 @@ Prefer POST /api/organizations/{org_id}/search for new integrations.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from local_rag.logger import log, log_context
 from fastapi import APIRouter, Header, HTTPException
+
+from api.errors import raise_from_exception
 from api.models import SearchRequest, SearchResponse, ChunkResult
-from api.openapi_responses import RESPONSE_503
+from api.openapi_responses import RESPONSE_410, RESPONSE_503, merge_responses
 
 router = APIRouter(prefix="/api", tags=["search"])
 
 
-@router.post("/search", response_model=SearchResponse, summary="Search knowledge base (org-scoped)", responses=RESPONSE_503)
+@router.post(
+    "/search",
+    summary="Search knowledge base (org-scoped)",
+    responses=merge_responses(RESPONSE_503, RESPONSE_410),
+)
 async def search(
     req: SearchRequest,
-    x_org_id: str | None = Header(default=None, alias="X-Org-Id"),
-):
+    x_org_id: Annotated[str | None, Header(alias="X-Org-Id")] = None,
+) -> SearchResponse:
     """
     Legacy route — requires ``X-Org-Id`` and queries that organization's index only.
 
@@ -48,9 +56,9 @@ async def search(
         assert_caller_may_access_org(org_id)
         scope = resolve_org_scope(org_id, None)
     except OrgIsolationError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=403)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
     filters = OrgQueryFilters(
         filter_source=req.filter_source,
         filter_doc_type=req.filter_doc_type,

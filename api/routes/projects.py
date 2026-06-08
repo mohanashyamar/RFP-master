@@ -12,6 +12,8 @@ from typing import Annotated, Any
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+
+from api.errors import raise_from_exception
 from pydantic import BaseModel, Field
 
 from local_rag.compatibility import (
@@ -144,10 +146,10 @@ async def restore_project(project_id: ScopedProjectId) -> dict[str, Any]:
             restore_collection_project(project_id)
         except FileNotFoundError as exc:
             log.warning(f"Restore project not found {project_id}: {exc}")
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
         except FileExistsError as exc:
             log.warning(f"Restore project conflict {project_id}: {exc}")
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=409, fallback_detail="Request could not be processed.")
         manifest = load_manifest(project_id)
         if manifest is None:
             raise HTTPException(status_code=500, detail="Restore failed.")
@@ -210,7 +212,7 @@ async def create_project(req: CreateProjectRequest) -> dict[str, Any]:
             validate_project_id(req.project_id)
         except ValueError as exc:
             log.warning(f"Invalid project_id={req.project_id!r}: {exc}")
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
         if load_manifest(req.project_id) is not None:
             raise HTTPException(status_code=409, detail="Project already exists.")
         manifest = new_project_manifest(
@@ -247,7 +249,7 @@ async def remove_project(project_id: ScopedProjectId, hard: bool = True) -> dict
             delete_project(project_id, hard=hard)
         except ValueError as exc:
             log.warning(f"Delete project failed {project_id}: {exc}")
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
         log.info(f"Project deleted hard={hard}")
         return {"ok": True, "project_id": project_id}
 
@@ -283,7 +285,7 @@ async def update_stack(project_id: ScopedProjectId, req: StackRequest) -> dict[s
             set_search_stack(manifest, req.search_stack)
         except ValueError as exc:
             log.warning(f"Set search stack failed {project_id} stack={req.search_stack}: {exc}")
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
         save_manifest(manifest)
         raw = manifest.to_dict()
         issues = validate_project(raw)
@@ -363,7 +365,7 @@ async def export_project(project_id: ScopedProjectId, app_name: str | None = Non
             dest = export_to_app(manifest, app_name=app_name)
         except FileExistsError as exc:
             log.warning(f"Export project conflict {project_id}: {exc}")
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=409, fallback_detail="Request could not be processed.")
         log.info(f"Project exported to {dest.name}")
         return {"path": str(dest), "app_name": dest.name}
 
@@ -385,13 +387,13 @@ async def duplicate_project_route(project_id: ScopedProjectId, req: DuplicateReq
             )
         except FileNotFoundError as exc:
             log.warning(f"Duplicate project source not found {project_id}: {exc}")
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
         except FileExistsError as exc:
             log.warning(f"Duplicate project conflict {req.new_project_id}: {exc}")
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=409, fallback_detail="Request could not be processed.")
         except ValueError as exc:
             log.warning(f"Duplicate project failed {project_id}→{req.new_project_id}: {exc}")
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
         log.info(f"Project duplicated from {project_id}")
         return {"project": manifest.to_dict(), "summary": _manifest_summary(manifest)}
 
@@ -435,7 +437,7 @@ async def preview_upload(
         raise
     except ValueError as exc:
         log.warning(f"Preview upload failed {project_id} file={file.filename!r}: {exc}")
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
 
 
 @router.get("/{project_id}/troubleshoot", responses=RESPONSE_404)

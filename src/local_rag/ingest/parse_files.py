@@ -67,7 +67,7 @@ def _clean_headers(raw_columns) -> list[str]:
 
 def _friendly_column_names(headers: list[str]) -> list[str]:
     """Map pandas .1 / .2 suffix columns to Question / Answer when unambiguous."""
-    out = list(headers)
+    out = headers.copy()
     q_idxs = [i for i, h in enumerate(headers) if re.search(r"\.1$", h)]
     a_idxs = [i for i, h in enumerate(headers) if re.search(r"\.2$", h)]
     if len(q_idxs) == 1:
@@ -296,23 +296,28 @@ def _find_question_col(
     return None
 
 
-def _row_to_rerank_text(
-    sheet_name: str,
+def _append_anchor_id_line(
+    lines: list[str],
     headers: list[str],
     row: pd.Series,
-    anchor_header: str | None = None,
-) -> str:
-    """Compact passage for cross-encoder (512-token joint limit with query)."""
-    lines: list[str] = [f"Sheet: {sheet_name}"]
-    if anchor_header and anchor_header in headers:
-        anchor_val = str(row[anchor_header]).strip()
-        if not _cell_is_empty(anchor_val):
-            lines.append(f"ID: {anchor_val}")
+    anchor_header: str | None,
+) -> None:
+    if not anchor_header or anchor_header not in headers:
+        return
+    anchor_val = str(row[anchor_header]).strip()
+    if not _cell_is_empty(anchor_val):
+        lines.append(f"ID: {anchor_val}")
 
+
+def _append_qa_lines(
+    lines: list[str],
+    headers: list[str],
+    row: pd.Series,
+    anchor_header: str | None,
+) -> bool:
     a_col = _find_answer_col(headers, anchor_header)
     q_col = _find_question_col(headers, anchor_header, a_col)
     found_qa = False
-
     if a_col:
         a_val = str(row[a_col]).strip()
         if not _cell_is_empty(a_val):
@@ -325,20 +330,89 @@ def _row_to_rerank_text(
             q_val, _ = _truncate_chars(q_val, _RERANK_QUESTION_MAX_CHARS)
             lines.append(f"Question: {q_val}")
             found_qa = True
+    return found_qa
 
-    if not found_qa:
-        for h, v in zip(headers, row):
-            if anchor_header and h == anchor_header:
-                continue
-            v_str = str(v).strip()
-            if _cell_is_empty(v_str) or not h.strip():
-                continue
-            v_str, _ = _truncate_chars(v_str, _RERANK_FALLBACK_CELL_MAX_CHARS)
-            lines.append(f"{h}: {v_str}")
 
+def _append_fallback_kv_lines(
+    lines: list[str],
+    headers: list[str],
+    row: pd.Series,
+    anchor_header: str | None,
+) -> None:
+    for h, v in zip(headers, row):
+        if anchor_header and h == anchor_header:
+            continue
+        v_str = str(v).strip()
+        if _cell_is_empty(v_str) or not h.strip():
+            continue
+        v_str, _ = _truncate_chars(v_str, _RERANK_FALLBACK_CELL_MAX_CHARS)
+        lines.append(f"{h}: {v_str}")
+
+
+def _row_to_rerank_text(
+    sheet_name: str,
+    headers: list[str],
+    row: pd.Series,
+    anchor_header: str | None = None,
+) -> str:
+    """Compact passage for cross-encoder (512-token joint limit with query)."""
+    lines: list[str] = [f"Sheet: {sheet_name}"]
+    _append_anchor_id_line(lines, headers, row, anchor_header)
+    if not _append_qa_lines(lines, headers, row, anchor_header):
+        _append_fallback_kv_lines(lines, headers, row, anchor_header)
     text = "\n".join(lines)
     text, _ = _truncate_chars(text, _RERANK_TEXT_MAX_CHARS)
     return text
+
+
+def _anchor_value_from_row(
+    headers: list[str],
+    row: pd.Series,
+    anchor_header: str | None,
+) -> str:
+    if not anchor_header or anchor_header not in headers:
+        return ""
+    raw_anchor = str(row[anchor_header]).strip()
+    if _cell_is_empty(raw_anchor):
+        return ""
+    return raw_anchor
+
+
+def _collect_row_kv_pairs(
+    headers: list[str],
+    row: pd.Series,
+    anchor_header: str | None,
+) -> tuple[list[str], bool]:
+    pairs: list[str] = []
+    truncated = False
+    for h, v in zip(headers, row):
+        if anchor_header and h == anchor_header:
+            continue
+        v_str = str(v).strip()
+        if _cell_is_empty(v_str) or not h.strip():
+            continue
+        v_str, cell_truncated = _truncate_chars(v_str, _ROW_CELL_MAX_CHARS)
+        truncated = truncated or cell_truncated
+        pairs.append(f"{h}: {v_str}")
+    return pairs, truncated
+
+
+def _embed_body_from_qa(
+    filename: str,
+    sheet_name: str,
+    headers: list[str],
+    row: pd.Series,
+    anchor_header: str | None,
+    qa: str,
+) -> tuple[str, bool]:
+    lines = [f"[Source: {filename} | Sheet: {sheet_name}]"]
+    anchor_val = _anchor_value_from_row(headers, row, anchor_header)
+    if anchor_val:
+        lines.append(f"[Anchor: {anchor_val}]")
+    lines.append(qa)
+    body = "\n".join(lines)
+    body, truncated = _truncate_chars(body, _ROW_TEXT_MAX_CHARS)
+    return body, truncated
 
 
 def _row_to_embed_body(
@@ -351,15 +425,7 @@ def _row_to_embed_body(
     """P0 index body: Question/Answer lines when detected, else KV fallback."""
     qa = _row_to_rerank_text(sheet_name, headers, row, anchor_header=anchor_header)
     if "Answer:" in qa:
-        lines = [f"[Source: {filename} | Sheet: {sheet_name}]"]
-        if anchor_header and anchor_header in headers:
-            anchor_val = str(row[anchor_header]).strip()
-            if not _cell_is_empty(anchor_val):
-                lines.append(f"[Anchor: {anchor_val}]")
-        lines.append(qa)
-        body = "\n".join(lines)
-        body, truncated = _truncate_chars(body, _ROW_TEXT_MAX_CHARS)
-        return body, truncated
+        return _embed_body_from_qa(filename, sheet_name, headers, row, anchor_header, qa)
     return _row_to_text(filename, sheet_name, headers, row, anchor_header=anchor_header)
 
 
@@ -371,22 +437,8 @@ def _row_to_text(
     anchor_header: str | None = None,
 ) -> tuple[str, bool]:
     """KV row chunk (fallback when Question/Answer columns are not detected)."""
-    anchor_value = ""
-    if anchor_header and anchor_header in headers:
-        raw_anchor = str(row[anchor_header]).strip()
-        if not _cell_is_empty(raw_anchor):
-            anchor_value = raw_anchor
-    pairs = []
-    truncated = False
-    for h, v in zip(headers, row):
-        if anchor_header and h == anchor_header:
-            continue
-        v_str = str(v).strip()
-        if _cell_is_empty(v_str) or not h.strip():
-            continue
-        v_str, cell_truncated = _truncate_chars(v_str, _ROW_CELL_MAX_CHARS)
-        truncated = truncated or cell_truncated
-        pairs.append(f"{h}: {v_str}")
+    anchor_value = _anchor_value_from_row(headers, row, anchor_header)
+    pairs, truncated = _collect_row_kv_pairs(headers, row, anchor_header)
     if not pairs and not anchor_value:
         return "", False
     body = " | ".join(pairs)
@@ -395,6 +447,45 @@ def _row_to_text(
     if anchor_value:
         body = f"[Anchor: {anchor_value}] | {body}" if body else f"[Anchor: {anchor_value}]"
     return f"[Source: {filename} | Sheet: {sheet_name}]\n{body}", truncated
+
+
+def _yield_sheet_row_chunks(
+    name: str,
+    sheet_name: str,
+    headers: list[str],
+    df: pd.DataFrame,
+    *,
+    ext: str,
+    sheet_idx: int,
+    total: int,
+    anchor_header: str | None,
+    inline_ctx: str,
+) -> Generator[tuple[str, dict], None, None]:
+    doc_type = ext.lstrip(".")
+    meta_base = {
+        "source": name,
+        "type": doc_type,
+        "page": sheet_idx,
+        "total": total,
+    }
+    for _, row in df.iterrows():
+        row_text, was_truncated = _row_to_embed_body(
+            name, sheet_name, headers, row, anchor_header=anchor_header,
+        )
+        if len(row_text.strip()) < 20:
+            continue
+        chunk_text = f"{inline_ctx}\n{row_text}"
+        rerank_text = _row_to_rerank_text(
+            sheet_name, headers, row, anchor_header=anchor_header,
+        )
+        row_meta = {
+            **meta_base,
+            "chunk_kind": "row",
+            "rerank_text": rerank_text,
+        }
+        if was_truncated:
+            row_meta["truncated"] = True
+        yield chunk_text, row_meta
 
 
 def _yield_sheet_chunks(
@@ -413,7 +504,7 @@ def _yield_sheet_chunks(
         if df.empty:
             log.info(f"    Sheet '{sheet_name}': empty after normalize, skipped.")
             continue
-        headers = list(df.columns)
+        headers = df.columns.tolist()
         anchor_header = _resolve_anchor_header(headers)
         summary = _make_sheet_summary(name, sheet_name, headers, df)
         inline_ctx = _one_line_sheet_context(name, sheet_name)
@@ -426,25 +517,19 @@ def _yield_sheet_chunks(
         summary_rerank = summary if len(summary) <= _RERANK_TEXT_MAX_CHARS else summary[:_RERANK_TEXT_MAX_CHARS] + "..."
         yield summary, {**meta_base, "chunk_kind": "summary", "rerank_text": summary_rerank}
         row_count = 0
-        for _, row in df.iterrows():
-            row_text, was_truncated = _row_to_embed_body(
-                name, sheet_name, headers, row, anchor_header=anchor_header,
-            )
-            if len(row_text.strip()) < 20:
-                continue
-            chunk_text = f"{inline_ctx}\n{row_text}"
-            rerank_text = _row_to_rerank_text(
-                sheet_name, headers, row, anchor_header=anchor_header,
-            )
-            row_count += 1
-            row_meta = {
-                **meta_base,
-                "chunk_kind": "row",
-                "rerank_text": rerank_text,
-            }
-            if was_truncated:
-                row_meta["truncated"] = True
+        for chunk_text, row_meta in _yield_sheet_row_chunks(
+            name,
+            sheet_name,
+            headers,
+            df,
+            ext=ext,
+            sheet_idx=sheet_idx,
+            total=total,
+            anchor_header=anchor_header,
+            inline_ctx=inline_ctx,
+        ):
             yield chunk_text, row_meta
+            row_count += 1
         log.info(f"    Sheet '{sheet_name}': {row_count} row chunks + 1 summary")
 
 
@@ -452,7 +537,7 @@ def _read_xlsx_frames_flatten_merges(filepath: str) -> dict[str, pd.DataFrame]:
     from openpyxl import load_workbook
     wb = load_workbook(filepath, data_only=True)
     for ws in wb.worksheets:
-        for mr in list(ws.merged_cells.ranges):
+        for mr in tuple(ws.merged_cells.ranges):
             val = ws.cell(row=mr.min_row, column=mr.min_col).value
             rng = str(mr)
             ws.unmerge_cells(rng)
@@ -581,6 +666,31 @@ def _pdf_table_mode() -> str:
     return str(active_rag_config().ingest.pdf_table_mode or "auto").strip().lower()
 
 
+def _pdf_page_table_sheets(page, page_num: int) -> list[tuple[str, pd.DataFrame]]:
+    sheets: list[tuple[str, pd.DataFrame]] = []
+    for table_idx, table in enumerate(page.extract_tables() or [], start=1):
+        if not table or len(table) < 2:
+            continue
+        headers = [str(c or "").strip() or f"Column_{i + 1}" for i, c in enumerate(table[0])]
+        rows = table[1:]
+        if not rows:
+            continue
+        df = pd.DataFrame(rows, columns=headers)
+        sheets.append((f"Page {page_num} Table {table_idx}", df))
+    return sheets
+
+
+def _yield_pdf_prose_sections(name: str, prose_parts: list[str]) -> Generator[tuple[str, dict], None, None]:
+    total = len(prose_parts)
+    for idx, section in enumerate(prose_parts, start=1):
+        yield section, {
+            "source": name,
+            "type": "pdf",
+            "page": idx,
+            "total": total,
+        }
+
+
 def _parse_pdf(filepath: str) -> Generator[tuple[str, dict], None, None]:
     """PDF: extract tables via pdfplumber when available; remaining text as prose sections."""
     mode = _pdf_table_mode()
@@ -598,25 +708,15 @@ def _parse_pdf(filepath: str) -> Generator[tuple[str, dict], None, None]:
         return
     name = os.path.basename(filepath)
     ext = ".pdf"
-    prose_parts: list[str] = []
     table_count = 0
+    prose_parts: list[str] = []
     try:
         with pdfplumber.open(filepath) as pdf:
             for page_num, page in enumerate(pdf.pages, start=1):
-                page_text = (page.extract_text() or "").strip()
-                tables = page.extract_tables() or []
-                for table_idx, table in enumerate(tables, start=1):
-                    if not table or len(table) < 2:
-                        continue
-                    headers = [str(c or "").strip() or f"Column_{i + 1}" for i, c in enumerate(table[0])]
-                    rows = table[1:]
-                    if not rows:
-                        continue
-                    df = pd.DataFrame(rows, columns=headers)
-                    sheet_label = f"Page {page_num} Table {table_idx}"
-                    sheets = {sheet_label: df}
-                    yield from _yield_sheet_chunks(name, ext, sheets)
+                for sheet_label, df in _pdf_page_table_sheets(page, page_num):
+                    yield from _yield_sheet_chunks(name, ext, {sheet_label: df})
                     table_count += 1
+                page_text = (page.extract_text() or "").strip()
                 if page_text and len(page_text) >= 40:
                     prose_parts.append(page_text)
     except Exception as exc:
@@ -626,14 +726,7 @@ def _parse_pdf(filepath: str) -> Generator[tuple[str, dict], None, None]:
     if table_count:
         log.info(f"    PDF {name}: {table_count} table(s) via pdfplumber")
     if prose_parts:
-        total = len(prose_parts)
-        for idx, section in enumerate(prose_parts, start=1):
-            yield section, {
-                "source": name,
-                "type": "pdf",
-                "page": idx,
-                "total": total,
-            }
+        yield from _yield_pdf_prose_sections(name, prose_parts)
     elif table_count == 0:
         yield from _parse_prose(filepath)
 

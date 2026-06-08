@@ -4,6 +4,7 @@ import LogPanel from '../components/LogPanel'
 import { Breadcrumbs } from '../components/navigation/Breadcrumbs'
 import { buildBreadcrumbs } from '../components/navigation/build-breadcrumbs'
 import { ContextBar } from '../components/navigation/ContextBar'
+import { AuthUserMenu } from '../components/auth/AuthUserMenu'
 import { VendorNav } from '../components/navigation/VendorNav'
 import { STUDIO_TITLE } from '../studio/copy'
 
@@ -25,6 +26,7 @@ export const VendorLayout = () => {
             <p className="text-xs text-slate-500 truncate">Vendor administration</p>
           </div>
           <VendorNav />
+          <AuthUserMenu />
         </div>
         <ContextBar />
       </header>

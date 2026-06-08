@@ -41,69 +41,93 @@ def migrate_legacy_api_keys(conn: Any) -> None:
         )
 
 
-def migrate_legacy_workspace_nodes(conn: Any) -> None:
-    """Split nodes and stale lists out of workspace JSONB when tables are empty."""
-    import json
-
+def _ensure_workspace_version_column(conn: Any) -> None:
     if not _table_has_column(conn, "workspace_manifest", "version"):
         conn.execute(
             "ALTER TABLE workspace_manifest ADD COLUMN IF NOT EXISTS "
             "version INTEGER NOT NULL DEFAULT 1"
         )
+
+
+def _load_workspace_manifest_payload(conn: Any) -> tuple[dict, int] | None:
+    import json
+
     row = conn.execute(
         "SELECT manifest, version FROM workspace_manifest WHERE id = 1"
     ).fetchone()
     if row is None:
-        return
+        return None
     manifest_payload, version = row[0], int(row[1] or 1)
     if isinstance(manifest_payload, str):
         manifest_payload = json.loads(manifest_payload)
     if not isinstance(manifest_payload, dict):
+        return None
+    return manifest_payload, version
+
+
+def _insert_workspace_node(conn: Any, raw: dict) -> None:
+    import json
+
+    node_id = str(raw.get("id", ""))
+    if not node_id:
         return
+    conn.execute(
+        """
+        INSERT INTO workspace_nodes (
+            id, type, display_name, parent_id, sort_order,
+            project_id, org_id, default_tags, permissions
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb)
+        ON CONFLICT (id) DO NOTHING
+        """,
+        (
+            node_id,
+            str(raw.get("type", "")),
+            str(raw.get("display_name", "")),
+            raw.get("parent_id"),
+            int(raw.get("sort_order", 0)),
+            raw.get("project_id"),
+            raw.get("org_id"),
+            json.dumps(raw.get("default_tags") or {}),
+            json.dumps(raw.get("permissions") or {}),
+        ),
+    )
+
+
+def _insert_stale_projects(conn: Any, stale_raw: object) -> None:
+    if not isinstance(stale_raw, list):
+        return
+    for project_id in stale_raw:
+        pid = str(project_id).strip()
+        if not pid:
+            continue
+        conn.execute(
+            """
+            INSERT INTO metadata_stale_projects (project_id)
+            VALUES (%s) ON CONFLICT DO NOTHING
+            """,
+            (pid,),
+        )
+
+
+def migrate_legacy_workspace_nodes(conn: Any) -> None:
+    """Split nodes and stale lists out of workspace JSONB when tables are empty."""
+    import json
+
+    _ensure_workspace_version_column(conn)
+    loaded = _load_workspace_manifest_payload(conn)
+    if loaded is None:
+        return
+    manifest_payload, version = loaded
     node_count = conn.execute("SELECT COUNT(*) FROM workspace_nodes").fetchone()[0]
     if int(node_count) > 0:
         return
     structure = manifest_payload.get("structure") or {}
     node_list = structure.get("nodes") or []
     for raw in node_list:
-        if not isinstance(raw, dict):
-            continue
-        node_id = str(raw.get("id", ""))
-        if not node_id:
-            continue
-        conn.execute(
-            """
-            INSERT INTO workspace_nodes (
-                id, type, display_name, parent_id, sort_order,
-                project_id, org_id, default_tags, permissions
-            )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb)
-            ON CONFLICT (id) DO NOTHING
-            """,
-            (
-                node_id,
-                str(raw.get("type", "")),
-                str(raw.get("display_name", "")),
-                raw.get("parent_id"),
-                int(raw.get("sort_order", 0)),
-                raw.get("project_id"),
-                raw.get("org_id"),
-                json.dumps(raw.get("default_tags") or {}),
-                json.dumps(raw.get("permissions") or {}),
-            ),
-        )
-    stale_raw = manifest_payload.get("metadata_stale_projects") or []
-    if isinstance(stale_raw, list):
-        for project_id in stale_raw:
-            pid = str(project_id).strip()
-            if pid:
-                conn.execute(
-                    """
-                    INSERT INTO metadata_stale_projects (project_id)
-                    VALUES (%s) ON CONFLICT DO NOTHING
-                    """,
-                    (pid,),
-                )
+        if isinstance(raw, dict):
+            _insert_workspace_node(conn, raw)
+    _insert_stale_projects(conn, manifest_payload.get("metadata_stale_projects") or [])
     slim = _slim_manifest_payload(manifest_payload)
     conn.execute(
         """

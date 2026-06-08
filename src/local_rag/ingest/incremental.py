@@ -105,6 +105,77 @@ def _build_hash_to_ids(existing_ids: list[str], existing_metas: list[dict]) -> d
     return mapping
 
 
+def _candidate_chunks_to_add(
+    filtered: list[dict],
+    old_hash_to_ids: dict[str, list[str]],
+) -> list[dict]:
+    new_hash_counts: Counter[str] = Counter()
+    candidate_add: list[dict] = []
+    for item in filtered:
+        digest = item.get("content_hash")
+        if not digest:
+            continue
+        new_hash_counts[digest] += 1
+        if digest not in old_hash_to_ids or new_hash_counts[digest] > len(old_hash_to_ids.get(digest, [])):
+            candidate_add.append(item)
+    return candidate_add
+
+
+def _ids_to_delete_for_hash_delta(
+    old_hash_to_ids: dict[str, list[str]],
+    new_hash_counts: Counter[str],
+) -> list[str]:
+    ids_to_delete: list[str] = []
+    for digest, chunk_ids in old_hash_to_ids.items():
+        if digest not in new_hash_counts:
+            ids_to_delete.extend(chunk_ids)
+            continue
+        keep_count = new_hash_counts[digest]
+        if len(chunk_ids) > keep_count:
+            ids_to_delete.extend(chunk_ids[keep_count:])
+    return ids_to_delete
+
+
+def _unchanged_chunk_count(
+    old_hash_to_ids: dict[str, list[str]],
+    new_hash_counts: Counter[str],
+) -> int:
+    return sum(
+        min(len(chunk_ids), new_hash_counts.get(digest, 0))
+        for digest, chunk_ids in old_hash_to_ids.items()
+        if digest in new_hash_counts
+    )
+
+
+def _build_incremental_add_batch(
+    to_add: list[dict],
+    *,
+    source_name: str,
+    file_type: str,
+    doc_hash: str,
+    ingested_at: str,
+    scope_fields: dict,
+) -> tuple[list[str], list[str], list[dict], list[str]]:
+    embed_texts: list[str] = []
+    metas: list[dict] = []
+    ids: list[str] = []
+    for chunk_index, item in enumerate(to_add):
+        embed_texts.append(item["embed_text"])
+        metas.append(
+            chunk_item_to_chroma_meta(
+                item,
+                source=source_name,
+                file_type=file_type,
+                doc_hash=doc_hash,
+                ingested_at=ingested_at,
+                chunk_index=chunk_index,
+                scope_fields=scope_fields,
+            )
+        )
+        ids.append(f"chunk_{uuid.uuid4().hex}")
+    return embed_texts, metas, ids
+
+
 def _dedupe_to_add(items: list[dict]) -> list[dict]:
     seen_hashes: set[str] = set()
     deduped: list[dict] = []
@@ -153,55 +224,30 @@ def apply_incremental_ingest(
     existing_ids, existing_metas = existing_chunks_for_source(collection, source_name)
     old_hash_to_ids = _build_hash_to_ids(existing_ids, existing_metas)
 
-    new_hash_counts: Counter[str] = Counter()
-    candidate_add: list[dict] = []
-    for item in filtered:
-        digest = item.get("content_hash")
-        if not digest:
-            continue
-        new_hash_counts[digest] += 1
-        if digest not in old_hash_to_ids:
-            candidate_add.append(item)
-        elif new_hash_counts[digest] > len(old_hash_to_ids.get(digest, [])):
-            candidate_add.append(item)
+    candidate_add = _candidate_chunks_to_add(filtered, old_hash_to_ids)
     to_add = _dedupe_to_add(candidate_add)
-
-    ids_to_delete: list[str] = []
-    for digest, chunk_ids in old_hash_to_ids.items():
-        if digest not in new_hash_counts:
-            ids_to_delete.extend(chunk_ids)
-            continue
-        keep_count = new_hash_counts[digest]
-        if len(chunk_ids) > keep_count:
-            ids_to_delete.extend(chunk_ids[keep_count:])
-
-    unchanged = sum(
-        min(len(chunk_ids), new_hash_counts.get(digest, 0))
-        for digest, chunk_ids in old_hash_to_ids.items()
-        if digest in new_hash_counts
+    new_hash_counts = Counter(
+        str(item.get("content_hash"))
+        for item in filtered
+        if item.get("content_hash")
     )
+    ids_to_delete = _ids_to_delete_for_hash_delta(old_hash_to_ids, new_hash_counts)
+
+    unchanged = _unchanged_chunk_count(old_hash_to_ids, new_hash_counts)
 
     if not to_add and not ids_to_delete:
         if parsed_chunks:
             log.info(f"      {source_name}: {len(parsed_chunks)} chunk(s) unchanged (incremental)")
         return 0, 0, max(0, unchanged), [], [], errors
 
-    embed_texts: list[str] = []
-    metas: list[dict] = []
-    ids: list[str] = []
-    for chunk_index, item in enumerate(to_add):
-        embed_texts.append(item["embed_text"])
-        meta_row = chunk_item_to_chroma_meta(
-            item,
-            source=source_name,
-            file_type=file_type,
-            doc_hash=doc_hash,
-            ingested_at=ingested_at,
-            chunk_index=chunk_index,
-            scope_fields=scope_fields,
-        )
-        metas.append(meta_row)
-        ids.append(f"chunk_{uuid.uuid4().hex}")
+    embed_texts, metas, ids = _build_incremental_add_batch(
+        to_add,
+        source_name=source_name,
+        file_type=file_type,
+        doc_hash=doc_hash,
+        ingested_at=ingested_at,
+        scope_fields=scope_fields,
+    )
 
     if dry_run:
         return len(embed_texts), len(ids_to_delete), max(0, unchanged), ids, ids_to_delete, errors

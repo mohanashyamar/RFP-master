@@ -1,0 +1,72 @@
+"""Rate limit policy configuration."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from enum import Enum
+
+
+class RateLimitPolicyKind(str, Enum):
+    GENERAL = "general"
+    AUTH_LOGIN = "auth_login"
+
+
+@dataclass(frozen=True)
+class RateLimitPolicy:
+    kind: RateLimitPolicyKind
+    limit_per_minute: int
+    fail_closed: bool
+
+
+def _env_bool(name: str, default: str) -> bool:
+    return os.getenv(name, default).strip().lower() in {"1", "true", "yes"}
+
+
+def _env_int(name: str, default: str) -> int:
+    raw = os.getenv(name, default).strip()
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return max(1, int(default))
+
+
+def rate_limit_enabled() -> bool:
+    return _env_bool("RATE_LIMIT_ENABLED", "1")
+
+
+def rate_limit_enabled_for_kind(kind: RateLimitPolicyKind) -> bool:
+    if kind == RateLimitPolicyKind.AUTH_LOGIN:
+        return rate_limit_enabled() and _env_bool("AUTH_LOGIN_RATE_LIMIT_ENABLED", "1")
+    return rate_limit_enabled()
+
+
+def rate_limit_backend_mode() -> str:
+    return os.getenv("RATE_LIMIT_BACKEND", "auto").strip().lower() or "auto"
+
+
+def memory_limit_multiplier() -> float:
+    raw = os.getenv("RATE_LIMIT_MEMORY_MULTIPLIER", "0.5").strip()
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 0.5
+    return min(1.0, max(0.1, value))
+
+
+def auth_login_fail_closed() -> bool:
+    return _env_bool("AUTH_LOGIN_FAIL_CLOSED", "1")
+
+
+def policy_for_kind(kind: RateLimitPolicyKind) -> RateLimitPolicy:
+    if kind == RateLimitPolicyKind.AUTH_LOGIN:
+        return RateLimitPolicy(
+            kind=kind,
+            limit_per_minute=_env_int("AUTH_LOGIN_RATE_LIMIT_PER_MINUTE", "10"),
+            fail_closed=auth_login_fail_closed(),
+        )
+    return RateLimitPolicy(
+        kind=kind,
+        limit_per_minute=_env_int("RATE_LIMIT_PER_MINUTE", "120"),
+        fail_closed=False,
+    )

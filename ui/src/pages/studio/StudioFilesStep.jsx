@@ -466,8 +466,8 @@ export const StudioFilesStep = ({
       )}
       {job?.logs?.length > 0 && (
         <pre className="text-xs bg-slate-900 text-slate-100 p-3 rounded-lg max-h-32 overflow-y-auto">
-          {job.logs.slice(-12).map((line, i) => (
-            <div key={i}><IngestLogLine line={line} /></div>
+          {job.logs.slice(-12).map((line) => (
+            <div key={line}><IngestLogLine line={line} /></div>
           ))}
         </pre>
       )}

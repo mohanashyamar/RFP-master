@@ -353,7 +353,7 @@ export function PlatformCanvas({ view = 'structure' }) {
 
   const persistNodePosition = useCallback((node) => {
     savedPositionsRef.current = {
-      ...(savedPositionsRef.current || {}),
+      ...savedPositionsRef.current,
       [node.id]: node.position,
     }
     saveCanvasPositions(
@@ -1012,7 +1012,7 @@ export function PlatformCanvas({ view = 'structure' }) {
         busy={infraBusy || mutationBusy}
         defaultOpen
         onBlockChange={(blockId, blockData) =>
-          setDesign((prev) => ({ ...prev, blocks: { ...(prev?.blocks || {}), [blockId]: blockData } }))
+          setDesign((prev) => ({ ...prev, blocks: { ...prev?.blocks, [blockId]: blockData } }))
         }
         onSave={handleInfraSave}
         onReset={handleInfraReset}

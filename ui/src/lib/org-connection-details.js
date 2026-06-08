@@ -1,4 +1,4 @@
-/** Client-side org connection payload when API route is unavailable. */
+/** Builds org connection details client-side: MCP snippets, API paths, curl examples, and project IDs. */
 
 const SMARTD_PREFIX = 'SmartD — '
 

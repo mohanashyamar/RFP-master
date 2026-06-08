@@ -1,5 +1,10 @@
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
+import { RequireAuth } from '../components/auth/RequireAuth'
 import { ErrorBoundary } from '../components/ErrorBoundary'
+import ChangePasswordPage from '../pages/ChangePasswordPage'
+import LoginPortalPage from '../pages/LoginPortalPage'
+import OrgLoginPage from '../pages/OrgLoginPage'
+import VendorLoginPage from '../pages/VendorLoginPage'
 import { VendorModelCatalog } from '../pages/admin/VendorModelCatalog'
 import { VendorPlatformSettings } from '../pages/admin/VendorPlatformSettings'
 import { PlatformCanvas } from '../pages/builder/canvas/PlatformCanvas'
@@ -53,17 +58,22 @@ const LegacyToAdminModels = () => <Navigate to="/admin/models" replace />
 export default function ProductApp() {
   return (
     <Routes>
+      <Route path="/login" element={wrap(<LoginPortalPage />)} />
+      <Route path="/login/vendor" element={wrap(<VendorLoginPage />)} />
+      <Route path="/login/org" element={wrap(<OrgLoginPage />)} />
       <Route path="/" element={<Navigate to="/app/home" replace />} />
 
-      <Route element={<VendorLayout />}>
-        <Route path="/admin" element={wrap(<Dashboard vendorMode />)} />
-        <Route path="/admin/models" element={wrap(<VendorModelCatalog />)} />
-        <Route path="/admin/platform" element={wrap(<VendorPlatformSettings />)} />
-        <Route path="/admin/audit" element={wrap(<AuditLogPanel />)} />
-        <Route path="/onboarding" element={wrap(<OnboardingWizardPage />)} />
-      </Route>
+      <Route element={<RequireAuth />}>
+        <Route path="/change-password" element={wrap(<ChangePasswordPage />)} />
+        <Route element={<VendorLayout />}>
+          <Route path="/admin" element={wrap(<Dashboard vendorMode />)} />
+          <Route path="/admin/models" element={wrap(<VendorModelCatalog />)} />
+          <Route path="/admin/platform" element={wrap(<VendorPlatformSettings />)} />
+          <Route path="/admin/audit" element={wrap(<AuditLogPanel />)} />
+          <Route path="/onboarding" element={wrap(<OnboardingWizardPage />)} />
+        </Route>
 
-      <Route element={<TenantLayout />}>
+        <Route element={<TenantLayout />}>
         <Route path="/app/home" element={wrap(<TenantHomePage />)} />
         <Route path="/app/connection" element={wrap(<TenantConnectionPage />)} />
         <Route path="/app/organization" element={wrap(<OrganizationLayout />)}>
@@ -82,6 +92,7 @@ export default function ProductApp() {
         </Route>
         <Route path="/app/documents" element={wrap(<TenantDocumentExplorer />)} />
         <Route path="/app/query" element={wrap(<QueryPage />)} />
+        </Route>
       </Route>
 
       <Route path="/libraries/:projectId/*" element={<LegacyLibraryRedirect />} />

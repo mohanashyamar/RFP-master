@@ -9,11 +9,15 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+
+from api.errors import raise_from_exception
 from pydantic import BaseModel, Field
 
 from api.deps.admin import require_admin
 from api.deps.api_key_scope import assert_caller_may_access_org
-from api.openapi_responses import RESPONSE_400, RESPONSE_404, merge_responses
+from api.openapi_responses import RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409, merge_responses
+
+_ORG_ROUTE_RESPONSES = merge_responses(RESPONSE_403, RESPONSE_404)
 from api.services.org_connection import build_org_connection_details
 from api.services.org_runtime import get_org_registry_service
 from local_rag.logger import log, log_context
@@ -100,7 +104,7 @@ async def create_organization_api(
                 org_id=req.org_id,
             )
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=400, fallback_detail="Request could not be processed.")
         from local_rag.vectorstore.chroma_client import provision_org_chroma
 
         provision_org_chroma(record.id)
@@ -123,7 +127,7 @@ async def patch_organization_api(org_id: str, req: UpdateOrganizationRequest) ->
                 storage_profile=req.storage_profile,
             )
         except ValueError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
         manifest = load_workspace()
         return {
             "organization": record.to_dict(),
@@ -143,55 +147,55 @@ async def delete_organization_api(org_id: str, req: DeleteOrganizationRequest) -
         try:
             removed = delete_organization(org_id, hard_projects=req.hard_projects)
         except ValueError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
         from local_rag.vectorstore.chroma_client import deprovision_org_chroma
 
         deprovision_org_chroma(org_id)
         return {"org_id": org_id, "removed_project_ids": removed}
 
 
-@router.post("/{org_id}/activate")
+@router.post("/{org_id}/activate", responses=_ORG_ROUTE_RESPONSES)
 async def activate_organization(org_id: str) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
     registry = get_org_registry_service()
     try:
         registry.activate_org(org_id, stop_previous=False)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
     return {"active_org_id": org_id}
 
 
-@router.post("/{org_id}/start")
+@router.post("/{org_id}/start", responses=merge_responses(RESPONSE_403, RESPONSE_404, RESPONSE_409))
 async def start_organization(org_id: str) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
     registry = get_org_registry_service()
     try:
         status = registry.start_org(org_id)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
     except RuntimeError as exc:
         from local_rag.ingest.errors import DimensionMismatch
 
         if isinstance(exc, DimensionMismatch):
             registry.set_runtime_error(org_id, str(exc))
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise_from_exception(exc, status_code=409, fallback_detail="Request could not be processed.")
         raise
     registry.clear_runtime_error(org_id)
     return status.to_dict()
 
 
-@router.post("/{org_id}/stop")
+@router.post("/{org_id}/stop", responses=_ORG_ROUTE_RESPONSES)
 async def stop_organization(org_id: str) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
     registry = get_org_registry_service()
     try:
         status = registry.stop_org(org_id)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
     return status.to_dict()
 
 
-@router.get("/{org_id}/runtime-status")
+@router.get("/{org_id}/runtime-status", responses=_ORG_ROUTE_RESPONSES)
 async def organization_runtime_status(org_id: str) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
     manifest = load_workspace()
@@ -200,7 +204,7 @@ async def organization_runtime_status(org_id: str) -> dict[str, Any]:
     return get_org_registry_service().org_runtime_status(org_id).to_dict()
 
 
-@router.get("/{org_id}/connection-details")
+@router.get("/{org_id}/connection-details", responses=_ORG_ROUTE_RESPONSES)
 async def organization_connection_details(org_id: str, request: Request) -> dict[str, Any]:
     """API + MCP connection strings for operators (Dashboard copy panel)."""
     assert_caller_may_access_org(org_id)
@@ -210,10 +214,10 @@ async def organization_connection_details(org_id: str, request: Request) -> dict
         base = str(request.base_url).rstrip("/")
         return build_org_connection_details(org_id, api_base=base)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=404, fallback_detail="Request could not be processed.")
 
 
-@router.get("/{org_id}/projects")
+@router.get("/{org_id}/projects", responses=_ORG_ROUTE_RESPONSES)
 async def organization_projects(org_id: str) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
     if load_workspace().organization_by_id(org_id) is None:
@@ -221,7 +225,7 @@ async def organization_projects(org_id: str) -> dict[str, Any]:
     return {"org_id": org_id, "project_ids": project_ids_for_org(org_id)}
 
 
-@router.post("/{org_id}/retag")
+@router.post("/{org_id}/retag", responses=_ORG_ROUTE_RESPONSES)
 async def retag_organization(org_id: str) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
     if load_workspace().organization_by_id(org_id) is None:
@@ -232,7 +236,7 @@ async def retag_organization(org_id: str) -> dict[str, Any]:
     return {"org_id": org_id, **result}
 
 
-@router.get("/{org_id}/stats", responses=merge_responses(RESPONSE_404))
+@router.get("/{org_id}/stats", responses=_ORG_ROUTE_RESPONSES)
 async def organization_stats(org_id: str) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
     if load_workspace().organization_by_id(org_id) is None:
@@ -240,7 +244,7 @@ async def organization_stats(org_id: str) -> dict[str, Any]:
     return {"org_id": org_id, **org_chunk_stats(org_id)}
 
 
-@router.get("/{org_id}/kb-revision", responses=merge_responses(RESPONSE_404))
+@router.get("/{org_id}/kb-revision", responses=_ORG_ROUTE_RESPONSES)
 async def organization_kb_revision(org_id: str) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
     if load_workspace().organization_by_id(org_id) is None:
@@ -250,7 +254,7 @@ async def organization_kb_revision(org_id: str) -> dict[str, Any]:
     return {"org_id": org_id, "kb_revision": read_kb_revision_marker()}
 
 
-@router.get("/{org_id}/troubleshoot", responses=merge_responses(RESPONSE_404))
+@router.get("/{org_id}/troubleshoot", responses=_ORG_ROUTE_RESPONSES)
 async def troubleshoot_organization(
     org_id: str,
     q: str = "",

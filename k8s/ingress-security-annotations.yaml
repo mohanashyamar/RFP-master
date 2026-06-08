@@ -1,0 +1,24 @@
+# Example ingress annotations for defense-in-depth (WAF/ingress is the primary layer).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: smartd-api
+  annotations:
+    nginx.ingress.kubernetes.io/limit-rps: "120"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      add_header X-Content-Type-Options "nosniff" always;
+      add_header X-Frame-Options "DENY" always;
+      add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+      add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'" always;
+spec:
+  rules:
+    - host: api.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: smartd-api
+                port:
+                  number: 8000

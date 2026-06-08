@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import Header, HTTPException, Query
+from fastapi import Header, Query
 
 from api.deps.api_key_scope import assert_caller_may_access_org
+from api.errors import raise_from_exception
 from local_rag.org.context import get_active_org_id, set_active_org_id
 from local_rag.org.isolation import (
     OrgIsolationError,
@@ -22,7 +23,7 @@ def resolve_org_id(
     try:
         return assert_org_id(oid)
     except OrgIsolationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=400)
 
 
 def resolve_authorized_org_id(
@@ -38,7 +39,7 @@ def bind_active_org(org_id: str) -> str:
     try:
         assert_org_id(org_id)
     except OrgIsolationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=400)
     set_active_org_id(org_id)
     return org_id
 
@@ -55,5 +56,5 @@ def require_project_in_org(
         assert_project_in_org(project_id, oid)
         set_active_org_id(oid)
     except OrgIsolationError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        raise_from_exception(exc, status_code=403)
     return project_id

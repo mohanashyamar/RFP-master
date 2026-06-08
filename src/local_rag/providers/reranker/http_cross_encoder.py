@@ -20,6 +20,39 @@ def _passage_for_rerank(candidate: SearchResult) -> str:
     return doc if len(doc) <= _PASSAGE_MAX_CHARS else doc[:_PASSAGE_MAX_CHARS]
 
 
+def _parse_rerank_row(row: object) -> tuple[int, float] | None:
+    if isinstance(row, dict):
+        return int(row.get("index", 0)), float(row.get("score", 0.0))
+    if isinstance(row, (list, tuple)) and len(row) >= 2:
+        return int(row[0]), float(row[1])
+    return None
+
+
+def _rows_to_scored(rows: list[object]) -> list[tuple[int, float]]:
+    scored: list[tuple[int, float]] = []
+    for row in rows:
+        parsed = _parse_rerank_row(row)
+        if parsed is not None:
+            scored.append(parsed)
+    return scored
+
+
+def _hits_from_scored(
+    candidates: list[SearchResult],
+    scored: list[tuple[int, float]],
+    top_n: int,
+) -> list[SearchResult]:
+    out: list[SearchResult] = []
+    for index, score in scored[: max(1, top_n)]:
+        if index < 0 or index >= len(candidates):
+            continue
+        hit = deepcopy(candidates[index])
+        hit.rerank_score = score
+        hit.raw_rerank_logit = score
+        out.append(hit)
+    return out
+
+
 class HttpCrossEncoderReranker:
     """Score query-document pairs via remote reranker service (model-server only)."""
 
@@ -58,22 +91,10 @@ class HttpCrossEncoderReranker:
         rows = data.get("results") if isinstance(data, dict) else data
         if not isinstance(rows, list) or not rows:
             return candidates[: max(1, top_n)]
-        scored: list[tuple[int, float]] = []
-        for row in rows:
-            if isinstance(row, dict):
-                scored.append((int(row.get("index", 0)), float(row.get("score", 0.0))))
-            elif isinstance(row, (list, tuple)) and len(row) >= 2:
-                scored.append((int(row[0]), float(row[1])))
+        scored = _rows_to_scored(rows)
         if not scored:
             return candidates[: max(1, top_n)]
-        out: list[SearchResult] = []
-        for index, score in scored[: max(1, top_n)]:
-            if index < 0 or index >= len(candidates):
-                continue
-            hit = deepcopy(candidates[index])
-            hit.rerank_score = score
-            hit.raw_rerank_logit = score
-            out.append(hit)
+        out = _hits_from_scored(candidates, scored, top_n)
         if not out:
             return candidates[: max(1, top_n)]
         return out

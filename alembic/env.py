@@ -19,9 +19,16 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+def _sqlalchemy_url(dsn: str) -> str:
+    url = dsn.strip()
+    if url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+    return url.replace("%", "%%")
+
+
 dsn = os.getenv("DATABASE_URL", "").strip()
 if dsn:
-    config.set_main_option("sqlalchemy.url", dsn.replace("%", "%%"))
+    config.set_main_option("sqlalchemy.url", _sqlalchemy_url(dsn))
 
 target_metadata = None
 

@@ -66,7 +66,7 @@ def make_token_splitter() -> _TextSplitter:
 
 
 def _safety_process_chunk_text(raw_text: str, *, source_label: str) -> str | None:
-    """Sanitize chunk text; return None when quarantine applies."""
+    """Sanitize chunk text. Returns None only when content is suspicious AND quarantine_suspicious is enabled; otherwise returns sanitized (possibly redacted) text."""
     cleaned_text, safety = sanitize_chunk_text(raw_text)
     ingest_cfg = active_rag_config().ingest
     if safety.is_suspicious and ingest_cfg.quarantine_suspicious:

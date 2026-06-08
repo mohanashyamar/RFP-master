@@ -1,0 +1,107 @@
+import PropTypes from 'prop-types'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { clearAuthSession, hasAuthSession } from '../lib/auth-session'
+import {
+  changePassword as changePasswordApi,
+  fetchMe,
+  login as loginApi,
+  loginOrg as loginOrgApi,
+  loginVendor as loginVendorApi,
+  logout as logoutApi,
+  refreshSession,
+} from '../studio/auth-api'
+
+const AuthContext = createContext(null)
+
+export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(null)
+  const [isLoading, setIsLoading] = useState(true)
+
+  const loadProfile = useCallback(async () => {
+    const profile = await fetchMe()
+    setUser(profile)
+    return profile
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const bootstrap = async () => {
+      if (!hasAuthSession()) {
+        if (!cancelled) setIsLoading(false)
+        return
+      }
+      try {
+        await refreshSession()
+        await loadProfile()
+      } catch {
+        clearAuthSession()
+        if (!cancelled) setUser(null)
+      } finally {
+        if (!cancelled) setIsLoading(false)
+      }
+    }
+    bootstrap()
+    return () => {
+      cancelled = true
+    }
+  }, [loadProfile])
+
+  const login = useCallback(async (email, password) => {
+    await loginApi(email, password)
+    return loadProfile()
+  }, [loadProfile])
+
+  const loginVendor = useCallback(async (username, password) => {
+    await loginVendorApi(username, password)
+    return loadProfile()
+  }, [loadProfile])
+
+  const loginOrg = useCallback(async (username, orgId, password) => {
+    await loginOrgApi(username, orgId, password)
+    return loadProfile()
+  }, [loadProfile])
+
+  const changePassword = useCallback(async (currentPassword, newPassword) => {
+    await changePasswordApi(currentPassword, newPassword)
+    return loadProfile()
+  }, [loadProfile])
+
+  const logout = useCallback(async () => {
+    await logoutApi()
+    setUser(null)
+  }, [])
+
+  const value = useMemo(() => {
+    const isPlatformAdmin = Boolean(user?.is_platform_admin)
+    const orgGrants = Array.isArray(user?.org_grants) ? user.org_grants : []
+    const mustChangePassword = Boolean(user?.must_change_password)
+    return {
+      user,
+      isAuthenticated: Boolean(user),
+      isPlatformAdmin,
+      orgGrants,
+      mustChangePassword,
+      isLoading,
+      login,
+      loginVendor,
+      loginOrg,
+      changePassword,
+      logout,
+      refreshProfile: loadProfile,
+    }
+  }, [user, isLoading, login, loginVendor, loginOrg, changePassword, logout, loadProfile])
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+AuthProvider.propTypes = {
+  children: PropTypes.node.isRequired,
+}
+
+export const useAuth = () => {
+  const ctx = useContext(AuthContext)
+  if (!ctx) {
+    throw new Error('useAuth must be used within AuthProvider')
+  }
+  return ctx
+}
