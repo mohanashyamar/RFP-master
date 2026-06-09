@@ -1,0 +1,41 @@
+{
+  "description": "Cloudflare rate limits for SmartD (P3-07). Create in dashboard or via API.",
+  "rules": [
+    {
+      "description": "Global API and app — 1000 req/min per IP",
+      "match": {
+        "request": {
+          "url": "*api.example.com/*"
+        }
+      },
+      "threshold": 1000,
+      "period": 60,
+      "action": {
+        "mode": "block",
+        "timeout": 60
+      }
+    },
+    {
+      "description": "Project ingest — 100 req/min per IP",
+      "match": {
+        "request": {
+          "url": "*api.example.com/api/projects/*/ingest/*"
+        }
+      },
+      "threshold": 100,
+      "period": 60,
+      "action": {
+        "mode": "block",
+        "timeout": 300
+      }
+    }
+  ],
+  "waf_managed_rules": [
+    "Cloudflare Managed Ruleset",
+    "Cloudflare OWASP Core Ruleset"
+  ],
+  "logging": {
+    "logpush_dataset": "firewall_events",
+    "note": "Enable Logpush to S3/GCS/SIEM for block event retention"
+  }
+}

@@ -88,6 +88,16 @@ class HttpCrossEncoderReranker:
             response = client.post(url, json=payload)
             response.raise_for_status()
             data = response.json()
+        from local_rag.telemetry.usage import get_usage_accumulator
+
+        accumulator = get_usage_accumulator(create=True)
+        reported = data.get("usage", {}).get("total_tokens") if isinstance(data, dict) else None
+        if accumulator is not None:
+            accumulator.record_rerank(
+                query=scored_query,
+                documents=documents,
+                reported_tokens=reported,
+            )
         rows = data.get("results") if isinstance(data, dict) else data
         if not isinstance(rows, list) or not rows:
             return candidates[: max(1, top_n)]

@@ -20,10 +20,16 @@ corpus:
   - xlsx
   - xls
   - csv
-  tags: {}
+  tags:
+    team: ''
+    doc_year: ''
+    corpus_type: ''
+    business_unit: ''
 ingest:
   enrich_metadata: false
   pdf_table_mode: auto
+  adaptive:
+    queue: auto
 chunking:
   prose:
     chunk_tokens: 512
@@ -42,6 +48,12 @@ retrieval:
   mode: hybrid
   profile: balanced
   variant_mode: smart
+  adaptive:
+    query_routing: auto
+    multi_hop: auto
+    query_cache: auto
+    rescue: auto
+    no_match_forensics: auto
   rerank:
     provider: model_server
     model: BAAI/bge-reranker-base
@@ -62,6 +74,8 @@ generation:
 security:
   mcp_local_only: true
   db_encryption: false
+  adaptive:
+    retrieval_audit: auto
 index_fingerprint:
   embedding_model: BAAI/bge-small-en-v1.5
   embedding_provider: model_server
@@ -69,7 +83,8 @@ index_fingerprint:
   embedding_family: bge
   chunk_tokens: 512
   overlap_tokens: 64
-  ingested_at: '2026-06-02T11:38:34.356717+00:00'
-  chunk_count: 282
+  ingested_at: '2026-06-09T07:06:27.000391+00:00'
+  chunk_count: 0
   search_stack: multilingual
   reranker_model: BAAI/bge-reranker-base
+  tabular_index_schema_version: 3

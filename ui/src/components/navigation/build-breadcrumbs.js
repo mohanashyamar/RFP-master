@@ -1,5 +1,5 @@
 import { LIBRARY_TABS, NAV } from '../../studio/copy'
-import { TENANT_ROUTES, VENDOR_ROUTES } from './nav-routes'
+import { buildTenantRoutes, parseRouteOrgId, VENDOR_ROUTES } from './nav-routes'
 
 function buildAdminCrumbs(pathname) {
   const crumbs = [{ label: 'Admin', to: VENDOR_ROUTES.home }]
@@ -21,11 +21,11 @@ function buildAdminCrumbs(pathname) {
   return crumbs
 }
 
-function buildOrganizationCrumbs(pathname, orgName) {
-  const crumbs = [{ label: NAV.organization, to: TENANT_ROUTES.organizationStructure }]
+function buildOrganizationCrumbs(pathname, orgName, routes) {
+  const crumbs = [{ label: NAV.organization, to: routes.organizationStructure }]
   if (pathname.includes('/infrastructure')) {
     crumbs.push({ label: NAV.orgInfrastructure })
-  } else if (pathname.includes('/structure') || pathname === '/builder') {
+  } else if (pathname.includes('/structure')) {
     crumbs.push({ label: NAV.orgStructure })
   }
   if (orgName) {
@@ -34,9 +34,8 @@ function buildOrganizationCrumbs(pathname, orgName) {
   return crumbs
 }
 
-function buildLibraryCrumbs(pathname, libraryName) {
-  const libPrefix = pathname.startsWith('/app/libraries') ? '/app/libraries' : '/libraries'
-  const crumbs = [{ label: NAV.libraries, to: TENANT_ROUTES.libraries }]
+function buildLibraryCrumbs(pathname, libraryName, routes) {
+  const crumbs = [{ label: NAV.libraries, to: routes.libraries }]
   const projectId = pathname.match(/\/libraries\/([^/]+)/)?.[1]
   if (!projectId) {
     return crumbs
@@ -44,7 +43,7 @@ function buildLibraryCrumbs(pathname, libraryName) {
   const label = libraryName || decodeURIComponent(projectId)
   crumbs.push({
     label,
-    to: `${libPrefix}/${projectId}/documents`,
+    to: routes.libraryDocuments(decodeURIComponent(projectId)),
   })
   const tab = LIBRARY_TABS.find((entry) => pathname.includes(`/${entry.path}`))
   if (tab) {
@@ -60,44 +59,38 @@ function buildLibraryCrumbs(pathname, libraryName) {
  * @param {string} [opts.libraryName]
  */
 export const buildBreadcrumbs = ({ pathname, orgName, libraryName }) => {
+  const orgId = parseRouteOrgId(pathname)
+  const routes = buildTenantRoutes(orgId)
+
   if (pathname.startsWith('/admin')) {
     return buildAdminCrumbs(pathname)
   }
 
-  if (
-    pathname.startsWith('/app/organization')
-    || pathname.startsWith('/organization')
-    || pathname.startsWith('/builder')
-  ) {
-    return buildOrganizationCrumbs(pathname, orgName)
+  if (pathname.includes('/organization')) {
+    return buildOrganizationCrumbs(pathname, orgName, routes)
   }
 
-  const libPrefix = pathname.startsWith('/app/libraries') ? '/app/libraries' : '/libraries'
-  if (pathname.startsWith(libPrefix)) {
-    return buildLibraryCrumbs(pathname, libraryName)
+  if (pathname.includes('/libraries')) {
+    return buildLibraryCrumbs(pathname, libraryName, routes)
   }
 
-  if (pathname.startsWith('/app/home')) {
-    return [{ label: NAV.home, to: TENANT_ROUTES.home }]
+  if (pathname.includes('/home')) {
+    return [{ label: NAV.home, to: routes.home }]
   }
-  if (pathname.startsWith('/app/connection')) {
-    return [{ label: NAV.connection, to: TENANT_ROUTES.connection }]
+  if (pathname.includes('/connection')) {
+    return [{ label: NAV.connection, to: routes.connection }]
   }
 
-  if (pathname.startsWith('/app/query') || pathname.startsWith('/query')) {
+  if (pathname.includes('/query')) {
     return [{ label: NAV.search }]
   }
-  if (pathname.startsWith('/app/documents')) {
-    return [{ label: NAV.documents, to: TENANT_ROUTES.documents }]
+  if (pathname.includes('/documents')) {
+    return [{ label: NAV.documents, to: routes.documents }]
   }
 
   if (pathname.startsWith('/onboarding')) {
     return [{ label: 'Guided setup', to: VENDOR_ROUTES.onboarding }]
   }
 
-  if (pathname === '/dashboard') {
-    return [{ label: NAV.vendorHome, to: VENDOR_ROUTES.home }]
-  }
-
-  return [{ label: NAV.home, to: TENANT_ROUTES.home }]
+  return [{ label: NAV.home, to: routes.home }]
 }

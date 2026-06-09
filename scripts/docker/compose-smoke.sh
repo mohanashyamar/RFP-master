@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wait for docker compose api + MCP (api:8081) health (run from repo root).
+# Wait for docker compose api + MCP (mcp-gateway:8081) health (run from repo root).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -7,8 +7,16 @@ from functools import lru_cache
 _SHARED_TUNING: dict[str, str] = {
     "RERANK_POOL_MULTIPLIER": "4",
     "QUERY_VARIANT_MODE": "smart",
-    "RETRIEVAL_ENABLE_RESCUE": "false",
     "RETRIEVAL_CONFIDENCE_THRESHOLD": "0.45",
+    "QUERY_ROUTING_MODE": "auto",
+    "MULTI_HOP_MODE": "auto",
+    "QUERY_CACHE_MODE": "auto",
+    "GROUNDING_CHECK_MODE": "auto",
+    "INGEST_CHUNKER_MODE": "auto",
+    "RESCUE_MODE": "auto",
+    "NO_MATCH_FORENSICS_MODE": "auto",
+    "RETRIEVAL_AUDIT_MODE": "auto",
+    "INGEST_QUEUE_MODE": "auto",
 }
 
 # Settings preset id → search_stacks.json stack id

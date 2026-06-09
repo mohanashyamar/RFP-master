@@ -59,6 +59,10 @@ def register_builtin_plugins() -> None:
 
     register_builtin_parsers()
     register_backend_class("chroma", ChromaBm25Backend)
+    from local_rag.ingest.chunkers.semantic import SemanticTextChunker
+    from local_rag.plugins.registry import register_chunker_class
+
+    register_chunker_class("semantic", SemanticTextChunker)
     from local_rag.providers.llm.factory import register_builtin_llm_providers
 
     register_builtin_llm_providers()

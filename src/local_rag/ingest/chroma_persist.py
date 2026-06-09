@@ -120,6 +120,15 @@ def ingest_parsed_file(
 ) -> tuple[int, int, int, list[str], list[str], list[str]]:
     """Enrich and incrementally persist chunks for one file."""
     if parsed_chunks:
+        from local_rag.ingest.chunk_enrichers import apply_plugin_enrichers
+        from local_rag.ingest.source_mtime import source_last_modified_iso
+
+        source_mtime = source_last_modified_iso(filepath)
+        parsed_chunks = [
+            {**item, "source_last_modified": source_mtime}
+            for item in parsed_chunks
+        ]
+        parsed_chunks = apply_plugin_enrichers(filepath, parsed_chunks)
         parsed_chunks = enrich_chunk_payloads(filepath, parsed_chunks)
     ingest_batch_size = active_rag_config().ingest.batch_size
 

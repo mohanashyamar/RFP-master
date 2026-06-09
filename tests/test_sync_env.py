@@ -83,7 +83,8 @@ def test_defaults_manifest_has_no_model_ids() -> None:
     forbidden = (
         "EMBEDDING_MODEL=",
         "RERANKER_MODEL=",
-        "MODEL_SERVER_BGE_URL=",
+        "MODEL_SERVER_EMBED_URL=",
+        "MODEL_SERVER_RERANK_URL=",
         "MODEL_SERVER_JINA_URL=",
     )
     for line in path.read_text(encoding="utf-8").splitlines():

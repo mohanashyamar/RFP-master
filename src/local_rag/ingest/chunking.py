@@ -10,9 +10,9 @@ from langchain_text_splitters import MarkdownHeaderTextSplitter
 from local_rag.ingest.chunking_helpers import (
     append_prose_chunks,
     append_tabular_chunk,
-    make_token_splitter,
 )
 from local_rag.ingest.parse_files import parse_file
+from local_rag.ingest.tabular.loaders import _EXCEL_EXTENSIONS, _TABULAR_EXTENSIONS
 from local_rag.logger import log
 
 HEADERS_TO_SPLIT_ON = [
@@ -27,8 +27,8 @@ def file_hash(filepath: Path) -> str:
 
 
 def _is_tabular_ingest(ext: str, excel_markdown_mode: str) -> bool:
-    excel_legacy = ext in {".xlsx", ".xls"} and excel_markdown_mode in ("pandas_gfm", "markitdown")
-    return ext in {".csv", ".xlsx", ".xls"} and not excel_legacy
+    excel_legacy = ext in _EXCEL_EXTENSIONS and excel_markdown_mode in ("pandas_gfm", "markitdown")
+    return ext in _TABULAR_EXTENSIONS and not excel_legacy
 
 
 def _append_tabular_or_quarantine(
@@ -100,7 +100,7 @@ def parse_file_chunks_with_quarantine(filepath_str: str) -> tuple[list[dict], in
         headers_to_split_on=HEADERS_TO_SPLIT_ON,
         strip_headers=False,
     )
-    token_splitter = make_token_splitter()
+    token_splitter = None
     ingest_source = "cli:build_db"
     for raw_text, section_meta in parse_file(str(filepath)):
         if is_tabular:

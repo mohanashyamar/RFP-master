@@ -79,6 +79,7 @@ def log_ingest_pipeline_start(
     log.info(f"  Chunk size         : {cfg.ingest.chunk_size_tokens} tokens")
     log.info(f"  Chunk overlap      : {cfg.ingest.chunk_overlap_tokens} tokens")
     log.info(f"  Min chunk chars    : {cfg.ingest.min_chunk_chars}")
+    log.info(f"  Tabular min chars  : {cfg.ingest.tabular_min_chars}")
     log.info(f"  Parent/child rollup: {cfg.ingest.parent_child_rollup}")
     log.info(f"  PDF table mode     : {cfg.ingest.pdf_table_mode}")
     log.info(f"  Excel mode         : {cfg.ingest.excel_markdown_mode}")

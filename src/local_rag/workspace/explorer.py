@@ -377,6 +377,21 @@ def _delete_chunks_for_source(org_id: str, project_id: str, source: str) -> int:
         raise ValueError(f"Document not found in index: {source}")
     collection.delete(ids=chunk_ids)
     _rebuild_project_bm25(collection, org_id, project_id)
+    from local_rag.index.cache_invalidation import invalidate_kb_caches
+    from local_rag.security.erasure_audit import log_erasure_event
+    from local_rag.security.request_principal import get_request_principal
+    from local_rag.vectorstore.revision import bump_kb_revision_marker
+
+    bump_kb_revision_marker()
+    invalidate_kb_caches(project_id=project_id)
+    actor = get_request_principal()
+    log_erasure_event(
+        org_id=org_id,
+        project_id=project_id,
+        source=source,
+        deleted_chunks=len(chunk_ids),
+        actor=actor.user_id if actor is not None else None,
+    )
     return len(chunk_ids)
 
 

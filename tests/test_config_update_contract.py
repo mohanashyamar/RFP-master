@@ -3,6 +3,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from fastapi import HTTPException
+
 from api.routes import config as config_route
 
 
@@ -88,6 +90,41 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
                 result = config_route.update_config(DummyBody({"QUERY_VARIANT_MODE": "minimal"}))
             self.assertEqual(result["changed_keys"], [])
             self.assertFalse(mocked_reload.called)
+
+    def test_update_config_accepts_rescue_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            env_path = Path(temporary_dir) / ".env"
+            env_path.write_text("RESCUE_MODE=auto\n", encoding="utf-8")
+            with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
+                config_route, "_reload_config_only", return_value=None
+            ):
+                result = config_route.update_config(DummyBody({"RESCUE_MODE": "on"}))
+            self.assertEqual(result["status"], "saved")
+            self.assertIn("RESCUE_MODE", result["changed_keys"])
+            self.assertFalse(result["restart_required"])
+
+    def test_update_config_accepts_no_match_forensics_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            env_path = Path(temporary_dir) / ".env"
+            env_path.write_text("NO_MATCH_FORENSICS_MODE=auto\n", encoding="utf-8")
+            with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
+                config_route, "_reload_config_only", return_value=None
+            ):
+                result = config_route.update_config(
+                    DummyBody({"NO_MATCH_FORENSICS_MODE": "on"})
+                )
+            self.assertEqual(result["status"], "saved")
+            self.assertIn("NO_MATCH_FORENSICS_MODE", result["changed_keys"])
+
+    def test_update_config_rejects_legacy_rescue_key(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            env_path = Path(temporary_dir) / ".env"
+            env_path.touch()
+            with patch.object(config_route, "_ENV_PATH", env_path):
+                with self.assertRaises(HTTPException):
+                    config_route.update_config(
+                        DummyBody({"RETRIEVAL_ENABLE_RESCUE": "true"})
+                    )
 
 
 if __name__ == "__main__":

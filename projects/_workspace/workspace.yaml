@@ -7,19 +7,19 @@ structure:
     parent_id: null
     sort_order: 0
     org_id: default
-  - id: node-d6ea8022bd2a
+  - id: node-40664e32028e
     type: collection
     display_name: RFP
-    parent_id: node-5283f7ca9ff7
-    sort_order: 0
-    org_id: default
-    project_id: rfp
-  - id: node-5283f7ca9ff7
-    type: division
-    display_name: Test D
     parent_id: node-6e2bfe96379c
     sort_order: 0
     org_id: default
+    project_id: rfp
+  - id: node-d56d755dfada
+    type: organization
+    display_name: Org A
+    parent_id: null
+    sort_order: 1
+    org_id: org-a
   schema:
     node_types:
     - organization
@@ -34,9 +34,10 @@ organizations:
 - id: default
   display_name: Test
   storage_profile: local
+- id: org-a
+  display_name: Org A
+  storage_profile: local
 organization:
   display_name: Test
   storage_profile: local
-metadata_stale_projects:
-- c
-- test
+metadata_stale_projects: []

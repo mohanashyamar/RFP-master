@@ -31,7 +31,7 @@ INTERNAL_DEFAULTS: dict[str, str] = {
     "redis": "redis://redis:6379/0",
     "ingest_worker_health": compose_service_url("ingest-worker", 8001, HEALTH_PATH, internal=True),
     "smartd_api_target": compose_service_url("api", 8000, internal=True),
-    "smartd_mcp_target": compose_service_url("api", 8081, internal=True),
+    "smartd_mcp_target": compose_service_url("mcp-gateway", 8081, internal=True),
 }
 
 
@@ -53,6 +53,7 @@ def backend_env_keys() -> tuple[str, ...]:
         "CHROMA_SSL",
         "REDIS_URL",
         "DATABASE_URL",
+        "PGVECTOR_DSN",
         *_model_server_backend_env_keys(),
         "EMBEDDING_SERVER_URL",
         "RERANKER_SERVER_URL",

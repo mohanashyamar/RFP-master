@@ -1,4 +1,4 @@
-# Wait for docker compose api + MCP (api:8081) health (run from repo root).
+# Wait for docker compose api + MCP (mcp-gateway:8081) health (run from repo root).
 param(
     [string]$McpUrl = "http://127.0.0.1:8081/health",
     [int]$TimeoutSec = 300

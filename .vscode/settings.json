@@ -6,8 +6,8 @@
         }
     ],
     "sonarlint.connectedMode.project": {
-        "connectionId": "mohanashyamar",
-        "projectKey": "mohanashyamar_RFP-master"
+        "connectionId": "http-localhost-9005",
+        "projectKey": "rfp-master"
     },
     "snyk.advanced.autoSelectOrganization": true,
     "snyk.advanced.organization": "3bda5c66-43b5-4d26-80ab-d282a6e5b5d2",

@@ -14,7 +14,7 @@ from local_rag.core.context import RAGContext
 from local_rag.core.rag_config import RetrievalConfig
 from local_rag.logger import log
 from local_rag.retrieval.errors import EmptyKBError, KBNotReadyError, RetrievalError
-from local_rag.security.log_policy import format_query_for_log, should_log_no_match_snippets
+from local_rag.security.log_policy import format_query_for_log
 from local_rag.tool_output_sanitize import sanitize_retrieval_documents
 from local_rag.trace import TraceCollector, TraceSpan
 
@@ -32,8 +32,20 @@ class RetrievalMetadata:
     top_score: float
     used_rescue: bool
     bm25_stale: bool = False
+    skipped_large_corpus: bool = False
     confidence_threshold: float = 0.45
     confidence_margin: float = 0.05
+    embed_tokens: int = 0
+    rerank_tokens: int = 0
+    llm_input_tokens: int = 0
+    llm_output_tokens: int = 0
+    acl_filtered_count: int = 0
+    query_route: str = "general"
+    multi_hop_subqueries: int = 0
+    query_routing_mode: str = "auto"
+    multi_hop_mode: str = "auto"
+    rescue_mode: str = "auto"
+    no_match_forensics_mode: str = "auto"
 
 
 @dataclass
@@ -74,7 +86,14 @@ def _log_no_match_forensics(
     threshold: float,
     retrieval_cfg: RetrievalConfig,
 ) -> None:
-    if not should_log_no_match_snippets():
+    from local_rag.retrieval.adaptive_policy import should_log_no_match_forensics
+    from local_rag.security.log_policy import is_log_redaction_enabled
+
+    if not should_log_no_match_forensics(
+        retrieval_cfg.no_match_forensics_mode,
+        status="no_match",
+        log_redaction_enabled=is_log_redaction_enabled(),
+    ):
         return
     top_k = retrieval_cfg.log_no_match_top_k
     snippet_max = retrieval_cfg.log_no_match_snippet_chars
@@ -259,6 +278,15 @@ def execute_retrieval(
         return _outcome_from_retrieval_error(exc)
 
 
+def _bm25_skipped_large_corpus() -> bool:
+    from local_rag.retrieval.providers.registry import build_weighted_providers, get_bm25_provider
+    from local_rag.runtime_config.access import active_rag_config
+
+    providers = build_weighted_providers(active_rag_config().retrieval)
+    bm25 = get_bm25_provider(providers)
+    return bool(bm25 is not None and bm25.skipped_large_corpus)
+
+
 def _execute_retrieval_impl(
     *,
     query: str,
@@ -289,6 +317,34 @@ def _execute_retrieval_impl(
         raise EmptyKBError("Knowledge base is ready but empty.")
 
     bm25_stale = chunk_count > 0 and not vectorstore.bm25_index_loaded()
+    skipped_large_corpus = _bm25_skipped_large_corpus()
+
+    from local_rag.retrieval.adaptive_policy import (
+        resolve_mode,
+        should_apply_query_routing,
+        should_classify_query_route,
+        should_run_multi_hop,
+        should_run_rescue,
+    )
+    from local_rag.retrieval.multi_hop import decompose_subqueries, merge_search_results
+    from local_rag.retrieval.query_routing import classify_query_route, resolve_route_weights
+
+    query_route = "general"
+    rrf_dense_weight: float | None = None
+    rrf_sparse_weight: float | None = None
+    if should_classify_query_route(retrieval_cfg.query_routing_mode):
+        query_route = classify_query_route(query)
+        if should_apply_query_routing(retrieval_cfg.query_routing_mode, query_route):
+            _, rrf_dense_weight, rrf_sparse_weight = resolve_route_weights(query, retrieval_cfg)
+
+    subqueries: list[str] = []
+    if resolve_mode(retrieval_cfg.multi_hop_mode) != "off":
+        subqueries = decompose_subqueries(
+            query,
+            max_subqueries=retrieval_cfg.multi_hop_max_subqueries,
+        )
+    multi_hop_subqueries = len(subqueries)
+    ran_multi_hop = False
 
     trace.start("expand_query")
     expansion = vectorstore.expand_query_for_search(
@@ -304,9 +360,39 @@ def _execute_retrieval_impl(
         queries,
         top_n=max_results,
         where=where,
+        rrf_dense_weight=rrf_dense_weight,
+        rrf_sparse_weight=rrf_sparse_weight,
     )
     retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
     trace.end("hybrid_search", candidates=diagnostics.candidate_count)
+
+    if should_run_multi_hop(
+        retrieval_cfg.multi_hop_mode,
+        subquery_count=multi_hop_subqueries,
+        query=query,
+    ):
+        trace.start("multi_hop")
+        hop_pools: list[list] = [raw_results]
+        for subquery in subqueries:
+            sub_expansion = vectorstore.expand_query_for_search(
+                subquery,
+                query_variants or None,
+                mode=retrieval_cfg.query_variant_mode,
+            )
+            hop_start = time.perf_counter()
+            sub_raw, sub_diag = vectorstore.search_with_diagnostics(
+                sub_expansion.search_variants,
+                top_n=max_results,
+                where=where,
+                rrf_dense_weight=rrf_dense_weight,
+                rrf_sparse_weight=rrf_sparse_weight,
+            )
+            retrieval_ms += (time.perf_counter() - hop_start) * 1000
+            hop_pools.append(sub_raw)
+            diagnostics = sub_diag
+        raw_results = merge_search_results(*hop_pools)
+        trace.end("multi_hop", subquery_count=len(subqueries), merged_candidates=len(raw_results))
+        ran_multi_hop = True
 
     rerank_start = time.perf_counter()
     trace.start("rerank")
@@ -330,7 +416,65 @@ def _execute_retrieval_impl(
         reranker_used=reranker_used,
     )
 
-    if status != "ok" and retrieval_cfg.enable_rescue:
+    if (
+        not ran_multi_hop
+        and subqueries
+        and should_run_multi_hop(
+            retrieval_cfg.multi_hop_mode,
+            subquery_count=multi_hop_subqueries,
+            status=status,
+            query=query,
+        )
+    ):
+        trace.start("multi_hop")
+        hop_pools: list[list] = [raw_results]
+        for subquery in subqueries:
+            sub_expansion = vectorstore.expand_query_for_search(
+                subquery,
+                query_variants or None,
+                mode=retrieval_cfg.query_variant_mode,
+            )
+            hop_start = time.perf_counter()
+            sub_raw, sub_diag = vectorstore.search_with_diagnostics(
+                sub_expansion.search_variants,
+                top_n=max_results,
+                where=where,
+                rrf_dense_weight=rrf_dense_weight,
+                rrf_sparse_weight=rrf_sparse_weight,
+            )
+            retrieval_ms += (time.perf_counter() - hop_start) * 1000
+            hop_pools.append(sub_raw)
+            diagnostics = sub_diag
+        raw_results = merge_search_results(*hop_pools)
+        rerank_start = time.perf_counter()
+        ranked, reranker_used = _rerank_with_fallback(
+            reranker_impl,
+            query=query,
+            raw_results=raw_results,
+            top_n=max_results,
+            instruction=retrieval_cfg.rerank_instruction,
+            rerank_query=expansion.rerank_query,
+        )
+        rerank_ms += (time.perf_counter() - rerank_start) * 1000
+        top_score = ranked[0].rerank_score if ranked else 0.0
+        status, message = _resolve_retrieval_status(
+            ranked,
+            diagnostics,
+            threshold,
+            retrieval_cfg,
+            reranker_used=reranker_used,
+        )
+        trace.end("multi_hop", subquery_count=len(subqueries), merged_candidates=len(raw_results))
+        ran_multi_hop = True
+
+    if should_run_rescue(
+        retrieval_cfg.rescue_mode,
+        status=status,
+        top_score=top_score,
+        threshold=threshold,
+        confidence_margin=retrieval_cfg.confidence_margin,
+        has_candidates=bool(ranked),
+    ):
         rescue_mode = retrieval_cfg.rescue_variant_mode
         rescue_top_n = max_results * retrieval_cfg.rescue_topn_multiplier
         rescue_expansion = vectorstore.expand_query_for_search(
@@ -346,6 +490,8 @@ def _execute_retrieval_impl(
             rescue_queries,
             top_n=rescue_top_n,
             where=where,
+            rrf_dense_weight=rrf_dense_weight,
+            rrf_sparse_weight=rrf_sparse_weight,
         )
         retrieval_ms += (time.perf_counter() - retrieval_start) * 1000
 
@@ -373,6 +519,17 @@ def _execute_retrieval_impl(
             reranker_used=reranker_used,
         )
 
+    from local_rag.security.document_acl import filter_results_by_document_acl
+
+    pre_acl_count = len(ranked)
+    ranked = filter_results_by_document_acl(ranked)
+    acl_filtered_count = pre_acl_count - len(ranked)
+    if acl_filtered_count > 0 and not ranked:
+        status = "no_match"
+        message = "No authorized results matched your query."
+    elif ranked:
+        top_score = ranked[0].rerank_score
+
     if status == "no_match":
         _log_no_match_forensics(
             query=query,
@@ -383,6 +540,9 @@ def _execute_retrieval_impl(
             retrieval_cfg=retrieval_cfg,
         )
     total_ms = (time.perf_counter() - total_start) * 1000
+    from local_rag.telemetry.usage import snapshot_usage
+
+    usage = snapshot_usage()
     metadata = RetrievalMetadata(
         variant_count=diagnostics.variant_count,
         variant_failures=diagnostics.variant_failures,
@@ -395,14 +555,33 @@ def _execute_retrieval_impl(
         top_score=round(top_score, 4),
         used_rescue=used_rescue,
         bm25_stale=bm25_stale,
+        skipped_large_corpus=skipped_large_corpus,
         confidence_threshold=round(threshold, 4),
         confidence_margin=round(retrieval_cfg.confidence_margin, 4),
+        embed_tokens=usage.embed_tokens,
+        rerank_tokens=usage.rerank_tokens,
+        llm_input_tokens=usage.llm_input_tokens,
+        llm_output_tokens=usage.llm_output_tokens,
+        acl_filtered_count=acl_filtered_count,
+        query_route=query_route,
+        multi_hop_subqueries=multi_hop_subqueries,
+        query_routing_mode=retrieval_cfg.query_routing_mode,
+        multi_hop_mode=retrieval_cfg.multi_hop_mode,
+        rescue_mode=retrieval_cfg.rescue_mode,
+        no_match_forensics_mode=retrieval_cfg.no_match_forensics_mode,
     )
     sanitize_retrieval_documents(ranked)
+    from local_rag.telemetry.metrics import record_retrieval
+
+    record_retrieval(status=status, latency_seconds=total_ms / 1000.0)
+    spans = trace.spans()
+    from local_rag.telemetry.trace_export import export_trace_spans
+
+    export_trace_spans(spans)
     return RetrievalOutcome(
         status=status,
         message=message,
         results=ranked,
         metadata=metadata,
-        traces=trace.spans(),
+        traces=spans,
     )

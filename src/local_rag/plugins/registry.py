@@ -13,6 +13,7 @@ _backends: dict[str, type] = {}
 _llm_providers: dict[str, type] = {}
 _formatters: dict[str, type] = {}
 _enrichers: dict[str, type] = {}
+_chunkers: dict[str, type] = {}
 
 
 def _raise_if_duplicate(registry: dict[str, type], key: str, kind: str, cls: type) -> None:
@@ -65,6 +66,14 @@ def register_enricher_class(name: str, cls: type) -> type:
     return cls
 
 
+def register_chunker_class(name: str, cls: type) -> type:
+    with _registry_lock:
+        normalized = name.lower()
+        _raise_if_duplicate(_chunkers, normalized, "chunker", cls)
+        _chunkers[normalized] = cls
+    return cls
+
+
 def get_parser_registry() -> dict[str, type]:
     with _registry_lock:
         return dict(_parsers)
@@ -90,6 +99,11 @@ def get_enricher_registry() -> dict[str, type]:
         return dict(_enrichers)
 
 
+def get_chunker_registry() -> dict[str, type]:
+    with _registry_lock:
+        return dict(_chunkers)
+
+
 def clear_registries_for_tests() -> None:
     with _registry_lock:
         _parsers.clear()
@@ -97,3 +111,4 @@ def clear_registries_for_tests() -> None:
         _llm_providers.clear()
         _formatters.clear()
         _enrichers.clear()
+        _chunkers.clear()

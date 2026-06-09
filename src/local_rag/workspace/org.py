@@ -107,6 +107,12 @@ def create_organization(
     if any(i.severity == "block" for i in issues):
         raise ValueError(issues[0].message)
     save_workspace(manifest)
+    from local_rag.db.postgres import is_postgres_store_enabled
+
+    if is_postgres_store_enabled():
+        from local_rag.db.organization_store import ensure_organization
+
+        ensure_organization(oid, record.display_name)
     from local_rag.design.loader import load_platform_design, save_platform_design
     from local_rag.design.schema import default_platform_design
     from local_rag.org.storage import ensure_org_vector_store

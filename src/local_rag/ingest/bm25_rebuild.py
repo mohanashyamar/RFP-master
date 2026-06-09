@@ -19,6 +19,7 @@ def rebuild_bm25_after_ingest(
     added_chunk_ids: list[str],
     deleted_chunk_ids: list[str],
     db_path: Path | None = None,
+    dense_store: Any | None = None,
 ) -> tuple[bool, float]:
     """
     Rebuild or incrementally update BM25.
@@ -60,7 +61,15 @@ def rebuild_bm25_after_ingest(
             )
     strategy = "full rebuild (clean_first)" if clean_first else "full rebuild"
     log.info("      Rebuilding BM25 keyword index from full corpus…")
-    rebuild_bm25_from_collection(collection, db_path=target)
+    if collection is not None:
+        rebuild_bm25_from_collection(collection, db_path=target)
+    elif dense_store is not None:
+        from local_rag.index.bm25_store import rebuild_bm25_from_dense_store
+
+        rebuild_bm25_from_dense_store(dense_store, db_path=target)
+    else:
+        log.warning("BM25 full rebuild skipped — no collection or dense store available.")
+        return False, (time.perf_counter() - started) * 1000.0
     elapsed_ms = (time.perf_counter() - started) * 1000.0
     log_bm25_rebuild_phase(
         cfg,

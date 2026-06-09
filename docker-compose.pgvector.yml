@@ -1,0 +1,31 @@
+# pgvector dense-index overlay — use with --profile pgvector (no Chroma unless --profile chroma).
+#
+#   make dev-pgvector
+#   COMPOSE_PROFILES=pgvector docker compose -f docker-compose.yml -f docker-compose.raas.yml up
+#
+# Optional Chroma alongside pgvector (unusual): add --profile chroma
+
+services:
+  api:
+    depends_on:
+      chroma:
+        condition: service_healthy
+        required: false
+    environment:
+      CHROMA_HOST: ${CHROMA_HOST:-}
+
+  ingest-worker:
+    depends_on:
+      chroma:
+        condition: service_healthy
+        required: false
+    environment:
+      CHROMA_HOST: ${CHROMA_HOST:-}
+
+  mcp-gateway:
+    depends_on:
+      chroma:
+        condition: service_healthy
+        required: false
+    environment:
+      CHROMA_HOST: ${CHROMA_HOST:-}

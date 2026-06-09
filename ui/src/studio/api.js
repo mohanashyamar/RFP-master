@@ -51,6 +51,9 @@ export const getMcpSnippet = (id) => requestJson(`/api/projects/${encodeURICompo
 export const getManifestIt = (id) => requestJson(`/api/projects/${encodeURIComponent(id)}/manifest`)
 export const troubleshoot = (id, q) => requestJson(`/api/projects/${encodeURIComponent(id)}/troubleshoot?q=${encodeURIComponent(q)}`)
 
+export const submitFeedback = (body) =>
+  requestJson('/api/feedback', { method: 'POST', body: JSON.stringify(body) })
+
 export const fetchMetadataValues = (projectId, field) =>
   requestJson(
     `/api/projects/${encodeURIComponent(projectId)}/metadata-values?field=${encodeURIComponent(field)}`,

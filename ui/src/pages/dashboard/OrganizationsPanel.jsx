@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { OrgStatusBadges } from '../../components/OrgStatusBadges'
-import { TENANT_ROUTES } from '../../components/navigation/nav-routes'
+import { buildTenantRoutes } from '../../components/navigation/nav-routes'
 import { useOrg } from '../../context/OrgContext'
 import { deriveQueryGate, isOrgWarm } from '../../lib/org-status'
 import { OrgConnectionDetails } from './OrgConnectionDetails'
@@ -35,8 +35,8 @@ export const OrganizationsPanel = () => {
   const handleOpenOrg = async (orgId) => {
     setBusyOrg(orgId)
     try {
-      await setActiveOrgId(orgId)
-      navigate(TENANT_ROUTES.organizationStructure)
+      await setActiveOrgId(orgId, { navigate: false })
+      navigate(buildTenantRoutes(orgId).organizationStructure)
     } catch (err) {
       toast.error(err.message)
     } finally {
@@ -105,8 +105,8 @@ export const OrganizationsPanel = () => {
       setNewOrgName('')
       await refetchOrganizations()
       if (res.organization?.id) {
-        await setActiveOrgId(res.organization.id)
-        navigate(TENANT_ROUTES.organizationStructure)
+        await setActiveOrgId(res.organization.id, { navigate: false })
+        navigate(buildTenantRoutes(res.organization.id).organizationStructure)
       }
       toast.success('Organization created')
     } catch (err) {

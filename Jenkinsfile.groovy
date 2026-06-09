@@ -166,6 +166,7 @@ spec:
                         --template "@/app/maven/templates/my_custom_template.tpl" \
                         -o "${outputFile}" \
                         --scanners vuln \
+                        --ignorefile "${WORKSPACE}/.trivyignore" \
                         ${imageFullName}
                     """
 

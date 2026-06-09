@@ -1,10 +1,11 @@
 import PropTypes from 'prop-types'
 import { Link } from 'react-router-dom'
+import { buildTenantRoutes } from '../../components/navigation/nav-routes'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { NAV } from '../../studio/copy'
-import { TENANT_ROUTES } from '../../components/navigation/nav-routes'
 
 export const OrgStructureSummary = ({ orgId, orgDisplayName }) => {
+  const routes = buildTenantRoutes(orgId)
   const { data, isLoading } = useWorkspaceStructure(orgId)
   const nodes = data?.structure?.nodes || []
   const collections = nodes.filter((n) => n.type === 'collection' || n.project_id)
@@ -37,7 +38,7 @@ export const OrgStructureSummary = ({ orgId, orgDisplayName }) => {
         )}
       </p>
       <Link
-        to={`${TENANT_ROUTES.organizationStructure}?org=${encodeURIComponent(orgId)}`}
+        to={routes.organizationStructure}
         className="inline-flex text-indigo-600 font-medium hover:underline"
       >
         {NAV.manageStructure} — {orgDisplayName}

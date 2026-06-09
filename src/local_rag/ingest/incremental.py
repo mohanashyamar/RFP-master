@@ -7,15 +7,22 @@ from collections import Counter
 from pathlib import Path
 from typing import Callable
 
-from local_rag.ingest.chunk_meta import chunk_item_to_chroma_meta
+from local_rag.ingest.chunk_meta import chunk_item_to_index_meta
+from local_rag.ingest.incremental_dense import commit_incremental_dense_writes
 from local_rag.ingest.incremental_transaction import commit_incremental_writes
 from local_rag.ingest.source_key import ingest_source_key, source_lookup_keys
 from local_rag.logger import log
 from local_rag.runtime_config.access import active_rag_config
 
 
-def existing_chunks_for_source(collection, source_key: str) -> tuple[list[str], list[dict]]:
-    """Return (ids, metadatas) for chunks matching ``source_key`` (and legacy basename if enabled)."""
+def existing_chunks_for_source(collection_or_store, source_key: str) -> tuple[list[str], list[dict]]:
+    """Return (ids, metadatas) for chunks matching ``source_key``."""
+    if hasattr(collection_or_store, "get_chunks_for_source"):
+        return collection_or_store.get_chunks_for_source(source_key)
+    return _legacy_existing_chunks_for_source(collection_or_store, source_key)
+
+
+def _legacy_existing_chunks_for_source(collection, source_key: str) -> tuple[list[str], list[dict]]:
     all_ids: list[str] = []
     all_metas: list[dict] = []
     seen: set[str] = set()
@@ -162,7 +169,7 @@ def _build_incremental_add_batch(
     for chunk_index, item in enumerate(to_add):
         embed_texts.append(item["embed_text"])
         metas.append(
-            chunk_item_to_chroma_meta(
+            chunk_item_to_index_meta(
                 item,
                 source=source_name,
                 file_type=file_type,
@@ -252,15 +259,66 @@ def apply_incremental_ingest(
     if dry_run:
         return len(embed_texts), len(ids_to_delete), max(0, unchanged), ids, ids_to_delete, errors
 
-    commit_incremental_writes(
-        collection,
-        embedding_fn,
-        source_name=source_name,
-        ids_to_delete=ids_to_delete,
-        new_ids=ids,
-        embed_texts=embed_texts,
-        metas=metas,
-        batch_add=batch_add,
-        cancel_check=cancel_check,
-    )
+    dense_store = _resolve_dense_store(collection, embedding_fn)
+    if dense_store is not None:
+        commit_incremental_dense_writes(
+            dense_store,
+            source_name=source_name,
+            ids_to_delete=ids_to_delete,
+            new_ids=ids,
+            embed_texts=embed_texts,
+            metas=metas,
+            cancel_check=cancel_check,
+        )
+    else:
+        commit_incremental_writes(
+            collection,
+            embedding_fn,
+            source_name=source_name,
+            ids_to_delete=ids_to_delete,
+            new_ids=ids,
+            embed_texts=embed_texts,
+            metas=metas,
+            batch_add=batch_add,
+            cancel_check=cancel_check,
+        )
     return len(embed_texts), len(ids_to_delete), max(0, unchanged), ids, ids_to_delete, errors
+
+
+def _resolve_dense_store(collection, embedding_fn):
+    from local_rag.index.registry import resolve_backend_name
+
+    backend = resolve_backend_name(_index_config_from_runtime())
+    if backend == "chroma":
+        if embedding_fn is None:
+            return None
+        from local_rag.index.dense.chroma_store import ChromaDenseStore
+
+        return ChromaDenseStore(
+            collection,
+            embed_query=lambda texts: embedding_fn(texts),
+            embed_documents=embedding_fn,
+        )
+    if backend == "pgvector":
+        from local_rag.index.dense.pgvector_store import PgVectorDenseStore
+
+        return PgVectorDenseStore.from_runtime_config()
+    if backend == "qdrant":
+        from local_rag.index.dense.qdrant_store import QdrantDenseStore
+
+        return QdrantDenseStore.from_runtime_config()
+    return None
+
+
+def _index_config_from_runtime():
+    try:
+        from local_rag.runtime_config.state import get_request_manifest
+
+        manifest = get_request_manifest()
+        if manifest is not None:
+            index = getattr(manifest, "index", None)
+            if isinstance(index, dict):
+                return index
+    except Exception:
+        pass
+    return None

@@ -11,7 +11,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from api.ingest_hooks import resolve_ingest_success_hook
 from api.ingest_runtime import merge_manifest_ingest_env, run_ingest_job
-from api.jobs.ingest_queue import IngestJobRepository, ingest_job_repository, queue_enabled
+from api.jobs.ingest_queue import (
+    IngestJobRepository,
+    handle_ingest_job_failure,
+    ingest_job_repository,
+    queue_enabled,
+    resolve_ingest_queue_keys,
+)
 from local_rag.health import embedding_server_ready_for_ingest
 from local_rag.logger import log
 
@@ -121,6 +127,13 @@ def _requeue_job(client, queue_key: str, job_id: str, record, repo: IngestJobRep
     time.sleep(_EMBED_WAIT_SECONDS)
 
 
+def _failure_message(logs: list[str]) -> str:
+    for line in reversed(logs):
+        if line.startswith("ERROR:"):
+            return line
+    return logs[-1] if logs else "ingest pipeline failed"
+
+
 def _process_job(job_id: str, queue_key: str) -> None:
     if not embedding_server_ready_for_ingest():
         repo = ingest_job_repository
@@ -136,6 +149,15 @@ def _process_job(job_id: str, queue_key: str) -> None:
     repo = ingest_job_repository
     record = repo.get(job_id)
     if record is None:
+        _health_state["status"] = "idle"
+        return
+    tenant_org = os.getenv("TENANT_NAMESPACE", "").strip()
+    if tenant_org and record.org_id and record.org_id != tenant_org:
+        client = _redis_client()
+        client.lpush(
+            queue_key,
+            json.dumps({"job_id": job_id, "namespace": record.namespace}),
+        )
         _health_state["status"] = "idle"
         return
     payload = record.payload
@@ -177,26 +199,38 @@ def _process_job(job_id: str, queue_key: str) -> None:
             sweep_removed_sources=bool(payload.get("sweep_removed_sources")),
         )
         record = repo.get(job_id) or record
-        record.status = "done" if job_dict.get("status") == "done" else "error"
+        record.logs = list(job_dict.get("logs") or record.logs)
+        if job_dict.get("status") == "done":
+            record.status = "done"
+            record.finished_at = time.time()
+            repo.update(record)
+        else:
+            handle_ingest_job_failure(
+                record,
+                error=_failure_message(record.logs),
+                queue_key=queue_key,
+            )
     except Exception as exc:
         record = repo.get(job_id) or record
-        record.status = "error"
         record.logs.append(f"ERROR: {exc}")
         log.error("ingest worker job failed: %s", exc)
+        handle_ingest_job_failure(record, error=str(exc), queue_key=queue_key)
     finally:
         logging.getLogger("rfp_system").removeHandler(_log_handler)
         flush_stop.set()
         flush_thread.join(timeout=2)
 
-    # Final write: copy all accumulated logs from job_dict into the record
-    record.logs = list(job_dict.get("logs") or record.logs)
-    record.finished_at = time.time()
-    repo.update(record)
     _health_state["jobs_processed"] += 1
     _health_state["status"] = "idle"
 
 
 def main() -> None:
+    from local_rag.runtime.project_store_policy import validate_cloud_project_store
+
+    validate_cloud_project_store()
+    from local_rag.db.alembic_runner import run_pgvector_alembic_upgrade
+
+    run_pgvector_alembic_upgrade()
     if not queue_enabled():
         log.warning("INGEST_QUEUE_ENABLED is false; worker exiting.")
         return
@@ -204,11 +238,12 @@ def main() -> None:
     _health_state["status"] = "idle"
     client = _redis_client()
     log.info("Ingest worker started.")
+    tenant_org = os.getenv("TENANT_NAMESPACE", "").strip()
+    if tenant_org:
+        log.info("Tenant-scoped ingest worker org=%s", tenant_org)
     _wait_for_embedding_server()
     while True:
-        queue_keys = sorted(client.smembers("ingest:queues") or ["ingest:queue:default"])
-        if not queue_keys:
-            queue_keys = ["ingest:queue:default"]
+        queue_keys = resolve_ingest_queue_keys(client)
         try:
             item = client.brpop(queue_keys, timeout=5)
         except Exception:

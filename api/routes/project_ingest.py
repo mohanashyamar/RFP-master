@@ -194,6 +194,12 @@ def start_project_ingest(
         )
     from api.ingest_hooks import HOOK_PROJECT
 
+    queue_org_id = org_id
+    if not queue_org_id:
+        from local_rag.org.storage import resolve_project_org_context
+
+        queue_org_id, _node = resolve_project_org_context(project_id)
+
     result = dispatch_ingest(
         namespace=ns,
         thread_target=_run,
@@ -201,6 +207,7 @@ def start_project_ingest(
         thread_name=f"ingest-{project_id}",
         queue_payload={
             "project_id": project_id,
+            "org_id": queue_org_id,
             "staged_paths": staged,
             "clean_first": req.clean_first,
             "formats": req.formats,
@@ -219,6 +226,24 @@ def start_project_ingest(
                 started_at=time.time(),
                 finished_at=None,
             )
+    from local_rag.db.audit import audit_log
+
+    audit_org_id = org_id
+    if not audit_org_id:
+        from local_rag.org.storage import resolve_project_org_context
+
+        audit_org_id, _node = resolve_project_org_context(project_id)
+    audit_log(
+        action="ingest",
+        org_id=audit_org_id,
+        resource_type="project",
+        resource_id=project_id,
+        metadata={
+            "file_count": len(staged),
+            "status": result.get("status", "started"),
+            "clean_first": req.clean_first,
+        },
+    )
     return {
         "status": result.get("status", "started"),
         "project_id": project_id,

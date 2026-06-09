@@ -15,19 +15,19 @@ from local_rag.models.routing import (
 from local_rag.models.servers import load_servers
 
 
-def test_bge_base_resolves_model_server_bge_url(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_bge_base_resolves_embed_server_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("EMBEDDING_SERVER_URL", raising=False)
-    monkeypatch.setenv("MODEL_SERVER_BGE_URL", "http://model-server-bge:8002")
+    monkeypatch.setenv("MODEL_SERVER_EMBED_URL", "http://embed-server:8002")
     url = resolve_embedding_server_url("BAAI/bge-base-en-v1.5")
-    assert url == "http://model-server-bge:8002"
-    assert catalog_server_for_model("BAAI/bge-base-en-v1.5") == "model-server-bge"
+    assert url == "http://embed-server:8002"
+    assert catalog_server_for_model("BAAI/bge-base-en-v1.5") == "embed-server"
 
 
 def test_bge_small_resolves_via_catalog_server(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("EMBEDDING_SERVER_URL", raising=False)
-    monkeypatch.setenv("MODEL_SERVER_BGE_URL", "http://model-server-bge:8002")
+    monkeypatch.setenv("MODEL_SERVER_EMBED_URL", "http://embed-server:8002")
     url = resolve_embedding_server_url("BAAI/bge-small-en-v1.5")
-    assert url == "http://model-server-bge:8002"
+    assert url == "http://embed-server:8002"
 
 
 def test_resolve_server_url_from_registry_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -38,6 +38,7 @@ def test_resolve_server_url_from_registry_default(monkeypatch: pytest.MonkeyPatc
 
 def test_validate_embedding_route_missing_server(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("EMBEDDING_SERVER_URL", raising=False)
+    monkeypatch.delenv("MODEL_SERVER_EMBED_URL", raising=False)
     msg = validate_embedding_route_for_ingest("vendor/unknown-embedding")
     assert msg is not None
     assert "vendor/unknown-embedding" in msg

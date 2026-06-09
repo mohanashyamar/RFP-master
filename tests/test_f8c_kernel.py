@@ -54,7 +54,7 @@ def test_parse_file_uses_registry_dispatch(tmp_path: Path) -> None:
 def test_providers_parsers_reexport_builtin() -> None:
     from local_rag.providers.parsers import PdfParser, ProseParser, TabularParser
 
-    assert TabularParser().supported_extensions() == frozenset({".csv", ".xlsx", ".xls"})
+    assert TabularParser().supported_extensions() == frozenset({".csv", ".tsv", ".xlsx", ".xls"})
     assert PdfParser().supported_extensions() == frozenset({".pdf"})
     assert ".docx" in ProseParser().supported_extensions()
 

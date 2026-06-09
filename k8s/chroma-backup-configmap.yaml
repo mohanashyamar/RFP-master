@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chroma-backup-config
+data:
+  CHROMA_DATA_DIR: /chroma/chroma
+  CHROMA_BACKUP_BUCKET: smartd-backups
+  CHROMA_BACKUP_PREFIX: chroma/
+  CHROMA_BACKUP_ORG_ID: platform
+  CHROMA_BACKUP_QUIESCE: "1"
+  CHROMA_STATEFULSET: chroma
+  # Set AWS_ENDPOINT_URL / credentials via smartd-identity Secret or external Secrets operator.

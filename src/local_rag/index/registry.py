@@ -5,30 +5,32 @@ from __future__ import annotations
 from typing import Any
 
 from local_rag.index.backend import ChromaBm25Backend, IndexBackend
+from local_rag.index.backends_extra import PgVectorBm25Backend, QdrantBm25Backend
 
 _BACKENDS: dict[str, type] = {
     "chroma": ChromaBm25Backend,
+    "pgvector": PgVectorBm25Backend,
+    "qdrant": QdrantBm25Backend,
 }
 
 
 class QdrantBackend:
-    """Placeholder until Qdrant IndexBackend is implemented."""
+    """Backward-compatible alias for ``QdrantBm25Backend``."""
 
     def load(self) -> bool:
-        return False
+        return QdrantBm25Backend().load()
 
     def is_ready(self) -> bool:
-        return False
+        return QdrantBm25Backend().is_ready()
 
     def status(self):
-        from local_rag.index.types import KBStatus
-        return KBStatus(ready=False, message="Qdrant not configured")
+        return QdrantBm25Backend().status()
 
     def hybrid_search(self, query: str, *, top_n: int = 10, where: dict | None = None):
-        raise RuntimeError("Qdrant backend is not available in this release.")
+        return QdrantBm25Backend().hybrid_search(query, top_n=top_n, where=where)
 
 
-_BACKENDS["qdrant"] = QdrantBackend
+_BACKENDS["qdrant"] = QdrantBm25Backend
 
 _active_backend: IndexBackend | None = None
 _active_fingerprint: str = ""

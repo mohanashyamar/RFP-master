@@ -101,6 +101,7 @@ def prepare_scoped_generate(
     query: str,
     max_results: int,
     where: dict[str, Any] | None = None,
+    query_variants: list[str] | None = None,
 ) -> ScopedGenerateContext:
     manifest = load_workspace()
     node = manifest.node_by_id(scope_node_id)
@@ -123,6 +124,7 @@ def prepare_scoped_generate(
         max_results=max_results,
         where=where,
         scope_node_id=scope_node_id,
+        query_variants=query_variants,
     )
     hits = search_outcome.hits
     generator_project_id = resolve_generator_project_id(scope_node_id, hits)

@@ -1,0 +1,94 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chroma-backup
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: chroma-backup
+rules:
+  - apiGroups: ["apps"]
+    resources: ["statefulsets"]
+    resourceNames: ["chroma"]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chroma-backup
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: chroma-backup
+subjects:
+  - kind: ServiceAccount
+    name: chroma-backup
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: chroma-backup
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: chroma-backup
+        spec:
+          serviceAccountName: chroma-backup
+          restartPolicy: OnFailure
+          automountServiceAccountToken: true
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+          volumes:
+            - name: chroma-data
+              persistentVolumeClaim:
+                claimName: chroma-data-chroma-0
+            - name: backup-scripts
+              configMap:
+                name: chroma-backup-scripts
+                defaultMode: 0555
+            - name: tmp
+              emptyDir:
+                sizeLimit: 2Gi
+          containers:
+            - name: backup
+              image: amazon/aws-cli:2.27.55
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/bash", "/scripts/backup-chroma.sh"]
+              envFrom:
+                - configMapRef:
+                    name: chroma-backup-config
+              env:
+                - name: NAMESPACE
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.namespace
+              volumeMounts:
+                - name: chroma-data
+                  mountPath: /chroma/chroma
+                  readOnly: true
+                - name: backup-scripts
+                  mountPath: /scripts
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "1"
+                  memory: "1Gi"

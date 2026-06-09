@@ -46,7 +46,7 @@ API_KEYS_TABLE = """
 CREATE TABLE IF NOT EXISTS api_keys (
     id BIGSERIAL PRIMARY KEY,
     key_hash TEXT NOT NULL UNIQUE,
-    org_scope JSONB NOT NULL,
+    org_scope_wildcard BOOLEAN NOT NULL DEFAULT false,
     label TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     expires_at TIMESTAMPTZ,
@@ -54,6 +54,10 @@ CREATE TABLE IF NOT EXISTS api_keys (
     revoked_at TIMESTAMPTZ,
     rotation_grace_until TIMESTAMPTZ
 )
+"""
+
+API_KEY_AUDIT_ORG_COLUMN = """
+ALTER TABLE api_key_audit_log ADD COLUMN IF NOT EXISTS org_id TEXT REFERENCES organizations(org_id) ON DELETE SET NULL
 """
 
 API_KEY_AUDIT_LOG_TABLE = """
@@ -121,6 +125,48 @@ REFRESH_TOKENS_USER_INDEX = """
 CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON refresh_tokens (user_id)
 """
 
+ORGANIZATIONS_TABLE = """
+CREATE TABLE IF NOT EXISTS organizations (
+    org_id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    is_active BOOLEAN NOT NULL DEFAULT true
+)
+"""
+
+API_KEY_ORGS_TABLE = """
+CREATE TABLE IF NOT EXISTS api_key_orgs (
+    key_id BIGINT NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL REFERENCES organizations(org_id) ON DELETE CASCADE,
+    PRIMARY KEY (key_id, org_id)
+)
+"""
+
+DATA_AUDIT_LOG_TABLE = """
+CREATE TABLE IF NOT EXISTS data_audit_log (
+    id BIGSERIAL PRIMARY KEY,
+    event_time TIMESTAMPTZ NOT NULL DEFAULT now(),
+    org_id TEXT NOT NULL REFERENCES organizations(org_id),
+    user_id UUID REFERENCES users(id),
+    api_key_id BIGINT REFERENCES api_keys(id) ON DELETE SET NULL,
+    actor_ip INET,
+    action TEXT NOT NULL,
+    resource_type TEXT,
+    resource_id TEXT,
+    metadata JSONB NOT NULL DEFAULT '{}'
+)
+"""
+
+DATA_AUDIT_LOG_ORG_TIME_INDEX = """
+CREATE INDEX IF NOT EXISTS data_audit_log_org_time_idx
+ON data_audit_log (org_id, event_time DESC)
+"""
+
+DATA_AUDIT_LOG_USER_TIME_INDEX = """
+CREATE INDEX IF NOT EXISTS data_audit_log_user_time_idx
+ON data_audit_log (user_id, event_time DESC)
+"""
+
 ALL_DDL_STATEMENTS: tuple[str, ...] = (
     WORKSPACE_MANIFEST_TABLE,
     WORKSPACE_NODES_TABLE,
@@ -136,4 +182,10 @@ ALL_DDL_STATEMENTS: tuple[str, ...] = (
     USER_ORG_GRANTS_INDEX,
     REFRESH_TOKENS_TABLE,
     REFRESH_TOKENS_USER_INDEX,
+    ORGANIZATIONS_TABLE,
+    API_KEY_ORGS_TABLE,
+    DATA_AUDIT_LOG_TABLE,
+    DATA_AUDIT_LOG_ORG_TIME_INDEX,
+    DATA_AUDIT_LOG_USER_TIME_INDEX,
+    API_KEY_AUDIT_ORG_COLUMN,
 )

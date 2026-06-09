@@ -19,7 +19,9 @@ Configure models from these JSON files:
 
 1. Add a row to `servers.json` (`id`, `url_env`, `default_url`).
 2. Add a compose service and set `url_env` in the deployment environment.
-3. Set `SERVER_ID` on the model-server image to match `id`.
+3. Set `SERVER_ID` on the embed/rerank (or Jina) image to match `id`.
+
+Default stack uses **`embed-server`** (port 8002) for embeddings and **`rerank-server`** (port 8003) for reranking. Optional Jina combined server remains under profile `model-jina`.
 
 ## Local dev
 

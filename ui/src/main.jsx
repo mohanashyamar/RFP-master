@@ -1,6 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { HashRouter } from 'react-router-dom'
+import { BrowserRouter } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { InferenceStackProvider } from './context/InferenceStackContext'
 import { LibraryProvider } from './context/LibraryContext'
@@ -18,7 +18,7 @@ const routerFuture = {
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <AppProviders>
-      <HashRouter future={routerFuture}>
+      <BrowserRouter future={routerFuture}>
         <AuthProvider>
           <InferenceStackProvider>
             <OrgProvider>
@@ -28,7 +28,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             </OrgProvider>
           </InferenceStackProvider>
         </AuthProvider>
-      </HashRouter>
+      </BrowserRouter>
     </AppProviders>
   </React.StrictMode>,
 )

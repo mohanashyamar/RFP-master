@@ -15,12 +15,20 @@ pip-delete-this-directory.txt
 # Environment / Secrets
 .env
 .env.local
+k8s/identity.secret.env
 .admin-bootstrap-password.txt
 .env.sonar
 .sonarlint/connectedMode.local.json
 .tools/
+.sonar/
+.scannerwork/
 **/credentials.json
 .pytest_cache/
+.coverage
+coverage.xml
+pytest-report.xml
+htmlcov/
+ui/coverage/
 
 # Databases and large files
 vector_db/

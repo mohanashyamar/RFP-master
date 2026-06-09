@@ -42,7 +42,7 @@ env_files=(--env-file versions.env)
 [ -f .env ] && env_files+=(--env-file .env)
 [ -f .env.local ] && env_files+=(--env-file .env.local)
 
-services=(api model-server ui)
+services=(api embed-server rerank-server)
 [ "$SKIP_UI" -eq 0 ] && services+=(ui)
 [ "$INCLUDE_JINA" -eq 1 ] && services+=(model-server-jina)
 
@@ -93,7 +93,8 @@ if [ -n "$REGISTRY" ]; then
   if [ "$SKIP_UI" -eq 0 ]; then
     publish_image smartd-ui smartd-ui
   fi
-  publish_image smartd-model-server smartd-model-server
+  publish_image smartd-embed-server smartd-embed-server
+  publish_image smartd-rerank-server smartd-rerank-server
   if [ "$INCLUDE_JINA" -eq 1 ]; then
     publish_image smartd-model-server-jina smartd-model-server-jina
   fi

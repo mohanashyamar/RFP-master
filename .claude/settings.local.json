@@ -132,7 +132,7 @@
       "Bash(python -c \"import json; data=json.load\\(open\\('d:/Workspace/RFP-master/projects/rfp/ingest_state.json'\\)\\); print\\('files tracked:', len\\(data\\)\\); print\\('sample keys:', list\\(data.keys\\(\\)\\)[:3]\\)\")",
       "Bash(curl -s http://localhost:8000/api/workspace/tree)",
       "Bash(curl -s http://localhost:8000/api/organizations/test/projects)",
-      "Bash(LOCAL_RAG_DEV_MODE=1 .venv/Scripts/python.exe -c ' *)",
+      "Bash(SMARTD_DEPLOY_PROFILE=dev-docker .venv/Scripts/python.exe -c ' *)",
       "Bash(sed 's/==[^\\\\\\\\]*//')",
       "Bash(sed 's/==[^ ]*//')",
       "Bash(xargs grep -l \"database\\\\|postgres\\\\|sqlite\\\\|sql\\\\|CREATE\\\\|schema\")",
@@ -149,7 +149,23 @@
       "Bash(python -c \"import chromadb; help\\(chromadb.HttpClient.__init__\\)\")",
       "Bash(.venv/Scripts/python.exe -c \"import chromadb; import inspect; print\\(inspect.signature\\(chromadb.HttpClient\\)\\)\")",
       "Bash(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\" -Depth 2 -Directory)",
-      "PowerShell(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\" -Depth 2 -Directory | Where-Object { $_.FullName -notmatch 'node_modules|venv|\\\\.venv|\\\\.git' } | Select-Object -ExpandProperty FullName)"
+      "PowerShell(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\" -Depth 2 -Directory | Where-Object { $_.FullName -notmatch 'node_modules|venv|\\\\.venv|\\\\.git' } | Select-Object -ExpandProperty FullName)",
+      "Bash(git push *)",
+      "Bash(grep -r \"//\" \"d:\\\\Workspace\\\\RFP-master\\\\ui\\\\src\" --include=\"*.js\" --include=\"*.jsx\" --include=\"*.ts\" --include=\"*.tsx\" -l)",
+      "Bash(grep -r \"/\\\\*\" \"d:\\\\Workspace\\\\RFP-master\\\\ui\\\\src\" --include=\"*.js\" --include=\"*.jsx\" --include=\"*.ts\" --include=\"*.tsx\" -l)",
+      "Bash(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\" -Force)",
+      "Bash(Remove-Item -Recurse -Force \"d:\\\\Workspace\\\\RFP-master\\\\docs\\\\auth\\\\zitadel\")",
+      "Bash(git -C /d/Workspace/RFP-master log --oneline --all -n 5)",
+      "Bash(xargs grep -l \"eval\\\\|evaluation\\\\|benchmark\\\\|ragas\\\\|deepeval\\\\|trulens\")",
+      "Bash(xargs grep -l \"eval\\\\|evaluation\\\\|benchmark\")",
+      "Bash(xargs grep -l \"ColBERT\\\\|SPLADE\\\\|query.*routing\\\\|query.*type\")",
+      "Bash(xargs grep -l \"version\\\\|snapshot\\\\|rollback\\\\|blue.*green\")",
+      "Bash(xargs grep -l \"row.*level.*security\\\\|ACL\\\\|access.*control\")",
+      "Bash(Get-ChildItem -Path \"d:\\\\Workspace\\\\RFP-master\" -Recurse -Depth 2)",
+      "Bash(grep -r \"init_postgres_at_startup\\\\|close_postgres_pool\" \"d:\\\\Workspace\\\\RFP-master\" --include=\"*.py\" ! -path \"*/venv/*\")",
+      "Bash(grep -r \"from local_rag.adapters.fastapi.factory import\" \"d:\\\\Workspace\\\\RFP-master\" --include=\"*.py\" ! -path \"*/venv/*\")",
+      "Bash(grep -r \"class Tenant\\\\|Tenant\\\\\\(\" \"d:\\\\Workspace\\\\RFP-master/src\" --include=\"*.py\" ! -path \"*/venv/*\")",
+      "Bash(python3 -c \"import ast, sys; src=open\\('d:/Workspace/RFP-master/api/main.py'\\).read\\(\\); tree=ast.parse\\(src\\); [print\\(n.names if isinstance\\(n, ast.Import\\) else n.names for n in ast.walk\\(tree\\) if isinstance\\(n, \\(ast.Import, ast.ImportFrom\\)\\)\\)]\")"
     ],
     "additionalDirectories": [
       "d:\\Workspace\\RFP-master"

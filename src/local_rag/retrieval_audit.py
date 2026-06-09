@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import time
 from datetime import datetime, timezone
@@ -21,8 +22,41 @@ _last_rotation_check: float = 0.0
 _ROTATION_CHECK_INTERVAL_S = 300.0
 
 
+def _legacy_audit_enabled_value() -> str | None:
+    env = os.getenv("RETRIEVAL_AUDIT_ENABLED")
+    if env is not None and str(env).strip():
+        return env
+    mod_val = getattr(config, "RETRIEVAL_AUDIT_ENABLED", None)
+    if mod_val is None:
+        return None
+    return "1" if mod_val else "0"
+
+
+def resolve_retrieval_audit_mode() -> str:
+    from local_rag.retrieval.adaptive_policy import parse_adaptive_mode_env
+
+    explicit = os.getenv("RETRIEVAL_AUDIT_MODE", "").strip() or None
+    try:
+        from local_rag.runtime_config.access import active_rag_config
+
+        default_mode = active_rag_config().security.retrieval_audit_mode
+    except Exception:
+        default_mode = "auto"
+    return parse_adaptive_mode_env(
+        explicit,
+        _legacy_audit_enabled_value() if not explicit else None,
+        default=default_mode,
+    )
+
+
+def retrieval_audit_active() -> bool:
+    from local_rag.retrieval.adaptive_policy import should_write_retrieval_audit
+
+    return should_write_retrieval_audit(resolve_retrieval_audit_mode())
+
+
 def _audit_enabled() -> bool:
-    return bool(getattr(config, "RETRIEVAL_AUDIT_ENABLED", False))
+    return retrieval_audit_active()
 
 
 def _audit_path() -> Path:

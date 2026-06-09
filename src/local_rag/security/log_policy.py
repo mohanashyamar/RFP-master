@@ -34,4 +34,24 @@ def format_query_for_log(query: str) -> str:
 def should_log_no_match_snippets() -> bool:
     if is_log_redaction_enabled():
         return False
-    return bool(getattr(config, "RETRIEVAL_LOG_NO_MATCH_CANDIDATES", False))
+    try:
+        from local_rag.retrieval.adaptive_policy import should_log_no_match_forensics
+        from local_rag.runtime_config.access import active_rag_config
+
+        return should_log_no_match_forensics(
+            active_rag_config().retrieval.no_match_forensics_mode,
+            status="no_match",
+            log_redaction_enabled=False,
+        )
+    except Exception:
+        legacy = getattr(config, "RETRIEVAL_LOG_NO_MATCH_CANDIDATES", False)
+        explicit = os.getenv("NO_MATCH_FORENSICS_MODE", "").strip()
+        if explicit:
+            from local_rag.retrieval.adaptive_policy import should_log_no_match_forensics
+
+            return should_log_no_match_forensics(
+                explicit,
+                status="no_match",
+                log_redaction_enabled=False,
+            )
+        return bool(legacy)

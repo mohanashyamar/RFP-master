@@ -494,7 +494,7 @@ async def workspace_delete_explorer_document(
                 detail="Ingestion is running for this collection — wait for it to finish first.",
             )
         try:
-            return delete_scope_document(
+            payload = delete_scope_document(
                 org_id=org_id,
                 project_id=project_id,
                 source=safe_source,
@@ -502,6 +502,16 @@ async def workspace_delete_explorer_document(
             )
         except ValueError as exc:
             raise_from_exception(exc, status_code=400)
+        from local_rag.db.audit import audit_log
+
+        audit_log(
+            action="delete",
+            org_id=org_id,
+            resource_type="document",
+            resource_id=safe_source,
+            metadata={"project_id": project_id, "remove_upload": remove_upload},
+        )
+        return payload
     except OrgIsolationError as exc:
         raise_from_exception(exc, status_code=403)
     finally:

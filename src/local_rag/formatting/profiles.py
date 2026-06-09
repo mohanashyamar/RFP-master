@@ -22,7 +22,12 @@ KNOWN_PROFILE_IDS = frozenset(_PROFILES.keys())
 
 
 def get_context_formatter(profile_id: str) -> XmlDelimitedFormatter:
+    from local_rag.plugins.registry import get_formatter_registry
+
     key = (profile_id or "default").strip().lower()
-    if key not in _PROFILES:
-        raise ValueError(f"Unknown context profile: {profile_id}")
-    return _PROFILES[key]
+    if key in _PROFILES:
+        return _PROFILES[key]
+    plugin_cls = get_formatter_registry().get(key)
+    if plugin_cls is not None:
+        return plugin_cls()
+    raise ValueError(f"Unknown context profile: {profile_id}")

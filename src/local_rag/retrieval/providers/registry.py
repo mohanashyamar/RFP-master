@@ -12,6 +12,33 @@ from local_rag.retrieval.providers.protocol import RetrievalProvider
 from local_rag.vectorstore.cache import get_db
 
 _DEFAULT_PROVIDERS = ("chroma-dense", "bm25-sparse")
+_BACKEND_DEFAULT_DENSE = {
+    "chroma": "chroma-dense",
+    "pgvector": "pgvector-dense",
+    "qdrant": "qdrant-dense",
+}
+
+
+def _default_provider_names() -> tuple[str, ...]:
+    raw = os.getenv("RETRIEVAL_PROVIDERS", "").strip()
+    if raw:
+        return _parse_provider_names(raw)
+    try:
+        from local_rag.index.registry import resolve_backend_name
+        from local_rag.runtime_config.state import get_request_manifest
+
+        manifest = get_request_manifest()
+        index = getattr(manifest, "index", None) if manifest is not None else None
+        backend = resolve_backend_name(index if isinstance(index, dict) else None)
+        dense = _BACKEND_DEFAULT_DENSE.get(backend, "chroma-dense")
+        return (dense, "bm25-sparse")
+    except Exception:
+        return _DEFAULT_PROVIDERS
+
+
+def _parse_provider_names(raw: str) -> tuple[str, ...]:
+    names = tuple(part.strip() for part in raw.split(",") if part.strip())
+    return names or _DEFAULT_PROVIDERS
 
 
 @dataclass(frozen=True)
@@ -20,13 +47,8 @@ class WeightedProvider:
     weight: float
 
 
-def _parse_provider_names(raw: str) -> tuple[str, ...]:
-    names = tuple(part.strip() for part in raw.split(",") if part.strip())
-    return names or _DEFAULT_PROVIDERS
-
-
 def _weight_for_name(name: str, cfg: RetrievalConfig) -> float:
-    if name == "chroma-dense":
+    if name in {"chroma-dense", "pgvector-dense", "qdrant-dense", "qdrant-hybrid"}:
         return cfg.rrf_weight_dense
     if name == "bm25-sparse":
         return cfg.rrf_weight_sparse
@@ -34,17 +56,20 @@ def _weight_for_name(name: str, cfg: RetrievalConfig) -> float:
 
 
 def build_weighted_providers(cfg: RetrievalConfig) -> list[WeightedProvider]:
-    raw = os.getenv("RETRIEVAL_PROVIDERS", "").strip()
-    names = _parse_provider_names(raw)
+    names = _default_provider_names()
     store = get_db()
     registry: dict[str, RetrievalProvider] = {
         "chroma-dense": ChromaDenseProvider(store),
         "bm25-sparse": BM25SparseProvider(store),
     }
     from local_rag.retrieval.providers.elastic_sparse import ElasticSparseProvider
+    from local_rag.retrieval.providers.pgvector_dense import PgVectorDenseProvider
+    from local_rag.retrieval.providers.qdrant_dense import QdrantDenseProvider
     from local_rag.retrieval.providers.qdrant_hybrid import QdrantHybridProvider
 
     registry["elastic-sparse"] = ElasticSparseProvider()
+    registry["pgvector-dense"] = PgVectorDenseProvider()
+    registry["qdrant-dense"] = QdrantDenseProvider()
     registry["qdrant-hybrid"] = QdrantHybridProvider()
     out: list[WeightedProvider] = []
     for name in names:

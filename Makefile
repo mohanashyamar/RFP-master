@@ -3,8 +3,9 @@
 # Requires GNU make (Linux/macOS) or Git Bash / WSL on Windows.
 # Without make: copy the docker compose line from the target and run it directly.
 #
-#   make dev          RaaS stack — source bind-mounts + hot reload  (LOCAL_RAG_DEV_MODE=1)
-#   make prod         RaaS stack — baked images, production flags   (LOCAL_RAG_DEV_MODE=0)
+#   make dev          Full RaaS stack (Chroma + Postgres); dev env sync + hot reload
+#   make prod         Same stack as dev; prod env sync (stricter .env check)
+#   make dev-pgvector Slim pgvector-only (no Chroma) — optional for index.backend: pgvector
 #   make gpu          Production RaaS + GPU on model servers
 #   make observe      Production RaaS + Grafana / Tempo / Prometheus
 #   make down         Stop all containers
@@ -17,13 +18,19 @@
 #   make build-all    Prod/share images via scripts/docker/build-all.sh (INCLUDE_JINA=1 for Jina)
 
 RAAS  = docker compose -f docker-compose.yml -f docker-compose.raas.yml
-DEV   = $(RAAS) -f docker-compose.dev.yml
+PGVECTOR = $(RAAS) -f docker-compose.pgvector.yml
+LIVE  = $(RAAS) -f docker-compose.dev.yml
+PGVECTOR_LIVE = $(PGVECTOR) -f docker-compose.dev.yml
+PROFILE_CHROMA = --profile chroma
+PROFILE_PGVECTOR = --profile pgvector
+PROFILES_STACK = $(PROFILE_CHROMA) $(PROFILE_PGVECTOR)
+PROFILES_PGVECTOR_ONLY = $(PROFILE_PGVECTOR)
 ENV_FILE = $(wildcard .env)
 ENV_LOCAL = $(wildcard .env.local)
 # versions.env is always loaded first — it defines image tags (CHROMA_VERSION, REDIS_VERSION etc.)
 COMPOSE_ENV_FILES = --env-file versions.env $(if $(ENV_FILE),--env-file .env,) $(if $(ENV_LOCAL),--env-file .env.local,)
 
-.PHONY: dev prod gpu observe down dev-recreate logs ps build build-all chroma-reset dev-urls preflight preflight-for-up sync-env-dev sync-env-prod lock k8s-diff k8s-apply hooks scan
+.PHONY: dev dev-pgvector dev-qdrant prod pgvector gpu observe down dev-recreate logs ps build build-all chroma-reset dev-urls preflight preflight-for-up sync-env-dev sync-env-prod bootstrap-secrets lock k8s-diff k8s-secret k8s-apply k8s-provision-tenant ops-deploy-checklist hooks scan eval-retrieval
 
 ## Regenerate all Docker lock files from their respective requirements-*.txt sources.
 ## Run this whenever you change versions in requirements-*.txt or pyproject.toml,
@@ -53,57 +60,97 @@ sync-env-dev:
 sync-env-prod:
 	python scripts/sync_env.py --profile prod --create --merge-missing
 
+bootstrap-secrets:
+	python scripts/bootstrap_dev_secrets.py
+
 preflight:
 	python scripts/dev_stack_preflight.py
 
 preflight-for-up: sync-env-dev
+	python scripts/sync_env.py --profile dev --check
+	python scripts/dev_stack_preflight.py --for-compose-up
+
+preflight-for-prod: sync-env-prod
+	python scripts/sync_env.py --profile prod --check
 	python scripts/dev_stack_preflight.py --for-compose-up
 
 dev: preflight-for-up
-	$(DEV) $(COMPOSE_ENV_FILES) up --build
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) up --build
 
-prod: sync-env-prod
-	$(RAAS) $(COMPOSE_ENV_FILES) up --build
+## pgvector index backend — Postgres only (no Chroma container).
+dev-pgvector: preflight-for-up
+	$(PGVECTOR_LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_PGVECTOR_ONLY) up --build
 
-gpu: sync-env-prod
-	$(RAAS) $(COMPOSE_ENV_FILES) -f docker-compose.gpu.yml up --build
+## Reserved for a future Qdrant compose service.
+dev-qdrant:
+	@echo "dev-qdrant: Qdrant compose profile not implemented yet."
+	@echo "Track index.backend: qdrant in kb.project.yaml; use k8s or external Qdrant for now."
+	@exit 1
 
-observe: sync-env-prod
-	$(RAAS) $(COMPOSE_ENV_FILES) -f docker-compose.observability.yml up --build
+prod: preflight-for-prod
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) up --build
+
+## Alias for dev-pgvector.
+pgvector: dev-pgvector
+
+gpu: preflight-for-prod
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) -f docker-compose.gpu.yml up --build
+
+observe: preflight-for-prod
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) -f docker-compose.observability.yml up --build
 
 down:
-	$(RAAS) $(COMPOSE_ENV_FILES) down
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) down
 
 # Recreate containers from latest code/images without wiping model-server HF cache (.data/) or Chroma volumes.
 dev-recreate: preflight-for-up
-	$(DEV) $(COMPOSE_ENV_FILES) down --remove-orphans
-	$(DEV) $(COMPOSE_ENV_FILES) build api ingest-worker model-server ui
-	$(DEV) $(COMPOSE_ENV_FILES) up -d --force-recreate
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) down --remove-orphans
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) build api ingest-worker model-server ui
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) up -d --force-recreate
 
 chroma-reset:
-	$(RAAS) $(COMPOSE_ENV_FILES) down -v
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) down -v
 
 dev-urls: preflight
 	@:
 
 logs:
-	$(RAAS) $(COMPOSE_ENV_FILES) logs -f
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) logs -f
 
 ps:
-	$(RAAS) $(COMPOSE_ENV_FILES) ps
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) ps
 
 build:
-	$(RAAS) $(COMPOSE_ENV_FILES) build
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) build
 
 ## Preview what k8s-apply will change (no cluster changes made).
 k8s-diff:
 	kubectl diff -k k8s/
 
-## Apply all K8s manifests via Kustomize. Image versions come from k8s/kustomization.yaml.
-## Keep kustomization.yaml images.newTag values in sync with versions.env.
-k8s-apply:
+## Create smartd-identity Secret from .env (or generated dev values).
+k8s-secret:
+	bash scripts/k8s/create-identity-secret.sh
+
+## Apply all K8s manifests via Kustomize. Run k8s-secret first.
+k8s-apply: k8s-secret
 	kubectl apply -k k8s/
+
+## Run migrations + k8s prep; applies to cluster when kubectl is configured.
+## Example: make ops-deploy-checklist TENANT_ORG_ID=acme TENANT_TIER=growth
+ops-deploy-checklist:
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ops/run-deploy-checklist.ps1
+
+## Provision per-tenant namespace + quota + scoped ingest worker.
+## Example: make k8s-provision-tenant ORG_ID=acme TIER=growth
+k8s-provision-tenant:
+ifndef ORG_ID
+	$(error ORG_ID is required, e.g. make k8s-provision-tenant ORG_ID=acme TIER=starter)
+endif
+	bash scripts/k8s/provision-tenant.sh
 
 # All prod/share images (+ optional Jina via INCLUDE_JINA=1)
 build-all:
 	bash scripts/docker/build-all.sh --dual-tag-api $(if $(INCLUDE_JINA),--include-jina,)
+
+eval-retrieval:
+	python -m local_rag.eval.run_retrieval_eval --gold eval/retrieval_gold.jsonl --top-k 5 --min-recall 0

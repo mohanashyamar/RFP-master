@@ -85,7 +85,7 @@ function Show-SmartdModelCacheHint {
             return
         }
     }
-    Write-Host "First model-server start will download weights into .data/model-server-hf (one-time; large download)."
+    Write-Host "First embed/rerank start will download weights into .data/model-server-hf (one-time; large download)."
 }
 
 function Get-SmartdComposeEnvFileArgs {
@@ -103,7 +103,7 @@ function Test-SmartdApiImageMissing {
 
 function Invoke-SmartdDevImageBuild {
     param([switch]$IncludeJina)
-    $services = @("api", "model-server", "ingest-worker")
+    $services = @("api", "embed-server", "rerank-server", "ingest-worker")
     if ($IncludeJina) { $services += "model-server-jina" }
     $profileArgs = @()
     if ($IncludeJina) { $profileArgs = @("--profile", "model-jina") }
@@ -211,7 +211,7 @@ function Warn-SmartdLowMemory {
         $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
         $gb = [math]::Round($cs.TotalPhysicalMemory / 1GB, 1)
         if ($gb -lt 24) {
-            Write-Host "Warning: system RAM is about ${gb} GB. RaaS stack needs Chroma + model-server + API; close other apps if startup fails."
+            Write-Host "Warning: system RAM is about ${gb} GB. RaaS stack needs Chroma + embed/rerank + API; close other apps if startup fails."
         }
     } catch {
         # optional

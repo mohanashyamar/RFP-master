@@ -30,3 +30,28 @@ def run_alembic_upgrade() -> None:
     cfg.set_main_option("script_location", str(root / "alembic"))
     command.upgrade(cfg, "head")
     log.info("Alembic upgrade to head completed.")
+
+
+def run_pgvector_alembic_upgrade() -> None:
+    from local_rag.db.pgvector_pool import is_pgvector_dsn_configured
+
+    if not is_pgvector_dsn_configured():
+        return
+    if os.getenv("ALEMBIC_SKIP", "").strip().lower() in {"1", "true", "yes"}:
+        log.info("ALEMBIC_SKIP set; skipping pgvector migrations.")
+        return
+    try:
+        from alembic import command
+        from alembic.config import Config
+    except ImportError:
+        log.warning("alembic not installed; pgvector schema migration skipped.")
+        return
+    root = Path(__file__).resolve().parents[3]
+    ini_path = root / "alembic_vector.ini"
+    if not ini_path.is_file():
+        log.warning("alembic_vector.ini not found at %s; skipping pgvector migrations.", ini_path)
+        return
+    cfg = Config(str(ini_path))
+    cfg.set_main_option("script_location", str(root / "alembic_vector"))
+    command.upgrade(cfg, "head")
+    log.info("Alembic pgvector upgrade to head completed.")

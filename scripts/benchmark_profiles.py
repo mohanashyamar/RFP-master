@@ -25,28 +25,9 @@ class BenchmarkResult:
     ok_ratio: float
 
 
-PROFILE_UPDATES = {
-    "fast": {
-        "QUERY_VARIANT_MODE": "minimal",
-        "VECTOR_FETCH_PER_QUERY": "6",
-        "RERANK_POOL_MULTIPLIER": "3",
-        "RETRIEVAL_ENABLE_RESCUE": "false",
-    },
-    "balanced": {
-        "QUERY_VARIANT_MODE": "minimal",
-        "VECTOR_FETCH_PER_QUERY": "8",
-        "RERANK_POOL_MULTIPLIER": "5",
-        "RETRIEVAL_ENABLE_RESCUE": "true",
-        "RETRIEVAL_RESCUE_TOPN_MULTIPLIER": "2",
-    },
-    "quality": {
-        "QUERY_VARIANT_MODE": "full",
-        "VECTOR_FETCH_PER_QUERY": "10",
-        "RERANK_POOL_MULTIPLIER": "6",
-        "RETRIEVAL_ENABLE_RESCUE": "true",
-        "RETRIEVAL_RESCUE_TOPN_MULTIPLIER": "2",
-    },
-}
+from local_rag.retrieval.profile_tuning import profile_tuning_for_api
+
+PROFILE_UPDATES = dict(profile_tuning_for_api())
 
 
 DEFAULT_QUERIES = [

@@ -1,6 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom'
 import { NAV } from '../../studio/copy'
-import { TENANT_ROUTES } from './nav-routes'
+import { parseRouteOrgId } from './nav-routes'
+import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 
 const linkClass = (active) =>
   `px-3 py-1.5 text-sm rounded-lg ${
@@ -9,34 +10,36 @@ const linkClass = (active) =>
 
 export const TenantNav = () => {
   const { pathname } = useLocation()
-  const homeActive = pathname.startsWith('/app/home')
-  const orgActive = pathname.startsWith('/app/organization') || pathname.startsWith('/builder')
-  const libActive = pathname.startsWith('/app/libraries') || pathname.startsWith('/libraries')
-  const docsActive = pathname.startsWith('/app/documents')
-  const searchActive = pathname.startsWith('/app/query') || pathname.startsWith('/query')
-  const connectionActive = pathname.startsWith('/app/connection')
+  const routes = useTenantRoutes()
+  const orgPrefix = `/app/orgs/${encodeURIComponent(parseRouteOrgId(pathname) || '_')}`
+  const homeActive = pathname.startsWith(`${orgPrefix}/home`)
+  const orgActive = pathname.includes('/organization')
+  const libActive = pathname.includes('/libraries')
+  const docsActive = pathname.includes('/documents')
+  const searchActive = pathname.includes('/query')
+  const connectionActive = pathname.includes('/connection')
 
   return (
     <nav className="flex gap-1 flex-wrap justify-end" aria-label="Organization workspace">
-      <NavLink to={TENANT_ROUTES.home} className={() => linkClass(homeActive)}>
+      <NavLink to={routes.home} className={() => linkClass(homeActive)}>
         {NAV.home}
       </NavLink>
       <NavLink
-        to={TENANT_ROUTES.organizationStructure}
+        to={routes.organizationStructure}
         className={() => linkClass(orgActive)}
       >
         {NAV.organization}
       </NavLink>
-      <NavLink to={TENANT_ROUTES.libraries} className={() => linkClass(libActive)}>
+      <NavLink to={routes.libraries} className={() => linkClass(libActive)}>
         {NAV.libraries}
       </NavLink>
-      <NavLink to={TENANT_ROUTES.documents} className={() => linkClass(docsActive)}>
+      <NavLink to={routes.documents} className={() => linkClass(docsActive)}>
         {NAV.documents}
       </NavLink>
-      <NavLink to={TENANT_ROUTES.search} className={() => linkClass(searchActive)}>
+      <NavLink to={routes.search} className={() => linkClass(searchActive)}>
         {NAV.search}
       </NavLink>
-      <NavLink to={TENANT_ROUTES.connection} className={() => linkClass(connectionActive)}>
+      <NavLink to={routes.connection} className={() => linkClass(connectionActive)}>
         {NAV.connection}
       </NavLink>
     </nav>

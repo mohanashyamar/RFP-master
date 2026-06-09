@@ -17,7 +17,7 @@ from local_rag.workspace.schema import WorkspaceManifest
 
 class PostgresWorkspaceStore:
     def load(self, *, create_if_missing: bool = True) -> WorkspaceManifest:
-        with get_postgres_connection() as conn:
+        with get_postgres_connection(bypass_rls=True) as conn:
             ensure_schema(conn)
             row = conn.execute(
                 "SELECT manifest, version FROM workspace_manifest WHERE id = 1"
@@ -46,7 +46,7 @@ class PostgresWorkspaceStore:
     ) -> int:
         slim = json.dumps(manifest_to_slim_dict(manifest))
         expected = expected_version if expected_version is not None else manifest.db_version
-        with get_postgres_connection() as conn:
+        with get_postgres_connection(bypass_rls=True) as conn:
             ensure_schema(conn)
             if expected is not None:
                 updated = conn.execute(

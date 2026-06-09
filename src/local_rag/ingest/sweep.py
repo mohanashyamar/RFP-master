@@ -57,6 +57,33 @@ def _scan_orphan_ids(collection, allowed: set[str]) -> tuple[list[str], set[str]
     return to_delete, swept_sources
 
 
+def sweep_removed_sources_store(
+    store,
+    active_source_keys: set[str],
+) -> tuple[int, list[str], set[str]]:
+    """Delete orphan chunks from a dense store implementation."""
+    if not active_source_keys:
+        return 0, [], set()
+    allowed = _allowed_keys(active_source_keys)
+    to_delete, swept_sources = _scan_orphan_ids_store(store, allowed)
+    if to_delete:
+        store.delete_by_ids(to_delete)
+        log.info("sweep_removed_sources: removed %s orphan chunk(s)", len(to_delete))
+    return len(to_delete), to_delete, swept_sources
+
+
+def _scan_orphan_ids_store(store, allowed: set[str]) -> tuple[list[str], set[str]]:
+    to_delete: list[str] = []
+    swept_sources: set[str] = set()
+    if not hasattr(store, "iter_all_chunks"):
+        return to_delete, swept_sources
+    for ids, _docs, metas in store.iter_all_chunks(batch_size=_SWEEP_PAGE_SIZE):
+        page_delete, page_sources = _orphans_in_scan_page(ids, metas, allowed)
+        to_delete.extend(page_delete)
+        swept_sources.update(page_sources)
+    return to_delete, swept_sources
+
+
 def sweep_removed_sources(
     collection,
     active_source_keys: set[str],

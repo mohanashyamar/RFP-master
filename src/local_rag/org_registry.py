@@ -6,8 +6,6 @@ import threading
 from dataclasses import dataclass
 from typing import Any
 
-from local_rag import vectorstore
-from local_rag.org.context import get_active_org_id
 from local_rag.project.loader import load_manifest
 from local_rag.org.runtime import OrgWarmState, manifest_with_resolved_index, reference_org_snapshot
 from local_rag.project_scope import project_runtime_scope
@@ -48,7 +46,6 @@ class OrgRegistry:
         self._running_orgs: set[str] = set()
         self._stopped_orgs: set[str] = set()
         self._org_warm: dict[str, OrgWarmState] = {}
-        self._active_org_id: str | None = None
         self._runtime_errors: dict[str, str] = {}
 
     def start_org(self, org_id: str) -> OrgRuntimeStatus:
@@ -73,7 +70,10 @@ class OrgRegistry:
                 scoped = manifest_with_resolved_index(manifest, org_id)
                 snapshot = RuntimeSnapshot.from_manifest(scoped)
                 with project_runtime_scope(scoped, snapshot):
-                    vectorstore.load()
+                    from local_rag.index.registry import get_index_backend
+
+                    index = scoped.index if isinstance(getattr(scoped, "index", None), dict) else None
+                    get_index_backend(index).load()
                 registry.start(
                     pid,
                     preload_vectorstore=False,
@@ -101,8 +101,6 @@ class OrgRegistry:
                     registry.stop(pid)
             self._org_warm.pop(org_id, None)
             self._running_orgs.discard(org_id)
-            if self._active_org_id == org_id:
-                self._active_org_id = None
         return self.org_runtime_status(org_id)
 
     def is_org_running(self, org_id: str) -> bool:
@@ -171,27 +169,6 @@ class OrgRegistry:
             cache_warning=cache_warning,
             warm_mode=warm_mode,
         )
-
-    def activate_org(self, org_id: str, *, stop_previous: bool = False) -> str:
-        ws = load_workspace()
-        if ws.organization_by_id(org_id) is None:
-            raise KeyError(f"Organization not found: {org_id}")
-        with self._lock:
-            previous = self._active_org_id
-            self._active_org_id = org_id
-        if not stop_previous or not previous or previous == org_id:
-            with self._lock:
-                return self._active_org_id or org_id
-        with self._lock:
-            if self._active_org_id != org_id:
-                return self._active_org_id or org_id
-        self.stop_org(previous)
-        with self._lock:
-            return self._active_org_id or org_id
-
-    def active_org_id(self) -> str | None:
-        with self._lock:
-            return self._active_org_id
 
     def shutdown_all(self) -> None:
         with self._lock:

@@ -1,0 +1,26 @@
+# CODEOWNERS — GitLab Code Owners
+#
+# These files require approval from the listed owner(s) before any MR can be merged.
+# Branch protection must have "Require Code Owner approval" enabled in:
+#   Settings → Repository → Protected Branches → main
+#
+# Format: <path-pattern>  @<gitlab-username>
+# Last owner rule wins for a given file (GitLab processes top-to-bottom).
+
+# ── Security & dependency files ───────────────────────────────────────────────
+# Only the committer of these files should approve changes.
+versions.env                              @mohanashyam.a
+docker/api/Dockerfile                     @mohanashyam.a
+docker/api/requirements-cpu.txt           @mohanashyam.a
+docker/api/requirements-cpu.lock          @mohanashyam.a
+docker/model-server/Dockerfile            @mohanashyam.a
+docker/model-server/requirements-gpu.txt  @mohanashyam.a
+docker/model-server/requirements-gpu.lock @mohanashyam.a
+
+# ── CI/CD pipeline files ──────────────────────────────────────────────────────
+.github/workflows/ci.yml                  @mohanashyam.a
+.gitlab-ci.yml                            @mohanashyam.a
+scripts/docker/scan-images.sh             @mohanashyam.a
+scripts/docker/build-all.sh               @mohanashyam.a
+.githooks/pre-push                        @mohanashyam.a
+.snyk                                     @mohanashyam.a

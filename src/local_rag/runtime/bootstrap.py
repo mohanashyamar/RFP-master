@@ -19,6 +19,9 @@ def bootstrap_runtime(*, apply_active_project: bool = True) -> dict[str, str]:
     Call from API/MCP/CLI startup — not at ``import local_rag.config``.
     """
     _load_dotenv_for_startup()
+    from local_rag.runtime.project_store_policy import validate_cloud_project_store
+
+    validate_cloud_project_store()
     from local_rag.runtime.security_flags import freeze_runtime_security_flags
 
     freeze_runtime_security_flags()
@@ -61,6 +64,19 @@ def _load_dotenv_for_startup() -> None:
             "Set SMARTD_ALLOW_DOTENV_IN_PROD=true only for explicit break-glass debugging."
         )
     load_dotenv(dotenv_path=Path(dotenv_path), override=False)
+
+
+def load_project_dotenv(project_id: str) -> Path | None:
+    """Load ``projects/<id>/.env`` without overriding host or root ``.env`` values."""
+    from dotenv import load_dotenv
+
+    from local_rag.project.loader import ENV_FILENAME, project_dir
+
+    env_path = project_dir(project_id) / ENV_FILENAME
+    if not env_path.is_file():
+        return None
+    load_dotenv(dotenv_path=env_path, override=False)
+    return env_path
 
 
 def _log_vector_storage_warnings() -> None:

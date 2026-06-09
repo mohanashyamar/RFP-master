@@ -72,10 +72,10 @@ def project_index_block(
     provider: str = "chroma",
     database_name: str | None = None,
     collection_name: str | None = None,
-) -> dict[str, str]:
+) -> dict[str, str | dict[str, str]]:
     """Index block for a project — org tenant/database, per-project collection and BM25."""
     coll = project_collection_name(project_id, manifest_collection=collection_name)
-    return {
+    block: dict[str, str | dict[str, str]] = {
         "backend": provider,
         "tenant": org_tenant(org_id),
         "database": org_database(org_id, database_name),
@@ -83,6 +83,17 @@ def project_index_block(
         "collection": coll,
         "bm25_path": project_bm25_path_relative(org_id, project_id),
     }
+    backend = provider.lower()
+    if backend == "pgvector":
+        block["connection"] = {
+            "dsn_env": "PGVECTOR_DSN",
+            "table": "kb_chunks",
+        }
+    elif backend == "qdrant":
+        block["connection"] = {
+            "url_env": "QDRANT_URL",
+        }
+    return block
 
 
 def ensure_org_vector_store(org_id: str) -> Path:

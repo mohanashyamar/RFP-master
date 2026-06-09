@@ -53,7 +53,10 @@ def _resolve_server_url_from_catalog_row(row: dict) -> str:
 
 
 def resolve_embedding_server_url(model_id: str) -> str:
-    direct = os.getenv("EMBEDDING_SERVER_URL", "").strip()
+    direct = (
+        os.getenv("EMBEDDING_SERVER_URL", "").strip()
+        or os.getenv("MODEL_SERVER_EMBED_URL", "").strip()
+    )
     if direct:
         return direct
     row = _catalog_models().get(model_id, {})
@@ -61,7 +64,10 @@ def resolve_embedding_server_url(model_id: str) -> str:
 
 
 def resolve_reranker_server_url(model_id: str) -> str:
-    direct = os.getenv("RERANKER_SERVER_URL", "").strip()
+    direct = (
+        os.getenv("RERANKER_SERVER_URL", "").strip()
+        or os.getenv("MODEL_SERVER_RERANK_URL", "").strip()
+    )
     if direct:
         return direct
     row = _catalog_models().get(model_id, {})

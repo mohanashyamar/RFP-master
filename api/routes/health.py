@@ -10,7 +10,6 @@ GET /api/status       — T2 operational status (authenticated)
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
-from local_rag import vectorstore
 from local_rag.core.app import RAGApp
 from api.models import HealthResponse, StatusResponse
 
@@ -34,10 +33,14 @@ async def health_live():
 @router.get("/health/ready", summary="Readiness probe")
 async def health_ready(request: Request):
     from local_rag.health import chroma_reachable, model_server_reachable
+    from local_rag.index.runtime_status import (
+        active_vector_store_status,
+        requires_chroma_connectivity,
+    )
 
-    kb = vectorstore.status()
+    kb = active_vector_store_status()
     kernel = _kernel_health(request)
-    chroma_ok = chroma_reachable()
+    chroma_ok = chroma_reachable() if requires_chroma_connectivity() else True
     model_ok = model_server_reachable()
     ready = bool(kb.ready and kernel.get("started") and chroma_ok)
     if model_ok is False:
@@ -49,12 +52,15 @@ async def health_ready(request: Request):
         "kernel_started": bool(kernel.get("started", False)),
         "chroma_reachable": chroma_ok,
         "model_server_reachable": model_ok,
+        "index_backend": kb.db_path if kb.ready else None,
     }
 
 
 @router.get("/health", summary="Health check")
 async def health(request: Request) -> HealthResponse:
-    kb = vectorstore.status()
+    from local_rag.index.runtime_status import active_vector_store_status
+
+    kb = active_vector_store_status()
     kernel = _kernel_health(request)
     llm_ready = bool(kernel.get("llm", False))
     reranker_ready = bool(kernel.get("reranker", False))
@@ -82,7 +88,9 @@ async def health(request: Request) -> HealthResponse:
 
 @router.get("/status", summary="Knowledge base status")
 async def status(request: Request) -> StatusResponse:
-    kb = vectorstore.status()
+    from local_rag.index.runtime_status import active_vector_store_status
+
+    kb = active_vector_store_status()
     kernel = _kernel_health(request)
     return StatusResponse(
         ready=kb.ready,

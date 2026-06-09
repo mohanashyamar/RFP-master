@@ -75,9 +75,6 @@ export const deleteOrganizationApi = (orgId, { hardProjects = false } = {}) =>
     body: JSON.stringify({ confirm: true, hard_projects: hardProjects }),
   })
 
-export const activateOrganization = (orgId) =>
-  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/activate`, { method: 'POST' })
-
 export const startOrganization = (orgId) =>
   requestJson(`/api/organizations/${encodeURIComponent(orgId)}/start`, { method: 'POST' })
 

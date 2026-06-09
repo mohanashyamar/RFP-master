@@ -17,16 +17,20 @@ class RetrievalConfig:
     query_variant_mode: str = "smart"
     query_long_word_threshold: int = 12
     query_variant_max: int = 6
-    enable_rescue: bool = False
+    rescue_mode: str = "auto"
     confidence_threshold: float = 0.45
     confidence_margin: float = 0.05
     rescue_topn_multiplier: int = 2
     rescue_variant_mode: str = "smart"
-    log_no_match_candidates: bool = False
+    no_match_forensics_mode: str = "auto"
     log_no_match_top_k: int = 5
     log_no_match_snippet_chars: int = 200
     rerank_instruction: str = "Retrieve the most relevant passage for the given question."
     reranker_max_concurrent: int = 1
+    query_routing_mode: str = "auto"
+    multi_hop_mode: str = "auto"
+    multi_hop_max_subqueries: int = 3
+    query_cache_mode: str = "auto"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -36,6 +40,7 @@ class IngestConfig:
     chunk_size_tokens: int = 512
     chunk_overlap_tokens: int = 64
     min_chunk_chars: int = 40
+    tabular_min_chars: int = 20
     parent_child_rollup: bool = True
     parent_text_max_chars: int = 8000
     pdf_table_mode: str = "auto"
@@ -43,6 +48,13 @@ class IngestConfig:
     excel_flatten_merges: bool = True
     anchor_column: str | None = None
     anchor_column_index: int = 0
+    tabular_matrix_threshold: float = 0.5
+    tabular_transposed_threshold: float = 0.5
+    tabular_pivot_threshold: float = 0.5
+    tabular_min_shape_confidence: float = 0.5
+    tabular_group_summary_max_rows: int = 20
+    tabular_sheet_overrides: dict[str, dict[str, object]] = dataclasses.field(default_factory=dict)
+    tabular_file_overrides: dict[str, dict[str, object]] = dataclasses.field(default_factory=dict)
     quarantine_suspicious: bool = True
     enrich_metadata: bool = False
     corpus_tags: dict[str, str] = dataclasses.field(default_factory=dict)
@@ -53,6 +65,8 @@ class IngestConfig:
     max_chunk_embed_tokens: int = 0
     backfill_collection_embedding_model: bool = True
     content_hash_excludes_source_prefix: bool = False
+    chunker_mode: str = "auto"
+    ingest_queue_mode: str = "auto"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -65,6 +79,7 @@ class ModelConfig:
     llm_model: str = ""
     llm_base_url: str = ""
     llm_max_output_tokens: int = 8192
+    grounding_check_mode: str = "auto"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -96,7 +111,7 @@ class StorageConfig:
 class SecurityConfig:
     mcp_require_local_inference: bool = True
     mcp_log_redact: bool = True
-    retrieval_audit_enabled: bool = False
+    retrieval_audit_mode: str = "auto"
 
 
 @dataclasses.dataclass(frozen=True)

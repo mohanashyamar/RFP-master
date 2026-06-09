@@ -1,11 +1,15 @@
 import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/button'
+import { buildTenantRoutes } from '../components/navigation/nav-routes'
 import { useAuth } from '../context/AuthContext'
+import { setActiveOrgIdCache } from '../lib/active-org-id'
 import { STUDIO_TITLE } from '../studio/copy'
 
-const postLoginPath = (profile) => {
+const postLoginPath = (profile, orgId) => {
   if (profile?.must_change_password) return '/change-password'
+  const trimmed = String(orgId || '').trim()
+  if (trimmed) return buildTenantRoutes(trimmed).home
   return '/app/home'
 }
 
@@ -20,7 +24,7 @@ const OrgLoginPage = () => {
   const [submitting, setSubmitting] = useState(false)
 
   if (!isLoading && isAuthenticated) {
-    const redirectTo = location.state?.from || postLoginPath(user)
+    const redirectTo = location.state?.from || postLoginPath(user, orgId)
     return <Navigate to={redirectTo} replace />
   }
 
@@ -29,8 +33,11 @@ const OrgLoginPage = () => {
     setError('')
     setSubmitting(true)
     try {
-      const profile = await loginOrg(username.trim(), orgId.trim(), password)
-      navigate(postLoginPath(profile), { replace: true })
+      const trimmedOrgId = orgId.trim()
+      const profile = await loginOrg(username.trim(), trimmedOrgId, password)
+      setActiveOrgIdCache(trimmedOrgId)
+      const redirectTo = location.state?.from || postLoginPath(profile, trimmedOrgId)
+      navigate(redirectTo, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed.')
     } finally {
@@ -45,7 +52,7 @@ const OrgLoginPage = () => {
         <p className="mt-1 text-sm text-slate-600">Organization workspace sign in</p>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-medium text-slate-700">
-            <span className="block">Organization ID</span>
+            Organization ID
             <input
               type="text"
               required
@@ -56,7 +63,7 @@ const OrgLoginPage = () => {
             />
           </label>
           <label className="block text-sm font-medium text-slate-700">
-            <span className="block">Username</span>
+            Username
             <input
               type="text"
               autoComplete="username"
@@ -68,7 +75,7 @@ const OrgLoginPage = () => {
             />
           </label>
           <label className="block text-sm font-medium text-slate-700">
-            <span className="block">Password</span>
+            Password
             <input
               type="password"
               autoComplete="current-password"

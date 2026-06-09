@@ -47,6 +47,8 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: chroma-data
+              mountPath: /chroma/chroma
           ports:
             - containerPort: 8000
           resources:
@@ -63,9 +65,6 @@ spec:
               value: "TRUE"
             - name: ANONYMIZED_TELEMETRY
               value: "FALSE"
-          volumeMounts:
-            - name: chroma-data
-              mountPath: /chroma/chroma
           livenessProbe:
             httpGet:
               path: /api/v2/heartbeat

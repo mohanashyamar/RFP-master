@@ -36,7 +36,7 @@ from local_rag.logger import (
     remove_subscriber,
     rotate_app_log_file,
 )
-from local_rag.retrieval_audit import _audit_path, rotate_retrieval_audit_log
+from local_rag.retrieval_audit import _audit_path, retrieval_audit_active, rotate_retrieval_audit_log
 
 router = APIRouter(prefix="/api/logs", tags=["logs"])
 
@@ -110,10 +110,11 @@ async def tail_log(lines: int = 200) -> dict:
 
 @router.get("/audit")
 async def get_retrieval_audit(limit: int = 100) -> dict:
-    """Return recent retrieval audit JSONL rows (kernel file; requires RETRIEVAL_AUDIT_ENABLED)."""
+    """Return recent retrieval audit JSONL rows (kernel file; gated by retrieval audit policy)."""
+    enabled = retrieval_audit_active()
     path = _audit_path()
     if not path.is_file():
-        return {"enabled": bool(getattr(config, "RETRIEVAL_AUDIT_ENABLED", False)), "entries": []}
+        return {"enabled": enabled, "entries": []}
     lines = path.read_text(encoding="utf-8").strip().splitlines()
     tail = lines[-max(1, min(limit, 500)) :]
     entries = []
@@ -123,7 +124,7 @@ async def get_retrieval_audit(limit: int = 100) -> dict:
         except json.JSONDecodeError:
             continue
     return {
-        "enabled": bool(getattr(config, "RETRIEVAL_AUDIT_ENABLED", False)),
+        "enabled": enabled,
         "path": str(path),
         "entries": entries,
     }

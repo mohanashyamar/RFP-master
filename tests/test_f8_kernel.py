@@ -95,9 +95,12 @@ def test_qdrant_backend_load_returns_false() -> None:
     assert backend.is_ready() is False
 
 
-def test_permissions_stub_allows_all() -> None:
+def test_permissions_enforces_configured_readers() -> None:
     node = StructureNode(id="n1", type="folder", display_name="F", permissions={"read": ["admin"]})
-    assert check_node_permission(node, action="write", principal="user") is True
+    assert check_node_permission(node, action="read", principal="admin") is True
+    assert check_node_permission(node, action="read", principal="user") is False
+    assert check_node_permission(node, action="read", principal=None) is False
+    assert check_node_permission(node, action="read", principal="user", is_platform_admin=True) is True
 
 
 def test_flexible_workspace_detects_cycle() -> None:
@@ -116,7 +119,9 @@ def test_flexible_workspace_detects_cycle() -> None:
 
 
 def test_rotate_retrieval_audit_log(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr("local_rag.retrieval_audit.config.LOG_DIR", tmp_path)
+    from local_rag import config
+
+    monkeypatch.setitem(vars(config), "LOG_DIR", tmp_path)
     path = tmp_path / "retrieval_audit.jsonl"
     path.write_text("x" * 100, encoding="utf-8")
     assert rotate_retrieval_audit_log(max_bytes=50) is True

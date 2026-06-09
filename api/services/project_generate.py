@@ -30,6 +30,7 @@ from local_rag.tool_output_sanitize import sanitize_generation_answer
 from api.models import ChunkResult
 from api.routes.generate import GenerateRequest
 from api.services.project_runtime import get_registry
+from local_rag.workspace.access import AccessDeniedError, assert_project_read_access
 
 _SSE_PREFIX = "data: "
 
@@ -49,6 +50,11 @@ def _where_from_request_for_project(req: GenerateRequest, project_id: str, manif
         filter_doc_year=req.filter_doc_year,
         filter_corpus_type=req.filter_corpus_type,
         filter_business_unit=req.filter_business_unit,
+        filter_sheet_name=req.filter_sheet_name,
+        filter_chunk_kind=req.filter_chunk_kind,
+        filter_group_label=req.filter_group_label,
+        filter_absent_in=req.filter_absent_in,
+        filter_period=req.filter_period,
         project_id=project_id if uses_org_store else None,
     )
 
@@ -119,6 +125,10 @@ def _manifest_dict_for_project(project_id: str) -> tuple[dict[str, Any], object 
 
 
 async def run_project_generate(project_id: str, req: GenerateRequest) -> dict[str, Any]:
+    try:
+        assert_project_read_access(project_id)
+    except AccessDeniedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     manifest_dict, manifest_obj, warm = _manifest_dict_for_project(project_id)
     scope_manifest = warm.manifest if warm is not None else manifest_obj
     where = _where_from_request_for_project(req, project_id, scope_manifest)
@@ -133,12 +143,21 @@ async def run_project_generate(project_id: str, req: GenerateRequest) -> dict[st
                 question=req.question,
                 max_results=req.max_results,
                 where=where,
+                query_variants=req.query_variants or None,
             )
         except ValueError as exc:
             raise_from_exception(exc, status_code=400)
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"LLM error: {exc}") from exc
         outcome = result.outcome
+        from local_rag.retrieval.http_audit import audit_retrieval_outcome
+
+        audit_retrieval_outcome(
+            tool="project_generate",
+            query=req.question,
+            outcome=outcome,
+            extra={"project_id": project_id},
+        )
         if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
             return _no_match_payload(req, outcome)
         if result.answer is None:
@@ -198,6 +217,7 @@ async def project_generate_event_stream(
                     query=req.question,
                     max_results=req.max_results,
                     where=where,
+                    query_variants=req.query_variants or None,
                     ctx=rag_ctx,
                 )
             except KBNotReadyError:
@@ -224,6 +244,14 @@ async def project_generate_event_stream(
                     + "\n\n"
                 )
                 return
+            from local_rag.retrieval.http_audit import audit_retrieval_outcome
+
+            audit_retrieval_outcome(
+                tool="project_generate_stream",
+                query=req.question,
+                outcome=outcome,
+                extra={"project_id": project_id},
+            )
             if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
                 yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **_no_match_payload(req, outcome)})}\n\n"
                 return

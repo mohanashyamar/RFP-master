@@ -13,11 +13,22 @@ services:
     deploy:
       resources: {}
 
-  model-server:
+  embed-server:
     deploy:
       resources:
         limits:
-          memory: ${MODEL_SERVER_MEMORY:-16G}
+          memory: ${EMBED_SERVER_MEMORY:-8G}
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  rerank-server:
+    deploy:
+      resources:
+        limits:
+          memory: ${RERANK_SERVER_MEMORY:-6G}
         reservations:
           devices:
             - driver: nvidia

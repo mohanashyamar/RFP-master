@@ -1,9 +1,15 @@
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/button'
+import { buildTenantRoutes } from '../components/navigation/nav-routes'
 import { useAuth } from '../context/AuthContext'
+import { getActiveOrgId } from '../lib/active-org-id'
 
-const homeAfterChange = (profile) => (profile?.is_platform_admin ? '/admin' : '/app/home')
+const homeAfterChange = (profile) => {
+  if (profile?.is_platform_admin) return '/admin'
+  const orgId = getActiveOrgId() || profile?.org_grants?.[0] || ''
+  return orgId ? buildTenantRoutes(orgId).home : '/app/home'
+}
 
 const ChangePasswordPage = () => {
   const { changePassword, user, isLoading } = useAuth()

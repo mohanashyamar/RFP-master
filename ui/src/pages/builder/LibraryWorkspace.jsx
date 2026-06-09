@@ -5,8 +5,8 @@ import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
 import { useLibrary } from '../../context/LibraryContext'
 import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
+import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 import { listProjects } from '../../studio/api'
-import { TENANT_ROUTES } from '../../components/navigation/nav-routes'
 import { LIBRARY_TABS } from '../../studio/copy'
 import { DuplicateLibraryDialog } from './DuplicateLibraryDialog'
 
@@ -16,7 +16,8 @@ const tabClass = ({ isActive }) =>
   }`
 
 export const LibraryWorkspace = () => {
-  const { projectId: routeProjectId } = useParams()
+  const routes = useTenantRoutes()
+  const { projectId: routeProjectId, orgId: routeOrgId } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { activeOrgId } = useOrg()
@@ -42,11 +43,11 @@ export const LibraryWorkspace = () => {
     return (
       <div className="space-y-3">
         <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-          This library is not in the active organization, or the link is invalid.
+          This library is not in organization {routeOrgId || activeOrgId}, or the link is invalid.
         </p>
         <button
           type="button"
-          onClick={() => navigate(TENANT_ROUTES.libraries)}
+          onClick={() => navigate(routes.libraries)}
           className="text-sm text-indigo-600 hover:underline"
         >
           Back to library list
@@ -54,8 +55,6 @@ export const LibraryWorkspace = () => {
       </div>
     )
   }
-
-  const base = `/app/libraries/${encodeURIComponent(selectedId)}`
 
   return (
     <div className="space-y-4">
@@ -74,13 +73,13 @@ export const LibraryWorkspace = () => {
               onChange={(e) => {
                 const id = e.target.value
                 if (!id) {
-                  navigate(TENANT_ROUTES.libraries)
+                  navigate(routes.libraries)
                   return
                 }
                 const parts = globalThis.location.pathname.split('/')
-                const segment = parts.at(-1)
+                const segment = parts[parts.length - 1]
                 const tab = ['documents', 'design', 'connect'].includes(segment) ? segment : 'documents'
-                navigate(`/app/libraries/${encodeURIComponent(id)}/${tab}`)
+                navigate(routes.libraryTab(id, tab))
               }}
               className="border border-slate-300 rounded-lg px-2 py-1 text-sm"
             >
@@ -100,7 +99,7 @@ export const LibraryWorkspace = () => {
           </button>
           <button
             type="button"
-            onClick={() => navigate(TENANT_ROUTES.libraries)}
+            onClick={() => navigate(routes.libraries)}
             className="text-sm text-slate-600 hover:text-indigo-600"
           >
             All libraries
@@ -109,7 +108,7 @@ export const LibraryWorkspace = () => {
       </div>
       <nav className="flex flex-wrap gap-2" aria-label="Library sections">
         {LIBRARY_TABS.map((tab) => (
-          <NavLink key={tab.id} to={`${base}/${tab.path}`} className={tabClass}>
+          <NavLink key={tab.id} to={routes.libraryTab(selectedId, tab.path)} className={tabClass}>
             {tab.label}
           </NavLink>
         ))}
@@ -122,7 +121,7 @@ export const LibraryWorkspace = () => {
         onSuccess={(newId) => {
           queryClient.invalidateQueries({ queryKey: ['workspace', 'structure'] })
           refetch()
-          navigate(`/app/libraries/${encodeURIComponent(newId)}/documents`)
+          navigate(routes.libraryDocuments(newId))
         }}
       />
       <Outlet context={{ displayName: selected.display_name }} />

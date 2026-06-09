@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -15,12 +14,20 @@ from local_rag.security.api_key_hash import hash_api_key_secret
 _PRODUCTION_PROFILES = frozenset({"prod", "production", "staging"})
 
 
-def _parse_org_scope(payload: Any) -> frozenset[str]:
-    if payload == "*" or payload == ["*"]:
+def _normalize_org_scope(org_scope: list[str] | str) -> tuple[bool, list[str]]:
+    if org_scope == "*" or org_scope == ["*"]:
+        return True, []
+    if isinstance(org_scope, str):
+        value = org_scope.strip()
+        return False, [value] if value and value != "*" else []
+    org_ids = [str(x).strip() for x in org_scope if str(x).strip() and str(x).strip() != "*"]
+    return False, org_ids
+
+
+def _scope_from_parts(*, wildcard: bool, org_ids: list[str]) -> frozenset[str]:
+    if wildcard:
         return frozenset({"*"})
-    if isinstance(payload, list):
-        return frozenset(str(x).strip() for x in payload if str(x).strip())
-    return frozenset()
+    return frozenset(org_ids)
 
 
 def _active_key_predicate() -> str:
@@ -31,26 +38,33 @@ def _active_key_predicate() -> str:
     """
 
 
+def _load_registry_rows(conn: Any) -> dict[str, frozenset[str]]:
+    rows = conn.execute(
+        f"""
+        SELECT
+            k.key_hash,
+            k.org_scope_wildcard,
+            COALESCE(array_agg(ako.org_id) FILTER (WHERE ako.org_id IS NOT NULL), '{{}}') AS org_ids
+        FROM api_keys k
+        LEFT JOIN api_key_orgs ako ON ako.key_id = k.id
+        WHERE {_active_key_predicate()}
+        GROUP BY k.id, k.key_hash, k.org_scope_wildcard
+        """
+    ).fetchall()
+    registry: dict[str, frozenset[str]] = {}
+    for key_hash, wildcard, org_ids in rows:
+        ids = [str(value) for value in (org_ids or []) if str(value).strip()]
+        registry[str(key_hash)] = _scope_from_parts(wildcard=bool(wildcard), org_ids=ids)
+    return registry
+
+
 def load_postgres_api_keys() -> dict[str, frozenset[str]]:
     if not is_postgres_store_enabled():
         return {}
     try:
-        registry: dict[str, frozenset[str]] = {}
-        with get_postgres_connection() as conn:
+        with get_postgres_connection(bypass_rls=True) as conn:
             ensure_schema(conn)
-            rows = conn.execute(
-                f"""
-                SELECT key_hash, org_scope
-                FROM api_keys
-                WHERE {_active_key_predicate()}
-                """
-            ).fetchall()
-            for key_hash, org_scope in rows:
-                payload = org_scope
-                if isinstance(payload, str):
-                    payload = json.loads(payload)
-                registry[str(key_hash)] = _parse_org_scope(payload)
-        return registry
+            return _load_registry_rows(conn)
     except Exception:
         return {}
 
@@ -71,25 +85,28 @@ def insert_api_key(
     actor_ip: str | None = None,
 ) -> tuple[int, str]:
     _require_expiry_in_production(expires_at)
-    scope_payload: Any = org_scope if org_scope != "*" else "*"
+    wildcard, org_ids = _normalize_org_scope(org_scope)
     key_hash = hash_api_key_secret(key_secret)
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         row = conn.execute(
             """
-            INSERT INTO api_keys (key_hash, org_scope, label, expires_at)
-            VALUES (%s, %s::jsonb, %s, %s)
+            INSERT INTO api_keys (key_hash, org_scope_wildcard, label, expires_at)
+            VALUES (%s, %s, %s, %s)
             ON CONFLICT (key_hash) DO UPDATE
-            SET org_scope = EXCLUDED.org_scope,
+            SET org_scope_wildcard = EXCLUDED.org_scope_wildcard,
                 label = EXCLUDED.label,
                 expires_at = EXCLUDED.expires_at,
                 revoked_at = NULL,
                 rotation_grace_until = NULL
             RETURNING id
             """,
-            (key_hash, json.dumps(scope_payload), label, expires_at),
+            (key_hash, wildcard, label, expires_at),
         ).fetchone()
         key_id = int(row[0])
+        from local_rag.db.organization_store import sync_api_key_orgs
+
+        sync_api_key_orgs(conn, key_id, org_ids, wildcard=wildcard)
         _write_audit_log(
             conn,
             key_id=key_id,
@@ -97,6 +114,15 @@ def insert_api_key(
             actor_user_id=actor_user_id,
             actor_ip=actor_ip,
         )
+        for org_id in org_ids:
+            _write_audit_log(
+                conn,
+                key_id=key_id,
+                action="grant_org",
+                actor_user_id=actor_user_id,
+                actor_ip=actor_ip,
+                org_id=org_id,
+            )
         conn.commit()
     return key_id, key_hash
 
@@ -107,7 +133,7 @@ def revoke_api_key_by_id(
     actor_user_id: str | None = None,
     actor_ip: str | None = None,
 ) -> bool:
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         cur = conn.execute(
             """
@@ -140,16 +166,25 @@ def rotate_api_key_by_id(
     grace_minutes = _rotation_grace_minutes()
     new_secret = secrets.token_urlsafe(32)
     new_hash = hash_api_key_secret(new_secret)
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         old = conn.execute(
-            "SELECT org_scope, label, expires_at FROM api_keys WHERE id = %s AND revoked_at IS NULL",
+            """
+            SELECT org_scope_wildcard, label, expires_at
+            FROM api_keys
+            WHERE id = %s AND revoked_at IS NULL
+            """,
             (key_id,),
         ).fetchone()
         if old is None:
             conn.commit()
             return None
-        org_scope, label, expires_at = old
+        wildcard, label, expires_at = old
+        org_rows = conn.execute(
+            "SELECT org_id FROM api_key_orgs WHERE key_id = %s ORDER BY org_id",
+            (key_id,),
+        ).fetchall()
+        org_ids = [str(row[0]) for row in org_rows]
         conn.execute(
             """
             UPDATE api_keys
@@ -160,13 +195,16 @@ def rotate_api_key_by_id(
         )
         row = conn.execute(
             """
-            INSERT INTO api_keys (key_hash, org_scope, label, expires_at)
+            INSERT INTO api_keys (key_hash, org_scope_wildcard, label, expires_at)
             VALUES (%s, %s, %s, %s)
             RETURNING id
             """,
-            (new_hash, org_scope, label, expires_at),
+            (new_hash, wildcard, label, expires_at),
         ).fetchone()
         new_id = int(row[0])
+        from local_rag.db.organization_store import sync_api_key_orgs
+
+        sync_api_key_orgs(conn, new_id, org_ids, wildcard=bool(wildcard))
         _write_audit_log(
             conn,
             key_id=key_id,
@@ -181,6 +219,15 @@ def rotate_api_key_by_id(
             actor_user_id=actor_user_id,
             actor_ip=actor_ip,
         )
+        for org_id in org_ids:
+            _write_audit_log(
+                conn,
+                key_id=new_id,
+                action="grant_org",
+                actor_user_id=actor_user_id,
+                actor_ip=actor_ip,
+                org_id=org_id,
+            )
         conn.commit()
     return new_id, new_secret, new_hash
 
@@ -189,7 +236,7 @@ def touch_api_key_last_used(key_hash: str) -> None:
     if not is_postgres_store_enabled():
         return
     try:
-        with get_postgres_connection() as conn:
+        with get_postgres_connection(bypass_rls=True) as conn:
             ensure_schema(conn)
             conn.execute(
                 "UPDATE api_keys SET last_used_at = NOW() WHERE key_hash = %s",
@@ -200,28 +247,87 @@ def touch_api_key_last_used(key_hash: str) -> None:
         return
 
 
-def list_api_key_rows() -> list[dict[str, Any]]:
-    with get_postgres_connection() as conn:
+def revoke_api_keys_for_org(
+    org_id: str,
+    *,
+    actor_user_id: str | None = None,
+    actor_ip: str | None = None,
+) -> int:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         rows = conn.execute(
             """
-            SELECT id, org_scope, label, created_at, expires_at, last_used_at, revoked_at
-            FROM api_keys
-            ORDER BY created_at DESC
+            SELECT DISTINCT k.id
+            FROM api_keys k
+            INNER JOIN api_key_orgs ako ON ako.key_id = k.id
+            WHERE k.revoked_at IS NULL
+              AND ako.org_id = %s
+            """,
+            (org_id,),
+        ).fetchall()
+        revoked = 0
+        for (key_id,) in rows:
+            cur = conn.execute(
+                """
+                UPDATE api_keys
+                SET revoked_at = NOW()
+                WHERE id = %s AND revoked_at IS NULL
+                """,
+                (int(key_id),),
+            )
+            if cur.rowcount:
+                revoked += 1
+                _write_audit_log(
+                    conn,
+                    key_id=int(key_id),
+                    action="revoked",
+                    actor_user_id=actor_user_id,
+                    actor_ip=actor_ip,
+                    org_id=org_id,
+                )
+        conn.commit()
+        return revoked
+
+
+def list_api_key_rows() -> list[dict[str, Any]]:
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        rows = conn.execute(
+            """
+            SELECT
+                k.id,
+                k.org_scope_wildcard,
+                COALESCE(array_agg(ako.org_id) FILTER (WHERE ako.org_id IS NOT NULL), '{}') AS org_ids,
+                k.label,
+                k.created_at,
+                k.expires_at,
+                k.last_used_at,
+                k.revoked_at
+            FROM api_keys k
+            LEFT JOIN api_key_orgs ako ON ako.key_id = k.id
+            GROUP BY k.id, k.org_scope_wildcard, k.label, k.created_at, k.expires_at,
+                     k.last_used_at, k.revoked_at
+            ORDER BY k.created_at DESC
             """
         ).fetchall()
-    return [
-        {
-            "id": row[0],
-            "org_scope": row[1],
-            "label": row[2],
-            "created_at": row[3].isoformat() if row[3] else None,
-            "expires_at": row[4].isoformat() if row[4] else None,
-            "last_used_at": row[5].isoformat() if row[5] else None,
-            "revoked_at": row[6].isoformat() if row[6] else None,
-        }
-        for row in rows
-    ]
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        wildcard = bool(row[1])
+        org_ids = sorted(str(value) for value in (row[2] or []) if str(value).strip())
+        org_scope: list[str] | str = "*" if wildcard else org_ids
+        results.append(
+            {
+                "id": row[0],
+                "org_ids": org_ids,
+                "org_scope": org_scope,
+                "label": row[3],
+                "created_at": row[4].isoformat() if row[4] else None,
+                "expires_at": row[5].isoformat() if row[5] else None,
+                "last_used_at": row[6].isoformat() if row[6] else None,
+                "revoked_at": row[7].isoformat() if row[7] else None,
+            }
+        )
+    return results
 
 
 def _rotation_grace_minutes() -> int:
@@ -239,11 +345,12 @@ def _write_audit_log(
     action: str,
     actor_user_id: str | None,
     actor_ip: str | None,
+    org_id: str | None = None,
 ) -> None:
     conn.execute(
         """
-        INSERT INTO api_key_audit_log (key_id, action, actor_user_id, actor_ip)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO api_key_audit_log (key_id, action, actor_user_id, actor_ip, org_id)
+        VALUES (%s, %s, %s, %s, %s)
         """,
-        (key_id, action, actor_user_id, actor_ip),
+        (key_id, action, actor_user_id, actor_ip, org_id),
     )

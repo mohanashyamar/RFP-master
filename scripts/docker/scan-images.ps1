@@ -18,9 +18,16 @@ if (-not (Get-Command trivy -ErrorAction SilentlyContinue)) {
     throw "Install Trivy: https://aquasecurity.github.io/trivy/latest/getting-started/installation/"
 }
 
+$root = git rev-parse --show-toplevel 2>$null
+if (-not $root) {
+    $root = (Get-Location).Path
+}
+$trivyIgnore = Join-Path $root ".trivyignore"
+
 $images = @(
     "smartd-api-cpu:$Tag",
-    "smartd-model-server:$Tag",
+    "smartd-embed-server:$Tag",
+    "smartd-rerank-server:$Tag",
     "smartd-ui:$Tag"
 )
 
@@ -28,9 +35,9 @@ $severity = if ($IncludeLow) { "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL" } else { "HIGH
 
 foreach ($image in $images) {
     Write-Host "`n=== $image ===" -ForegroundColor Cyan
-    $timeout = if ($image -like "*model-server*") { "45m" } else { "15m" }
+    $timeout = if ($image -like "*embed-server*" -or $image -like "*rerank-server*") { "45m" } else { "15m" }
     $unfixed = if ($IgnoreUnfixed) { "--ignore-unfixed" } else { $null }
-    $trivyArgs = @("image", "--scanners", "vuln", "--severity", $severity, "--timeout", $timeout, $unfixed, $image) | Where-Object { $_ }
+    $trivyArgs = @("image", "--scanners", "vuln", "--severity", $severity, "--timeout", $timeout, "--ignorefile", $trivyIgnore, $unfixed, $image) | Where-Object { $_ }
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     & trivy @trivyArgs 2>&1 | ForEach-Object { Write-Host $_ }

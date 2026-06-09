@@ -40,6 +40,12 @@ def chunk_settings(chunk_block: dict[str, Any] | None) -> tuple[int, int, dict[s
         tabular["anchor_column"] = anchor_name or None
     if chunk_block.get("anchor_column_index") is not None:
         tabular["anchor_column_index"] = int(chunk_block["anchor_column_index"])
+    overrides = chunk_block.get("sheet_overrides")
+    if isinstance(overrides, dict) and overrides:
+        tabular["sheet_overrides"] = overrides
+    file_overrides = chunk_block.get("file_overrides")
+    if isinstance(file_overrides, dict) and file_overrides:
+        tabular["file_overrides"] = file_overrides
     return chunk_tokens, overlap_tokens, tabular
 
 

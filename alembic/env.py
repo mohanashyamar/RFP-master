@@ -26,7 +26,11 @@ def _sqlalchemy_url(dsn: str) -> str:
     return url.replace("%", "%%")
 
 
-dsn = os.getenv("DATABASE_URL", "").strip()
+dsn = (
+    os.getenv("DATABASE_URL_ADMIN", "").strip()
+    or os.getenv("DATABASE_MIGRATION_URL", "").strip()
+    or os.getenv("DATABASE_URL", "").strip()
+)
 if dsn:
     config.set_main_option("sqlalchemy.url", _sqlalchemy_url(dsn))
 

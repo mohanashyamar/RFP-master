@@ -186,13 +186,14 @@ export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = fals
                 <Input type="number" value={cfg.RRF_WEIGHT_SPARSE} onChange={v => set('RRF_WEIGHT_SPARSE', v)} step="0.1" min="0" />
               </div>
               <div>
-                <Label hint="Second search if first pass finds nothing">Rescue enabled</Label>
+                <Label hint="Second search if first pass finds nothing">Rescue mode</Label>
                 <Select
-                  value={cfg.RETRIEVAL_ENABLE_RESCUE}
-                  onChange={v => set('RETRIEVAL_ENABLE_RESCUE', v)}
+                  value={cfg.RESCUE_MODE || 'auto'}
+                  onChange={v => set('RESCUE_MODE', v)}
                   options={[
-                    { value: 'false', label: 'false' },
-                    { value: 'true', label: 'true' },
+                    { value: 'auto', label: 'auto — adaptive' },
+                    { value: 'on', label: 'on' },
+                    { value: 'off', label: 'off' },
                   ]}
                 />
               </div>
@@ -205,13 +206,14 @@ export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = fals
                 <Select value={cfg.RETRIEVAL_RESCUE_VARIANT_MODE} onChange={v => set('RETRIEVAL_RESCUE_VARIANT_MODE', v)} options={['full', 'minimal']} />
               </div>
               <div>
-                <Label hint="Log candidates when search returns no match">Log no-match candidates</Label>
+                <Label hint="Log candidates when search returns no match">No-match forensics</Label>
                 <Select
-                  value={cfg.RETRIEVAL_LOG_NO_MATCH_CANDIDATES}
-                  onChange={v => set('RETRIEVAL_LOG_NO_MATCH_CANDIDATES', v)}
+                  value={cfg.NO_MATCH_FORENSICS_MODE || 'auto'}
+                  onChange={v => set('NO_MATCH_FORENSICS_MODE', v)}
                   options={[
-                    { value: 'false', label: 'false' },
-                    { value: 'true', label: 'true' },
+                    { value: 'auto', label: 'auto — adaptive' },
+                    { value: 'on', label: 'on' },
+                    { value: 'off', label: 'off' },
                   ]}
                 />
               </div>
@@ -269,6 +271,25 @@ export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = fals
               <div>
                 <Label hint="Spreadsheet chunking — re-ingest required">Excel markdown mode</Label>
                 <Input value={cfg.INGEST_EXCEL_MARKDOWN_MODE ?? 'tabular'} onChange={v => set('INGEST_EXCEL_MARKDOWN_MODE', v)} />
+              </div>
+              <div>
+                <Label hint="Flatten merged Excel cells — re-ingest required">Excel flatten merges</Label>
+                <select
+                  value={cfg.INGEST_EXCEL_FLATTEN_MERGES ?? 'true'}
+                  onChange={e => set('INGEST_EXCEL_FLATTEN_MERGES', e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+                >
+                  <option value="true">true</option>
+                  <option value="false">false</option>
+                </select>
+              </div>
+              <div>
+                <Label hint="Minimum tabular chunk length">Tabular min chars</Label>
+                <Input value={cfg.INGEST_TABULAR_MIN_CHUNK_CHARS ?? '20'} onChange={v => set('INGEST_TABULAR_MIN_CHUNK_CHARS', v)} />
+              </div>
+              <div>
+                <Label hint="PIVOT_GROUP shape detection threshold">Tabular pivot threshold</Label>
+                <Input value={cfg.INGEST_TABULAR_PIVOT_THRESHOLD ?? '0.5'} onChange={v => set('INGEST_TABULAR_PIVOT_THRESHOLD', v)} />
               </div>
               <div className="col-span-3">
                 <Label hint="Instruction text sent to the reranker model">Rerank instruction</Label>

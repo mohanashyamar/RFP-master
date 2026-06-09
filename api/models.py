@@ -60,6 +60,26 @@ class SearchRequest(BaseModel):
         default=None,
         description="Restrict results to chunks tagged with business_unit=… at ingest.",
     )
+    filter_sheet_name: str | None = Field(
+        default=None,
+        description="Restrict results to a spreadsheet sheet name (tabular ingest).",
+    )
+    filter_chunk_kind: str | None = Field(
+        default=None,
+        description="Restrict results to a tabular chunk kind: summary, row, column_slice, group_summary, zone_prose.",
+    )
+    filter_group_label: str | None = Field(
+        default=None,
+        description="Restrict results to rows tagged with a tabular group label (e.g. APAC).",
+    )
+    filter_absent_in: str | None = Field(
+        default=None,
+        description="Restrict results to matrix rows where a vendor/column is absent (substring match).",
+    )
+    filter_period: str | None = Field(
+        default=None,
+        description="Restrict results to column_slice chunks for a specific period/column header.",
+    )
 
 
 class RFPFillRequest(BaseModel):
@@ -238,4 +258,21 @@ class ProviderModelsResponse(BaseModel):
     reachable     : bool
     error         : str | None = None
 
+
+class FeedbackRequest(BaseModel):
+    """POST /api/feedback — thumbs up/down on a query or generated answer."""
+
+    rating: int = Field(..., description="1 for helpful, -1 for not helpful")
+    query: str = Field(..., min_length=1)
+    project_id: str | None = None
+    org_id: str | None = None
+    answer: str | None = None
+    result_ids: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+    correction: str | None = None
+
+
+class FeedbackResponse(BaseModel):
+    stored: bool
+    id: str | None = None
 

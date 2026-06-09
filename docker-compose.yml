@@ -1,21 +1,58 @@
-# SmartD / RFP Knowledge Base — production base (6 containers)
+# SmartD / RFP Knowledge Base — service base (images + volumes).
 #
-#   docker compose up --build
-#   open http://localhost:8080
-#
-# Dev (bind mounts + hot reload):
-#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
-#
-# RaaS (adds Postgres + DB/telemetry env):
-#   docker compose -f docker-compose.yml -f docker-compose.raas.yml up --build
+# Prefer make dev or make prod (same RaaS stack: --profile chroma --profile pgvector).
+# Optional slim mode: make dev-pgvector (Postgres/pgvector only, no Chroma).
 #
 # See docs/DOCKER.md
 #
 # Image versions are managed in versions.env — edit there, not here.
 # versions.env is loaded via --env-file in the Makefile and compose commands.
 
+x-api-image: &api-image
+  build:
+    context: .
+    dockerfile: docker/api/Dockerfile
+    args:
+      PYTHON_BASE: ${PYTHON_BASE}
+  image: smartd-api-cpu:local
+  env_file:
+    - path: .env
+      required: false
+    - path: .env.local
+      required: false
+
+x-api-shared-env: &api-shared-env
+  CHROMA_HOST: chroma
+  CHROMA_PORT: "8000"
+  REDIS_URL: redis://redis:6379/0
+  INGEST_QUEUE_ENABLED: "1"
+  SMARTD_API_KEY: ${SMARTD_API_KEY:-}
+  SMARTD_API_KEYS: ${SMARTD_API_KEYS:-}
+  SMARTD_DEPLOY_PROFILE: ${SMARTD_DEPLOY_PROFILE:-}
+  CONFIG_PROFILE: ${CONFIG_PROFILE:-}
+  MODEL_SERVER_EMBED_URL: http://embed-server:8002
+  MODEL_SERVER_RERANK_URL: http://rerank-server:8003
+  MODEL_SERVER_JINA_URL: ${MODEL_SERVER_JINA_URL:-}
+  HF_OFFLINE: "true"
+  LOG_DIR: /app/logs
+  LLM_PROVIDER: ${LLM_PROVIDER:-}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_BASE_URL: ${LLM_BASE_URL:-}
+  LOCAL_RAG_MANAGER_CACHE_MAX: ${LOCAL_RAG_MANAGER_CACHE_MAX:-8}
+
+x-api-volumes: &api-volumes
+  - smartd-projects:/app/projects
+  - smartd-knowledge-base:/app/knowledge_base
+  - smartd-logs:/app/logs
+
+x-model-server-volumes: &model-server-volumes
+  - ./models/local:/app/models/local:ro
+  - smartd-model-hf-cache:/app/.cache/huggingface
+
 services:
   chroma:
+    profiles: ["chroma"]
     image: chromadb/chroma:${CHROMA_VERSION}
     environment:
       IS_PERSISTENT: "TRUE"
@@ -27,10 +64,8 @@ services:
     healthcheck:
       test:
         [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v2/heartbeat', timeout=5)",
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8000'",
         ]
       interval: 10s
       timeout: 5s
@@ -40,8 +75,10 @@ services:
 
   redis:
     image: redis:${REDIS_VERSION}
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
     volumes:
       - smartd-redis-data:/data
+      - ./docker/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
     expose:
       - "6379"
     healthcheck:
@@ -51,18 +88,17 @@ services:
       retries: 5
     restart: unless-stopped
 
-  model-server:
+  embed-server:
     build:
       context: .
-      dockerfile: docker/model-server/Dockerfile
+      dockerfile: docker/model-server/Dockerfile.embed
       args:
         PYTHON_BASE: ${PYTHON_BASE}
-    image: smartd-model-server:local
+    image: smartd-embed-server:local
     environment:
-      SERVER_ID: model-server
+      SERVER_ID: embed-server
       MODEL_SERVER_PORT: "8002"
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
-      RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
       LOCAL_MODELS_DIR: /app/models/local
       HF_HOME: /app/.cache/huggingface
       TRANSFORMERS_CACHE: /app/.cache/huggingface
@@ -70,9 +106,7 @@ services:
       HF_HUB_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
       TRANSFORMERS_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
       MODEL_SERVER_PRELOAD: ${MODEL_SERVER_PRELOAD:-true}
-    volumes:
-      - ./models/local:/app/models/local:ro
-      - smartd-model-hf-cache:/app/.cache/huggingface
+    volumes: *model-server-volumes
     expose:
       - "8002"
     healthcheck:
@@ -85,72 +119,82 @@ services:
         ]
       interval: 15s
       timeout: 10s
-      start_period: 180s
+      start_period: 120s
       retries: 5
     restart: unless-stopped
     deploy:
       resources:
         limits:
-          memory: ${MODEL_SERVER_MEMORY:-16G}
+          memory: ${EMBED_SERVER_MEMORY:-8G}
 
-  api:
+  rerank-server:
     build:
       context: .
-      dockerfile: docker/api/Dockerfile
+      dockerfile: docker/model-server/Dockerfile.rerank
       args:
         PYTHON_BASE: ${PYTHON_BASE}
-    image: smartd-api-cpu:local
-    command: ["/usr/bin/supervisord", "-n", "-c", "/app/supervisord.conf"]
-    env_file:
-      - path: .env
-        required: false
-      - path: .env.local
-        required: false
+    image: smartd-rerank-server:local
     environment:
-      CHROMA_HOST: chroma
-      CHROMA_PORT: "8000"
-      REDIS_URL: redis://redis:6379/0
-      INGEST_QUEUE_ENABLED: "1"
-      LOCAL_RAG_DEV_MODE: ${LOCAL_RAG_DEV_MODE:-0}
+      SERVER_ID: rerank-server
+      MODEL_SERVER_PORT: "8003"
+      RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-base}
+      LOCAL_MODELS_DIR: /app/models/local
+      HF_HOME: /app/.cache/huggingface
+      TRANSFORMERS_CACHE: /app/.cache/huggingface
+      SENTENCE_TRANSFORMERS_HOME: /app/.cache/huggingface
+      HF_HUB_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
+      TRANSFORMERS_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
+      MODEL_SERVER_PRELOAD: ${MODEL_SERVER_PRELOAD:-true}
+    volumes: *model-server-volumes
+    expose:
+      - "8003"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8003/health', timeout=5); sys.exit(0 if r.status == 200 else 1)",
+        ]
+      interval: 15s
+      timeout: 10s
+      start_period: 90s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: ${RERANK_SERVER_MEMORY:-6G}
+
+  api:
+    <<: *api-image
+    environment:
+      <<: *api-shared-env
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080}
-      SMARTD_API_KEY: ${SMARTD_API_KEY:-}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
-      RERANKER_MODEL: ${RERANKER_MODEL:-}
-      MODEL_SERVER_BGE_URL: http://model-server:8002
-      MODEL_SERVER_JINA_URL: ${MODEL_SERVER_JINA_URL:-}
-      COLLECTION_NAME: ${COLLECTION_NAME:-smartd_kb}
-      RETRIEVAL_PRESET: ${RETRIEVAL_PRESET:-recommended}
-      HF_OFFLINE: "true"
+      SMARTD_ALLOW_INSECURE_API: ${SMARTD_ALLOW_INSECURE_API:-false}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
-      LOG_DIR: /app/logs
-      LLM_PROVIDER: ${LLM_PROVIDER:-}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:-}
-      LLM_BASE_URL: ${LLM_BASE_URL:-}
-      MCP_TRANSPORT: streamable-http
-      MCP_HOST: "0.0.0.0"
-      MCP_PORT: "8081"
-      MCP_THIN_PROXY: ${MCP_THIN_PROXY:-1}
-      LOCAL_RAG_MANAGER_CACHE_MAX: ${LOCAL_RAG_MANAGER_CACHE_MAX:-8}
-    volumes:
-      - smartd-projects:/app/projects
-      - smartd-knowledge-base:/app/knowledge_base
-      - smartd-logs:/app/logs
+    volumes: *api-volumes
     depends_on:
       chroma:
         condition: service_healthy
       redis:
         condition: service_healthy
-      model-server:
+      embed-server:
+        condition: service_healthy
+      rerank-server:
         condition: service_healthy
     expose:
       - "8000"
-      - "8081"
     ports:
       - "${SMARTD_API_PORT:-8000}:8000"
-      - "${MCP_HOST_PORT:-8081}:8081"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/live', timeout=5)",
+        ]
       interval: 30s
       timeout: 10s
       start_period: 60s
@@ -161,7 +205,49 @@ services:
         limits:
           memory: ${API_MEMORY:-12G}
 
+  mcp-gateway:
+    <<: *api-image
+    command: ["python", "-m", "services.mcp_gateway"]
+    environment:
+      <<: *api-shared-env
+      MCP_TRANSPORT: streamable-http
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: "8081"
+      MCP_THIN_PROXY: ${MCP_THIN_PROXY:-1}
+    volumes: *api-volumes
+    depends_on:
+      chroma:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      embed-server:
+        condition: service_healthy
+      rerank-server:
+        condition: service_healthy
+    expose:
+      - "8081"
+    ports:
+      - "${MCP_HOST_PORT:-8081}:8081"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=5)",
+        ]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: ${API_MEMORY:-12G}
+
   ingest-worker:
+    # Local load testing: docker compose up --scale ingest-worker=N (K8s uses KEDA ScaledObject)
     build:
       context: .
       dockerfile: docker/api/Dockerfile
@@ -179,9 +265,9 @@ services:
       CHROMA_PORT: "8000"
       REDIS_URL: redis://redis:6379/0
       INGEST_QUEUE_ENABLED: "1"
-      MODEL_SERVER_BGE_URL: http://model-server:8002
+      MODEL_SERVER_EMBED_URL: http://embed-server:8002
+      MODEL_SERVER_RERANK_URL: http://rerank-server:8003
       MODEL_SERVER_JINA_URL: ${MODEL_SERVER_JINA_URL:-}
-      LOCAL_RAG_DEV_MODE: ${LOCAL_RAG_DEV_MODE:-0}
       HF_OFFLINE: "true"
       LOG_DIR: /app/logs
     volumes:
@@ -193,12 +279,18 @@ services:
         condition: service_healthy
       chroma:
         condition: service_healthy
-      model-server:
+      embed-server:
         condition: service_healthy
     expose:
       - "8001"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/health"]
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5)",
+        ]
       interval: 30s
       timeout: 5s
       start_period: 30s
@@ -217,8 +309,9 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      mcp-gateway:
+        condition: service_healthy
     environment:
-      SMARTD_API_KEY: ${SMARTD_API_KEY:-}
       MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-100}
     ports:
       - "${SMARTD_HTTP_PORT:-8080}:8080"

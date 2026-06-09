@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from local_rag.db_crypto import decrypt_documents_batch, decrypt_metadata, prepare_storage_batch
+from local_rag.index.bm25_object_storage import read_bm25_sidecar
 from local_rag.index.bm25_store import (
     _write_json_corpus,
     _bm25_paths,
@@ -68,8 +69,9 @@ def _append_bm25_additions(
 
 
 def _clear_empty_bm25_sidecar(db_path: Path, json_path: Path) -> None:
-    json_path.unlink(missing_ok=True)
-    _bm25_paths(db_path)[1].unlink(missing_ok=True)
+    from local_rag.index.bm25_object_storage import delete_bm25_sidecar
+
+    delete_bm25_sidecar(db_path)
     log.warning("BM25 incremental: corpus empty after delta — index files removed.")
 
 
@@ -86,7 +88,7 @@ def try_incremental_bm25_update(
     Returns True when incremental update succeeded; False when caller should full rebuild.
     """
     json_path, _ = _bm25_paths(db_path)
-    if not json_path.is_file():
+    if not json_path.is_file() and read_bm25_sidecar(db_path) is None:
         return False
     loaded = _load_bm25_corpus_rows(db_path)
     if loaded is None:

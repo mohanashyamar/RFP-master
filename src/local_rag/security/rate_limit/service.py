@@ -62,7 +62,7 @@ def _redis_client():
     if not url:
         return None
     try:
-        from api.middleware.redis_client import get_redis_client
+        from local_rag.db.redis_client import get_redis_client
 
         client = get_redis_client()
         if client is None:

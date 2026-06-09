@@ -11,7 +11,6 @@ import { isWideLayoutPath, parseLibraryProjectId } from '../components/navigatio
 import { useOrg } from '../context/OrgContext'
 import { useLibrary } from '../context/LibraryContext'
 import { useWorkspaceStructure } from '../hooks/useApiQuery'
-import { TenantOrgGate } from './TenantOrgGate'
 import { STUDIO_TITLE } from '../studio/copy'
 
 export const TenantLayout = () => {
@@ -68,9 +67,7 @@ export const TenantLayout = () => {
       <main className={mainClass}>
         {!isStructureCanvas && <Breadcrumbs items={breadcrumbs} />}
         <TenantSupportBanner />
-        <TenantOrgGate>
-          <Outlet />
-        </TenantOrgGate>
+        <Outlet />
       </main>
       <LogPanel />
     </div>

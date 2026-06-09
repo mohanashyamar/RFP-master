@@ -27,7 +27,7 @@ def _load_model_server_app():
 def model_server_module(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     stacks = ROOT / "models" / "search_stacks.json"
     servers = ROOT / "models" / "servers.json"
-    monkeypatch.setenv("SERVER_ID", "model-server-bge")
+    monkeypatch.setenv("SERVER_ID", "embed-server")
     monkeypatch.setenv("SEARCH_STACKS_PATH", str(stacks))
     monkeypatch.setenv("SERVERS_JSON_PATH", str(servers))
     monkeypatch.setenv("LOCAL_MODELS_DIR", str(tmp_path / "local"))

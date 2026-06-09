@@ -22,6 +22,9 @@ def apply_active_project_to_runtime() -> str | None:
     project_id = get_active_project_id()
     if not project_id:
         return None
+    from local_rag.runtime.bootstrap import load_project_dotenv
+
+    load_project_dotenv(project_id)
     manifest = load_manifest(project_id)
     if manifest is None:
         _log.warning("Active project %r has no manifest; using root .env paths", project_id)
@@ -39,6 +42,9 @@ def apply_active_project_to_runtime() -> str | None:
     if blocking:
         summary = "; ".join(i.message for i in blocking[:5])
         _log.warning("Active project %r has stale index (%s) — re-ingest required", project_id, summary)
+    from local_rag.ingest.tabular.schema_version import warn_if_tabular_index_stale
+
+    warn_if_tabular_index_stale(project_id, manifest.to_dict())
     from local_rag.org.context import get_active_org_id
     from local_rag.org.storage import ensure_org_vector_store, resolve_vector_index_for_project
     from local_rag.workspace.org import project_ids_for_org
@@ -66,6 +72,9 @@ def apply_active_project_to_runtime() -> str | None:
         runtime_manifest = ProjectManifest.from_dict(data)
     with request_manifest_context(runtime_manifest):
         reload_runtime_config()
+        from local_rag.runtime_config.validate import validate_runtime_config
+
+        validate_runtime_config(log_summary=True)
     import local_rag.config as config_mod
 
     _log.info(

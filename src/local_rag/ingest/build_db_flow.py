@@ -10,9 +10,9 @@ from pathlib import Path
 from local_rag.ingest.bm25_rebuild import rebuild_bm25_after_ingest
 from local_rag.ingest.build_db_run import IngestRunStats, run_staged_file_ingest
 from local_rag.ingest.cancel import CANCELLED_ERROR, IngestCancelToken
-from local_rag.ingest.chroma_persist import open_chroma_collection
 from local_rag.ingest.errors import IngestCancelled
 from local_rag.ingest.file_state import FileHashTracker, save_file_hashes
+from local_rag.ingest.index_persist import open_ingest_collection
 from local_rag.ingest.pipeline_scope import resolve_ingest_project_id
 from local_rag.ingest.source_key import ingest_source_key
 from local_rag.ingest.sweep import sweep_removed_sources
@@ -93,6 +93,7 @@ def _run_bm25_rebuild(
     *,
     clean_first: bool,
     cfg,
+    dense_store=None,
 ) -> tuple[bool, float]:
     return rebuild_bm25_after_ingest(
         collection,
@@ -100,7 +101,14 @@ def _run_bm25_rebuild(
         added_chunk_ids=stats.added_chunk_ids,
         deleted_chunk_ids=stats.deleted_chunk_ids,
         db_path=cfg.active_bm25_path(),
+        dense_store=dense_store,
     )
+
+
+def _resolve_bm25_sources(collection, dense_store):
+    if collection is not None and hasattr(collection, "get"):
+        return collection, None
+    return None, dense_store or collection
 
 
 def _sweep_stale_sources(
@@ -112,11 +120,17 @@ def _sweep_stale_sources(
     dry_run: bool,
     project_id: str | None,
     stats: IngestRunStats,
+    dense_store=None,
 ) -> None:
     if not effective_sweep or dry_run:
         return
     active_keys = {ingest_source_key(path, staging_roots=roots) for path in all_files}
-    swept, swept_ids, swept_sources = sweep_removed_sources(collection, active_keys)
+    if collection is not None and hasattr(collection, "get"):
+        swept, swept_ids, swept_sources = sweep_removed_sources(collection, active_keys)
+    else:
+        from local_rag.ingest.sweep import sweep_removed_sources_store
+
+        swept, swept_ids, swept_sources = sweep_removed_sources_store(collection, active_keys)
     stats.deleted += swept
     stats.deleted_chunk_ids.extend(swept_ids)
     if project_id and swept_sources:
@@ -152,6 +166,7 @@ def _cancelled_ingest_result(
     dry_run: bool,
     clean_guard,
     collection,
+    dense_store,
     clean_first: bool,
     cfg,
     emit_progress: Callable[[str, int, int], None],
@@ -163,28 +178,30 @@ def _cancelled_ingest_result(
     bm25_ready = False
     bm25_ms = 0.0
     index_consistent = True
-    if not dry_run and collection is not None:
-        try:
-            bm25_ready, bm25_ms = _run_bm25_rebuild(
-                collection, stats, clean_first=clean_first, cfg=cfg,
-            )
-            index_consistent = bm25_ready
-            log.warning(
-                "Ingest cancelled — BM25 rebuilt for chunks committed before cancel."
-            )
-        except Exception as exc:
-            index_consistent = False
-            log.warning(
-                "Ingest cancelled — BM25 rebuild failed (%s); hybrid search may be stale.",
-                exc,
-            )
-        if bm25_ready and (
-            stats.added > 0
-            or stats.deleted > 0
-            or stats.added_chunk_ids
-            or stats.deleted_chunk_ids
-        ):
-            bump_kb_revision_marker()
+    if not dry_run:
+        chroma_col, bm25_store = _resolve_bm25_sources(collection, dense_store)
+        if chroma_col is not None or bm25_store is not None:
+            try:
+                bm25_ready, bm25_ms = _run_bm25_rebuild(
+                    chroma_col, stats, clean_first=clean_first, cfg=cfg, dense_store=bm25_store,
+                )
+                index_consistent = bm25_ready
+                log.warning(
+                    "Ingest cancelled — BM25 rebuilt for chunks committed before cancel."
+                )
+            except Exception as exc:
+                index_consistent = False
+                log.warning(
+                    "Ingest cancelled — BM25 rebuild failed (%s); hybrid search may be stale.",
+                    exc,
+                )
+            if bm25_ready and (
+                stats.added > 0
+                or stats.deleted > 0
+                or stats.added_chunk_ids
+                or stats.deleted_chunk_ids
+            ):
+                bump_kb_revision_marker()
     emit_progress("cancelled", _PROGRESS_TOTAL, _PROGRESS_TOTAL)
     return IngestResult(
         added=stats.added,
@@ -215,6 +232,7 @@ def _ingest_into_collection(
     cfg,
     emit_progress: Callable[[str, int, int], None],
     emit_note: Callable[[str], None] | None = None,
+    dense_store=None,
 ) -> tuple[IngestRunStats, str, bool, float]:
     emit_progress("collection", 2, _PROGRESS_TOTAL)
     log_step3_incremental(cfg, len(all_files), project_id=project_id)
@@ -242,6 +260,7 @@ def _ingest_into_collection(
         dry_run=dry_run,
         project_id=project_id,
         stats=stats,
+        dense_store=dense_store,
     )
     if stats.added == 0 and stats.deleted == 0:
         log.info("      No chunk adds or deletes (all staged content unchanged).")
@@ -250,8 +269,9 @@ def _ingest_into_collection(
     bm25_ms = 0.0
     if not dry_run:
         emit_progress("bm25", 4, _PROGRESS_TOTAL)
+        chroma_col, bm25_store = _resolve_bm25_sources(collection, dense_store)
         bm25_ready, bm25_ms = _run_bm25_rebuild(
-            collection, stats, clean_first=clean_first, cfg=cfg,
+            chroma_col, stats, clean_first=clean_first, cfg=cfg, dense_store=bm25_store,
         )
     emit_progress("done", _PROGRESS_TOTAL, _PROGRESS_TOTAL)
     if not dry_run:
@@ -288,14 +308,17 @@ def execute_ingest_pipeline(
     """Open collection, ingest staged files, rebuild BM25; handle cancel/rollback."""
     clean_guard = None
     collection = None
+    dense_store = None
+    ingest_target = None
     stats = IngestRunStats()
     try:
-        collection, clean_guard = open_chroma_collection(
+        collection, clean_guard, dense_store = open_ingest_collection(
             clean_first=clean_first and not dry_run,
             embedding_fn=embedding_fn,
             dry_run=dry_run,
         )
-        if not clean_first and not dry_run and collection.count() > 0:
+        ingest_target = collection if collection is not None else dense_store
+        if not clean_first and not dry_run and collection is not None and collection.count() > 0:
             from local_rag.ingest.dimension_guard import assert_embedding_dimension_compatible
             from local_rag.providers.embedding.http_inference import HttpEmbeddingProvider
             from local_rag.index.embedding_functions import ProviderBackedEmbeddingFunction
@@ -308,7 +331,7 @@ def execute_ingest_pipeline(
             save_file_hashes(project_id, {})
         stats, _ingested_at, bm25_ready, bm25_ms = _ingest_into_collection(
             all_files=all_files,
-            collection=collection,
+            collection=ingest_target,
             embedding_fn=embedding_fn,
             clean_first=clean_first,
             dry_run=dry_run,
@@ -319,6 +342,7 @@ def execute_ingest_pipeline(
             cfg=cfg,
             emit_progress=emit_progress,
             emit_note=emit_note,
+            dense_store=dense_store,
         )
         if clean_guard is not None:
             clean_guard.discard_backup()
@@ -341,7 +365,8 @@ def execute_ingest_pipeline(
             started=started,
             dry_run=dry_run,
             clean_guard=clean_guard,
-            collection=collection,
+            collection=ingest_target,
+            dense_store=dense_store,
             clean_first=clean_first,
             cfg=cfg,
             emit_progress=emit_progress,

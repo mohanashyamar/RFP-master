@@ -1,12 +1,14 @@
 import { Link } from 'react-router-dom'
 import { useLibrary } from '../../context/LibraryContext'
+import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 import { NAV } from '../../studio/copy'
 
 export const TemplatesSettingsRedirect = () => {
+  const routes = useTenantRoutes()
   const { activeProjectId } = useLibrary()
   const target = activeProjectId
-    ? `/app/libraries/${encodeURIComponent(activeProjectId)}/design`
-    : '/app/libraries'
+    ? routes.libraryDesign(activeProjectId)
+    : routes.libraries
 
   return (
     <div className="space-y-3 text-sm text-slate-600">

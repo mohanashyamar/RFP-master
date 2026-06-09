@@ -56,12 +56,3 @@ def test_project_search_rejects_foreign_org_project(isolation_env: TestClient) -
     r = client.post("/api/projects/lib-b/search", json={"query": "test", "max_results": 3})
     assert r.status_code == 403
 
-
-def test_activate_does_not_stop_other_org(isolation_env: TestClient) -> None:
-    client = isolation_env
-    with patch("api.routes.organizations.get_org_registry_service") as mock_reg:
-        registry = mock_reg.return_value
-        registry.activate_org.return_value = "org-b"
-        r = client.post("/api/organizations/org-b/activate")
-    assert r.status_code == 200
-    registry.activate_org.assert_called_once_with("org-b", stop_previous=False)

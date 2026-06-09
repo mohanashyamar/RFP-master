@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { OrgStatusBadges } from '../../components/OrgStatusBadges'
-import { TENANT_ROUTES } from '../../components/navigation/nav-routes'
+import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { deriveWarmState } from '../../lib/org-status'
@@ -12,6 +12,7 @@ import { listProjects } from '../../studio/api'
 import { OrgConnectionDetails } from '../dashboard/OrgConnectionDetails'
 
 export const TenantHomePage = () => {
+  const routes = useTenantRoutes()
   const queryClient = useQueryClient()
   const { organizations, activeOrgId } = useOrg()
   const activeOrg = organizations.find((o) => o.id === activeOrgId)
@@ -95,7 +96,7 @@ export const TenantHomePage = () => {
                     : 'Not indexed yet'}
                 </p>
                 <Link
-                  to={`${TENANT_ROUTES.libraries}/${encodeURIComponent(pid)}/documents`}
+                  to={routes.libraryDocuments(pid)}
                   className="text-xs text-indigo-600 hover:underline font-medium mt-auto"
                 >
                   Open library →
@@ -104,7 +105,7 @@ export const TenantHomePage = () => {
             )
           })}
           <Link
-            to={TENANT_ROUTES.libraries}
+            to={routes.libraries}
             className="border border-dashed border-slate-300 rounded-lg p-3 flex items-center justify-center text-sm text-indigo-600 hover:bg-slate-50 min-h-[6rem]"
           >
             + New library

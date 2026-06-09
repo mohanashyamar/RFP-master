@@ -1,7 +1,8 @@
 import PropTypes from 'prop-types'
 import { NavLink, useLocation } from 'react-router-dom'
 import { NAV } from '../../studio/copy'
-import { TENANT_ROUTES, VENDOR_ROUTES } from './nav-routes'
+import { buildTenantRoutes, VENDOR_ROUTES } from './nav-routes'
+import { useOrg } from '../../context/OrgContext'
 
 const linkClass = (active) =>
   `px-3 py-1.5 text-sm rounded-lg ${
@@ -24,16 +25,11 @@ NavGroup.propTypes = {
 
 export const AppNav = () => {
   const { pathname } = useLocation()
-  const orgActive =
-    pathname.startsWith('/organization')
-    || pathname.startsWith('/builder')
-    || pathname.startsWith('/app/organization')
-  const librariesActive =
-    pathname.startsWith('/libraries')
-    || pathname.startsWith('/app/libraries')
-  const settingsActive =
-    pathname.startsWith('/settings')
-    || pathname.startsWith('/admin/platform')
+  const { activeOrgId } = useOrg()
+  const routes = buildTenantRoutes(activeOrgId)
+  const orgActive = pathname.includes('/organization')
+  const librariesActive = pathname.includes('/libraries')
+  const settingsActive = pathname.startsWith('/admin/platform')
 
   return (
     <nav className="flex gap-2 flex-wrap justify-end items-center" aria-label="Main">
@@ -42,7 +38,7 @@ export const AppNav = () => {
           {NAV.home}
         </NavLink>
         <NavLink
-          to={TENANT_ROUTES.organizationStructure}
+          to={routes.organizationStructure}
           className={() => linkClass(orgActive)}
         >
           {NAV.organization}
@@ -51,14 +47,14 @@ export const AppNav = () => {
       <span className="text-slate-200 hidden sm:inline" aria-hidden>|</span>
       <NavGroup label={NAV.groupContent}>
         <NavLink
-          to={TENANT_ROUTES.libraries}
+          to={routes.libraries}
           className={() => linkClass(librariesActive)}
         >
           {NAV.libraries}
         </NavLink>
         <NavLink
-          to={TENANT_ROUTES.search}
-          className={({ isActive }) => linkClass(isActive || pathname.startsWith('/app/query') || pathname.startsWith('/query'))}
+          to={routes.search}
+          className={({ isActive }) => linkClass(isActive || pathname.includes('/query'))}
         >
           {NAV.search}
         </NavLink>

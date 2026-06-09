@@ -10,9 +10,12 @@
 
 set -euo pipefail
 
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+TRIVY_IGNORE="${ROOT}/.trivyignore"
+
 TAG="${TAG:-local}"
 SEVERITY="HIGH,CRITICAL"
-EXTRA_FLAGS=""
+EXTRA_FLAGS="--ignorefile ${TRIVY_IGNORE}"
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -29,7 +32,8 @@ fi
 
 IMAGES=(
   "smartd-api-cpu:${TAG}"
-  "smartd-model-server:${TAG}"
+  "smartd-embed-server:${TAG}"
+  "smartd-rerank-server:${TAG}"
   "smartd-ui:${TAG}"
 )
 
@@ -37,7 +41,7 @@ FAILED=0
 for image in "${IMAGES[@]}"; do
   echo ""
   echo "=== $image ==="
-  if [[ "$image" == *model-server* ]]; then
+  if [[ "$image" == *embed-server* || "$image" == *rerank-server* ]]; then
     TIMEOUT="45m"
   else
     TIMEOUT="15m"

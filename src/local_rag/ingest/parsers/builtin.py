@@ -15,12 +15,12 @@ def _chunks_from_generator(generator) -> list[Chunk]:
     ]
 
 
-@register_parser(".csv", ".xlsx", ".xls")
+@register_parser(".csv", ".tsv", ".xlsx", ".xls", ".xlsm", ".xlsb", ".ods")
 class TabularParser:
-    """CSV and Excel tabular ingestion."""
+    """CSV, TSV, and Excel tabular ingestion."""
 
     def supported_extensions(self) -> frozenset[str]:
-        return frozenset({".csv", ".xlsx", ".xls"})
+        return frozenset({".csv", ".tsv", ".xlsx", ".xls", ".xlsm", ".xlsb", ".ods"})
 
     def parse(self, path: Path) -> list[Chunk]:
         from local_rag.ingest.parse_files import _parse_tabular

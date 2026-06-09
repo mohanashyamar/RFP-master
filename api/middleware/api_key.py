@@ -23,7 +23,10 @@ from local_rag.security.api_key_registry import (
 )
 from local_rag.security.jwt_auth import AccessTokenClaims, decode_access_token, is_jwt_configured, resolve_bearer_token
 from local_rag.security.jwt_denylist import is_access_token_jti_denied
+from local_rag.security.request_principal import RequestPrincipal, bind_request_principal, reset_request_principal
 from local_rag.security.user_scope_cache import UserScopeSnapshot, load_user_scope_snapshot
+from local_rag.security.user_store import get_user_by_id
+from local_rag.telemetry.usage import UsageAccumulator, bind_usage_accumulator, reset_usage_accumulator
 
 _PRODUCTION_PROFILES = frozenset({"prod", "production", "staging"})
 
@@ -101,6 +104,22 @@ def _resolve_scope_from_bearer(headers: object) -> frozenset[str] | None:
     return _scope_from_snapshot(claims, snapshot)
 
 
+def _principal_from_bearer(authorization: str | None) -> RequestPrincipal | None:
+    bearer = resolve_bearer_token(authorization)
+    if not bearer:
+        return None
+    claims = decode_access_token(bearer)
+    if claims is None:
+        return None
+    user = get_user_by_id(claims.user_id)
+    email = user.email if user is not None else ""
+    return RequestPrincipal(
+        user_id=claims.user_id,
+        is_platform_admin=claims.is_platform_admin,
+        email=email,
+    )
+
+
 def _password_change_required_response(path: str, authorization: str | None) -> JSONResponse | None:
     bearer = resolve_bearer_token(authorization)
     if not bearer or path in _password_change_allowed_paths():
@@ -138,11 +157,17 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
         request: Request,
         call_next,
         scope: frozenset[str] | None,
+        *,
+        principal: RequestPrincipal | None = None,
     ) -> Response:
         bind_request_api_key_scope(scope)
+        principal_token = bind_request_principal(principal)
+        usage_token = bind_usage_accumulator(UsageAccumulator())
         try:
             return await call_next(request)
         finally:
+            reset_usage_accumulator(usage_token)
+            reset_request_principal(principal_token)
             bind_request_api_key_scope(None)
 
     async def _handle_metrics(self, request: Request, call_next) -> Response | None:
@@ -171,7 +196,13 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
         )
         if password_block is not None:
             return password_block
-        return await self._dispatch_with_scope(request, call_next, bearer_scope)
+        principal = _principal_from_bearer(request.headers.get("Authorization"))
+        return await self._dispatch_with_scope(
+            request,
+            call_next,
+            bearer_scope,
+            principal=principal,
+        )
 
     async def _handle_api_key_auth(self, request: Request, call_next) -> Response:
         registry = load_scoped_api_keys()

@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: smartd-ingest-worker
 spec:
-  replicas: 2
+  replicas: 0
   selector:
     matchLabels:
       app: smartd-ingest-worker
@@ -48,6 +48,9 @@ spec:
             limits:
               cpu: "2"
               memory: "8Gi"
+          envFrom:
+            - configMapRef:
+                name: smartd-bm25-config
           env:
             - name: REDIS_URL
               value: redis://redis:6379/0
@@ -57,10 +60,34 @@ spec:
               value: chroma
             - name: CHROMA_PORT
               value: "8000"
-            - name: MODEL_SERVER_BGE_URL
-              value: http://model-server:8002
+            - name: MODEL_SERVER_EMBED_URL
+              value: http://embed-server:8002
+            - name: MODEL_SERVER_RERANK_URL
+              value: http://rerank-server:8003
             - name: HF_OFFLINE
               value: "true"
+            - name: PROJECT_STORE
+              value: postgres
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: smartd-identity
+                  key: DATABASE_URL
+            - name: PGVECTOR_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: smartd-identity
+                  key: PGVECTOR_DSN
+            - name: JWT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: smartd-identity
+                  key: JWT_SECRET_KEY
+            - name: SMARTD_API_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: smartd-identity
+                  key: SMARTD_API_KEYS
           livenessProbe:
             httpGet:
               path: /health

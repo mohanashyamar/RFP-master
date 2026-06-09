@@ -1,6 +1,8 @@
 import PropTypes from 'prop-types'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { parseStructureNodeId } from '../../../components/navigation/nav-routes'
+import { useTenantRoutes } from '../../../hooks/useTenantRoutes'
 import {
   Background,
   MiniMap,
@@ -78,16 +80,10 @@ export function PlatformCanvas({ view = 'structure' }) {
   const showInfrastructure = view === 'infrastructure'
   const compactChrome = showStructure
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const routes = useTenantRoutes()
   const { organizations, activeOrgId, setActiveOrgId } = useOrg()
-  const urlOrg = searchParams.get('org')
-  const canvasOrgId = urlOrg || activeOrgId
-
-  useEffect(() => {
-    if (urlOrg && urlOrg !== activeOrgId) {
-      setActiveOrgId(urlOrg).catch(() => {})
-    }
-  }, [urlOrg, activeOrgId, setActiveOrgId])
+  const canvasOrgId = activeOrgId
 
   // Workspace structure (hierarchy)
   const {
@@ -98,6 +94,21 @@ export function PlatformCanvas({ view = 'structure' }) {
   } = useWorkspaceStructure(canvasOrgId)
   const { selectedNodeId, setSelectedNodeId } = useOrganizationStructureSelection()
   const mutations = useStructureMutations()
+  const urlNodeId = searchParams.get('node') || ''
+
+  useEffect(() => {
+    if (!showStructure || !urlNodeId) return
+    setSelectedNodeId((current) => (current === urlNodeId ? current : urlNodeId))
+  }, [showStructure, urlNodeId, setSelectedNodeId])
+
+  useEffect(() => {
+    if (!showStructure) return
+    if ((selectedNodeId || '') === urlNodeId) return
+    const next = new URLSearchParams(searchParams)
+    if (selectedNodeId) next.set('node', selectedNodeId)
+    else next.delete('node')
+    setSearchParams(next, { replace: true })
+  }, [selectedNodeId, showStructure, urlNodeId, searchParams, setSearchParams])
 
   // Platform design (infrastructure blocks)
   const [design, setDesign] = useState(null)
@@ -215,7 +226,7 @@ export function PlatformCanvas({ view = 'structure' }) {
       if (n && n.type !== 'organization') setDeleteTarget(n)
     },
     onOpenLibrary: (projectId) =>
-      navigate(`/app/libraries/${encodeURIComponent(projectId)}/documents`),
+      navigate(routes.libraryDocuments(projectId)),
     onReparent: (childId, parentId) => {
       if (!childId || !parentId) return
       mutationsRef.current.moveNode.mutateAsync({
@@ -835,7 +846,7 @@ export function PlatformCanvas({ view = 'structure' }) {
           <select
             id="platform-org-select"
             value={canvasOrgId}
-            onChange={(e) => setActiveOrgId(e.target.value)}
+            onChange={(e) => setActiveOrgId(e.target.value).catch(() => {})}
             className="text-sm border border-slate-200 rounded-md px-2 py-1"
           >
             {organizations.map((org) => (

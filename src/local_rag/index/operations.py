@@ -10,14 +10,42 @@ def get_chunk_count() -> int:
     return get_db().count()
 
 
-def delete_chunks_by_source(source: str) -> int:
-    """Remove all chunks for a source file and rebuild BM25."""
-    mgr = get_db()
-    if not mgr.is_ready():
-        raise RuntimeError("Vector store not ready.")
-    deleted = mgr.delete_by_source(source)
-    mgr.rebuild_bm25_sidecar()
+def delete_chunks_by_source(source: str, *, org_id: str | None = None, project_id: str | None = None) -> int:
+    """Remove all chunks for a source file, rebuild BM25, and record erasure audit."""
+    from local_rag.index.cache_invalidation import invalidate_kb_caches
+    from local_rag.index.dense.factory import resolve_runtime_dense_store
+    from local_rag.index.registry import resolve_backend_name
+    from local_rag.runtime_config.state import get_request_manifest
+    from local_rag.security.erasure_audit import log_erasure_event
+    from local_rag.security.request_principal import get_request_principal
+
+    manifest = get_request_manifest()
+    index = getattr(manifest, "index", None) if manifest is not None else None
+    backend = resolve_backend_name(index if isinstance(index, dict) else None)
+    if backend == "chroma":
+        mgr = get_db()
+        if not mgr.is_ready():
+            raise RuntimeError("Vector store not ready.")
+        deleted = mgr.delete_by_source(source)
+        mgr.rebuild_bm25_sidecar()
+    else:
+        store = resolve_runtime_dense_store()
+        if not store.is_ready():
+            raise RuntimeError("Vector store not ready.")
+        deleted = store.delete_by_source(source)
+        from local_rag.index.bm25_store import rebuild_bm25_from_dense_store
+
+        rebuild_bm25_from_dense_store(store, db_path=None)
     bump_kb_revision_marker()
+    invalidate_kb_caches(project_id=project_id)
+    actor = get_request_principal()
+    log_erasure_event(
+        org_id=org_id,
+        project_id=project_id,
+        source=source,
+        deleted_chunks=deleted,
+        actor=actor.user_id if actor is not None else None,
+    )
     return deleted
 
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { buildTenantRoutes } from '../../components/navigation/nav-routes'
 import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import {
@@ -33,8 +34,9 @@ const facetOptions = (facets, field) => facets?.[field] || []
 
 export const TenantDocumentExplorer = () => {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { activeOrgId, setActiveOrgId } = useOrg()
+  const { activeOrgId } = useOrg()
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [removeUpload, setRemoveUpload] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
@@ -68,9 +70,10 @@ export const TenantDocumentExplorer = () => {
   useEffect(() => {
     if (!filterProjectId || !crossOrgLibrary) return
     if (crossOrgLibrary.org_id && crossOrgLibrary.org_id !== activeOrgId) {
-      setActiveOrgId(crossOrgLibrary.org_id)
+      const routes = buildTenantRoutes(crossOrgLibrary.org_id)
+      navigate(routes.documentsWithProject(filterProjectId), { replace: true })
     }
-  }, [filterProjectId, crossOrgLibrary, activeOrgId, setActiveOrgId])
+  }, [filterProjectId, crossOrgLibrary, activeOrgId, navigate])
   useEffect(() => {
     if (orgRootId) {
       setScopeNodeId(orgRootId)

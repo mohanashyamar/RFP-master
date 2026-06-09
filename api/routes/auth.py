@@ -128,6 +128,17 @@ def _client_ip(request: Request) -> str:
     return request.client.host or "unknown"
 
 
+def _login_audit_org_id(user: User, explicit_org_id: str | None = None) -> str:
+    from local_rag.db.audit import platform_org_id
+
+    if explicit_org_id:
+        return explicit_org_id
+    if user.is_platform_admin:
+        return platform_org_id()
+    grants = get_user_org_grants(user.id)
+    return grants[0] if grants else platform_org_id()
+
+
 def _issue_token_pair(user: User) -> TokenResponse:
     access_token, _jti = create_access_token(
         user.id,
@@ -207,6 +218,13 @@ def login(request: Request, body: LoginRequest) -> TokenResponse:
         email=str(body.email),
         password=body.password,
     )
+    from local_rag.db.audit import audit_login
+
+    audit_login(
+        user_id=user.id,
+        org_id=_login_audit_org_id(user),
+        actor_ip=_client_ip(request),
+    )
     return _issue_token_pair(user)
 
 
@@ -220,6 +238,13 @@ def login_vendor(request: Request, body: PortalLoginRequest) -> TokenResponse:
     user = _authenticate_password_login(request, email=email, password=body.password)
     if not user.is_platform_admin:
         raise _invalid_credentials_response()
+    from local_rag.db.audit import audit_login
+
+    audit_login(
+        user_id=user.id,
+        org_id=_login_audit_org_id(user),
+        actor_ip=_client_ip(request),
+    )
     return _issue_token_pair(user)
 
 
@@ -237,6 +262,13 @@ def login_org(request: Request, body: OrgLoginRequest) -> TokenResponse:
     grants = get_user_org_grants(user.id)
     if org_id not in grants:
         raise _invalid_credentials_response()
+    from local_rag.db.audit import audit_login
+
+    audit_login(
+        user_id=user.id,
+        org_id=_login_audit_org_id(user, explicit_org_id=org_id),
+        actor_ip=_client_ip(request),
+    )
     return _issue_token_pair(user)
 
 
@@ -278,16 +310,31 @@ def refresh_tokens(body: RefreshRequest) -> TokenResponse:
 
 @router.post("/logout", responses=RESPONSE_503)
 def logout(
+    request: Request,
     body: LogoutRequest,
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> dict[str, str]:
     _ensure_identity_ready()
     revoke_refresh_token(body.refresh_token)
     access_token = resolve_bearer_token(authorization)
+    logout_user_id: str | None = None
+    logout_org_id: str | None = None
     if access_token:
         claims = decode_access_token(access_token)
         if claims is not None:
             deny_access_token_jti(claims.jti, expires_at_unix=claims.exp)
+            logout_user_id = claims.user_id
+            user = get_user_by_id(logout_user_id)
+            if user is not None:
+                logout_org_id = _login_audit_org_id(user)
+    if logout_user_id and logout_org_id:
+        from local_rag.db.audit import audit_logout
+
+        audit_logout(
+            user_id=logout_user_id,
+            org_id=logout_org_id,
+            actor_ip=_client_ip(request),
+        )
     return {"status": "logged_out"}
 
 

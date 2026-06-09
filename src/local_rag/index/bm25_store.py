@@ -21,7 +21,6 @@ from local_rag.db_crypto import (
 )
 from local_rag.index.parent_child import search_result_from_stored_hit
 from local_rag.index.types import SearchResult, tokenize_for_bm25
-from local_rag.security.paths import replace_file_under_root, write_text_under_root
 
 _log = logging.getLogger(__name__)
 
@@ -71,7 +70,11 @@ def _verify_signed_bytes(data: bytes, signature_path: Path) -> bool:
     if not signature_path.is_file():
         return False
     expected = signature_path.read_text(encoding="utf-8").strip()
-    return hmac.compare_digest(_sign_bytes(data), expected)
+    return _verify_signature(data, expected)
+
+
+def _verify_signature(data: bytes, expected_signature: str) -> bool:
+    return hmac.compare_digest(_sign_bytes(data), expected_signature.strip())
 
 
 def _write_json_corpus(
@@ -92,26 +95,38 @@ def _write_json_corpus(
     }
     try:
         text = json.dumps(payload, ensure_ascii=False)
-        write_text_under_root(db_path, "bm25_corpus.json.tmp", text)
         signature = _sign_bytes(text.encode("utf-8"))
-        write_text_under_root(db_path, "bm25_index.hmac.tmp", signature)
-        replace_file_under_root(db_path, "bm25_corpus.json.tmp", BM25_JSON_NAME)
-        replace_file_under_root(db_path, "bm25_index.hmac.tmp", BM25_HMAC_NAME)
+        from local_rag.index.bm25_object_storage import write_bm25_sidecar
+
+        write_bm25_sidecar(db_path, json_text=text, hmac_text=signature)
     except (TypeError, OSError, ValueError) as exc:
         _log.warning("BM25 JSON corpus not written: %s", exc)
 
 
 def _load_from_json_corpus(json_path: Path, *, db_path: Path) -> dict | None:
-    if not json_path.is_file():
-        return None
-    _, hmac_path = _bm25_paths(db_path)
-    try:
-        raw_text = json_path.read_text(encoding="utf-8")
-        if not _verify_signed_bytes(raw_text.encode("utf-8"), hmac_path):
-            _log.warning("BM25 JSON HMAC mismatch — ignoring %s", json_path.name)
+    from local_rag.index.bm25_object_storage import read_bm25_sidecar
+
+    sidecar = read_bm25_sidecar(db_path)
+    if sidecar is None:
+        if not json_path.is_file():
             return None
+        try:
+            raw_text = json_path.read_text(encoding="utf-8")
+            _, hmac_path = _bm25_paths(db_path)
+            if not _verify_signed_bytes(raw_text.encode("utf-8"), hmac_path):
+                _log.warning("BM25 JSON HMAC mismatch — ignoring %s", json_path.name)
+                return None
+        except (json.JSONDecodeError, OSError) as exc:
+            _log.warning("BM25 JSON corpus unreadable: %s", exc)
+            return None
+    else:
+        raw_text, signature = sidecar
+        if not _verify_signature(raw_text.encode("utf-8"), signature):
+            _log.warning("BM25 JSON HMAC mismatch — ignoring sidecar at %s", db_path)
+            return None
+    try:
         raw = json.loads(raw_text)
-    except (json.JSONDecodeError, OSError) as exc:
+    except json.JSONDecodeError as exc:
         _log.warning("BM25 JSON corpus unreadable: %s", exc)
         return None
     tokenized = raw.get("tokenized") or []
@@ -127,35 +142,55 @@ def _load_from_json_corpus(json_path: Path, *, db_path: Path) -> dict | None:
 
 def rebuild_bm25_from_collection(collection: Any, db_path: Path | None = None) -> None:
     """Rebuild BM25 from full Chroma collection (decrypt before tokenize)."""
-    target = db_path or config.active_vector_db_path()
-    target.mkdir(parents=True, exist_ok=True)
-    json_path, hmac_path = _bm25_paths(target)
-    legacy_pkl = target / BM25_PICKLE_NAME
+    _rebuild_bm25_from_pages(_iter_collection_pages(collection), db_path=db_path)
 
-    _BATCH = 5000
-    ids: list[str] = []
-    docs: list[str] = []
-    metas: list[dict] = []
+
+def rebuild_bm25_from_dense_store(store: Any, db_path: Path | None = None) -> None:
+    """Rebuild BM25 by scanning a ``DenseVectorStore`` implementation."""
+    from local_rag.index.bm25_dense_export import iter_dense_store_chunks
+
+    _rebuild_bm25_from_pages(iter_dense_store_chunks(store), db_path=db_path)
+
+
+def _iter_collection_pages(collection: Any, *, batch_size: int = 5000):
     offset = 0
     while True:
         batch = collection.get(
             include=["documents", "metadatas"],
-            limit=_BATCH,
+            limit=batch_size,
             offset=offset,
         )
         batch_ids = list(batch.get("ids") or [])
         if not batch_ids:
             break
-        ids.extend(batch_ids)
-        docs.extend(batch.get("documents") or [])
-        metas.extend(batch.get("metadatas") or [])
-        if len(batch_ids) < _BATCH:
+        yield (
+            batch_ids,
+            list(batch.get("documents") or []),
+            list(batch.get("metadatas") or []),
+        )
+        if len(batch_ids) < batch_size:
             break
         offset += len(batch_ids)
 
+
+def _rebuild_bm25_from_pages(pages, *, db_path: Path | None = None) -> None:
+    target = db_path or config.active_vector_db_path()
+    target.mkdir(parents=True, exist_ok=True)
+    json_path, hmac_path = _bm25_paths(target)
+    legacy_pkl = target / BM25_PICKLE_NAME
+
+    ids: list[str] = []
+    docs: list[str] = []
+    metas: list[dict] = []
+    for batch_ids, batch_docs, batch_metas in pages:
+        ids.extend(batch_ids)
+        docs.extend(batch_docs)
+        metas.extend(batch_metas)
+
     if not docs:
-        json_path.unlink(missing_ok=True)
-        hmac_path.unlink(missing_ok=True)
+        from local_rag.index.bm25_object_storage import delete_bm25_sidecar
+
+        delete_bm25_sidecar(target)
         legacy_pkl.unlink(missing_ok=True)
         _log.warning("BM25 rebuild: collection empty — index files removed.")
         return

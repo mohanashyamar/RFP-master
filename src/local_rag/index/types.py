@@ -23,6 +23,9 @@ class SearchResult:
     chunk_id: str = ""
     section_id: str = ""
     project_id: str = ""
+    access_mode: str = "open"
+    access_read: str = ""
+    pii_detected: str = ""
 
 
 @dataclass
@@ -31,6 +34,7 @@ class SearchDiagnostics:
     variant_count: int
     variant_failures: int
     candidate_count: int
+    skipped_large_corpus: bool = False
 
 
 @dataclass

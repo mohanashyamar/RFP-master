@@ -321,7 +321,22 @@ def _call_anthropic(
             timeout=120.0,
         )
         resp.raise_for_status()
-        return resp.json()["content"][0]["text"]
+        payload = resp.json()
+        from local_rag.telemetry.usage import get_usage_accumulator
+
+        content = payload["content"][0]["text"]
+        usage_block = payload.get("usage") if isinstance(payload, dict) else None
+        input_tokens = usage_block.get("input_tokens") if isinstance(usage_block, dict) else None
+        output_tokens = usage_block.get("output_tokens") if isinstance(usage_block, dict) else None
+        accumulator = get_usage_accumulator(create=True)
+        if accumulator is not None:
+            accumulator.record_llm(
+                input_text=user_message,
+                output_text=content,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+            )
+        return content
     except httpx.TimeoutException:
         log.error("[llm] Anthropic request timed out (120 s)")
         raise
@@ -361,7 +376,22 @@ async def _call_anthropic_async(
             json=payload,
         )
         resp.raise_for_status()
-        return resp.json()["content"][0]["text"]
+        payload = resp.json()
+        from local_rag.telemetry.usage import get_usage_accumulator
+
+        content = payload["content"][0]["text"]
+        usage_block = payload.get("usage") if isinstance(payload, dict) else None
+        input_tokens = usage_block.get("input_tokens") if isinstance(usage_block, dict) else None
+        output_tokens = usage_block.get("output_tokens") if isinstance(usage_block, dict) else None
+        accumulator = get_usage_accumulator(create=True)
+        if accumulator is not None:
+            accumulator.record_llm(
+                input_text=user_message,
+                output_text=content,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+            )
+        return content
 
 
 async def _call_openai_compat_async(
@@ -394,7 +424,22 @@ async def _call_openai_compat_async(
             json=body,
         )
         resp.raise_for_status()
-        return resp.json()["choices"][0]["message"]["content"]
+        payload = resp.json()
+        from local_rag.telemetry.usage import get_usage_accumulator
+
+        usage_block = payload.get("usage") if isinstance(payload, dict) else None
+        input_tokens = usage_block.get("prompt_tokens") if isinstance(usage_block, dict) else None
+        output_tokens = usage_block.get("completion_tokens") if isinstance(usage_block, dict) else None
+        content = payload["choices"][0]["message"]["content"]
+        accumulator = get_usage_accumulator(create=True)
+        if accumulator is not None:
+            accumulator.record_llm(
+                input_text=user_message,
+                output_text=content,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+            )
+        return content
 
 
 def _call_openai_compat(
@@ -425,7 +470,22 @@ def _call_openai_compat(
             timeout=120.0,
         )
         resp.raise_for_status()
-        return resp.json()["choices"][0]["message"]["content"]
+        payload = resp.json()
+        from local_rag.telemetry.usage import get_usage_accumulator
+
+        usage_block = payload.get("usage") if isinstance(payload, dict) else None
+        input_tokens = usage_block.get("prompt_tokens") if isinstance(usage_block, dict) else None
+        output_tokens = usage_block.get("completion_tokens") if isinstance(usage_block, dict) else None
+        content = payload["choices"][0]["message"]["content"]
+        accumulator = get_usage_accumulator(create=True)
+        if accumulator is not None:
+            accumulator.record_llm(
+                input_text=user_message,
+                output_text=content,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+            )
+        return content
     except httpx.TimeoutException:
         log.error(f"[llm] Request to {base_url} timed out (120 s)")
         raise

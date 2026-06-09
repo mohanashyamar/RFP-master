@@ -38,25 +38,42 @@ def ensure_organization_record(
     )
 
 
+def _library_types(ws: WorkspaceManifest) -> set[str]:
+    return set((ws.structure_schema or {}).get("library_types") or ["library", "collection"])
+
+
 def merge_platform_nodes(
     ws: WorkspaceManifest,
     new_nodes: list[StructureNode],
     oid: str,
 ) -> None:
+    """Merge platform structure nodes without dropping workspace-managed libraries."""
     for node in new_nodes:
         if not node.org_id:
             node.org_id = oid
+    new_ids = {node.id for node in new_nodes}
+    library_types = _library_types(ws)
+    replaced_ids: set[str] = set()
     kept_nodes: list[StructureNode] = []
     for node in ws.nodes:
         resolved = node.org_id or node_org_id(node, ws)
         if resolved != oid:
             kept_nodes.append(node)
+            continue
+        if node.project_id and node.type in library_types and node.id not in new_ids:
+            kept_nodes.append(node)
+            continue
+        replaced_ids.add(node.id)
+    new_root = next((n for n in new_nodes if n.parent_id is None), None)
+    if new_root is not None:
+        for node in kept_nodes:
+            if node.parent_id in replaced_ids:
+                node.parent_id = new_root.id
     ws.nodes = kept_nodes + new_nodes
-    root = next((n for n in new_nodes if n.parent_id is None), None)
-    if root:
+    if new_root:
         record = ws.organization_by_id(oid)
         if record is not None:
-            record.display_name = root.display_name
+            record.display_name = new_root.display_name
 
 
 def compile_org_id_for_platform(
@@ -71,9 +88,15 @@ def library_project_ids(
     ws: WorkspaceManifest,
     new_nodes: list[StructureNode],
 ) -> list[str]:
-    library_types = set((ws.structure_schema or {}).get("library_types") or ["library"])
-    return [
-        node.project_id
-        for node in new_nodes
-        if node.type in library_types and node.project_id
-    ]
+    library_types = _library_types(ws)
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for node in list(new_nodes) + list(ws.nodes):
+        if node.type not in library_types or not node.project_id:
+            continue
+        pid = str(node.project_id)
+        if pid in seen:
+            continue
+        seen.add(pid)
+        ordered.append(pid)
+    return ordered

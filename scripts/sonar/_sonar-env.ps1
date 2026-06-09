@@ -46,8 +46,14 @@ function Resolve-SonarScannerExe {
     if ($Env["SONAR_SCANNER_HOME"]) {
         $candidates += Join-Path $Env["SONAR_SCANNER_HOME"] "bin\sonar-scanner.bat"
     }
+    $repoRoot = Get-SonarRepoRoot
+    $sonarDir = Join-Path $repoRoot ".sonar"
+    if (Test-Path $sonarDir) {
+        Get-ChildItem -Path $sonarDir -Directory -Filter "sonar-scanner-*-windows-x64" -ErrorAction SilentlyContinue |
+            ForEach-Object { $candidates += Join-Path $_.FullName "bin\sonar-scanner.bat" }
+    }
     $candidates += @(
-        (Join-Path (Get-SonarRepoRoot) ".tools\sonar-scanner\bin\sonar-scanner.bat"),
+        (Join-Path $repoRoot ".tools\sonar-scanner\bin\sonar-scanner.bat"),
         "$env:ProgramFiles\SonarScanner\bin\sonar-scanner.bat",
         "$env:ProgramFiles\sonar-scanner\bin\sonar-scanner.bat"
     )

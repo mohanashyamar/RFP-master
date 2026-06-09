@@ -30,14 +30,14 @@ def setup_prometheus(app) -> None:
     if os.getenv("METRICS_ENABLED", "1") == "0":
         return
     try:
-        from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
+        from prometheus_client import CONTENT_TYPE_LATEST, Gauge, generate_latest
         from starlette.responses import Response
 
         from local_rag.security.rate_limit.service import active_rate_limit_backend
+        from local_rag.telemetry.metrics import INGEST_DURATION, METRICS_AVAILABLE, SEARCH_LATENCY, SEARCH_TOTAL
 
-        search_latency = Histogram("rag_search_latency_seconds", "Search request latency")
-        ingest_duration = Histogram("rag_ingest_duration_seconds", "Ingest job duration")
-        search_total = Counter("rag_search_total", "Search requests")
+        if not METRICS_AVAILABLE:
+            return
         rate_limit_backend = Gauge(
             "rate_limit_backend_info",
             "Active rate limit backend",
@@ -52,9 +52,9 @@ def setup_prometheus(app) -> None:
             return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
         app.state.rag_metrics = {
-            "search_latency": search_latency,
-            "ingest_duration": ingest_duration,
-            "search_total": search_total,
+            "search_latency": SEARCH_LATENCY,
+            "ingest_duration": INGEST_DURATION,
+            "search_total": SEARCH_TOTAL,
             "rate_limit_backend": rate_limit_backend,
         }
     except Exception:

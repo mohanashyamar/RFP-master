@@ -47,12 +47,21 @@ class OrgQueryRequest(BaseModel):
     )
     scope_node_id: str | None = Field(default=None, description="Optional structure scope")
     max_results: int = Field(default=5, ge=1, le=20)
+    query_variants: list[str] = Field(
+        default_factory=list,
+        description="Optional additional query phrasings for higher recall.",
+    )
     filter_source: str | None = None
     filter_doc_type: str | None = None
     filter_team: str | None = None
     filter_doc_year: str | None = None
     filter_corpus_type: str | None = None
     filter_business_unit: str | None = None
+    filter_sheet_name: str | None = None
+    filter_chunk_kind: str | None = None
+    filter_group_label: str | None = None
+    filter_absent_in: str | None = None
+    filter_period: str | None = None
 
 
 class OrgGenerateRequest(OrgQueryRequest):
@@ -70,6 +79,11 @@ def _filters_from_request(req: OrgQueryRequest) -> OrgQueryFilters:
         filter_doc_year=req.filter_doc_year,
         filter_corpus_type=req.filter_corpus_type,
         filter_business_unit=req.filter_business_unit,
+        filter_sheet_name=req.filter_sheet_name,
+        filter_chunk_kind=req.filter_chunk_kind,
+        filter_group_label=req.filter_group_label,
+        filter_absent_in=req.filter_absent_in,
+        filter_period=req.filter_period,
     )
 
 
@@ -88,6 +102,23 @@ def _question_text(req: OrgQueryRequest) -> str:
     return req.query.strip()
 
 
+def _record_query_audit(org_id: str, req: OrgQueryRequest, *, action: str) -> None:
+    from local_rag.db.audit import audit_log, query_text_hash
+
+    q_hash = query_text_hash(req.query)
+    audit_log(
+        action=action,
+        org_id=org_id,
+        resource_type="query",
+        resource_id=q_hash,
+        metadata={
+            "query_hash": q_hash,
+            "scope_node_id": req.scope_node_id,
+            "max_results": req.max_results,
+        },
+    )
+
+
 @router.post("/{org_id}/query", responses=_ORG_QUERY_RESPONSES)
 async def query_organization(org_id: str, req: OrgQueryRequest) -> dict[str, Any]:
     """Primary org query: search by default; set generate=true for a full answer."""
@@ -102,20 +133,24 @@ async def query_organization(org_id: str, req: OrgQueryRequest) -> dict[str, Any
                 question=_question_text(req),
                 max_results=req.max_results,
                 where=where,
+                query_variants=req.query_variants or None,
             )
             from api.middleware.usage_metering import emit_usage_event
 
             emit_usage_event(org_id=org_id, event_type="generate", metadata={"max_results": req.max_results})
+            _record_query_audit(org_id, req, action="generate")
             return payload
         payload = run_org_search(
             scope,
             query=req.query.strip(),
             max_results=req.max_results,
             where=where,
+            query_variants=req.query_variants or None,
         )
         from api.middleware.usage_metering import emit_usage_event
 
         emit_usage_event(org_id=org_id, event_type="search", metadata={"max_results": req.max_results})
+        _record_query_audit(org_id, req, action="search")
         return payload
     except OrgIsolationError as exc:
         raise_from_exception(exc, status_code=403)
@@ -137,6 +172,7 @@ async def query_organization_stream(org_id: str, req: OrgQueryRequest) -> Stream
                 question=question,
                 max_results=req.max_results,
                 where=where,
+                query_variants=req.query_variants or None,
             )
             from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES
 
@@ -174,6 +210,7 @@ async def query_organization_stream(org_id: str, req: OrgQueryRequest) -> Stream
                 event_type="generate",
                 metadata={"route": "org_stream", "max_results": req.max_results},
             )
+            _record_query_audit(scope.org_id, req, action="generate")
         except OrgIsolationError as exc:
             yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
         except ValueError as exc:

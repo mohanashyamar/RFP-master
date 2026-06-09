@@ -70,6 +70,10 @@ async def list_organizations_api() -> dict[str, Any]:
             oid = org["id"]
             if not _is_org_allowed(oid):
                 continue
+            from local_rag.db.organization_store import is_org_active
+
+            if not is_org_active(oid):
+                continue
             st = registry.org_runtime_status(oid)
             st_dict = st.to_dict()
             statuses.append({
@@ -81,13 +85,9 @@ async def list_organizations_api() -> dict[str, Any]:
             })
         allowed_org_ids = {org["id"] for org in statuses}
         running_org_ids = registry.running_org_ids_for_scope(allowed_org_ids)
-        active_org_id = registry.active_org_id()
-        if active_org_id not in allowed_org_ids:
-            active_org_id = None
         return {
             "organizations": statuses,
             "running_org_ids": running_org_ids,
-            "active_org_id": active_org_id,
         }
 
 
@@ -152,17 +152,6 @@ async def delete_organization_api(org_id: str, req: DeleteOrganizationRequest) -
 
         deprovision_org_chroma(org_id)
         return {"org_id": org_id, "removed_project_ids": removed}
-
-
-@router.post("/{org_id}/activate", responses=_ORG_ROUTE_RESPONSES)
-async def activate_organization(org_id: str) -> dict[str, Any]:
-    assert_caller_may_access_org(org_id)
-    registry = get_org_registry_service()
-    try:
-        registry.activate_org(org_id, stop_previous=False)
-    except KeyError as exc:
-        raise_from_exception(exc, status_code=404)
-    return {"active_org_id": org_id}
 
 
 @router.post("/{org_id}/start", responses=merge_responses(RESPONSE_403, RESPONSE_404, RESPONSE_409))

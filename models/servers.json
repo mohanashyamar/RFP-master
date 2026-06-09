@@ -1,12 +1,20 @@
 {
   "servers": [
     {
-      "id": "model-server-bge",
-      "url_env": "MODEL_SERVER_BGE_URL",
-      "default_url": "http://model-server:8002",
+      "id": "embed-server",
+      "url_env": "MODEL_SERVER_EMBED_URL",
+      "default_url": "http://embed-server:8002",
       "capabilities_path": "/capabilities",
-      "default_embedding": "BAAI/bge-m3",
-      "default_reranker": "BAAI/bge-reranker-v2-m3"
+      "default_embedding": "BAAI/bge-small-en-v1.5",
+      "default_reranker": ""
+    },
+    {
+      "id": "rerank-server",
+      "url_env": "MODEL_SERVER_RERANK_URL",
+      "default_url": "http://rerank-server:8003",
+      "capabilities_path": "/capabilities",
+      "default_embedding": "",
+      "default_reranker": "BAAI/bge-reranker-base"
     },
     {
       "id": "model-server-jina",

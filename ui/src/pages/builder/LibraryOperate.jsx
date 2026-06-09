@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import PropTypes from 'prop-types'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOrg } from '../../context/OrgContext'
+import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { StudioFilesStep } from '../studio/StudioFilesStep'
 import { StudioTryConnect } from '../studio/StudioTryConnect'
@@ -22,6 +23,7 @@ const emptyCorpusTags = () =>
   Object.fromEntries(CORPUS_TAG_FIELDS.map(({ key }) => [key, '']))
 
 export default function LibraryOperate({ projectId, displayName, includeConnect = true }) {
+  const routes = useTenantRoutes()
   const queryClient = useQueryClient()
   const { activeOrgId } = useOrg()
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
@@ -178,7 +180,7 @@ export default function LibraryOperate({ projectId, displayName, includeConnect 
         canEnrich={canEnrich}
         onPersistManifest={persistFilesManifest}
         onIndexed={refresh}
-        explorerHref={`/app/documents?filter_project_id=${encodeURIComponent(projectId)}`}
+        explorerHref={routes.documentsWithProject(projectId)}
       />
       {includeConnect && (
         <StudioTryConnect

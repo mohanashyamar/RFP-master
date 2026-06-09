@@ -60,8 +60,19 @@ class TestManifestEnvGeneration(unittest.TestCase):
             },
         )
         updates = manifest_to_env_updates(manifest)
+        self.assertEqual(updates["VECTOR_FETCH_PER_QUERY"], "10")
         self.assertEqual(updates["RETRIEVAL_CONFIDENCE_THRESHOLD"], "0.55")
         self.assertEqual(updates["RETRIEVAL_LOG_NO_MATCH_TOP_K"], "8")
+
+    def test_retrieval_profile_balanced_maps_tuning(self) -> None:
+        manifest = ProjectManifest(
+            project_id="demo",
+            retrieval={"profile": "balanced"},
+        )
+        updates = manifest_to_env_updates(manifest)
+        self.assertEqual(updates["VECTOR_FETCH_PER_QUERY"], "8")
+        self.assertEqual(updates["RERANK_POOL_MULTIPLIER"], "5")
+        self.assertEqual(updates["RETRIEVAL_PRESET"], "recommended")
 
 
 if __name__ == "__main__":

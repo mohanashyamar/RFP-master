@@ -28,10 +28,15 @@ async def search_project(
     req: SearchRequest,
 ) -> dict:
     payload = run_project_search(project_id, req)
+    usage = payload.get("metadata", {}).get("usage", {}) if isinstance(payload.get("metadata"), dict) else {}
     emit_usage_event(
         org_id=get_active_org_id(),
         event_type="search",
-        metadata={"project_id": project_id, "route": "project"},
+        metadata={
+            "project_id": project_id,
+            "route": "project",
+            "total_tokens": usage.get("total_tokens", 0),
+        },
     )
     return payload
 

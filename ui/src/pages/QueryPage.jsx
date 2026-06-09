@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useTenantRoutes } from '../hooks/useTenantRoutes'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useLibrary } from '../context/LibraryContext'
 import { NAV } from '../studio/copy'
 import { AnswerSources, resolveAnswerSources } from '../components/AnswerSources'
 import { CopyButton } from '../components/CopyButton'
+import { FeedbackButtons } from '../components/FeedbackButtons'
 import { QueryHistoryList } from '../components/QueryHistoryList'
 import { RetrievalStatusBanner } from '../components/RetrievalStatusBanner'
 import { SearchPassageList } from '../components/SearchPassageList'
@@ -42,6 +44,9 @@ const applySearchResponse = (res, setters) => {
 }
 
 export default function QueryPage() {
+  const routes = useTenantRoutes()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const urlNodeId = searchParams.get('node') || ''
   const { activeOrgId } = useOrg()
   const { activeProjectId: contextProjectId, activeProjectDisplayName } = useLibrary()
   const { data: health } = useHealth()
@@ -101,12 +106,25 @@ export default function QueryPage() {
   }, [contextProjectId, projectId])
 
   useEffect(() => {
+    if (urlNodeId) {
+      setScopeNodeId(urlNodeId)
+      setUseScope(true)
+      return
+    }
     if (orgRootId) {
       setScopeNodeId(orgRootId)
     } else {
       setScopeNodeId('')
     }
-  }, [activeOrgId, orgRootId])
+  }, [activeOrgId, orgRootId, urlNodeId])
+
+  const handleScopeNodeChange = (nodeId) => {
+    setScopeNodeId(nodeId)
+    const next = new URLSearchParams(searchParams)
+    if (nodeId) next.set('node', nodeId)
+    else next.delete('node')
+    setSearchParams(next, { replace: true })
+  }
 
   useEffect(() => {
     if (!projectId) return
@@ -252,7 +270,7 @@ export default function QueryPage() {
             </span>
             {' '}
             <Link
-              to={`/libraries/${encodeURIComponent(contextProjectId)}/documents`}
+              to={routes.libraryDocuments(contextProjectId)}
               className="text-indigo-600 hover:underline"
             >
               Change library
@@ -276,7 +294,7 @@ export default function QueryPage() {
           <p className="font-medium">{unplacedCopy.title}</p>
           <p className="mt-1 opacity-90">{unplacedCopy.body}</p>
           <Link
-            to="/app/organization/structure"
+            to={routes.organizationStructure}
             className="inline-block mt-2 text-sm font-medium text-amber-900 underline"
           >
             Open structure canvas
@@ -323,7 +341,7 @@ export default function QueryPage() {
               <select
                 value={scopeNodeId}
                 disabled={!kbReady}
-                onChange={(e) => setScopeNodeId(e.target.value)}
+                onChange={(e) => handleScopeNodeChange(e.target.value)}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
                 aria-label="Structure scope"
               >
@@ -414,6 +432,14 @@ export default function QueryPage() {
             {generating && <span className="inline-block w-2 h-4 bg-indigo-400 animate-pulse ml-0.5 align-middle" />}
           </p>
           <AnswerSources sources={sources} results={resultRows} tone="indigo" />
+          <FeedbackButtons
+            query={query}
+            answer={answer}
+            projectId={useScope ? undefined : projectId}
+            orgId={activeOrgId}
+            sources={sources}
+            disabled={generating || !answer}
+          />
         </div>
       )}
       {passages.length > 0 && (

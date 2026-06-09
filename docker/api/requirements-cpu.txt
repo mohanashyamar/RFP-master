@@ -32,10 +32,14 @@ httpx==0.28.1
 pydantic==2.13.3
 pydantic-settings==2.12.0
 pyyaml==6.0.2
+argon2-cffi==23.1.0
+PyJWT==2.10.1
 redis==5.2.1
 psycopg[binary,pool]==3.3.4
 alembic==1.16.4
 sqlalchemy==2.0.41
+prometheus-client>=0.21
+opentelemetry-instrumentation-fastapi==0.63b1
 # pip and wheel are upgraded explicitly to fix CVEs (CVE-2025-8869, CVE-2026-24049)
 pip==26.1
 wheel==0.46.2

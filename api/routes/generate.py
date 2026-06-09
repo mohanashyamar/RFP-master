@@ -51,12 +51,18 @@ router = APIRouter(prefix="/api", tags=["generate"])
 class GenerateRequest(BaseModel):
     question: str
     max_results: int = Field(default=5, ge=1, le=20)
+    query_variants: list[str] = Field(default_factory=list)
     filter_source: str | None = None
     filter_doc_type: str | None = None
     filter_team: str | None = None
     filter_doc_year: str | None = None
     filter_corpus_type: str | None = None
     filter_business_unit: str | None = None
+    filter_sheet_name: str | None = None
+    filter_chunk_kind: str | None = None
+    filter_group_label: str | None = None
+    filter_absent_in: str | None = None
+    filter_period: str | None = None
 
 
 def _active_manifest_dict() -> dict:
@@ -74,6 +80,11 @@ def _where_from_request(req: GenerateRequest) -> dict | None:
         filter_doc_year=req.filter_doc_year,
         filter_corpus_type=req.filter_corpus_type,
         filter_business_unit=req.filter_business_unit,
+        filter_sheet_name=req.filter_sheet_name,
+        filter_chunk_kind=req.filter_chunk_kind,
+        filter_group_label=req.filter_group_label,
+        filter_absent_in=req.filter_absent_in,
+        filter_period=req.filter_period,
     )
 
 
@@ -164,6 +175,7 @@ async def generate_answer(req: GenerateRequest):
                 question=req.question,
                 max_results=req.max_results,
                 where=_where_from_request(req),
+                query_variants=req.query_variants or None,
             )
         except ValueError as exc:
             log.warning("Generate: pipeline validation error: %s", exc)
@@ -215,6 +227,7 @@ async def generate_answer_stream(req: GenerateRequest):
                     query=req.question,
                     max_results=req.max_results,
                     where=where,
+                    query_variants=req.query_variants or None,
                 )
             except KBNotReadyError:
                 yield (

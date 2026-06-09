@@ -1,0 +1,85 @@
+"""Canonical chunk index metadata schema (backend-neutral)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+REQUIRED_META_KEYS: frozenset[str] = frozenset({
+    "source",
+    "type",
+    "page",
+    "total",
+    "heading",
+    "doc_hash",
+    "ingested_at",
+    "chunk_index",
+})
+
+OPTIONAL_META_KEYS: frozenset[str] = frozenset({
+    "rerank_text",
+    "content_hash",
+    "ingest_source",
+    "section_id",
+    "parent_text",
+    "access_mode",
+    "access_read",
+    "pii_detected",
+    "org_id",
+    "project_id",
+    "structure_node_id",
+    "team",
+    "doc_year",
+    "corpus_type",
+    "business_unit",
+    "source_last_modified",
+    "chunk_kind",
+    "sheet_name",
+    "row_index",
+    "truncated",
+    "group_label",
+    "absent_in",
+    "absent_in_truncated",
+    "absent_in_count",
+    "period",
+    "column_index",
+    "source_row",
+    "source_encoding",
+    "excel_table_name",
+    "zone",
+    "rows_total",
+    "rows_included",
+    "columns",
+    "column_types_json",
+    "truncated_fields",
+    "truncated_chars",
+})
+
+ALLOWED_META_KEYS: frozenset[str] = REQUIRED_META_KEYS | OPTIONAL_META_KEYS
+
+_SCALAR_TYPES = (str, int, float, bool)
+
+
+def coerce_metadata_row(raw: dict[str, Any]) -> dict[str, str | int | float | bool]:
+    """Flatten values to types supported by Chroma, Qdrant payload, and JSONB."""
+    out: dict[str, str | int | float | bool] = {}
+    for key, value in raw.items():
+        if value is None or value == "":
+            continue
+        if isinstance(value, _SCALAR_TYPES):
+            out[key] = value
+            continue
+        out[key] = str(value)
+    return out
+
+
+def validate_index_metadata(raw: dict[str, Any], *, strict: bool = False) -> list[str]:
+    """Return validation errors; empty list when valid."""
+    errors: list[str] = []
+    for key in REQUIRED_META_KEYS:
+        if key not in raw or raw[key] in (None, ""):
+            errors.append(f"missing required metadata key: {key}")
+    if strict:
+        for key in raw:
+            if key not in ALLOWED_META_KEYS:
+                errors.append(f"unknown metadata key: {key}")
+    return errors

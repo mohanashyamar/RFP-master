@@ -1,8 +1,12 @@
 import { Link, useSearchParams } from 'react-router-dom'
+import { buildTenantRoutes } from '../components/navigation/nav-routes'
+import { useOrg } from '../context/OrgContext'
 import RagStudio from './studio/RagStudio'
 
 export default function OnboardingWizardPage() {
   const [params] = useSearchParams()
+  const { activeOrgId } = useOrg()
+  const routes = buildTenantRoutes(activeOrgId)
   const raw = Number(params.get('step'))
   const initialStep = raw >= 1 && raw <= 6 ? raw : 1
 
@@ -16,7 +20,7 @@ export default function OnboardingWizardPage() {
           </p>
         </div>
         <Link
-          to="/app/libraries"
+          to={routes.libraries}
           className="text-sm text-indigo-600 hover:text-indigo-800 font-medium"
         >
           Exit to app →

@@ -1,5 +1,5 @@
 """
-Single source of truth for UI-editable env keys and string defaults.
+UI-editable env keys and string defaults — derived from config registry.
 
 Model ids and server URLs come from models/search_stacks.json and models/*.json —
 not from .env example templates.
@@ -7,35 +7,10 @@ not from .env example templates.
 
 from __future__ import annotations
 
-ALLOWED_CONFIG_KEYS: frozenset[str] = frozenset({
-    "RETRIEVAL_PRESET",
-    "EMBEDDING_MODEL", "RERANKER_MODEL",
-    "EMBEDDING_QUERY_FAMILY",
-    "LLM_PROVIDER", "LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL", "LLM_MAX_OUTPUT_TOKENS",
-    "INGEST_CHUNK_SIZE_TOKENS", "INGEST_CHUNK_OVERLAP_TOKENS", "INGEST_MIN_CHUNK_CHARS",
-    "INGEST_CORPUS_TAGS", "INGEST_ENRICH_METADATA", "INGEST_PDF_TABLE_MODE", "INGEST_EXCEL_MARKDOWN_MODE",
-    "VECTOR_FETCH_PER_QUERY", "RERANK_POOL_MULTIPLIER",
-    "RRF_K", "RRF_WEIGHT_DENSE", "RRF_WEIGHT_SPARSE",
-    "QUERY_VARIANT_MODE",
-    "QUERY_LONG_WORD_THRESHOLD",
-    "QUERY_VARIANT_MAX",
-    "RETRIEVAL_ENABLE_RESCUE", "RETRIEVAL_CONFIDENCE_THRESHOLD",
-    "RETRIEVAL_CONFIDENCE_MARGIN",
-    "RETRIEVAL_RESCUE_TOPN_MULTIPLIER", "RETRIEVAL_RESCUE_VARIANT_MODE",
-    "RETRIEVAL_LOG_NO_MATCH_CANDIDATES", "RETRIEVAL_LOG_NO_MATCH_TOP_K",
-    "RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS",
-    "RERANK_INSTRUCTION",
-    "RERANKER_MAX_CONCURRENT",
-    "INGEST_BATCH_SIZE", "INGEST_PARSE_WORKERS",
-    "COLLECTION_NAME",
-    "CHROMA_TENANT",
-    "CHROMA_DATABASE",
-    "BM25_PATH",
-    "MCP_LOG_REDACT",
-    "MCP_REQUIRE_LOCAL_INFERENCE",
-    "SMARTD_DB_ENCRYPTION_KEY",
-    "RETRIEVAL_AUDIT_ENABLED",
-})
+from local_rag.core.config_registry import (
+    ALL_CONFIG_FIELDS,
+    ALLOWED_CONFIG_KEYS,
+)
 
 
 def _query_family_from_catalog(model_id: str) -> str:
@@ -75,49 +50,19 @@ def _model_defaults_from_search_stacks() -> dict[str, str]:
     }
 
 
+def _allowed_defaults_from_registry() -> dict[str, str]:
+    return {
+        spec.env_key: spec.default
+        for spec in ALL_CONFIG_FIELDS
+        if spec.api_put_allowed
+    }
+
+
 def _build_builtin_defaults() -> dict[str, str]:
     model_defaults = _model_defaults_from_search_stacks()
     return {
-        "RETRIEVAL_PRESET": "recommended",
+        **_allowed_defaults_from_registry(),
         **model_defaults,
-        "LLM_PROVIDER": "",
-        "LLM_API_KEY": "",
-        "LLM_MODEL": "",
-        "LLM_BASE_URL": "",
-        "LLM_MAX_OUTPUT_TOKENS": "8192",
-        "INGEST_MIN_CHUNK_CHARS": "40",
-        "INGEST_CORPUS_TAGS": "",
-        "INGEST_ENRICH_METADATA": "false",
-        "INGEST_PDF_TABLE_MODE": "auto",
-        "INGEST_EXCEL_MARKDOWN_MODE": "tabular",
-        "VECTOR_FETCH_PER_QUERY": "10",
-        "RERANK_POOL_MULTIPLIER": "4",
-        "RRF_K": "60",
-        "RRF_WEIGHT_DENSE": "1.0",
-        "RRF_WEIGHT_SPARSE": "1.0",
-        "QUERY_VARIANT_MODE": "smart",
-        "QUERY_LONG_WORD_THRESHOLD": "12",
-        "QUERY_VARIANT_MAX": "6",
-        "RETRIEVAL_ENABLE_RESCUE": "false",
-        "RETRIEVAL_CONFIDENCE_THRESHOLD": "0.45",
-        "RETRIEVAL_CONFIDENCE_MARGIN": "0.05",
-        "RETRIEVAL_RESCUE_TOPN_MULTIPLIER": "2",
-        "RETRIEVAL_RESCUE_VARIANT_MODE": "smart",
-        "RETRIEVAL_LOG_NO_MATCH_CANDIDATES": "false",
-        "RETRIEVAL_LOG_NO_MATCH_TOP_K": "5",
-        "RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS": "200",
-        "RERANK_INSTRUCTION": "Retrieve the most relevant passage for the given question.",
-        "RERANKER_MAX_CONCURRENT": "1",
-        "INGEST_BATCH_SIZE": "32",
-        "INGEST_PARSE_WORKERS": "2",
-        "COLLECTION_NAME": "smartd_kb",
-        "CHROMA_TENANT": "",
-        "CHROMA_DATABASE": "",
-        "BM25_PATH": "",
-        "MCP_LOG_REDACT": "true",
-        "MCP_REQUIRE_LOCAL_INFERENCE": "true",
-        "SMARTD_DB_ENCRYPTION_KEY": "",
-        "RETRIEVAL_AUDIT_ENABLED": "false",
     }
 
 

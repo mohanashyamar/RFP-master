@@ -1,5 +1,4 @@
 {
-    "sonarCloudOrganization": "mohanashyamar",
-    "projectKey": "mohanashyamar_RFP-master",
-    "region": "EU"
+    "sonarQubeUri": "http://localhost:9005",
+    "projectKey": "rfp-master"
 }

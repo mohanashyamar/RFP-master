@@ -30,15 +30,30 @@ def migrate_legacy_api_keys(conn: Any) -> None:
     from local_rag.db.schema_sql import API_KEYS_TABLE
 
     conn.execute(API_KEYS_TABLE)
+    from local_rag.db.organization_store import sync_api_key_orgs
+
     for key_secret, org_scope, label, created_at in rows:
-        conn.execute(
+        wildcard = False
+        org_ids: list[str] = []
+        if org_scope in ("*", '"*"', '["*"]'):
+            wildcard = True
+        elif isinstance(org_scope, list):
+            org_ids = [str(x).strip() for x in org_scope if str(x).strip() and str(x).strip() != "*"]
+        elif isinstance(org_scope, str):
+            text = org_scope.strip()
+            if text and text != "*":
+                org_ids = [text]
+        row = conn.execute(
             """
-            INSERT INTO api_keys (key_hash, org_scope, label, created_at)
+            INSERT INTO api_keys (key_hash, org_scope_wildcard, label, created_at)
             VALUES (%s, %s, %s, %s)
             ON CONFLICT (key_hash) DO NOTHING
+            RETURNING id
             """,
-            (hash_api_key_secret(str(key_secret)), org_scope, label, created_at),
-        )
+            (hash_api_key_secret(str(key_secret)), wildcard, label, created_at),
+        ).fetchone()
+        if row is not None:
+            sync_api_key_orgs(conn, int(row[0]), org_ids, wildcard=wildcard)
 
 
 def _ensure_workspace_version_column(conn: Any) -> None:

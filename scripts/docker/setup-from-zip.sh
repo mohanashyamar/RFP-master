@@ -106,10 +106,10 @@ echo "Resolving dev stack ports and URLs..."
 if [ -d .data/model-server-hf ] && find .data/model-server-hf -type d -name hub 2>/dev/null | grep -q .; then
   echo "Model-server HF cache present at .data/model-server-hf."
 else
-  echo "First model-server start will download weights into .data/model-server-hf (one-time; large download)."
+  echo "First embed/rerank start will download weights into .data/model-server-hf (one-time; large download)."
 fi
 
-services=(api model-server ingest-worker)
+services=(api embed-server rerank-server ingest-worker)
 if [ "$INCLUDE_JINA" -eq 1 ]; then
   services+=(model-server-jina)
 fi

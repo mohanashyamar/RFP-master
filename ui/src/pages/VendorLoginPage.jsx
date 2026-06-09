@@ -29,7 +29,8 @@ const VendorLoginPage = () => {
     setSubmitting(true)
     try {
       const profile = await loginVendor(username.trim(), password)
-      navigate(postLoginPath(profile), { replace: true })
+      const redirectTo = location.state?.from || postLoginPath(profile)
+      navigate(redirectTo, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed.')
     } finally {

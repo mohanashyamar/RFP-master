@@ -3,11 +3,12 @@ import { useQuery } from '@tanstack/react-query'
 import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
 import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
+import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 import { listProjects } from '../../studio/api'
 import { NAV } from '../../studio/copy'
-import { TENANT_ROUTES } from '../../components/navigation/nav-routes'
 
 export const LibrariesList = () => {
+  const routes = useTenantRoutes()
   const { activeOrgId, organizations } = useOrg()
   const activeOrg = organizations.find((o) => o.id === activeOrgId)
   const { data: structureData, isLoading } = useWorkspaceStructure(activeOrgId)
@@ -35,7 +36,7 @@ export const LibrariesList = () => {
         <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600 space-y-3">
           <p>No libraries yet. Add a collection in Organization structure first.</p>
           <Link
-            to={TENANT_ROUTES.organizationStructure}
+            to={routes.organizationStructure}
             className="inline-flex text-indigo-600 font-medium hover:underline"
           >
             {NAV.manageStructure} →
@@ -50,7 +51,7 @@ export const LibrariesList = () => {
             return (
               <li key={id}>
                 <Link
-                  to={`/app/libraries/${encodeURIComponent(id)}/documents`}
+                  to={routes.libraryDocuments(id)}
                   className="block bg-white border border-slate-200 rounded-xl p-4 hover:border-indigo-300 hover:shadow-sm transition-shadow"
                 >
                   <div className="flex items-center justify-between gap-2">

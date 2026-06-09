@@ -13,7 +13,7 @@ _PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
 def _default_corpus() -> dict[str, Any]:
     return {
-        "allowed_extensions": ["pdf", "docx", "pptx", "txt", "md", "html", "xlsx", "xls", "csv"],
+        "allowed_extensions": ["pdf", "docx", "pptx", "txt", "md", "html", "xlsx", "xls", "csv", "tsv"],
         "tags": {},
     }
 
@@ -28,7 +28,19 @@ def _default_ingest() -> dict[str, Any]:
 def _default_chunking() -> dict[str, Any]:
     return {
         "prose": {"chunk_tokens": 512, "overlap_tokens": 64, "min_chars": 40},
-        "tabular": {"mode": "tabular", "anchor_column": None, "anchor_column_index": 0},
+        "tabular": {
+            "mode": "tabular",
+            "anchor_column": None,
+            "anchor_column_index": 0,
+            "min_chars": 20,
+            "matrix_threshold": 0.5,
+            "transposed_threshold": 0.5,
+            "pivot_threshold": 0.5,
+            "min_shape_confidence": 0.5,
+            "group_summary_max_rows": 20,
+            "sheet_overrides": {},
+            "file_overrides": {},
+        },
     }
 
 
@@ -102,7 +114,18 @@ class ProjectManifest:
             self.retrieval = dict(slice_data["retrieval"])
         if "chunking" in slice_data:
             prose = (slice_data["chunking"].get("prose") or {})
-            base_tabular = {"mode": "tabular", "anchor_column": None, "anchor_column_index": 0}
+            base_tabular = {
+                "mode": "tabular",
+                "anchor_column": None,
+                "anchor_column_index": 0,
+                "matrix_threshold": 0.5,
+                "transposed_threshold": 0.5,
+                "pivot_threshold": 0.5,
+                "min_shape_confidence": 0.5,
+                "group_summary_max_rows": 20,
+                "sheet_overrides": {},
+                "file_overrides": {},
+            }
             existing = self.chunking.get("tabular") or {}
             slice_tabular = slice_data["chunking"].get("tabular") or {}
             tabular = {**base_tabular, **existing, **slice_tabular}
@@ -174,4 +197,7 @@ def update_index_fingerprint(
     data["ingested_at"] = datetime.now(timezone.utc).isoformat()
     if chunk_count is not None:
         data["chunk_count"] = chunk_count
+    from local_rag.ingest.tabular.schema_version import TABULAR_INDEX_SCHEMA_VERSION
+
+    data["tabular_index_schema_version"] = TABULAR_INDEX_SCHEMA_VERSION
     manifest.index_fingerprint = data

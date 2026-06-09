@@ -27,7 +27,13 @@ def _mock_ctx() -> MagicMock:
     ctx.config.retrieval.confidence_margin = 0.05
     ctx.config.retrieval.query_variant_mode = "smart"
     ctx.config.retrieval.rerank_instruction = "test"
-    ctx.config.retrieval.enable_rescue = False
+    ctx.config.retrieval.rescue_mode = "off"
+    ctx.config.retrieval.no_match_forensics_mode = "off"
+    ctx.config.retrieval.query_routing_mode = "off"
+    ctx.config.retrieval.multi_hop_mode = "off"
+    ctx.config.retrieval.multi_hop_max_subqueries = 4
+    ctx.config.retrieval.rescue_topn_multiplier = 2
+    ctx.config.retrieval.rescue_variant_mode = "smart"
     ctx.config.retrieval.log_no_match_top_k = 5
     ctx.config.retrieval.log_no_match_snippet_chars = 200
     ctx.reranker = MagicMock()

@@ -3,30 +3,125 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SmartD Architecture Diagrams</title>
+  <title>SmartD / RAG Studio — Architecture</title>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 1200px; margin: 2rem auto; padding: 0 1rem; }
     h1 { font-size: 1.5rem; }
     h2 { margin-top: 2.5rem; border-bottom: 1px solid #ccc; padding-bottom: 0.25rem; }
+    h3 { margin-top: 1.75rem; font-size: 1.05rem; }
     .mermaid { margin: 1.5rem 0; overflow-x: auto; }
     .note { background: #f4f4f5; padding: 1rem; border-radius: 6px; font-size: 0.95rem; }
+    .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin: 1.5rem 0; }
+    .layer { background: #fafafa; border: 1px solid #e4e4e7; border-radius: 6px; padding: 0.75rem 1rem; font-size: 0.9rem; }
+    .layer strong { display: block; margin-bottom: 0.35rem; }
+    .layer ul { margin: 0; padding-left: 1.1rem; }
+    .layer li { margin: 0.2rem 0; }
     a { color: #2563eb; }
+    details { margin-top: 2rem; }
+    details > summary { cursor: pointer; font-weight: 600; font-size: 1.1rem; padding: 0.5rem 0; }
   </style>
 </head>
 <body>
-  <h1>SmartD / RAG Studio — Architecture Diagrams</h1>
+  <h1>SmartD / RAG Studio — Architecture</h1>
   <p class="note">
     Open this file in a browser (double-click or drag into Chrome/Edge/Firefox).
-    Source: <a href="ARCHITECTURE.md">ARCHITECTURE.md</a> ·
+    <strong>Section 1</strong> is the main overview in plain language.
+    For engineers:
+    <a href="logical-architecture.md">Technical detail</a> ·
+    <a href="ARCHITECTURE.md">ARCHITECTURE.md</a> ·
     <a href="DOCKER.md">DOCKER.md</a>
   </p>
 
-  <h2>1. End-to-end system (6 containers)</h2>
+  <h2>1. How the system fits together</h2>
+  <p>Web app, MCP clients, and integrations → knowledge engine → stored data and supporting services.</p>
   <pre class="mermaid">
+flowchart TB
+    subgraph product [How you connect]
+        UI["Web app — RAG Studio"]
+        API["Backend services"]
+        MCP["MCP server — any MCP client"]
+    end
+
+    subgraph framework [Knowledge engine]
+        FW_Ingest[Bring in documents]
+        FW_Retrieval[Find relevant answers]
+        FW_Workspace[Teams and libraries]
+        FW_Manifests[Library settings]
+    end
+
+    subgraph other [Supporting parts]
+        Apps[Domain add-ons]
+        Data[Stored knowledge and settings]
+        Infra[Databases and AI models]
+        LLM[Your chosen AI for answers]
+    end
+
+    UI -->|Requests| API
+    API --> framework
+    MCP --> framework
+    Apps -.->|Custom rules| framework
+    framework --> Data
+    framework --> Infra
+    API -->|Write answers| LLM
+  </pre>
+
+  <div class="layers">
+    <div class="layer">
+      <strong>Web app</strong>
+      <ul>
+        <li>What people see and click in the browser</li>
+        <li>Set up teams, libraries, and upload documents</li>
+        <li>Ask questions, read answers, manage settings</li>
+        <li>Always goes through the backend — never talks to the engine directly</li>
+      </ul>
+    </div>
+    <div class="layer">
+      <strong>Backend services</strong>
+      <ul>
+        <li>Search, answers, uploads, and workspace management</li>
+        <li>Sign-in, permissions, and file handling</li>
+        <li>Runs document processing in the background</li>
+        <li>Hands all knowledge work to the engine</li>
+      </ul>
+    </div>
+    <div class="layer">
+      <strong>MCP server</strong>
+      <ul>
+        <li>Open to any client that speaks MCP — Claude, Cursor, and others</li>
+        <li>Search, check status, list organizations</li>
+        <li>Each customer’s data stays separate</li>
+        <li>Same knowledge as the web app, packaged for AI assistants</li>
+      </ul>
+    </div>
+    <div class="layer">
+      <strong>Knowledge engine</strong>
+      <ul>
+        <li>Takes documents in and prepares them for search</li>
+        <li>Finds the best matching content when someone asks</li>
+        <li>Manages organizations, teams, and libraries</li>
+        <li>Applies each library’s configuration</li>
+      </ul>
+    </div>
+    <div class="layer">
+      <strong>Supporting parts</strong>
+      <ul>
+        <li>Extra features for specific business needs</li>
+        <li>Where libraries, indexes, and documents are kept</li>
+        <li>Search database, job queue, and embedding models when deployed</li>
+        <li>Optional external AI to draft full written answers</li>
+      </ul>
+    </div>
+  </div>
+
+  <details>
+    <summary>Deployment detail (optional)</summary>
+
+    <h3>End-to-end system (6 containers)</h3>
+    <pre class="mermaid">
 flowchart TB
   subgraph external [External systems]
     Browser["RAG Studio browser"]
-    Cursor["Cursor MCP clients"]
+    MCPClients["MCP clients — Claude Cursor others"]
     LLM["LLM API BYOK"]
   end
   subgraph host ["Host ports"]
@@ -49,7 +144,7 @@ flowchart TB
     Chroma[chroma :8000]
   end
   Browser --> H8080 --> UIc
-  Cursor --> H8081 --> MCP
+  MCPClients --> H8081 --> MCP
   UIc -->|/api/| UV
   UIc -->|/mcp/| MCP
   UV --> Redis
@@ -59,13 +154,13 @@ flowchart TB
   Worker --> Redis
   Worker --> Chroma
   Worker --> MS
-  </pre>
+    </pre>
 
-  <h2>2. Code layers</h2>
-  <pre class="mermaid">
+    <h3>Code layers (deployment)</h3>
+    <pre class="mermaid">
 flowchart TB
   Browser[RAG Studio] --> UI[ui React]
-  Cursor[Cursor] --> MCPGW[mcp_gateway]
+  MCPClients[MCP clients] --> MCPGW[mcp_gateway]
   UI --> API[api FastAPI]
   UI --> MCPGW
   API --> LR[local_rag kernel]
@@ -75,10 +170,10 @@ flowchart TB
   LR --> MS[model-server]
   API --> Redis[(Redis)]
   Worker --> Redis
-  </pre>
+    </pre>
 
-  <h2>3. Docker network</h2>
-  <pre class="mermaid">
+    <h3>Docker network</h3>
+    <pre class="mermaid">
 flowchart LR
   UIc[ui :8080] -->|/api/| API[api :8000]
   UIc -->|/mcp/| MCP[mcp :8081]
@@ -88,10 +183,10 @@ flowchart LR
   Worker[ingest-worker] --> Redis
   Worker --> Chroma
   Worker --> MS
-  </pre>
+    </pre>
 
-  <h2>4. Ingest via Redis</h2>
-  <pre class="mermaid">
+    <h3>Ingest via Redis</h3>
+    <pre class="mermaid">
 sequenceDiagram
   participant UI as UI
   participant API as api
@@ -106,10 +201,10 @@ sequenceDiagram
   W->>C: index chunks
   UI->>API: ingest/status
   API->>Redis: read job
-  </pre>
+    </pre>
 
-  <h2>5. Retrieval</h2>
-  <pre class="mermaid">
+    <h3>Retrieval</h3>
+    <pre class="mermaid">
 sequenceDiagram
   participant C as Client
   participant E as api or mcp
@@ -122,10 +217,10 @@ sequenceDiagram
   LR->>MS: rerank
   LR-->>E: chunks
   E-->>C: response
-  </pre>
+    </pre>
 
-  <h2>6. Kubernetes</h2>
-  <pre class="mermaid">
+    <h3>Kubernetes</h3>
+    <pre class="mermaid">
 flowchart TB
   UI[ui Deployment] --> API[api Deployment supervisord]
   API --> Redis[redis]
@@ -134,7 +229,8 @@ flowchart TB
   Worker[ingest-worker N replicas] --> Redis
   Worker --> Chroma
   Worker --> MS
-  </pre>
+    </pre>
+  </details>
 
   <script type="module">
     import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs";

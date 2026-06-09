@@ -23,7 +23,7 @@ def test_embedding_server_ready_when_no_http_server() -> None:
 def test_require_embedding_ready_raises_503() -> None:
     with patch(
         "api.services.ingest_readiness.resolve_embedding_server_url",
-        return_value="http://model-server-bge:8002",
+        return_value="http://embed-server:8002",
     ), patch(
         "api.services.ingest_readiness.embedding_server_required_for_model",
         return_value=True,
@@ -43,7 +43,7 @@ def test_embedding_server_ready_for_ingest_lazy_hf_capabilities() -> None:
     }
     with patch("local_rag.health._embedding_server_base_url", return_value="http://bge:8002"), patch(
         "local_rag.models.routing.catalog_server_for_model",
-        return_value="model-server-bge",
+        return_value="embed-server",
     ), patch(
         "local_rag.models.server_probe.fetch_server_capabilities",
         return_value=caps,
@@ -56,7 +56,7 @@ def test_embedding_server_ready_for_ingest_lazy_hf_capabilities() -> None:
 def test_embedding_server_not_ready_when_capabilities_unreachable() -> None:
     with patch("local_rag.health._embedding_server_base_url", return_value="http://bge:8002"), patch(
         "local_rag.models.routing.catalog_server_for_model",
-        return_value="model-server-bge",
+        return_value="embed-server",
     ), patch(
         "local_rag.models.server_probe.fetch_server_capabilities",
         return_value=None,
@@ -70,7 +70,7 @@ def test_embedding_server_not_ready_when_defaults_missing() -> None:
     caps = {"policy": "lazy_hf", "defaults": {"embedding": "", "rerank": ""}}
     with patch("local_rag.health._embedding_server_base_url", return_value="http://bge:8002"), patch(
         "local_rag.models.routing.catalog_server_for_model",
-        return_value="model-server-bge",
+        return_value="embed-server",
     ), patch(
         "local_rag.models.server_probe.fetch_server_capabilities",
         return_value=caps,

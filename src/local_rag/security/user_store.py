@@ -82,7 +82,7 @@ def create_user(
     _require_postgres()
     normalized = _normalize_email(email)
     password_hashed = hash_password(plain_password)
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         row = conn.execute(
             f"""
@@ -106,7 +106,7 @@ def create_user(
 def get_user_by_email(email: str) -> User | None:
     _require_postgres()
     normalized = _normalize_email(email)
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         row = conn.execute(
             f"""
@@ -123,7 +123,7 @@ def get_user_by_email(email: str) -> User | None:
 
 def get_user_by_id(user_id: str) -> User | None:
     _require_postgres()
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         row = conn.execute(
             f"""
@@ -140,7 +140,7 @@ def get_user_by_id(user_id: str) -> User | None:
 
 def get_user_org_grants(user_id: str) -> list[str]:
     _require_postgres()
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         rows = conn.execute(
             "SELECT org_id FROM user_org_grants WHERE user_id = %s ORDER BY org_id",
@@ -160,6 +160,10 @@ def set_user_org_grants(
 
     def _apply(connection: object) -> None:
         ensure_schema(connection)
+        from local_rag.db.organization_store import ensure_organization
+
+        for org_id in cleaned:
+            ensure_organization(org_id)
         connection.execute("DELETE FROM user_org_grants WHERE user_id = %s", (user_id,))
         for org_id in cleaned:
             connection.execute(
@@ -171,7 +175,7 @@ def set_user_org_grants(
         _apply(conn)
         invalidate_user_scope_cache(user_id)
         return
-    with get_postgres_connection() as connection:
+    with get_postgres_connection(bypass_rls=True) as connection:
         _apply(connection)
         connection.commit()
     invalidate_user_scope_cache(user_id)
@@ -181,7 +185,7 @@ def change_user_password(user_id: str, new_plain_password: str) -> User:
     """Set a new password and clear ``must_change_password``."""
     _require_postgres()
     password_hashed = hash_password(new_plain_password)
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         row = conn.execute(
             f"""
@@ -204,7 +208,7 @@ def change_user_password(user_id: str, new_plain_password: str) -> User:
 def bump_token_version(user_id: str) -> int:
     """Invalidate outstanding access tokens by incrementing ``token_version``."""
     _require_postgres()
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         row = conn.execute(
             """
@@ -224,7 +228,7 @@ def bump_token_version(user_id: str) -> int:
 
 def deactivate_user(user_id: str) -> None:
     _require_postgres()
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         conn.execute("UPDATE users SET is_active = false WHERE id = %s", (user_id,))
         conn.commit()
@@ -237,7 +241,7 @@ def issue_refresh_token(user_id: str) -> tuple[str, RefreshTokenRecord]:
     plaintext = secrets.token_urlsafe(48)
     token_hash = hash_api_key_secret(plaintext)
     expires_at = datetime.now(UTC) + timedelta(days=refresh_expire_days())
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         row = conn.execute(
             """
@@ -262,7 +266,7 @@ def issue_refresh_token(user_id: str) -> tuple[str, RefreshTokenRecord]:
 def get_refresh_token_by_plaintext(plaintext: str) -> RefreshTokenRecord | None:
     _require_postgres()
     token_hash = hash_api_key_secret(plaintext)
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         row = conn.execute(
             """
@@ -285,7 +289,7 @@ def get_refresh_token_by_plaintext(plaintext: str) -> RefreshTokenRecord | None:
 def revoke_refresh_token(plaintext: str) -> bool:
     _require_postgres()
     token_hash = hash_api_key_secret(plaintext)
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         cur = conn.execute(
             """

@@ -5,15 +5,20 @@ import { useInferenceStack } from '../context/InferenceStackContext'
 import { useOrg } from '../context/OrgContext'
 import { useHealth, useWorkspaceStructure } from '../hooks/useApiQuery'
 import { listProjects } from '../studio/api'
-import { PRODUCT_ONBOARDING_STEPS } from '../studio/onboarding-steps'
+import { buildProductOnboardingSteps } from '../studio/onboarding-steps'
 import { Button } from './ui/button'
 
 const STORAGE_KEY = 'rag-studio-onboarding-dismissed'
 
 export const HomeOnboardingChecklist = () => {
   const navigate = useNavigate()
+  const { activeOrgId } = useOrg()
+  const onboardingSteps = useMemo(
+    () => buildProductOnboardingSteps(activeOrgId),
+    [activeOrgId],
+  )
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(STORAGE_KEY) === '1')
-  const { organizations, activeOrgId } = useOrg()
+  const { organizations } = useOrg()
   const { data: health } = useHealth()
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
   const { cfg } = useInferenceStack()
@@ -42,7 +47,7 @@ export const HomeOnboardingChecklist = () => {
 
   if (dismissed) return null
 
-  const allDone = PRODUCT_ONBOARDING_STEPS.every((s) => stepDone[s.id])
+  const allDone = onboardingSteps.every((s) => stepDone[s.id])
 
   const handleDismiss = () => {
     localStorage.setItem(STORAGE_KEY, '1')
@@ -75,7 +80,7 @@ export const HomeOnboardingChecklist = () => {
         </div>
       </div>
       <ol className="mt-3 space-y-2">
-        {PRODUCT_ONBOARDING_STEPS.map((step, index) => {
+        {onboardingSteps.map((step, index) => {
           const done = stepDone[step.id]
           return (
             <li

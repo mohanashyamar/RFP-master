@@ -1,0 +1,37 @@
+# Stricter edge rate limit for project ingest routes (P3-07).
+# Matches /api/projects/{project_id}/ingest/* — see api/routes/project_ingest.py.
+# nginx-ingress merges this with ingress.yaml for the same host; regex path takes ingest traffic.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: smartd-api-ingest-waf
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/limit-rpm: "100"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "1"
+    nginx.ingress.kubernetes.io/enable-modsecurity: "true"
+    nginx.ingress.kubernetes.io/enable-owasp-core-rules: "true"
+    nginx.ingress.kubernetes.io/modsecurity-snippet: |
+      SecRuleEngine On
+      SecAuditEngine RelevantOnly
+      SecAuditLogFormat JSON
+      SecAuditLog /dev/stdout
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - api.example.com
+      secretName: smartd-tls
+  rules:
+    - host: api.example.com
+      http:
+        paths:
+          - path: /api/projects/[^/]+/ingest(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: smartd-api
+                port:
+                  number: 8000

@@ -1,6 +1,8 @@
 # Run sonar-scanner against local SonarQube CE (native CLI preferred; Docker optional).
 param(
     [switch]$UseDocker,
+    [switch]$SkipTests,
+    [switch]$StrictTests,
     [string]$SonarHostUrl,
     [string]$ProjectKey,
     [string]$Token
@@ -15,10 +17,36 @@ if (-not $env["SONAR_TOKEN"]) {
     throw "SONAR_TOKEN missing. Run scripts/sonar/bootstrap-local.ps1 first."
 }
 $repoRoot = Get-SonarRepoRoot
+$scannerWork = Join-Path $repoRoot ".scannerwork"
+if (Test-Path $scannerWork) {
+    Remove-Item -Recurse -Force $scannerWork
+    Write-Host "Cleared stale .scannerwork cache."
+}
+Push-Location $repoRoot
+try {
+    $dirty = @(git status --porcelain --untracked-files=no 2>$null)
+    $untracked = @(git ls-files --others --exclude-standard -- api src ui/src tests 2>$null)
+    if ($dirty.Count -gt 0 -or $untracked.Count -gt 0) {
+        Write-Warning @"
+Uncommitted or untracked source files detected ($($dirty.Count) modified, $($untracked.Count) untracked under api/src/ui/tests).
+SonarQube may report 'Missing blame information' and new-code metrics can be inaccurate until changes are committed.
+"@
+    }
+} finally {
+    Pop-Location
+}
 if (-not (Wait-SonarQubeUp -SonarHostUrl $env["SONAR_HOST_URL"] -TimeoutSeconds 10)) {
     throw "SonarQube is not running. Run scripts/sonar/start-local.ps1 first."
 }
+if (-not $SkipTests) {
+    $coverageArgs = @()
+    if ($StrictTests) { $coverageArgs += "-StrictTests" }
+    & "$PSScriptRoot\run-coverage.ps1" @coverageArgs
+} else {
+    Write-Warning "Skipping pytest coverage (-SkipTests). SonarQube coverage metrics will be stale or empty."
+}
 if ($UseDocker) {
+    Write-Warning "Avoid running Docker and native scans in parallel; a long Docker run can upload an older analysis timestamp and fail validation."
     $dockerHostUrl = $env["SONAR_HOST_URL"]
     if ($dockerHostUrl -match 'localhost|127\.0\.0\.1') {
         $dockerHostUrl = $dockerHostUrl -replace 'localhost', 'host.docker.internal' -replace '127\.0\.0\.1', 'host.docker.internal'

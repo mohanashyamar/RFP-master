@@ -61,6 +61,7 @@ def _search_one_project(
     query: str,
     per_cap: int,
     where: dict[str, Any] | None,
+    query_variants: list[str] | None = None,
 ) -> tuple[str, list[ScopedSearchHit], str]:
     manifest = load_manifest(project_id)
     if manifest is None:
@@ -80,7 +81,16 @@ def _search_one_project(
                 query=query,
                 max_results=per_cap,
                 where=where,
+                query_variants=query_variants,
                 ctx=rag_ctx,
+            )
+            from local_rag.retrieval.http_audit import audit_retrieval_outcome
+
+            audit_retrieval_outcome(
+                tool="scoped_search",
+                query=query,
+                outcome=outcome,
+                extra={"project_id": project_id},
             )
             if outcome.status not in {"ok", "no_match"}:
                 return project_id, [], outcome.status
@@ -102,6 +112,7 @@ def _execute_scoped_search_fanout(
     where: dict[str, Any] | None,
     max_workers: int,
     per_project_max: int | None,
+    query_variants: list[str] | None = None,
 ) -> ScopedSearchOutcome:
     per_cap = per_project_max if per_project_max is not None else max(max_results, 1)
     all_hits: list[ScopedSearchHit] = []
@@ -119,6 +130,7 @@ def _execute_scoped_search_fanout(
                 query=query,
                 per_cap=per_cap,
                 where=where,
+                query_variants=query_variants,
             )
             for pid in project_ids
         )
@@ -133,6 +145,7 @@ def _execute_scoped_search_fanout(
                     query=query,
                     per_cap=per_cap,
                     where=where,
+                    query_variants=query_variants,
                 ): pid
                 for pid in project_ids
             }
@@ -182,6 +195,7 @@ def execute_scoped_search(
     scope_node_id: str | None = None,
     max_workers: int = 4,
     per_project_max: int | None = None,
+    query_variants: list[str] | None = None,
 ) -> ScopedSearchOutcome:
     """Search collections within one organization."""
     if scope_node_id:
@@ -244,4 +258,5 @@ def execute_scoped_search(
         where=where,
         max_workers=max_workers,
         per_project_max=per_project_max,
+        query_variants=query_variants,
     )

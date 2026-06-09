@@ -13,7 +13,7 @@ export const TUNING_PRESET_OPTIONS = [
       RETRIEVAL_CONFIDENCE_THRESHOLD: '0.65',
       RERANK_POOL_MULTIPLIER: '3',
       VECTOR_FETCH_PER_QUERY: '8',
-      RETRIEVAL_ENABLE_RESCUE: 'false',
+      RESCUE_MODE: 'off',
     },
   },
   {
@@ -24,7 +24,7 @@ export const TUNING_PRESET_OPTIONS = [
       RETRIEVAL_CONFIDENCE_THRESHOLD: '0.55',
       RERANK_POOL_MULTIPLIER: '4',
       VECTOR_FETCH_PER_QUERY: '10',
-      RETRIEVAL_ENABLE_RESCUE: 'false',
+      RESCUE_MODE: 'off',
     },
   },
   {
@@ -35,7 +35,7 @@ export const TUNING_PRESET_OPTIONS = [
       RETRIEVAL_CONFIDENCE_THRESHOLD: '0.45',
       RERANK_POOL_MULTIPLIER: '5',
       VECTOR_FETCH_PER_QUERY: '12',
-      RETRIEVAL_ENABLE_RESCUE: 'true',
+      RESCUE_MODE: 'on',
     },
   },
 ]

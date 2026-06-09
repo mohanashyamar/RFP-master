@@ -66,6 +66,11 @@ async def search(
         filter_doc_year=req.filter_doc_year,
         filter_corpus_type=req.filter_corpus_type,
         filter_business_unit=req.filter_business_unit,
+        filter_sheet_name=req.filter_sheet_name,
+        filter_chunk_kind=req.filter_chunk_kind,
+        filter_group_label=req.filter_group_label,
+        filter_absent_in=req.filter_absent_in,
+        filter_period=req.filter_period,
     )
     where = build_chroma_where(filters, org_id, scope.project_ids)
     with log_context(phase="search"):
@@ -75,6 +80,7 @@ async def search(
             query=req.query.strip(),
             max_results=req.max_results,
             where=where,
+            query_variants=req.query_variants or None,
         )
     results = payload.get("results") or []
     chunks = [

@@ -21,7 +21,12 @@ from local_rag.logger import log
 from local_rag import config as core_config
 from local_rag import vectorstore, reranker
 from local_rag.runtime.restart_signals import RestartKind, request_restart
-from local_rag.settings_schema import ALLOWED_CONFIG_KEYS, BUILTIN_DEFAULTS
+from local_rag.core.config_registry import (
+    ALLOWED_CONFIG_KEYS,
+    LIVE_APPLY_SAFE_KEYS,
+    RESTART_REQUIRED_KEYS,
+)
+from local_rag.settings_schema import BUILTIN_DEFAULTS
 from api.openapi_responses import (
     merge_responses,
     RESPONSE_400,
@@ -42,15 +47,11 @@ router = APIRouter(prefix="/api/config", tags=["config"])
 _ENV_PATH = Path(__file__).parent.parent.parent / ".env"
 
 # Keys that require an API restart to take effect (models are loaded once at startup).
-_RESTART_REQUIRED_KEYS = {
-    "EMBEDDING_MODEL", "RERANKER_MODEL",
-    "EMBEDDING_QUERY_FAMILY",
-    "COLLECTION_NAME",
-}
+_RESTART_REQUIRED_KEYS = RESTART_REQUIRED_KEYS
 
 _ALLOWED_KEYS = set(ALLOWED_CONFIG_KEYS)
 
-_LIVE_APPLY_SAFE_KEYS = _ALLOWED_KEYS - _RESTART_REQUIRED_KEYS
+_LIVE_APPLY_SAFE_KEYS = LIVE_APPLY_SAFE_KEYS
 
 def _normalized_env_value(value: str | None) -> str:
     if value is None:

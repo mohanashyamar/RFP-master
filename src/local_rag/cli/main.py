@@ -65,6 +65,24 @@ connectors_app = typer.Typer(help="Pull documents from external sources into ing
 app.add_typer(connectors_app, name="connector")
 
 
+@connectors_app.command("s3")
+def connector_s3_cmd(
+    source: str = typer.Option(..., "--source", help="S3 URI, e.g. s3://bucket/prefix"),
+    staging: Path = typer.Option(..., "--staging", help="Local staging directory"),
+    clean: bool = typer.Option(False, "--clean", help="Wipe collection before ingest"),
+) -> None:
+    """Download supported objects from S3 into staging and run ingest."""
+    from local_rag.ingest.connectors.s3_bucket import run_s3_bucket_connector
+
+    result = run_s3_bucket_connector(source, staging, clean_first=clean)
+    if result is None:
+        typer.echo("No files staged from S3.")
+        raise typer.Exit(1)
+    typer.echo(
+        f"S3 connector ingested +{result.added} -{result.deleted} errors={len(result.errors)}",
+    )
+
+
 @connectors_app.command("folder")
 def connector_folder_cmd(
     source: Path = typer.Option(..., "--source", help="Folder to read documents from"),
@@ -299,6 +317,49 @@ def project_validate_cmd(
     for issue in issues:
         typer.echo(f"[{issue.severity}] {issue.code}: {issue.message}")
     raise typer.Exit(1 if blocking else 0)
+
+
+@app.command("eval-retrieval")
+def eval_retrieval_cmd(
+    gold: Path = typer.Option(
+        Path("eval/retrieval_gold.jsonl"),
+        "--gold",
+        help="Gold JSONL path",
+    ),
+    top_k: int = typer.Option(5, "--top-k", help="Top-k for scoring"),
+    min_recall: float = typer.Option(0.0, "--min-recall", help="Fail when recall is below this value"),
+) -> None:
+    """Evaluate retrieval against a gold JSONL set."""
+    from local_rag.eval.run_retrieval_eval import run_eval
+
+    raise typer.Exit(run_eval(gold_path=gold, top_k=top_k, min_recall=min_recall))
+
+
+migrate_index_app = typer.Typer(help="Index migration and re-embedding utilities.")
+app.add_typer(migrate_index_app, name="migrate-index")
+
+
+@migrate_index_app.command("report")
+def migrate_index_report_cmd(
+    source_backend: str = typer.Argument("chroma", help="Source backend: chroma | pgvector | qdrant"),
+) -> None:
+    from local_rag.cli.migrate_index import report_cmd
+
+    report_cmd(source_backend)
+
+
+@migrate_index_app.command("reembed-prepare")
+def migrate_index_reembed_prepare_cmd() -> None:
+    from local_rag.cli.migrate_index import reembed_prepare_cmd
+
+    reembed_prepare_cmd()
+
+
+@migrate_index_app.command("reembed-promote")
+def migrate_index_reembed_promote_cmd() -> None:
+    from local_rag.cli.migrate_index import reembed_promote_cmd
+
+    reembed_promote_cmd()
 
 
 @app.command("status")

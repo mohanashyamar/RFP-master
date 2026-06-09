@@ -188,6 +188,32 @@ def _corpus_tags_json(manifest: ProjectManifest) -> str:
     return json.dumps(filtered, separators=(",", ":"))
 
 
+def _tabular_threshold_env_updates(tabular: dict) -> dict[str, str]:
+    updates: dict[str, str] = {}
+    for key, env_key in (
+        ("matrix_threshold", "INGEST_TABULAR_MATRIX_THRESHOLD"),
+        ("transposed_threshold", "INGEST_TABULAR_TRANSPOSED_THRESHOLD"),
+        ("pivot_threshold", "INGEST_TABULAR_PIVOT_THRESHOLD"),
+        ("min_shape_confidence", "INGEST_TABULAR_MIN_SHAPE_CONFIDENCE"),
+    ):
+        value = tabular.get(key)
+        if value is not None:
+            updates[env_key] = str(value)
+    max_rows = tabular.get("group_summary_max_rows")
+    if max_rows is not None:
+        updates["INGEST_TABULAR_GROUP_SUMMARY_MAX_ROWS"] = str(int(max_rows))
+    sheet_overrides = tabular.get("sheet_overrides")
+    if isinstance(sheet_overrides, dict) and sheet_overrides:
+        updates["INGEST_TABULAR_SHEET_OVERRIDES"] = json.dumps(sheet_overrides, separators=(",", ":"))
+    file_overrides = tabular.get("file_overrides")
+    if isinstance(file_overrides, dict) and file_overrides:
+        updates["INGEST_TABULAR_FILE_OVERRIDES"] = json.dumps(file_overrides, separators=(",", ":"))
+    flatten = tabular.get("excel_flatten_merges")
+    if flatten is not None:
+        updates["INGEST_EXCEL_FLATTEN_MERGES"] = "true" if bool(flatten) else "false"
+    return updates
+
+
 def _tabular_anchor_env_updates(tabular: dict) -> dict[str, str]:
     """Map ``chunking.tabular`` anchor settings to ingest env keys."""
     updates: dict[str, str] = {}
@@ -230,12 +256,17 @@ def _core_manifest_env_updates(manifest: ProjectManifest) -> dict[str, str]:
         "INGEST_CHUNK_SIZE_TOKENS": str(prose.get("chunk_tokens", 512)),
         "INGEST_CHUNK_OVERLAP_TOKENS": str(prose.get("overlap_tokens", 64)),
         "INGEST_MIN_CHUNK_CHARS": str(prose.get("min_chars", 40)),
+        "INGEST_TABULAR_MIN_CHUNK_CHARS": str(tabular.get("min_chars", 20)),
         "QUERY_VARIANT_MODE": str(retrieval.get("variant_mode", "smart")),
         "INGEST_EXCEL_MARKDOWN_MODE": str(tabular.get("mode", "tabular")),
         "INGEST_ENRICH_METADATA": "true" if ingest_cfg.get("enrich_metadata") else "false",
         "INGEST_PDF_TABLE_MODE": str(ingest_cfg.get("pdf_table_mode", "auto")),
     }
     updates.update(_tabular_anchor_env_updates(tabular))
+    updates.update(_tabular_threshold_env_updates(tabular))
+    strategy = str(prose.get("strategy", "") or "").strip().lower()
+    if strategy:
+        updates["INGEST_CHUNKER_MODE"] = strategy
     return updates
 
 
@@ -257,12 +288,72 @@ def _generation_env_updates(generation: dict[str, Any]) -> dict[str, str]:
     return updates
 
 
+def _warn_retrieval_preset_env_deprecated(profile: str) -> None:
+    env_preset = os.environ.get("RETRIEVAL_PRESET", "").strip()
+    if not env_preset:
+        return
+    log.warning(
+        "RETRIEVAL_PRESET=%s in the environment is ignored when retrieval.profile=%s "
+        "is set in kb.project.yaml; the manifest owns the model-stack preset.",
+        env_preset,
+        profile,
+    )
+
+
 def _retrieval_env_updates(retrieval: dict[str, Any]) -> dict[str, str]:
     updates: dict[str, str] = {}
+    profile = str(retrieval.get("profile", "") or "").strip()
+    if profile:
+        from local_rag.core.config_registry.model_fields import retrieval_preset_for_profile
+        from local_rag.retrieval.profile_tuning import retrieval_profile_env_updates
+
+        preset = retrieval_preset_for_profile(profile)
+        if preset:
+            updates["RETRIEVAL_PRESET"] = preset
+        updates.update(retrieval_profile_env_updates(profile))
     if retrieval.get("confidence_threshold") is not None:
         updates["RETRIEVAL_CONFIDENCE_THRESHOLD"] = str(float(retrieval["confidence_threshold"]))
     if retrieval.get("top_k") is not None:
         updates["RETRIEVAL_LOG_NO_MATCH_TOP_K"] = str(int(retrieval["top_k"]))
+    if retrieval.get("multi_hop_max_subqueries") is not None:
+        updates["MULTI_HOP_MAX_SUBQUERIES"] = str(int(retrieval["multi_hop_max_subqueries"]))
+    adaptive = retrieval.get("adaptive")
+    if isinstance(adaptive, dict):
+        routing = str(adaptive.get("query_routing", "") or "").strip().lower()
+        if routing:
+            updates["QUERY_ROUTING_MODE"] = routing
+        multi_hop = str(adaptive.get("multi_hop", "") or "").strip().lower()
+        if multi_hop:
+            updates["MULTI_HOP_MODE"] = multi_hop
+        query_cache = str(adaptive.get("query_cache", "") or "").strip().lower()
+        if query_cache:
+            updates["QUERY_CACHE_MODE"] = query_cache
+        rescue = str(adaptive.get("rescue", "") or "").strip().lower()
+        if rescue:
+            updates["RESCUE_MODE"] = rescue
+        no_match_forensics = str(adaptive.get("no_match_forensics", "") or "").strip().lower()
+        if no_match_forensics:
+            updates["NO_MATCH_FORENSICS_MODE"] = no_match_forensics
+    return updates
+
+
+def _security_env_updates(security: dict[str, Any]) -> dict[str, str]:
+    updates: dict[str, str] = {}
+    adaptive = security.get("adaptive")
+    if isinstance(adaptive, dict):
+        retrieval_audit = str(adaptive.get("retrieval_audit", "") or "").strip().lower()
+        if retrieval_audit:
+            updates["RETRIEVAL_AUDIT_MODE"] = retrieval_audit
+    return updates
+
+
+def _ingest_env_updates(ingest: dict[str, Any]) -> dict[str, str]:
+    updates: dict[str, str] = {}
+    adaptive = ingest.get("adaptive")
+    if isinstance(adaptive, dict):
+        queue = str(adaptive.get("queue", "") or "").strip().lower()
+        if queue:
+            updates["INGEST_QUEUE_MODE"] = queue
     return updates
 
 
@@ -275,6 +366,10 @@ def manifest_to_env_updates(manifest: ProjectManifest) -> dict[str, str]:
     if tags_json:
         updates["INGEST_CORPUS_TAGS"] = tags_json
     updates.update(_retrieval_env_updates(manifest.retrieval))
+    security = manifest.security if isinstance(manifest.security, dict) else {}
+    updates.update(_security_env_updates(security))
+    ingest = manifest.ingest if isinstance(manifest.ingest, dict) else {}
+    updates.update(_ingest_env_updates(ingest))
     return updates
 
 
@@ -324,6 +419,10 @@ def apply_project(
             from local_rag.project.context import set_active_project_id
 
             attach_project_file_handler(manifest.project_id)
+            retrieval = manifest.retrieval if isinstance(manifest.retrieval, dict) else {}
+            profile = str(retrieval.get("profile", "") or "").strip()
+            if profile:
+                _warn_retrieval_preset_env_deprecated(profile)
             updates = manifest_to_env_updates(manifest)
             os.environ.update(updates)
             with request_manifest_context(manifest):

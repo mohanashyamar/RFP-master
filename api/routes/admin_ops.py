@@ -121,3 +121,34 @@ def rebuild_bm25_admin(
 
     bump_kb_revision_marker()
     return {"status": "ok", "org_id": org_id, "rebuilt": rebuilt}
+
+
+@router.get("/ingest/dlq")
+def list_ingest_dlq_admin(
+    _: Annotated[None, Depends(require_platform_admin)],
+    limit: int = 50,
+) -> dict[str, Any]:
+    """List ingest jobs moved to the dead-letter queue after max retries."""
+    from api.jobs.ingest_queue import list_dlq_entries
+
+    capped = max(1, min(limit, 200))
+    return {"items": list_dlq_entries(limit=capped)}
+
+
+@router.post("/ingest/dlq/{job_id}/requeue")
+def requeue_ingest_dlq_admin(
+    job_id: str,
+    _: Annotated[None, Depends(require_platform_admin)],
+) -> dict[str, Any]:
+    """Remove a job from the DLQ and enqueue it for another attempt."""
+    from api.jobs.ingest_queue import requeue_dlq_job
+
+    if not requeue_dlq_job(job_id):
+        raise HTTPException(
+            status_code=404,
+            detail=problem_detail(
+                code=ErrorCode.NOT_FOUND,
+                detail=f"Ingest job {job_id!r} not found in DLQ.",
+            ),
+        )
+    return {"status": "ok", "job_id": job_id}

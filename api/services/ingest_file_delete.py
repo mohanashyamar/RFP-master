@@ -71,6 +71,15 @@ def delete_ingest_file(*, project_id: str, filename: str) -> dict:
         except ValueError as exc:
             raise_from_exception(exc, status_code=400)
         log.info("INGEST delete indexed: project=%s file=%s", project_id, safe_name)
+        from local_rag.db.audit import audit_log
+
+        audit_log(
+            action="delete",
+            org_id=org_id,
+            resource_type="document",
+            resource_id=safe_name,
+            metadata={"project_id": project_id, "from": "index"},
+        )
         return {"status": "deleted", "from": "index", **payload}
     from local_rag import vectorstore
     from local_rag.index import operations as index_ops
@@ -85,7 +94,11 @@ def delete_ingest_file(*, project_id: str, filename: str) -> dict:
         raise HTTPException(status_code=503, detail="Vector store not ready.")
     try:
         with project_runtime_scope(manifest, snapshot):
-            deleted = index_ops.delete_chunks_by_source(safe_name)
+            deleted = index_ops.delete_chunks_by_source(
+                safe_name,
+                org_id=org_id,
+                project_id=project_id,
+            )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Index delete failed: {exc}") from exc
     if deleted <= 0:

@@ -8,6 +8,11 @@ export const LibrariesShell = () => {
   const { activeOrgId } = useOrg()
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
   const libraries = (structureData?.structure?.nodes || []).filter((n) => n.project_id)
-  useOrgLibraryRouteGuard(libraries)
-  return <Outlet />
+  const { confirmDialog } = useOrgLibraryRouteGuard(libraries)
+  return (
+    <>
+      {confirmDialog}
+      <Outlet />
+    </>
+  )
 }

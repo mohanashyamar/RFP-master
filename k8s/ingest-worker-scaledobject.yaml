@@ -1,0 +1,16 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: ingest-worker-scaler
+spec:
+  scaleTargetRef:
+    name: smartd-ingest-worker
+  minReplicaCount: 0
+  maxReplicaCount: 20
+  triggers:
+    - type: redis
+      metadata:
+        address: redis:6379
+        databaseIndex: "0"
+        listName: ingest:queue
+        listLength: "5"

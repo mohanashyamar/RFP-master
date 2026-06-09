@@ -28,15 +28,28 @@ def validate_platform_design(design: PlatformDesign) -> list[CompatibilityIssue]
             code="DESIGN_UNKNOWN_VECTOR_STORE",
             severity="block",
             message=f"Unknown vector store provider: {provider}",
-            remediation="Use chroma (qdrant requires a future platform update).",
+            remediation="Use chroma, pgvector, or qdrant.",
         ))
+    if provider == "pgvector":
+        import os
+
+        if not os.getenv("PGVECTOR_DSN", "").strip():
+            issues.append(CompatibilityIssue(
+                code="DESIGN_PGVECTOR_NO_DSN",
+                severity="block",
+                message="pgvector backend requires PGVECTOR_DSN.",
+                remediation="Set PGVECTOR_DSN and run alembic_vector migrations.",
+            ))
     if provider == "qdrant":
-        issues.append(CompatibilityIssue(
-            code="DESIGN_QDRANT_NOT_READY",
-            severity="block",
-            message="Qdrant is not available yet.",
-            remediation="Select Chroma for local storage.",
-        ))
+        import os
+
+        if not os.getenv("QDRANT_URL", "").strip():
+            issues.append(CompatibilityIssue(
+                code="DESIGN_QDRANT_NO_URL",
+                severity="block",
+                message="Qdrant backend requires QDRANT_URL.",
+                remediation="Set QDRANT_URL to your Qdrant cluster endpoint.",
+            ))
     struct = blocks.get("structure") or {}
     nodes = struct.get("nodes") or []
     library_types = set(struct.get("library_types") or ["library"])

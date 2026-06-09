@@ -61,10 +61,34 @@ def _fused_hits_for_query(
     fetch_n: int,
     where: dict | None,
     retrieval: RetrievalConfig | None = None,
+    *,
+    rrf_dense_weight: float | None = None,
+    rrf_sparse_weight: float | None = None,
 ) -> list[SearchResult]:
     cfg = retrieval or active_rag_config().retrieval
-    orchestrator = SearchOrchestrator(retrieval=cfg)
-    return orchestrator.search(query, fetch_n, where)
+    from local_rag.index.embedding_functions import get_selected_embedding_model
+    from local_rag.vectorstore.query_cache import get_hybrid_query_cache, query_cache_enabled
+
+    if query_cache_enabled():
+        cache = get_hybrid_query_cache()
+        key = cache.make_key(
+            embedding_model=get_selected_embedding_model(),
+            query=query,
+            top_k=fetch_n,
+            where=where,
+        )
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+    orchestrator = SearchOrchestrator(
+        retrieval=cfg,
+        rrf_dense_weight=rrf_dense_weight,
+        rrf_sparse_weight=rrf_sparse_weight,
+    )
+    hits = orchestrator.search(query, fetch_n, where)
+    if query_cache_enabled():
+        cache.set(key, hits)
+    return hits
 
 
 def _collect_variant_hits(
@@ -73,13 +97,23 @@ def _collect_variant_hits(
     where: dict | None,
     pool_cap: int,
     retrieval: RetrievalConfig | None = None,
+    *,
+    rrf_dense_weight: float | None = None,
+    rrf_sparse_weight: float | None = None,
 ) -> tuple[list[SearchResult], int]:
     seen: set[str] = set()
     results: list[SearchResult] = []
     variant_failures = 0
     for query in queries:
         try:
-            fused_hits = _fused_hits_for_query(query, fetch_n, where, retrieval)
+            fused_hits = _fused_hits_for_query(
+                query,
+                fetch_n,
+                where,
+                retrieval,
+                rrf_dense_weight=rrf_dense_weight,
+                rrf_sparse_weight=rrf_sparse_weight,
+            )
             for hit in fused_hits:
                 key = _result_fusion_key(hit)
                 if key not in seen:
@@ -113,17 +147,35 @@ def search_with_diagnostics(
     queries: list[str],
     top_n: int = DEFAULT_TOP_N,
     where: dict | None = None,
+    *,
+    rrf_dense_weight: float | None = None,
+    rrf_sparse_weight: float | None = None,
 ) -> tuple[list[SearchResult], SearchDiagnostics]:
-    if not is_ready():
+    from local_rag.index.runtime_status import (
+        active_backend_name,
+        active_dense_chunk_count,
+        active_vector_store_ready,
+    )
+
+    if not active_vector_store_ready():
         raise RuntimeError("Vector store not loaded. Call vectorstore.load() first.")
-    sync_vectorstore_if_kb_rebuilt_externally()
-    if not is_ready():
-        raise RuntimeError("Vector store not loaded after KB sync. Call vectorstore.load() first.")
-    store = get_db()
+    if active_backend_name() == "chroma":
+        sync_vectorstore_if_kb_rebuilt_externally()
+        if not active_vector_store_ready():
+            raise RuntimeError("Vector store not loaded after KB sync. Call vectorstore.load() first.")
     retrieval = active_rag_config().retrieval
-    fetch_n = min(retrieval.vector_fetch_per_query, store.count())
+    chunk_count = active_dense_chunk_count()
+    fetch_n = min(retrieval.vector_fetch_per_query, chunk_count)
     pool_cap = top_n * retrieval.rerank_pool_multiplier
-    bounded, variant_failures = _collect_variant_hits(queries, fetch_n, where, pool_cap, retrieval)
+    bounded, variant_failures = _collect_variant_hits(
+        queries,
+        fetch_n,
+        where,
+        pool_cap,
+        retrieval,
+        rrf_dense_weight=rrf_dense_weight,
+        rrf_sparse_weight=rrf_sparse_weight,
+    )
     return bounded, SearchDiagnostics(
         variant_count=len(queries),
         variant_failures=variant_failures,

@@ -13,7 +13,7 @@
       "recommended_overlap_tokens": 64,
       "rerank_passage_tokens": 512,
       "compatible_rerankers": ["BAAI/bge-reranker-base"],
-      "server": "model-server-bge",
+      "server": "embed-server",
       "endpoint": "/embed",
       "min_recommended_ram_gb": 8,
       "block_on_insufficient_hardware": false
@@ -31,7 +31,7 @@
       "recommended_overlap_tokens": 64,
       "rerank_passage_tokens": 512,
       "compatible_rerankers": ["BAAI/bge-reranker-base"],
-      "server": "model-server-bge",
+      "server": "embed-server",
       "endpoint": "/embed",
       "min_recommended_ram_gb": 12,
       "block_on_insufficient_hardware": false
@@ -49,7 +49,7 @@
       "recommended_overlap_tokens": 128,
       "rerank_passage_tokens": 1024,
       "compatible_rerankers": ["BAAI/bge-reranker-base", "BAAI/bge-reranker-v2-m3"],
-      "server": "model-server-bge",
+      "server": "embed-server",
       "endpoint": "/embed",
       "min_recommended_ram_gb": 16,
       "block_on_insufficient_hardware": false
@@ -79,7 +79,7 @@
       "role": "rerank",
       "max_input_tokens": 512,
       "rerank_passage_tokens": 512,
-      "server": "model-server-bge",
+      "server": "rerank-server",
       "endpoint": "/rerank",
       "min_recommended_ram_gb": 4,
       "block_on_insufficient_hardware": false
@@ -91,7 +91,7 @@
       "role": "rerank",
       "max_input_tokens": 8192,
       "rerank_passage_tokens": 1024,
-      "server": "model-server-bge",
+      "server": "rerank-server",
       "endpoint": "/rerank",
       "min_recommended_ram_gb": 8,
       "block_on_insufficient_hardware": false

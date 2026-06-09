@@ -8,7 +8,6 @@ from typing import Any, AsyncIterator
 
 from local_rag import llm
 from local_rag.formatting.profiles import get_context_formatter
-from local_rag.formatting.xml_delimited import default_max_context_chars
 from local_rag.generation.config import (
     GenerationConfig,
     generation_from_manifest,
@@ -17,6 +16,7 @@ from local_rag.generation.config import (
 from local_rag.generation.status import GENERATION_FAILED_PREFIX, RETRIEVAL_NO_LLM_STATUSES
 from local_rag.generation.prompts import build_user_message, merge_prompts_from_files
 from local_rag.generation.runtime import generation_llm_env
+from local_rag.generation.grounding import apply_grounding_check
 from local_rag.tool_output_sanitize import sanitize_generation_answer
 from local_rag.core.context import RAGContext
 from local_rag.retrieval import execute_retrieval, RetrievalOutcome
@@ -69,23 +69,12 @@ class GenerationPipeline:
         return self._config
 
     def compile_context(self, ranked: list[Any]) -> str:
+        from local_rag.formatting.token_budget import trim_results_to_token_budget
+
         formatter = get_context_formatter(self._config.context_profile)
-        budget = default_max_context_chars()
-        if not ranked or budget <= 0:
+        if not ranked:
             return formatter.format(ranked)
-        ordered = sorted(
-            ranked,
-            key=lambda r: getattr(r, "rerank_score", 0) or 0,
-            reverse=True,
-        )
-        trimmed: list[Any] = []
-        for res in ordered:
-            trial = trimmed + [res]
-            if len(formatter.format(trial)) > budget and trimmed:
-                break
-            trimmed = trial
-        if not trimmed and ordered:
-            trimmed = [ordered[0]]
+        trimmed = trim_results_to_token_budget(ranked, formatter=formatter)
         return formatter.format(trimmed)
 
     async def retrieve_and_generate(
@@ -94,12 +83,14 @@ class GenerationPipeline:
         question: str,
         max_results: int = 5,
         where: dict[str, Any] | None = None,
+        query_variants: list[str] | None = None,
     ) -> GenerateResult:
         from local_rag.core.active_context import get_active_context
         outcome = execute_retrieval(
             query=question,
             max_results=max_results,
             where=where,
+            query_variants=query_variants,
             ctx=self._ctx or get_active_context(),
         )
         if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
@@ -150,9 +141,13 @@ class GenerationPipeline:
                 generation_ms=(time.perf_counter() - t0) * 1000,
                 citations=citations,
             )
+        grounded_answer, _grounded = apply_grounding_check(
+            sanitize_generation_answer(answer),
+            context,
+        )
         return GenerateResult(
             question=question,
-            answer=sanitize_generation_answer(answer),
+            answer=grounded_answer,
             outcome=outcome,
             context=context,
             generation_ms=(time.perf_counter() - t0) * 1000,
@@ -165,6 +160,7 @@ class GenerationPipeline:
         question: str,
         max_results: int = 5,
         where: dict[str, Any] | None = None,
+        query_variants: list[str] | None = None,
     ) -> AsyncIterator[str]:
         """Retrieve context then stream LLM tokens."""
         from local_rag.core.active_context import get_active_context
@@ -172,6 +168,7 @@ class GenerationPipeline:
             query=question,
             max_results=max_results,
             where=where,
+            query_variants=query_variants,
             ctx=self._ctx or get_active_context(),
         )
         if outcome.status in RETRIEVAL_NO_LLM_STATUSES:

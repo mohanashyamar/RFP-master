@@ -1,0 +1,5 @@
+# Ephemeral overlay for host-side Alembic (ops deploy checklist only).
+services:
+  postgres:
+    ports:
+      - "5432:5432"

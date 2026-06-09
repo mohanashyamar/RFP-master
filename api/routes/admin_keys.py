@@ -19,9 +19,17 @@ router = APIRouter(prefix="/api/admin/keys", tags=["admin"])
 
 
 class ApiKeyCreateRequest(BaseModel):
-    org_scope: list[str] | str = Field(default_factory=list)
+    org_ids: list[str] = Field(default_factory=list)
+    org_scope: list[str] | str | None = Field(default=None)
     label: str | None = None
     expires_at: datetime | None = None
+
+    def resolved_org_scope(self) -> list[str] | str:
+        if self.org_scope is not None:
+            return self.org_scope
+        if "*" in self.org_ids:
+            return "*"
+        return self.org_ids
 
 
 class ApiKeyCreateResponse(BaseModel):
@@ -72,7 +80,7 @@ def create_api_key(
     try:
         key_id, _key_hash = insert_api_key(
             key_secret,
-            req.org_scope,
+            req.resolved_org_scope(),
             label=req.label,
             expires_at=req.expires_at,
             actor_user_id=actor_user_id,

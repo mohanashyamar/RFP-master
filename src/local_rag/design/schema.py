@@ -23,7 +23,7 @@ BLOCK_GENERATOR = "generator"
 BLOCK_CONNECT = "connect"
 BLOCK_INHERIT = "inherit_platform"
 
-VECTOR_PROVIDERS = frozenset({"chroma", "qdrant"})
+VECTOR_PROVIDERS = frozenset({"chroma", "qdrant", "pgvector"})
 MODEL_SOURCES = frozenset({"offline_catalog", "provider"})
 
 

@@ -7,56 +7,15 @@ import os
 from pathlib import Path
 from typing import Any
 
-from local_rag.settings_schema import ALLOWED_CONFIG_KEYS, BUILTIN_DEFAULTS
+from local_rag.core.config_registry import (
+    EXTRA_DEFAULTS,
+    EXTRA_RUNTIME_KEYS,
+    RUNTIME_STRING_KEYS,
+)
+from local_rag.settings_schema import BUILTIN_DEFAULTS
 
 # ``local_rag/config.py`` lives at ``src/local_rag/`` — repo root is one level above ``src/``.
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
-
-# Keys beyond ALLOWED_CONFIG_KEYS that the kernel reads from env/manifest.
-_EXTRA_RUNTIME_KEYS: frozenset[str] = frozenset({
-    "PROJECT_ROOT",
-    "HF_OFFLINE",
-    "LOG_DIR",
-    "VECTOR_DB_PATH",
-    "KNOWLEDGE_BASE_PATH",
-    "INGEST_EXCEL_MARKDOWN_MODE",
-    "INGEST_EXCEL_FLATTEN_MERGES",
-    "INGEST_ANCHOR_COLUMN",
-    "INGEST_ANCHOR_COLUMN_INDEX",
-    "INGEST_QUARANTINE_SUSPICIOUS",
-    "INGEST_PARENT_CHILD_ROLLUP",
-    "INGEST_PARENT_TEXT_MAX_CHARS",
-    "INGEST_PDF_TABLE_MODE",
-    "INGEST_CORPUS_TAGS",
-    "INGEST_ENRICH_METADATA",
-    "LOCAL_RAG_MANAGER_CACHE_MAX",
-    "CHROMA_TENANT",
-    "CHROMA_DATABASE",
-    "BM25_PATH",
-})
-
-RUNTIME_STRING_KEYS: frozenset[str] = frozenset(ALLOWED_CONFIG_KEYS) | _EXTRA_RUNTIME_KEYS
-
-_EXTRA_DEFAULTS: dict[str, str] = {
-    "HF_OFFLINE": "false",
-    "LOG_DIR": "logs",
-    "VECTOR_DB_PATH": "vector_db",
-    "KNOWLEDGE_BASE_PATH": "knowledge_base",
-    "INGEST_EXCEL_MARKDOWN_MODE": "tabular",
-    "INGEST_EXCEL_FLATTEN_MERGES": "true",
-    "INGEST_ANCHOR_COLUMN": "",
-    "INGEST_ANCHOR_COLUMN_INDEX": "0",
-    "INGEST_QUARANTINE_SUSPICIOUS": "false",
-    "INGEST_PARENT_CHILD_ROLLUP": "true",
-    "INGEST_PARENT_TEXT_MAX_CHARS": "8000",
-    "INGEST_PDF_TABLE_MODE": "auto",
-    "INGEST_CORPUS_TAGS": "",
-    "CHROMA_TENANT": "",
-    "CHROMA_DATABASE": "",
-    "BM25_PATH": "",
-    "INGEST_ENRICH_METADATA": "false",
-    "LOCAL_RAG_MANAGER_CACHE_MAX": "3",
-}
 
 _runtime_cache: dict[str, str] = {}
 _runtime_cache_scoped: contextvars.ContextVar[dict[str, str] | None] = contextvars.ContextVar(
@@ -88,7 +47,7 @@ def build_effective_values() -> dict[str, str]:
     from local_rag.project.loader import manifest_to_env_updates
 
     merged: dict[str, str] = dict(BUILTIN_DEFAULTS)
-    merged.update(_EXTRA_DEFAULTS)
+    merged.update(EXTRA_DEFAULTS)
     profile_name = os.getenv("CONFIG_PROFILE", "").strip() or None
     merged.update(load_deployment_profile(_PROJECT_ROOT, profile_name))
     for key in RUNTIME_STRING_KEYS:

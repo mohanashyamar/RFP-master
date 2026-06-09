@@ -35,7 +35,14 @@ def sanitize_generation_answer(answer: str | None) -> str | None:
     """Sanitize LLM answer text before tool/API export."""
     if answer is None:
         return None
-    return sanitize_tool_output(answer)
+    cleaned = sanitize_tool_output(answer)
+    from local_rag import config
+
+    if bool(getattr(config, "PII_RESPONSE_REDACT", False)):
+        from local_rag.security.pii_scan import redact_pii_spans
+
+        cleaned = redact_pii_spans(cleaned)
+    return cleaned
 
 
 def sanitize_tool_output(text: str) -> str:

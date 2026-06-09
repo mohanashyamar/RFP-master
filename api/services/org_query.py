@@ -33,6 +33,7 @@ from local_rag.workspace.scoped_generate import (
     stream_scoped_answer,
 )
 from local_rag.workspace.scoped_search import ScopedSearchOutcome, execute_scoped_search
+from api.services.retrieval_metadata import retrieval_metadata_payload
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,11 @@ class OrgQueryFilters:
     filter_doc_year: str | None = None
     filter_corpus_type: str | None = None
     filter_business_unit: str | None = None
+    filter_sheet_name: str | None = None
+    filter_chunk_kind: str | None = None
+    filter_group_label: str | None = None
+    filter_absent_in: str | None = None
+    filter_period: str | None = None
 
 
 def build_chroma_where(
@@ -59,6 +65,11 @@ def build_chroma_where(
         filter_doc_year=filters.filter_doc_year,
         filter_corpus_type=filters.filter_corpus_type,
         filter_business_unit=filters.filter_business_unit,
+        filter_sheet_name=filters.filter_sheet_name,
+        filter_chunk_kind=filters.filter_chunk_kind,
+        filter_group_label=filters.filter_group_label,
+        filter_absent_in=filters.filter_absent_in,
+        filter_period=filters.filter_period,
         org_id=org_id,
         project_ids=project_ids,
     )
@@ -80,6 +91,9 @@ def _search_results_payload(
     outcome: ScopedSearchOutcome,
 ) -> dict[str, Any]:
     meta = outcome.retrieval_meta
+    metadata: dict[str, object] = {"bm25_stale": _bm25_stale_flag()}
+    if meta is not None:
+        metadata = retrieval_metadata_payload(meta)
     return {
         "query": query,
         "org_id": org_id,
@@ -88,12 +102,7 @@ def _search_results_payload(
         "status": outcome.status,
         "message": outcome.message,
         "total_found": len(outcome.hits),
-        "metadata": {
-            "bm25_stale": _bm25_stale_flag(),
-            "used_rescue": meta.used_rescue if meta else False,
-            "confidence_threshold": meta.confidence_threshold if meta else 0.45,
-            "confidence_margin": meta.confidence_margin if meta else 0.05,
-        },
+        "metadata": metadata,
         "results": [
             {
                 "project_id": hit.project_id,
@@ -112,6 +121,7 @@ def run_org_search(
     query: str,
     max_results: int,
     where: dict[str, Any] | None,
+    query_variants: list[str] | None = None,
 ) -> dict[str, Any]:
     if not scope.project_ids:
         return _search_results_payload(
@@ -132,6 +142,7 @@ def run_org_search(
         max_results=max_results,
         where=where,
         scope_node_id=scope.scope_node_id,
+        query_variants=query_variants,
     )
     return _search_results_payload(
         query=query,
@@ -147,12 +158,14 @@ def prepare_org_generate(
     question: str,
     max_results: int,
     where: dict[str, Any] | None,
+    query_variants: list[str] | None = None,
 ) -> ScopedGenerateContext:
     return prepare_scoped_generate(
         scope_node_id=scope.scope_node_id,
         query=question,
         max_results=max_results,
         where=where,
+        query_variants=query_variants,
     )
 
 
@@ -215,6 +228,7 @@ async def run_org_generate(
     question: str,
     max_results: int,
     where: dict[str, Any] | None,
+    query_variants: list[str] | None = None,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     ctx = prepare_org_generate(
@@ -222,6 +236,7 @@ async def run_org_generate(
         question=question,
         max_results=max_results,
         where=where,
+        query_variants=query_variants,
     )
     if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES:
         return org_generate_payload(

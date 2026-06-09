@@ -1,0 +1,43 @@
+---
+description: Codebase is the source of truth. Analyze relationships, call paths, and data flow in this repo before planning or implementing changes.
+alwaysApply: true
+---
+
+# Codebase as source of truth
+
+Docs, comments, and prior chat are hints only. **Running code wins.** Before proposing a plan or writing code, trace how this repo actually works.
+
+## Required workflow (non-trivial tasks)
+
+1. **Locate the entry point** — route, CLI command, UI page, middleware, or job that owns the behavior.
+2. **Follow connections** — imports, callers, delegates, env flags, and manifest/config loaders until you reach the module that mutates state or returns data.
+3. **Map boundaries** — respect layer ownership; do not duplicate logic across layers:
+
+| Layer | Location | Owns |
+|-------|----------|------|
+| Kernel | `src/local_rag/` | Retrieval, ingest, index, compatibility, validators |
+| API | `api/` | HTTP routes and services — delegate to kernel |
+| Product UI | `ui/` | UX, wizard, API client calls |
+| Reference app | `apps/rfp/` | Example domain — not imported by other teams |
+
+4. **Verify assumptions** — read the symbols you will change and their direct consumers; grep for usages; check tests that lock behavior.
+5. **Plan from evidence** — cite real files/modules in the plan; name what stays unchanged and what must move together.
+6. **Implement to match** — follow existing naming, patterns, and file placement; extend abstractions already in use (`*Store`, `*loader`, middleware scope binding, manifest validators).
+
+## Relationship checks (use before editing)
+
+- **Who calls this?** — routes, services, CLI, UI `api-client`, MCP gateway, workers.
+- **What does it depend on?** — `PROJECT_STORE` / `DATABASE_URL`, `workspace.yaml` vs Postgres, org scope (`X-Org-Id`, `api_key_registry`), `kb.project.yaml` / `apply_project()`.
+- **What breaks if this changes?** — tests under `tests/`, OpenAPI routes, ingest/retrieval paths, cross-org isolation.
+
+## When docs disagree with code
+
+Prefer code. If `docs/` or comments are stale, say so briefly and implement against the code path you verified. Do not invent architecture not present in the repo.
+
+## Plans must include
+
+- Affected layers and files (from exploration, not guesswork).
+- Call/data flow in one short chain (e.g. `UI → api/routes → api/services → src/local_rag/...`).
+- Verification step tied to existing tests or a concrete manual check.
+
+Skip heavy exploration only for truly local, obvious edits (typo, single-line fix in one file with no callers).

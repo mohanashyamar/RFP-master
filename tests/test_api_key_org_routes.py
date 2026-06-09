@@ -135,7 +135,6 @@ def test_scoped_key_lists_only_allowed_organizations(org_api_client: TestClient)
     with patch("api.routes.organizations.get_org_registry_service") as mock_registry:
         registry = mock_registry.return_value
         registry.running_org_ids_for_scope.return_value = ["org-a"]
-        registry.active_org_id.return_value = "org-a"
         registry.org_runtime_status.return_value = status
         registry.is_org_stopped.return_value = False
         registry.get_runtime_error.return_value = None

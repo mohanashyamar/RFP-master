@@ -54,9 +54,9 @@ _RFP_FORMATTER = XmlDelimitedFormatter(
 
 
 def default_max_context_chars() -> int:
-    from local_rag import config
-    max_tokens = int(getattr(config, "LLM_MAX_OUTPUT_TOKENS", 8192))
-    return min(24_000, max(4_000, max_tokens * 3))
+    from local_rag.formatting.token_budget import default_max_context_chars as _token_budget_chars
+
+    return _token_budget_chars()
 
 
 def _formatter_for_profile(profile_id: str | None) -> XmlDelimitedFormatter:

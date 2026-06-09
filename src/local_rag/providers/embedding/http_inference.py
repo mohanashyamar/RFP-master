@@ -47,6 +47,16 @@ class HttpEmbeddingProvider:
             response = client.post(url, json=payload)
             response.raise_for_status()
             data = response.json()
+        from local_rag.telemetry.usage import get_usage_accumulator
+
+        accumulator = get_usage_accumulator(create=True)
+        reported = None
+        if isinstance(data, dict):
+            usage = data.get("usage")
+            if isinstance(usage, dict):
+                reported = usage.get("total_tokens")
+        if accumulator is not None:
+            accumulator.record_embed(texts=texts, reported_tokens=reported)
         if isinstance(data, dict) and "embeddings" in data:
             return [[float(v) for v in row] for row in data["embeddings"]]
         if isinstance(data, list):

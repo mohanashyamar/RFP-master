@@ -17,6 +17,7 @@ from local_rag.core.rag_config import (
     SecurityConfig,
     StorageConfig,
 )
+from local_rag.core.config_registry import RUNTIME_CONFIG_KEYS
 from local_rag.runtime_config.parse import (
     parse_bool_env,
     parse_positive_float_env,
@@ -24,63 +25,6 @@ from local_rag.runtime_config.parse import (
 )
 
 _active: RAGConfig | None = None
-
-RUNTIME_CONFIG_KEYS: frozenset[str] = frozenset({
-    "HF_OFFLINE",
-    "LOG_DIR",
-    "VECTOR_DB_PATH",
-    "KNOWLEDGE_BASE_PATH",
-    "COLLECTION_NAME",
-    "CHROMA_TENANT",
-    "CHROMA_DATABASE",
-    "BM25_PATH",
-    "EMBEDDING_MODEL",
-    "RERANKER_MODEL",
-    "RETRIEVAL_PRESET",
-    "EMBEDDING_QUERY_FAMILY",
-    "VECTOR_FETCH_PER_QUERY",
-    "RERANK_POOL_MULTIPLIER",
-    "RRF_K",
-    "RRF_WEIGHT_DENSE",
-    "RRF_WEIGHT_SPARSE",
-    "QUERY_VARIANT_MODE",
-    "QUERY_LONG_WORD_THRESHOLD",
-    "QUERY_VARIANT_MAX",
-    "RETRIEVAL_ENABLE_RESCUE",
-    "RETRIEVAL_CONFIDENCE_THRESHOLD",
-    "RETRIEVAL_CONFIDENCE_MARGIN",
-    "RETRIEVAL_RESCUE_TOPN_MULTIPLIER",
-    "RETRIEVAL_RESCUE_VARIANT_MODE",
-    "RETRIEVAL_LOG_NO_MATCH_CANDIDATES",
-    "RETRIEVAL_LOG_NO_MATCH_TOP_K",
-    "RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS",
-    "RERANKER_MAX_CONCURRENT",
-    "INGEST_BATCH_SIZE",
-    "INGEST_PARSE_WORKERS",
-    "INGEST_EXCEL_MARKDOWN_MODE",
-    "INGEST_EXCEL_FLATTEN_MERGES",
-    "INGEST_ANCHOR_COLUMN",
-    "INGEST_ANCHOR_COLUMN_INDEX",
-    "RERANK_INSTRUCTION",
-    "SMARTD_DB_ENCRYPTION_KEY",
-    "MCP_REQUIRE_LOCAL_INFERENCE",
-    "RETRIEVAL_AUDIT_ENABLED",
-    "INGEST_QUARANTINE_SUSPICIOUS",
-    "MCP_LOG_REDACT",
-    "LLM_PROVIDER",
-    "LLM_API_KEY",
-    "LLM_MODEL",
-    "LLM_BASE_URL",
-    "LLM_MAX_OUTPUT_TOKENS",
-    "INGEST_CHUNK_SIZE_TOKENS",
-    "INGEST_CHUNK_OVERLAP_TOKENS",
-    "INGEST_MIN_CHUNK_CHARS",
-    "INGEST_PARENT_CHILD_ROLLUP",
-    "INGEST_PARENT_TEXT_MAX_CHARS",
-    "INGEST_PDF_TABLE_MODE",
-    "INGEST_ENRICH_METADATA",
-    "INGEST_CORPUS_TAGS",
-})
 
 _CONFIG_ATTR_MAP: dict[str, str] = {
     "EMBEDDING_MODEL": "models.embedding_model",
@@ -92,8 +36,44 @@ _CONFIG_ATTR_MAP: dict[str, str] = {
 }
 
 
+def _parse_adaptive_mode(
+    values: Mapping[str, str],
+    *,
+    mode_key: str,
+    legacy_key: str,
+    default: str = "auto",
+) -> str:
+    from local_rag.retrieval.adaptive_policy import parse_adaptive_mode_env
+
+    return parse_adaptive_mode_env(
+        values.get(mode_key),
+        values.get(legacy_key),
+        default=default,
+    )
+
+
+def _parse_chunker_mode(values: Mapping[str, str]) -> str:
+    from local_rag.retrieval.adaptive_policy import resolve_mode
+
+    raw = _s(values, "INGEST_CHUNKER_MODE", "auto").lower()
+    if raw in {"recursive", "semantic", "auto"}:
+        return raw
+    return resolve_mode(raw, default="auto")
+
+
 def _s(values: Mapping[str, str], key: str, default: str = "") -> str:
     return str(values.get(key, default)).strip()
+
+
+def _parse_json_object_env(values: Mapping[str, str], key: str) -> dict[str, object]:
+    raw = _s(values, key).strip()
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
 
 
 def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
@@ -162,6 +142,11 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
         llm_max_output_tokens=parse_positive_int_env(
             "LLM_MAX_OUTPUT_TOKENS", values.get("LLM_MAX_OUTPUT_TOKENS"), 8192,
         ),
+        grounding_check_mode=_parse_adaptive_mode(
+            values,
+            mode_key="GROUNDING_CHECK_MODE",
+            legacy_key="GROUNDING_CHECK_ENABLED",
+        ),
     )
     retrieval = RetrievalConfig(
         preset=_s(values, "RETRIEVAL_PRESET", "recommended").lower(),
@@ -186,7 +171,12 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
             12,
             max(2, parse_positive_int_env("QUERY_VARIANT_MAX", values.get("QUERY_VARIANT_MAX"), 6)),
         ),
-        enable_rescue=parse_bool_env(values.get("RETRIEVAL_ENABLE_RESCUE")),
+        rescue_mode=_parse_adaptive_mode(
+            values,
+            mode_key="RESCUE_MODE",
+            legacy_key="RETRIEVAL_ENABLE_RESCUE",
+            default="auto",
+        ),
         confidence_threshold=parse_positive_float_env(
             "RETRIEVAL_CONFIDENCE_THRESHOLD",
             values.get("RETRIEVAL_CONFIDENCE_THRESHOLD"),
@@ -203,7 +193,12 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
             2,
         ),
         rescue_variant_mode=_s(values, "RETRIEVAL_RESCUE_VARIANT_MODE", "smart").lower(),
-        log_no_match_candidates=parse_bool_env(values.get("RETRIEVAL_LOG_NO_MATCH_CANDIDATES")),
+        no_match_forensics_mode=_parse_adaptive_mode(
+            values,
+            mode_key="NO_MATCH_FORENSICS_MODE",
+            legacy_key="RETRIEVAL_LOG_NO_MATCH_CANDIDATES",
+            default="auto",
+        ),
         log_no_match_top_k=min(
             15,
             max(
@@ -234,6 +229,32 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
         reranker_max_concurrent=parse_positive_int_env(
             "RERANKER_MAX_CONCURRENT", values.get("RERANKER_MAX_CONCURRENT"), 1,
         ),
+        query_routing_mode=_parse_adaptive_mode(
+            values,
+            mode_key="QUERY_ROUTING_MODE",
+            legacy_key="QUERY_ROUTING_ENABLED",
+        ),
+        multi_hop_mode=_parse_adaptive_mode(
+            values,
+            mode_key="MULTI_HOP_MODE",
+            legacy_key="MULTI_HOP_ENABLED",
+        ),
+        multi_hop_max_subqueries=min(
+            8,
+            max(
+                2,
+                parse_positive_int_env(
+                    "MULTI_HOP_MAX_SUBQUERIES",
+                    values.get("MULTI_HOP_MAX_SUBQUERIES"),
+                    3,
+                ),
+            ),
+        ),
+        query_cache_mode=_parse_adaptive_mode(
+            values,
+            mode_key="QUERY_CACHE_MODE",
+            legacy_key="QUERY_CACHE_ENABLED",
+        ),
     )
     ingest = IngestConfig(
         batch_size=parse_positive_int_env("INGEST_BATCH_SIZE", values.get("INGEST_BATCH_SIZE"), 32),
@@ -245,6 +266,11 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
         min_chunk_chars=parse_positive_int_env(
             "INGEST_MIN_CHUNK_CHARS", values.get("INGEST_MIN_CHUNK_CHARS"), 40,
         ),
+        tabular_min_chars=parse_positive_int_env(
+            "INGEST_TABULAR_MIN_CHUNK_CHARS",
+            values.get("INGEST_TABULAR_MIN_CHUNK_CHARS"),
+            20,
+        ),
         parent_child_rollup=parse_bool_env(values.get("INGEST_PARENT_CHILD_ROLLUP"), default=True),
         parent_text_max_chars=parent_cap,
         pdf_table_mode=pdf_mode,
@@ -254,6 +280,33 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
         ),
         anchor_column=anchor or None,
         anchor_column_index=anchor_idx,
+        tabular_matrix_threshold=parse_positive_float_env(
+            "INGEST_TABULAR_MATRIX_THRESHOLD",
+            values.get("INGEST_TABULAR_MATRIX_THRESHOLD"),
+            0.5,
+        ),
+        tabular_transposed_threshold=parse_positive_float_env(
+            "INGEST_TABULAR_TRANSPOSED_THRESHOLD",
+            values.get("INGEST_TABULAR_TRANSPOSED_THRESHOLD"),
+            0.5,
+        ),
+        tabular_pivot_threshold=parse_positive_float_env(
+            "INGEST_TABULAR_PIVOT_THRESHOLD",
+            values.get("INGEST_TABULAR_PIVOT_THRESHOLD"),
+            0.5,
+        ),
+        tabular_min_shape_confidence=parse_positive_float_env(
+            "INGEST_TABULAR_MIN_SHAPE_CONFIDENCE",
+            values.get("INGEST_TABULAR_MIN_SHAPE_CONFIDENCE"),
+            0.5,
+        ),
+        tabular_group_summary_max_rows=parse_positive_int_env(
+            "INGEST_TABULAR_GROUP_SUMMARY_MAX_ROWS",
+            values.get("INGEST_TABULAR_GROUP_SUMMARY_MAX_ROWS"),
+            20,
+        ),
+        tabular_sheet_overrides=_parse_json_object_env(values, "INGEST_TABULAR_SHEET_OVERRIDES"),
+        tabular_file_overrides=_parse_json_object_env(values, "INGEST_TABULAR_FILE_OVERRIDES"),
         quarantine_suspicious=parse_bool_env(
             values.get("INGEST_QUARANTINE_SUSPICIOUS"), default=True,
         ),
@@ -282,13 +335,25 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
         content_hash_excludes_source_prefix=parse_bool_env(
             values.get("INGEST_CONTENT_HASH_EXCLUDES_SOURCE_PREFIX"), default=False,
         ),
+        chunker_mode=_parse_chunker_mode(values),
+        ingest_queue_mode=_parse_adaptive_mode(
+            values,
+            mode_key="INGEST_QUEUE_MODE",
+            legacy_key="INGEST_QUEUE_ENABLED",
+            default="auto",
+        ),
     )
     security = SecurityConfig(
         mcp_require_local_inference=parse_bool_env(
             values.get("MCP_REQUIRE_LOCAL_INFERENCE"), default=True,
         ),
         mcp_log_redact=parse_bool_env(values.get("MCP_LOG_REDACT"), default=True),
-        retrieval_audit_enabled=parse_bool_env(values.get("RETRIEVAL_AUDIT_ENABLED")),
+        retrieval_audit_mode=_parse_adaptive_mode(
+            values,
+            mode_key="RETRIEVAL_AUDIT_MODE",
+            legacy_key="RETRIEVAL_AUDIT_ENABLED",
+            default="auto",
+        ),
     )
     return RAGConfig(
         retrieval=retrieval,
@@ -366,15 +431,26 @@ def _config_attr_lookup(cfg: RAGConfig) -> dict[str, Any]:
         "QUERY_VARIANT_MODE": cfg.retrieval.query_variant_mode,
         "QUERY_LONG_WORD_THRESHOLD": cfg.retrieval.query_long_word_threshold,
         "QUERY_VARIANT_MAX": cfg.retrieval.query_variant_max,
-        "RETRIEVAL_ENABLE_RESCUE": cfg.retrieval.enable_rescue,
+        "RETRIEVAL_ENABLE_RESCUE": cfg.retrieval.rescue_mode == "on",
+        "RESCUE_MODE": cfg.retrieval.rescue_mode,
         "RETRIEVAL_CONFIDENCE_THRESHOLD": cfg.retrieval.confidence_threshold,
         "RETRIEVAL_CONFIDENCE_MARGIN": cfg.retrieval.confidence_margin,
         "RETRIEVAL_RESCUE_TOPN_MULTIPLIER": cfg.retrieval.rescue_topn_multiplier,
         "RETRIEVAL_RESCUE_VARIANT_MODE": cfg.retrieval.rescue_variant_mode,
-        "RETRIEVAL_LOG_NO_MATCH_CANDIDATES": cfg.retrieval.log_no_match_candidates,
+        "RETRIEVAL_LOG_NO_MATCH_CANDIDATES": cfg.retrieval.no_match_forensics_mode == "on",
+        "NO_MATCH_FORENSICS_MODE": cfg.retrieval.no_match_forensics_mode,
         "RETRIEVAL_LOG_NO_MATCH_TOP_K": cfg.retrieval.log_no_match_top_k,
         "RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS": cfg.retrieval.log_no_match_snippet_chars,
         "RERANKER_MAX_CONCURRENT": cfg.retrieval.reranker_max_concurrent,
+        "QUERY_ROUTING_ENABLED": cfg.retrieval.query_routing_mode == "on",
+        "QUERY_ROUTING_MODE": cfg.retrieval.query_routing_mode,
+        "MULTI_HOP_ENABLED": cfg.retrieval.multi_hop_mode == "on",
+        "MULTI_HOP_MODE": cfg.retrieval.multi_hop_mode,
+        "MULTI_HOP_MAX_SUBQUERIES": cfg.retrieval.multi_hop_max_subqueries,
+        "QUERY_CACHE_ENABLED": cfg.retrieval.query_cache_mode == "on",
+        "QUERY_CACHE_MODE": cfg.retrieval.query_cache_mode,
+        "GROUNDING_CHECK_ENABLED": cfg.models.grounding_check_mode == "on",
+        "GROUNDING_CHECK_MODE": cfg.models.grounding_check_mode,
         "INGEST_BATCH_SIZE": cfg.ingest.batch_size,
         "INGEST_PARSE_WORKERS": cfg.ingest.parse_workers,
         "INGEST_EXCEL_MARKDOWN_MODE": cfg.ingest.excel_markdown_mode,
@@ -384,7 +460,10 @@ def _config_attr_lookup(cfg: RAGConfig) -> dict[str, Any]:
         "RERANK_INSTRUCTION": cfg.retrieval.rerank_instruction,
         "SMARTD_DB_ENCRYPTION_KEY": cfg.storage.db_encryption_key,
         "MCP_REQUIRE_LOCAL_INFERENCE": cfg.security.mcp_require_local_inference,
-        "RETRIEVAL_AUDIT_ENABLED": cfg.security.retrieval_audit_enabled,
+        "RETRIEVAL_AUDIT_ENABLED": cfg.security.retrieval_audit_mode == "on",
+        "RETRIEVAL_AUDIT_MODE": cfg.security.retrieval_audit_mode,
+        "INGEST_QUEUE_ENABLED": cfg.ingest.ingest_queue_mode == "on",
+        "INGEST_QUEUE_MODE": cfg.ingest.ingest_queue_mode,
         "INGEST_QUARANTINE_SUSPICIOUS": cfg.ingest.quarantine_suspicious,
         "MCP_LOG_REDACT": cfg.security.mcp_log_redact,
         "LLM_PROVIDER": cfg.models.llm_provider,
@@ -395,6 +474,22 @@ def _config_attr_lookup(cfg: RAGConfig) -> dict[str, Any]:
         "INGEST_CHUNK_SIZE_TOKENS": cfg.ingest.chunk_size_tokens,
         "INGEST_CHUNK_OVERLAP_TOKENS": cfg.ingest.chunk_overlap_tokens,
         "INGEST_MIN_CHUNK_CHARS": cfg.ingest.min_chunk_chars,
+        "INGEST_TABULAR_MIN_CHUNK_CHARS": cfg.ingest.tabular_min_chars,
+        "INGEST_TABULAR_MATRIX_THRESHOLD": cfg.ingest.tabular_matrix_threshold,
+        "INGEST_TABULAR_TRANSPOSED_THRESHOLD": cfg.ingest.tabular_transposed_threshold,
+        "INGEST_TABULAR_PIVOT_THRESHOLD": cfg.ingest.tabular_pivot_threshold,
+        "INGEST_TABULAR_MIN_SHAPE_CONFIDENCE": cfg.ingest.tabular_min_shape_confidence,
+        "INGEST_TABULAR_GROUP_SUMMARY_MAX_ROWS": cfg.ingest.tabular_group_summary_max_rows,
+        "INGEST_TABULAR_SHEET_OVERRIDES": (
+            json.dumps(cfg.ingest.tabular_sheet_overrides, ensure_ascii=False)
+            if cfg.ingest.tabular_sheet_overrides
+            else ""
+        ),
+        "INGEST_TABULAR_FILE_OVERRIDES": (
+            json.dumps(cfg.ingest.tabular_file_overrides, ensure_ascii=False)
+            if cfg.ingest.tabular_file_overrides
+            else ""
+        ),
         "INGEST_PARENT_CHILD_ROLLUP": cfg.ingest.parent_child_rollup,
         "INGEST_PARENT_TEXT_MAX_CHARS": cfg.ingest.parent_text_max_chars,
         "INGEST_PDF_TABLE_MODE": cfg.ingest.pdf_table_mode,
@@ -404,6 +499,7 @@ def _config_attr_lookup(cfg: RAGConfig) -> dict[str, Any]:
             if cfg.ingest.corpus_tags
             else ""
         ),
+        "INGEST_CHUNKER_MODE": cfg.ingest.chunker_mode,
         "PROJECT_ROOT": cfg.storage.project_root,
     }
 

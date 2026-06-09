@@ -83,6 +83,7 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
         ),
     )
     _put(mod, "RETRIEVAL_ENABLE_RESCUE", parse_bool_env(values.get("RETRIEVAL_ENABLE_RESCUE")))
+    _put(mod, "RESCUE_MODE", _s(values, "RESCUE_MODE", "auto").lower())
     _put(
         mod,
         "RETRIEVAL_CONFIDENCE_THRESHOLD",
@@ -120,6 +121,7 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
         "RETRIEVAL_LOG_NO_MATCH_CANDIDATES",
         parse_bool_env(values.get("RETRIEVAL_LOG_NO_MATCH_CANDIDATES")),
     )
+    _put(mod, "NO_MATCH_FORENSICS_MODE", _s(values, "NO_MATCH_FORENSICS_MODE", "auto").lower())
     _put(
         mod,
         "RETRIEVAL_LOG_NO_MATCH_TOP_K",
@@ -209,6 +211,9 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
         parse_bool_env(values.get("MCP_REQUIRE_LOCAL_INFERENCE"), default=True),
     )
     _put(mod, "RETRIEVAL_AUDIT_ENABLED", parse_bool_env(values.get("RETRIEVAL_AUDIT_ENABLED")))
+    _put(mod, "RETRIEVAL_AUDIT_MODE", _s(values, "RETRIEVAL_AUDIT_MODE", "auto").lower())
+    _put(mod, "INGEST_QUEUE_ENABLED", parse_bool_env(values.get("INGEST_QUEUE_ENABLED")))
+    _put(mod, "INGEST_QUEUE_MODE", _s(values, "INGEST_QUEUE_MODE", "auto").lower())
     _put(
         mod,
         "INGEST_QUARANTINE_SUSPICIOUS",
@@ -250,6 +255,15 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
         "INGEST_MIN_CHUNK_CHARS",
         parse_positive_int_env(
             "INGEST_MIN_CHUNK_CHARS", values.get("INGEST_MIN_CHUNK_CHARS"), 40,
+        ),
+    )
+    _put(
+        mod,
+        "INGEST_TABULAR_MIN_CHUNK_CHARS",
+        parse_positive_int_env(
+            "INGEST_TABULAR_MIN_CHUNK_CHARS",
+            values.get("INGEST_TABULAR_MIN_CHUNK_CHARS"),
+            20,
         ),
     )
     _put(

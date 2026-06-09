@@ -7,11 +7,12 @@ import { listProjects } from '../../studio/api'
 import { NAV } from '../../studio/copy'
 import { orgContextStatusLabel } from '../../lib/org-status'
 import { isVendorPath, isTenantPath } from '../../lib/product-mode'
-import { parseLibraryProjectId, TENANT_ROUTES } from './nav-routes'
+import { buildTenantRoutes, parseLibraryProjectId } from './nav-routes'
 
 export const ContextBar = () => {
   const { pathname } = useLocation()
   const { organizations, activeOrgId, setActiveOrgId, isLoading: orgsLoading } = useOrg()
+  const routes = buildTenantRoutes(activeOrgId)
   const { activeProjectId, activeProjectDisplayName } = useLibrary()
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
   const { data: projectsData } = useQuery({
@@ -43,6 +44,7 @@ export const ContextBar = () => {
   const libraryRunning = projectId ? runningIds.has(projectId) : false
   const vendor = isVendorPath(pathname)
   const tenant = isTenantPath(pathname)
+  const tenantHomeLink = activeOrgId ? routes.home : buildTenantRoutes(organizations[0]?.id || '').home
 
   if (vendor && pathname === '/admin') {
     return (
@@ -50,7 +52,7 @@ export const ContextBar = () => {
         <span className="font-medium text-slate-500">Deployment</span>
         <span className="text-slate-800">{organizations.length} organization(s)</span>
         {organizations.length > 0 && (
-          <Link to={TENANT_ROUTES.home} className="text-indigo-600 hover:underline ml-auto">
+          <Link to={tenantHomeLink} className="text-indigo-600 hover:underline ml-auto">
             Open tenant workspace
           </Link>
         )}
@@ -94,7 +96,7 @@ export const ContextBar = () => {
         <span>
           Library:{' '}
           <Link
-            to={`/app/libraries/${encodeURIComponent(projectId)}/documents`}
+            to={routes.libraryDocuments(projectId)}
             className="text-indigo-600 hover:underline font-medium"
           >
             {libraryLabel}
@@ -104,13 +106,13 @@ export const ContextBar = () => {
           </span>
         </span>
       )}
-      {tenant && pathname.startsWith('/app/query') && projectId && (
-        <Link to={TENANT_ROUTES.search} className="text-indigo-600 hover:underline">
+      {tenant && pathname.includes('/query') && projectId && (
+        <Link to={routes.search} className="text-indigo-600 hover:underline">
           Change library in {NAV.search}
         </Link>
       )}
       {vendor && (
-        <Link to={TENANT_ROUTES.home} className="text-indigo-600 hover:underline ml-auto">
+        <Link to={tenantHomeLink} className="text-indigo-600 hover:underline ml-auto">
           Open tenant workspace
         </Link>
       )}

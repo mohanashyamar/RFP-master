@@ -19,10 +19,14 @@ class SearchOrchestrator:
         providers: list[WeightedProvider] | None = None,
         *,
         retrieval: RetrievalConfig | None = None,
+        rrf_dense_weight: float | None = None,
+        rrf_sparse_weight: float | None = None,
     ) -> None:
         cfg = retrieval or active_rag_config().retrieval
         self._retrieval = cfg
         self._providers = providers if providers is not None else build_weighted_providers(cfg)
+        self._rrf_dense_weight = rrf_dense_weight
+        self._rrf_sparse_weight = rrf_sparse_weight
 
     def reload_providers(self) -> None:
         for item in self._providers:
@@ -41,12 +45,17 @@ class SearchOrchestrator:
             if not item.provider.is_ready():
                 ranked_lists.append(([], item.weight))
                 continue
+            weight = item.weight
+            if self._rrf_dense_weight is not None and not isinstance(item.provider, BM25SparseProvider):
+                weight = self._rrf_dense_weight
+            elif self._rrf_sparse_weight is not None and isinstance(item.provider, BM25SparseProvider):
+                weight = self._rrf_sparse_weight
             hits = item.provider.search(query, top_k, filters)
             if isinstance(item.provider, ChromaDenseProvider):
                 dense_hits = hits
             elif isinstance(item.provider, BM25SparseProvider):
                 sparse_hits = hits
-            ranked_lists.append((hits, item.weight))
+            ranked_lists.append((hits, weight))
         bm25 = get_bm25_provider(self._providers)
         if bm25 is not None and dense_hits and sparse_hits:
             bm25.align_chunk_ids(dense_hits, sparse_hits)

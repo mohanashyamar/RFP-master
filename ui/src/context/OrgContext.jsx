@@ -1,14 +1,19 @@
 import PropTypes from 'prop-types'
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from './AuthContext'
+import { parseRouteOrgId, remapTenantPathToOrg } from '../components/navigation/nav-routes'
 import { getActiveOrgId, setActiveOrgIdCache } from '../lib/active-org-id'
-import { activateOrganization, listOrganizations } from '../studio/org-api'
+import { listOrganizations } from '../studio/org-api'
 
 const OrgContext = createContext(null)
 
 export const OrgProvider = ({ children }) => {
-  const [activeOrgId, setActiveOrgId] = useState(() => getActiveOrgId())
+  const location = useLocation()
+  const routeOrgId = parseRouteOrgId(location.pathname)
+  const navigate = useNavigate()
+  const [activeOrgId, setActiveOrgId] = useState(() => routeOrgId || getActiveOrgId())
   const { isAuthenticated, isPlatformAdmin, orgGrants } = useAuth()
 
   const { data, refetch, isLoading } = useQuery({
@@ -25,9 +30,16 @@ export const OrgProvider = ({ children }) => {
   }, [data?.organizations, isAuthenticated, isPlatformAdmin, orgGrants])
 
   useLayoutEffect(() => {
+    if (routeOrgId) {
+      setActiveOrgIdCache(routeOrgId)
+      if (routeOrgId !== activeOrgId) {
+        setActiveOrgId(routeOrgId)
+      }
+      return
+    }
     if (!organizations.length) return
     const exists = activeOrgId && organizations.some((o) => o.id === activeOrgId)
-    const next = exists ? activeOrgId : (data?.active_org_id || organizations[0].id)
+    const next = exists ? activeOrgId : organizations[0].id
     if (!next) return
     if (next !== getActiveOrgId()) {
       setActiveOrgIdCache(next)
@@ -35,20 +47,25 @@ export const OrgProvider = ({ children }) => {
     if (next !== activeOrgId) {
       setActiveOrgId(next)
     }
-  }, [organizations, activeOrgId, data?.active_org_id])
+  }, [organizations, activeOrgId, routeOrgId])
 
-  const setActiveOrgIdPublic = useCallback(async (orgId) => {
+  const setActiveOrgIdPublic = useCallback(async (orgId, { navigate: shouldNavigate = true } = {}) => {
     if (!orgId) return
     setActiveOrgIdCache(orgId)
     setActiveOrgId(orgId)
-    await activateOrganization(orgId)
+    if (shouldNavigate && location.pathname.startsWith('/app/orgs/')) {
+      const target = remapTenantPathToOrg(location.pathname, location.search, orgId)
+      if (target !== `${location.pathname}${location.search}`) {
+        navigate(target)
+      }
+    }
     await refetch()
-  }, [refetch])
+  }, [location.pathname, location.search, navigate, refetch])
 
   const value = useMemo(() => {
     const resolved =
-      (activeOrgId && organizations.some((o) => o.id === activeOrgId) && activeOrgId)
-      || data?.active_org_id
+      (routeOrgId && organizations.some((o) => o.id === routeOrgId) && routeOrgId)
+      || (activeOrgId && organizations.some((o) => o.id === activeOrgId) && activeOrgId)
       || organizations[0]?.id
       || ''
     return {
@@ -59,7 +76,7 @@ export const OrgProvider = ({ children }) => {
       refetchOrganizations: refetch,
       isLoading,
     }
-  }, [organizations, activeOrgId, data?.active_org_id, data?.running_org_ids, setActiveOrgIdPublic, refetch, isLoading])
+  }, [organizations, activeOrgId, routeOrgId, data?.running_org_ids, setActiveOrgIdPublic, refetch, isLoading])
 
   return <OrgContext.Provider value={value}>{children}</OrgContext.Provider>
 }

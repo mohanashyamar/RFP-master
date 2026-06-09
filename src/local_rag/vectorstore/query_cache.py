@@ -1,0 +1,106 @@
+"""LRU hybrid search result cache keyed by model, query, filters, and KB epoch."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+from collections import OrderedDict
+from typing import Any
+
+from local_rag.index.types import SearchResult
+from local_rag.vectorstore.revision import read_kb_revision_marker
+
+
+def query_cache_enabled() -> bool:
+    from local_rag.retrieval.adaptive_policy import parse_adaptive_mode_env, query_cache_active
+
+    legacy = os.getenv("QUERY_CACHE_ENABLED")
+    explicit_mode = os.getenv("QUERY_CACHE_MODE", "").strip() or None
+    try:
+        from local_rag.runtime_config.access import active_rag_config
+
+        mode = parse_adaptive_mode_env(
+            explicit_mode,
+            legacy if not explicit_mode else None,
+            default=active_rag_config().retrieval.query_cache_mode,
+        )
+        return query_cache_active(mode)
+    except Exception:
+        mode = parse_adaptive_mode_env(explicit_mode, legacy, default="auto")
+        return query_cache_active(mode)
+
+
+def _cache_maxsize() -> int:
+    raw = os.getenv("QUERY_CACHE_MAX_ENTRIES", "256").strip()
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return 256
+
+
+class HybridQueryCache:
+    """Process-local LRU cache invalidated when ``.kb_epoch`` changes."""
+
+    def __init__(self, *, maxsize: int = 256) -> None:
+        self._maxsize = maxsize
+        self._entries: OrderedDict[tuple[str, str, str], list[SearchResult]] = OrderedDict()
+        self._lock = threading.RLock()
+        self._epoch = read_kb_revision_marker()
+
+    def _maybe_reset_epoch(self) -> None:
+        epoch = read_kb_revision_marker()
+        if epoch == self._epoch:
+            return
+        self._epoch = epoch
+        self._entries.clear()
+
+    @staticmethod
+    def make_key(
+        *,
+        embedding_model: str,
+        query: str,
+        top_k: int,
+        where: dict | None,
+    ) -> tuple[str, str, str]:
+        where_blob = json.dumps(where, sort_keys=True, default=str) if where else ""
+        digest = hashlib.sha256(
+            f"{query.strip()}|{where_blob}|{top_k}".encode("utf-8"),
+        ).hexdigest()
+        return (embedding_model, digest, read_kb_revision_marker())
+
+    def get(self, key: tuple[str, str, str]) -> list[SearchResult] | None:
+        with self._lock:
+            self._maybe_reset_epoch()
+            if key[2] != self._epoch:
+                return None
+            hits = self._entries.get(key)
+            if hits is None:
+                return None
+            self._entries.move_to_end(key)
+            return list(hits)
+
+    def set(self, key: tuple[str, str, str], hits: list[SearchResult]) -> None:
+        with self._lock:
+            self._maybe_reset_epoch()
+            if key[2] != self._epoch:
+                return
+            self._entries[key] = list(hits)
+            self._entries.move_to_end(key)
+            while len(self._entries) > self._maxsize:
+                self._entries.popitem(last=False)
+
+
+_CACHE: HybridQueryCache | None = None
+_CACHE_LOCK = threading.Lock()
+
+
+def get_hybrid_query_cache() -> HybridQueryCache:
+    global _CACHE
+    if _CACHE is not None:
+        return _CACHE
+    with _CACHE_LOCK:
+        if _CACHE is None:
+            _CACHE = HybridQueryCache(maxsize=_cache_maxsize())
+        return _CACHE

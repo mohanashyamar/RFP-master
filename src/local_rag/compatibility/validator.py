@@ -153,10 +153,27 @@ def validate_model_lock(manifest: dict[str, Any]) -> list[CompatibilityIssue]:
     return []
 
 
+def validate_legacy_excel_mode(manifest: dict[str, Any]) -> list[CompatibilityIssue]:
+    chunking = manifest.get("chunking") or {}
+    tabular = chunking.get("tabular") or {}
+    mode = str(tabular.get("mode") or "tabular").strip().lower()
+    if mode in {"pandas_gfm", "markitdown"}:
+        return [
+            CompatibilityIssue(
+                code="LEGACY_EXCEL_MODE",
+                severity="warn",
+                message=f"Excel ingest mode {mode!r} loses row-level tabular chunks.",
+                remediation="Set chunking.tabular.mode to tabular and re-ingest.",
+            )
+        ]
+    return []
+
+
 def validate_project(manifest: dict[str, Any]) -> list[CompatibilityIssue]:
     """Return all compatibility issues for a manifest (no side effects)."""
     issues: list[CompatibilityIssue] = []
     issues.extend(validate_chunking(manifest))
+    issues.extend(validate_legacy_excel_mode(manifest))
     issues.extend(validate_generation(manifest))
     issues.extend(validate_model_lock(manifest))
     embedding = manifest.get("embedding") or {}

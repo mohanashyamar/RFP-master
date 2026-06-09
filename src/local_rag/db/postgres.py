@@ -62,11 +62,17 @@ def _get_pool() -> Any:
 
 
 @contextmanager
-def get_postgres_connection() -> Generator[Any, None, None]:
+def get_postgres_connection(*, bypass_rls: bool = False) -> Generator[Any, None, None]:
     """Borrow a connection from the shared pool."""
+    from local_rag.db.rls import configure_connection_rls, reset_connection_rls
+
     pool = _get_pool()
     with pool.connection() as conn:
-        yield conn
+        try:
+            configure_connection_rls(conn, bypass_rls=bypass_rls)
+            yield conn
+        finally:
+            reset_connection_rls(conn)
 
 
 def ensure_schema(conn: Any) -> None:
@@ -77,9 +83,11 @@ def ensure_schema(conn: Any) -> None:
     with _schema_lock:
         if _schema_ready:
             return
+        from local_rag.db.rls import configure_connection_rls
         from local_rag.db.schema_sql import ALL_DDL_STATEMENTS
         from local_rag.db.migrate_legacy import migrate_legacy_api_keys, migrate_legacy_workspace_nodes
 
+        configure_connection_rls(conn, bypass_rls=True)
         for statement in ALL_DDL_STATEMENTS:
             conn.execute(statement)
         conn.commit()
@@ -93,7 +101,7 @@ def init_postgres_at_startup() -> None:
     """Open pool and ensure schema when postgres store is enabled."""
     if not is_postgres_store_enabled():
         return
-    with get_postgres_connection() as conn:
+    with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
 
 

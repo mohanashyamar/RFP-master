@@ -31,6 +31,13 @@ def _patch_excel_ingest(
     ingest.excel_flatten_merges = flatten_merges
     ingest.anchor_column = anchor_column
     ingest.anchor_column_index = 0
+    ingest.tabular_matrix_threshold = 0.5
+    ingest.tabular_transposed_threshold = 0.5
+    ingest.tabular_pivot_threshold = 0.5
+    ingest.tabular_min_shape_confidence = 0.5
+    ingest.tabular_group_summary_max_rows = 20
+    ingest.tabular_sheet_overrides = {}
+    ingest.tabular_file_overrides = {}
     mock.return_value.ingest = ingest
     with patch("local_rag.runtime_config.access.active_rag_config", mock):
         yield
@@ -58,7 +65,10 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             summary_chunks = [t for t, m in chunks if m.get("chunk_kind") == "summary"]
             self.assertEqual(len(summary_chunks), 1)
         finally:
-            os.unlink(path)
+            try:
+                os.unlink(path)
+            except PermissionError:
+                pass
 
     def test_row_chunk_includes_one_line_sheet_context(self) -> None:
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
@@ -75,7 +85,10 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             self.assertIn("[Anchor: Firefly]", row_text)
             self.assertIn("Cost: 200k", row_text)
         finally:
-            os.unlink(path)
+            try:
+                os.unlink(path)
+            except PermissionError:
+                pass
 
     def test_long_answer_cell_preserved_in_index_chunk(self) -> None:
         long_answer = (
@@ -103,7 +116,10 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             self.assertIn("Answer:", rerank)
             self.assertIn("(15) documented control", rerank)
         finally:
-            os.unlink(path)
+            try:
+                os.unlink(path)
+            except PermissionError:
+                pass
 
     def test_row_embed_text_uses_question_answer_when_columns_detected(self) -> None:
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
@@ -122,7 +138,10 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             self.assertIn("Answer: No.", row_text)
             self.assertIn("[Anchor: 1.01]", row_text)
         finally:
-            os.unlink(path)
+            try:
+                os.unlink(path)
+            except PermissionError:
+                pass
 
     def test_row_embed_text_includes_no_answer(self) -> None:
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
@@ -138,7 +157,10 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             row_text = next(t for t in _row_only_chunks(chunks) if "PCI" in t)
             self.assertIn("Answer: No", row_text)
         finally:
-            os.unlink(path)
+            try:
+                os.unlink(path)
+            except PermissionError:
+                pass
 
     def test_rerank_text_shorter_than_index_chunk(self) -> None:
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
@@ -165,7 +187,10 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             self.assertIn("Answer:", rerank)
             self.assertIn("ISO 27001", rerank)
         finally:
-            os.unlink(path)
+            try:
+                os.unlink(path)
+            except PermissionError:
+                pass
 
     def test_anchor_column_prepended_when_configured(self) -> None:
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
@@ -182,7 +207,10 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             self.assertIn("[Anchor: REQ-001]", row_line)
             self.assertNotIn("Req ID:", row_line)
         finally:
-            os.unlink(path)
+            try:
+                os.unlink(path)
+            except PermissionError:
+                pass
 
     def test_vertical_merge_flatten_replicates_label_into_rows(self) -> None:
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
@@ -205,7 +233,10 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             cat_rows = [t for t in row_bodies if "Cat" in t or "[Anchor: Cat]" in t]
             self.assertEqual(len(cat_rows), 2)
         finally:
-            os.unlink(path)
+            try:
+                os.unlink(path)
+            except PermissionError:
+                pass
 
     def test_duplicate_column_headers_do_not_crash_summary(self) -> None:
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
@@ -226,7 +257,10 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             self.assertEqual(len(summaries), 1)
             self.assertIn("Status", summaries[0])
         finally:
-            os.unlink(path)
+            try:
+                os.unlink(path)
+            except PermissionError:
+                pass
 
     def test_pandas_gfm_legacy_emits_markdown_table(self) -> None:
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
@@ -237,15 +271,19 @@ class ExcelTabularIngestTestCase(unittest.TestCase):
             )
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
-                with _patch_excel_ingest(mode="pandas_gfm"):
-                    chunks = list(parse_files.parse_file(path))
+                with patch.dict(os.environ, {"INGEST_ALLOW_LEGACY_EXCEL": "1"}, clear=False):
+                    with _patch_excel_ingest(mode="pandas_gfm"):
+                        chunks = list(parse_files.parse_file(path))
             self.assertTrue(any(isinstance(w.message, DeprecationWarning) for w in caught))
             text, meta = chunks[0]
             self.assertIn("## S1", text)
             self.assertRegex(text, r"\|\s*ColA\s*\|")
             self.assertEqual(meta["type"], "xlsx")
         finally:
-            os.unlink(path)
+            try:
+                os.unlink(path)
+            except PermissionError:
+                pass
 
 
 if __name__ == "__main__":
