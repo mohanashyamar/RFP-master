@@ -641,7 +641,7 @@ export function PlatformCanvas({ view = 'structure' }) {
         type: addDialog.childType,
         display_name: fields.display_name,
         parent_id: addDialog.parentId,
-        ...(fields.project_id ? { project_id: fields.project_id } : {}),
+        ...(fields.project_id && { project_id: fields.project_id }),
       })
       setAddDialog(null)
       if (result?.node?.id) setSelectedNodeId(result.node.id)

@@ -25,7 +25,7 @@ SECURITY_FIELDS: tuple[ConfigFieldSpec, ...] = (
     ConfigFieldSpec(
         env_key="RETRIEVAL_AUDIT_MODE",
         tier=ConfigTier.MANIFEST,
-        default="auto",
+        default="on",
         rag_attr="security.retrieval_audit_mode",
         manifest_path="security.adaptive.retrieval_audit",
         api_put_allowed=True,

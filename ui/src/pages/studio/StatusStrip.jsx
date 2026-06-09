@@ -38,12 +38,9 @@ export const StatusStrip = ({
 }) => {
   const searchReady = status === 'ready'
   const lastLabel = formatLastIndexed(lastIndexedAt)
+  const searchStepLabel = searchReady ? 'Search ready' : (STATUS_LABELS[status] || 'Search')
   return (
-    <div
-      className="flex flex-wrap items-center gap-4 py-3 px-4 bg-slate-100 rounded-lg mb-6"
-      role="status"
-      aria-live="polite"
-    >
+    <output className="flex flex-wrap items-center gap-4 py-3 px-4 bg-slate-100 rounded-lg mb-6">
       <StepDot label="Structure" active={!hasCollections} done={hasCollections} />
       <span className="text-slate-300" aria-hidden>→</span>
       <StepDot label="Files" active={!hasFiles} done={hasFiles} />
@@ -56,7 +53,7 @@ export const StatusStrip = ({
       )}
       <span className="text-slate-300" aria-hidden>→</span>
       <StepDot
-        label={searchReady ? 'Search ready' : STATUS_LABELS[status] || 'Search'}
+        label={searchStepLabel}
         active={indexed && !searchReady}
         done={searchReady}
       />
@@ -65,7 +62,7 @@ export const StatusStrip = ({
           {structureLabel}
         </span>
       )}
-    </div>
+    </output>
   )
 }
 

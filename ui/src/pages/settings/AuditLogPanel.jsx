@@ -23,6 +23,11 @@ const formatSources = (sources) => {
   return `${sources.slice(0, 2).join(', ')} +${sources.length - 2}`
 }
 
+const auditStatusClass = (status) => {
+  if (status === 'ok') return 'bg-emerald-100 text-emerald-800'
+  return 'bg-slate-100 text-slate-700'
+}
+
 const renderAuditBody = (loading, entries) => {
   if (loading && entries.length === 0) {
     return <p className="text-sm text-slate-500">Loading audit entries…</p>
@@ -49,20 +54,14 @@ const renderAuditBody = (loading, entries) => {
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {[...entries].reverse().map((row, index) => (
-            <tr key={`${row.ts}-${row.query_sha256_16}-${index}`} className="text-slate-800">
+          {[...entries].reverse().map((row) => (
+            <tr key={`${row.ts}-${row.tool || ''}-${row.query_sha256_16}`} className="text-slate-800">
               <td className="px-4 py-2.5 whitespace-nowrap text-xs text-slate-600">
                 {formatTimestamp(row.ts)}
               </td>
               <td className="px-4 py-2.5 font-mono text-xs">{row.tool || '—'}</td>
               <td className="px-4 py-2.5">
-                <span
-                  className={`text-xs px-1.5 py-0.5 rounded ${
-                    row.status === 'ok'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-slate-100 text-slate-700'
-                  }`}
-                >
+                <span className={`text-xs px-1.5 py-0.5 rounded ${auditStatusClass(row.status)}`}>
                   {row.status || '—'}
                 </span>
               </td>
@@ -124,7 +123,7 @@ export const AuditLogPanel = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-sm text-slate-600 flex items-center gap-2">
-            <span>Show</span>
+            <span className="block">Show</span>
             <select
               value={limit}
               onChange={(e) => setLimit(Number(e.target.value))}
@@ -143,7 +142,7 @@ export const AuditLogPanel = () => {
       <LogStatus />
       {!enabled && (
         <output className="block text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-          Retrieval audit is disabled. Set <code className="text-xs bg-amber-100 px-1 rounded">RETRIEVAL_AUDIT_ENABLED=true</code> in server config and restart the API to record new entries.
+          Retrieval audit is disabled. Set <code className="text-xs bg-amber-100 px-1 rounded">RETRIEVAL_AUDIT_MODE=on</code> in server config and restart the API to record new entries.
         </output>
       )}
       {path && (

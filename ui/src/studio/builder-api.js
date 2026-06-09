@@ -61,7 +61,7 @@ export const assignPromptTemplate = (projectId, templateId) =>
     { method: 'POST' },
   )
 
-export const listBuilderModels = (role, credentialId = null, source = 'offline') => {
+export const listBuilderModels = (role, source = 'offline', credentialId = null) => {
   const params = new URLSearchParams({ source })
   if (role) params.set('role', role)
   if (credentialId) params.set('credential_id', credentialId)

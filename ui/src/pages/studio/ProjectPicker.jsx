@@ -17,7 +17,7 @@ export const ProjectPicker = ({
       </p>
     ) : (
       <label className="text-sm font-medium text-slate-700">
-        <span>Collection</span>
+        <span className="block">Collection</span>
         <select
           value={projectId}
           onChange={(e) => onSelect(e.target.value)}

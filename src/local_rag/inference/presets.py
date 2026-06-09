@@ -15,7 +15,7 @@ _SHARED_TUNING: dict[str, str] = {
     "INGEST_CHUNKER_MODE": "auto",
     "RESCUE_MODE": "auto",
     "NO_MATCH_FORENSICS_MODE": "auto",
-    "RETRIEVAL_AUDIT_MODE": "auto",
+    "RETRIEVAL_AUDIT_MODE": "on",
     "INGEST_QUEUE_MODE": "auto",
 }
 

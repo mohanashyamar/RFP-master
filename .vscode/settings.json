@@ -1,12 +1,8 @@
 {
-    "sonarlint.connectedMode.connections.sonarqube": [
-        {
-            "connectionId": "local-sonarqube",
-            "serverUrl": "http://localhost:9005"
-        }
-    ],
+    "sonarlint.connectedMode.connections.sonarqube": [],
+    "sonarlint.connectedMode.connections.sonarcloud": [],
     "sonarlint.connectedMode.project": {
-        "connectionId": "http-localhost-9005",
+        "connectionId": "local-sonarqube",
         "projectKey": "rfp-master"
     },
     "snyk.advanced.autoSelectOrganization": true,

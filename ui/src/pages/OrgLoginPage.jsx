@@ -52,7 +52,7 @@ const OrgLoginPage = () => {
         <p className="mt-1 text-sm text-slate-600">Organization workspace sign in</p>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-medium text-slate-700">
-            Organization ID
+            <span className="block">Organization ID</span>
             <input
               type="text"
               required
@@ -63,7 +63,7 @@ const OrgLoginPage = () => {
             />
           </label>
           <label className="block text-sm font-medium text-slate-700">
-            Username
+            <span className="block">Username</span>
             <input
               type="text"
               autoComplete="username"
@@ -75,7 +75,7 @@ const OrgLoginPage = () => {
             />
           </label>
           <label className="block text-sm font-medium text-slate-700">
-            Password
+            <span className="block">Password</span>
             <input
               type="password"
               autoComplete="current-password"

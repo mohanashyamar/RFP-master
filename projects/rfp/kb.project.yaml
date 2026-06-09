@@ -75,7 +75,7 @@ security:
   mcp_local_only: true
   db_encryption: false
   adaptive:
-    retrieval_audit: auto
+    retrieval_audit: on
 index_fingerprint:
   embedding_model: BAAI/bge-small-en-v1.5
   embedding_provider: model_server

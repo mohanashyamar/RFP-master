@@ -352,7 +352,7 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
             values,
             mode_key="RETRIEVAL_AUDIT_MODE",
             legacy_key="RETRIEVAL_AUDIT_ENABLED",
-            default="auto",
+            default="on",
         ),
     )
     return RAGConfig(

@@ -111,7 +111,7 @@ class StorageConfig:
 class SecurityConfig:
     mcp_require_local_inference: bool = True
     mcp_log_redact: bool = True
-    retrieval_audit_mode: str = "auto"
+    retrieval_audit_mode: str = "on"
 
 
 @dataclasses.dataclass(frozen=True)

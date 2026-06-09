@@ -41,7 +41,7 @@ def resolve_retrieval_audit_mode() -> str:
 
         default_mode = active_rag_config().security.retrieval_audit_mode
     except Exception:
-        default_mode = "auto"
+        default_mode = "on"
     return parse_adaptive_mode_env(
         explicit,
         _legacy_audit_enabled_value() if not explicit else None,

@@ -40,19 +40,13 @@ SonarQube CE runs from a **ZIP install** on the host — there is no CE server D
 .\scripts\sonar\start-local.ps1
 .\scripts\sonar\bootstrap-local.ps1
 .\scripts\sonar\configure-cursor-mcp.ps1
+.\scripts\sonar\configure-sonarlint-local.ps1
+.\scripts\sonar\verify-connection.ps1
 ```
 
 Project key: **`rfp-master`**.
 
-## SonarCloud (optional alternative)
-
-| Variable | Value |
-|----------|-------|
-| `SONARQUBE_URL` | `https://sonarcloud.io` (EU) or `https://sonarqube.us` (US) |
-| `SONARQUBE_ORG` | `mohanashyamar` |
-| `SONARQUBE_TOKEN` | SonarCloud user token |
-
-SonarCloud project key: **`mohanashyamar_RFP-master`**.
+SonarLint (IDE): workspace binding uses connection `local-sonarqube` → `http://localhost:9005` in `.vscode/settings.json`. When SonarQube requires auth, add the same user token from `.env.sonar` in **SonarLint → Add SonarQube Connection** (stored in IDE secrets, not committed).
 
 ## Verify Docker MCP locally
 

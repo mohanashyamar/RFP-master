@@ -211,7 +211,7 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
         parse_bool_env(values.get("MCP_REQUIRE_LOCAL_INFERENCE"), default=True),
     )
     _put(mod, "RETRIEVAL_AUDIT_ENABLED", parse_bool_env(values.get("RETRIEVAL_AUDIT_ENABLED")))
-    _put(mod, "RETRIEVAL_AUDIT_MODE", _s(values, "RETRIEVAL_AUDIT_MODE", "auto").lower())
+    _put(mod, "RETRIEVAL_AUDIT_MODE", _s(values, "RETRIEVAL_AUDIT_MODE", "on").lower())
     _put(mod, "INGEST_QUEUE_ENABLED", parse_bool_env(values.get("INGEST_QUEUE_ENABLED")))
     _put(mod, "INGEST_QUEUE_MODE", _s(values, "INGEST_QUEUE_MODE", "auto").lower())
     _put(

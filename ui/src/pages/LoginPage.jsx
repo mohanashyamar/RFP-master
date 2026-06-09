@@ -46,7 +46,7 @@ const LoginPage = () => {
         <p className="mt-1 text-sm text-slate-600">Sign in to your workspace</p>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-medium text-slate-700">
-            <span>Email</span>
+            <span className="block">Email</span>
             <input
               type="email"
               autoComplete="email"
@@ -59,7 +59,7 @@ const LoginPage = () => {
             />
           </label>
           <label className="block text-sm font-medium text-slate-700">
-            <span>Password</span>
+            <span className="block">Password</span>
             <input
               type="password"
               autoComplete="current-password"
