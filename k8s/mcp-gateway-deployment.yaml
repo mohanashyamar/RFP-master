@@ -70,9 +70,9 @@ spec:
             - name: REDIS_URL
               value: redis://redis:6379/0
             - name: MODEL_SERVER_EMBED_URL
-              value: http://embed-server:8002
+              value: http://bge:8002
             - name: MODEL_SERVER_RERANK_URL
-              value: http://rerank-server:8003
+              value: http://bge:8002
             - name: HF_OFFLINE
               value: "true"
             - name: PROJECT_STORE

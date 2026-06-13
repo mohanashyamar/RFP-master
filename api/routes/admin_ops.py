@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from api.deps.admin import require_platform_admin
 from api.errors import ErrorCode, problem_detail
 from api.openapi_responses import RESPONSE_503
+from local_rag.logger import log
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -35,6 +36,7 @@ def provision_org_chroma_admin(
     """Create Chroma tenant/database for an org (HTTP/RaaS mode only)."""
     from local_rag.vectorstore.chroma_client import provision_org_chroma
 
+    log.info("Admin Chroma provision org_id=%s", req.org_id)
     provision_org_chroma(req.org_id)
     return {"status": "ok", "org_id": req.org_id}
 
@@ -46,7 +48,9 @@ def provision_workspace_chroma_admin(
     """Re-provision Chroma tenants/databases for all workspace orgs (after server reset)."""
     from local_rag.vectorstore.chroma_client import ensure_workspace_orgs_chroma
 
+    log.info("Admin Chroma workspace provision started")
     org_ids = ensure_workspace_orgs_chroma()
+    log.info("Admin Chroma workspace provision complete orgs=%d", len(org_ids))
     return {"status": "ok", "org_ids": org_ids}
 
 
@@ -69,7 +73,9 @@ def purge_org_chroma_admin(
     """Delete all Chroma collections for an org (HTTP/RaaS mode only)."""
     from local_rag.vectorstore.chroma_client import purge_org_chroma
 
+    log.info("Admin Chroma purge initiated org_id=%s", req.org_id)
     deleted = purge_org_chroma(req.org_id)
+    log.info("Admin Chroma purge complete org_id=%s deleted_collections=%d", req.org_id, deleted)
     return {"status": "ok", "org_id": req.org_id, "deleted_collections": deleted}
 
 
@@ -92,6 +98,7 @@ def rebuild_bm25_admin(
     from local_rag.workspace.org import project_ids_for_org
 
     org_id = req.org_id
+    log.info("Admin BM25 rebuild started org_id=%s", org_id)
     client = create_chroma_client(
         tenant=org_tenant(org_id),
         database=org_database(org_id),
@@ -110,6 +117,7 @@ def rebuild_bm25_admin(
             rebuild_bm25_from_collection(collection, db_path=bm25_dir)
             rebuilt.append(project_id)
     except Exception as exc:
+        log.error("Admin BM25 rebuild failed org_id=%s rebuilt_so_far=%s error=%s", org_id, rebuilt, exc, exc_info=True)
         raise HTTPException(
             status_code=503,
             detail=problem_detail(
@@ -127,23 +135,25 @@ def rebuild_bm25_admin(
 def list_ingest_dlq_admin(
     _: Annotated[None, Depends(require_platform_admin)],
     limit: int = 50,
+    org_id: str | None = None,
 ) -> dict[str, Any]:
     """List ingest jobs moved to the dead-letter queue after max retries."""
     from api.jobs.ingest_queue import list_dlq_entries
 
     capped = max(1, min(limit, 200))
-    return {"items": list_dlq_entries(limit=capped)}
+    return {"items": list_dlq_entries(limit=capped, org_id=org_id)}
 
 
 @router.post("/ingest/dlq/{job_id}/requeue")
 def requeue_ingest_dlq_admin(
     job_id: str,
     _: Annotated[None, Depends(require_platform_admin)],
+    org_id: str | None = None,
 ) -> dict[str, Any]:
     """Remove a job from the DLQ and enqueue it for another attempt."""
     from api.jobs.ingest_queue import requeue_dlq_job
 
-    if not requeue_dlq_job(job_id):
+    if not requeue_dlq_job(job_id, org_id=org_id):
         raise HTTPException(
             status_code=404,
             detail=problem_detail(
@@ -151,4 +161,5 @@ def requeue_ingest_dlq_admin(
                 detail=f"Ingest job {job_id!r} not found in DLQ.",
             ),
         )
+    log.info("Admin DLQ job manually requeued job_id=%s", job_id)
     return {"status": "ok", "job_id": job_id}

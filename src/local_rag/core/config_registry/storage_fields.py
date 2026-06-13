@@ -26,6 +26,25 @@ STORAGE_FIELDS: tuple[ConfigFieldSpec, ...] = (
         env_merge=True,
     ),
     ConfigFieldSpec(
+        env_key="ACTIVE_VECTOR_BACKEND",
+        tier=ConfigTier.PLATFORM,
+        default="pgvector",
+        requires_restart=True,
+        env_merge=True,
+    ),
+    ConfigFieldSpec(
+        env_key="MIGRATION_BATCH_SIZE",
+        tier=ConfigTier.PLATFORM,
+        default="2000",
+        env_merge=True,
+    ),
+    ConfigFieldSpec(
+        env_key="MIGRATION_REDIS_TTL",
+        tier=ConfigTier.PLATFORM,
+        default="86400",
+        env_merge=True,
+    ),
+    ConfigFieldSpec(
         env_key="COLLECTION_NAME",
         tier=ConfigTier.MANIFEST,
         default="smartd_kb",

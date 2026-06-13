@@ -76,7 +76,7 @@ def test_apply_active_project_loads_sidecar_env(
     save_manifest(manifest)
     (proj_dir / ".env").write_text("SMARTD_TEST_SIDECAR_KEY=from-project-env\n", encoding="utf-8")
     monkeypatch.delenv("SMARTD_TEST_SIDECAR_KEY", raising=False)
-    with monkeypatch.context() as m:
+    with monkeypatch.context():
         from local_rag import config
         from local_rag.runtime_config.state import set_active_manifest
 
@@ -114,7 +114,7 @@ def test_project_sidecar_env_does_not_override_existing(
     save_manifest(manifest)
     (proj_dir / ".env").write_text("SMARTD_TEST_SIDECAR_KEY=from-project-env\n", encoding="utf-8")
     monkeypatch.setenv("SMARTD_TEST_SIDECAR_KEY", "from-host-env")
-    with monkeypatch.context() as m:
+    with monkeypatch.context():
         from local_rag import config
         from local_rag.runtime_config.state import set_active_manifest
 

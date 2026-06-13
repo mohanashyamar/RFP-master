@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
+from local_rag.logger import log
+
 if TYPE_CHECKING:
     from local_rag.trace import TraceSpan
 
@@ -37,7 +39,8 @@ def _ensure_tracer_provider() -> bool:
         trace.set_tracer_provider(provider)
         _PROVIDER_INITIALIZED = True
         return True
-    except Exception:
+    except Exception as exc:
+        log.warning("OTEL tracer provider init failed: %s", exc)
         return False
 
 
@@ -61,5 +64,6 @@ def export_trace_spans(
                     otel_span.set_attribute("duration_ms", item.duration_ms)
                     for key, value in item.attributes.items():
                         otel_span.set_attribute(str(key), value)
-    except Exception:
+    except Exception as exc:
+        log.warning("OTEL trace export failed: %s", exc)
         return

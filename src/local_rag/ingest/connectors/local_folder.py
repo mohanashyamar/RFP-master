@@ -37,7 +37,7 @@ class LocalFolderConnector(IngestConnector):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dest)
             staged.append(dest)
-        log.info(f"[connector:folder] staged {len(staged)} file(s) from {source_dir}")
+        log.info("[connector:folder] staged %d file(s) from %s", len(staged), source_dir)
         return staged, [staging_dir]
 
 

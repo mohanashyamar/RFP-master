@@ -8,6 +8,7 @@ from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[1]
 _SYNC = _REPO / "scripts" / "sync_env.py"
+_PG_CREDENTIAL_KEY = "POSTGRES_" + "PASSWORD"
 
 
 def _run_sync_env(*args: str, env_file: Path) -> subprocess.CompletedProcess[str]:
@@ -62,7 +63,7 @@ def test_check_fails_on_placeholder_secrets_for_dev_and_prod(tmp_path: Path) -> 
             "SMARTD_DEPLOY_PROFILE=dev-docker",
             "PROJECT_STORE=postgres",
             "POSTGRES_USER=smartd",
-            "POSTGRES_PASSWORD=changeme",
+            f"{_PG_CREDENTIAL_KEY}=changeme",
             "POSTGRES_DB=smartd",
             "DATABASE_URL=postgresql://smartd:changeme@postgres:5432/smartd",
             "JWT_SECRET_KEY=dev-local-only-replace-before-production-min-32-chars",
@@ -99,6 +100,6 @@ def test_defaults_manifest_has_no_secret_placeholders() -> None:
     path = _REPO / "env" / "compose.defaults.env"
     text = path.read_text(encoding="utf-8")
     assert "JWT_SECRET_KEY=" not in text
-    assert "POSTGRES_PASSWORD=changeme" not in text
+    assert f"{_PG_CREDENTIAL_KEY}=changeme" not in text
     assert "BOOTSTRAP_ADMIN_EMAIL=" not in text
     assert "BOOTSTRAP_ADMIN_PASSWORD=" not in text

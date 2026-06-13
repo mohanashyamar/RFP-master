@@ -7,6 +7,8 @@ import warnings
 from contextlib import contextmanager
 from typing import Any, Iterator
 
+from local_rag.logger import log
+
 _active_manifest: Any = None
 _request_manifest: contextvars.ContextVar[Any] = contextvars.ContextVar(
     "request_manifest",
@@ -29,6 +31,9 @@ def set_active_manifest(manifest: Any) -> None:
         "Use request_manifest_context() or pass manifest into RAGContext.",
         DeprecationWarning,
         stacklevel=2,
+    )
+    log.error(
+        "[security] Active manifest cross-request leak detected: set_active_manifest() disabled"
     )
     raise RuntimeError(
         "set_active_manifest() is disabled to prevent cross-request manifest leakage. "

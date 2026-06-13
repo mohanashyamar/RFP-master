@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from local_rag.logger import log
 from local_rag.security.api_key_hash import hash_api_key_secret
 
 
@@ -21,6 +22,7 @@ def _table_has_column(conn: Any, table: str, column: str) -> bool:
 
 def migrate_legacy_api_keys(conn: Any) -> None:
     """Move plaintext key_secret PK rows to key_hash + surrogate id."""
+    log.info("[db] migration started name=migrate_legacy_api_keys")
     if not _table_has_column(conn, "api_keys", "key_secret"):
         return
     rows = conn.execute(
@@ -54,6 +56,7 @@ def migrate_legacy_api_keys(conn: Any) -> None:
         ).fetchone()
         if row is not None:
             sync_api_key_orgs(conn, int(row[0]), org_ids, wildcard=wildcard)
+    log.info("[db] migration done name=migrate_legacy_api_keys rows=%d", len(rows))
 
 
 def _ensure_workspace_version_column(conn: Any) -> None:
@@ -127,6 +130,7 @@ def _insert_stale_projects(conn: Any, stale_raw: object) -> None:
 
 def migrate_legacy_workspace_nodes(conn: Any) -> None:
     """Split nodes and stale lists out of workspace JSONB when tables are empty."""
+    log.info("[db] migration started name=migrate_legacy_workspace_nodes")
     import json
 
     _ensure_workspace_version_column(conn)
@@ -152,6 +156,7 @@ def migrate_legacy_workspace_nodes(conn: Any) -> None:
         """,
         (json.dumps(slim), version),
     )
+    log.info("[db] migration done name=migrate_legacy_workspace_nodes rows=%d", len(node_list))
 
 
 def _slim_manifest_payload(payload: dict) -> dict:

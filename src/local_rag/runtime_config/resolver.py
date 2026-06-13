@@ -58,6 +58,12 @@ def build_effective_values() -> dict[str, str]:
     request_manifest = get_request_manifest()
     if request_manifest is not None:
         merged.update(manifest_to_env_updates(request_manifest))
+    from local_rag.org.context import get_active_org_id
+    from local_rag.org.env_secrets import org_inference_env_updates
+
+    active_org = get_active_org_id()
+    if active_org:
+        merged.update(org_inference_env_updates(active_org))
     return merged
 
 
@@ -75,6 +81,31 @@ def get_runtime_settings():
     """Immutable snapshot of merged runtime config (prefer over mutating ``local_rag.config``)."""
     from local_rag.runtime_config.runtime_settings import runtime_settings_from_dict
     return runtime_settings_from_dict(get_runtime_config())
+
+
+def adopt_global_runtime_cache(values: dict[str, str]) -> dict[str, str]:
+    """Promote a merged map (e.g. from active project bootstrap) to the process-global cache."""
+    global _runtime_cache
+    _runtime_cache = dict(values)
+    _runtime_cache_scoped.set(None)
+    from local_rag.runtime_config.sync import sync_config_module
+    import local_rag.config as config_mod
+    sync_config_module(config_mod, values)
+    try:
+        from local_rag.settings import clear_settings_cache
+        clear_settings_cache()
+    except ImportError:
+        pass
+    try:
+        from local_rag.core.config_builder import refresh_active_rag_config
+        refresh_active_rag_config()
+    except ImportError:
+        pass
+    return values
+
+
+def clear_scoped_runtime_cache() -> None:
+    _runtime_cache_scoped.set(None)
 
 
 def reload_runtime_config() -> dict[str, str]:

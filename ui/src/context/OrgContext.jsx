@@ -1,26 +1,57 @@
 import PropTypes from 'prop-types'
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { useLocation } from 'react-router-dom'
+import { useSafeNavigate } from '../hooks/useSafeNavigate'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from './AuthContext'
 import { parseRouteOrgId, remapTenantPathToOrg } from '../components/navigation/nav-routes'
 import { getActiveOrgId, setActiveOrgIdCache } from '../lib/active-org-id'
+import { ApiHttpError } from '../lib/api-http-error'
 import { listOrganizations } from '../studio/org-api'
 
 const OrgContext = createContext(null)
 
 export const OrgProvider = ({ children }) => {
   const location = useLocation()
+  const queryClient = useQueryClient()
   const routeOrgId = parseRouteOrgId(location.pathname)
-  const navigate = useNavigate()
+  const navigate = useSafeNavigate('/app/home')
   const [activeOrgId, setActiveOrgId] = useState(() => routeOrgId || getActiveOrgId())
-  const { isAuthenticated, isPlatformAdmin, orgGrants } = useAuth()
+  const userSelectedOrgRef = useRef('')
+  const lastSyncedRouteOrgRef = useRef(null)
+  const { isAuthenticated, isPlatformAdmin, orgGrants, expireSession } = useAuth()
 
-  const { data, refetch, isLoading } = useQuery({
+  const {
+    data,
+    refetch,
+    isLoading,
+    isError,
+    error,
+  } = useQuery({
     queryKey: ['organizations'],
     queryFn: listOrganizations,
     refetchInterval: 10_000,
+    enabled: isAuthenticated,
+    retry: (failureCount, err) => {
+      if (err instanceof ApiHttpError && err.isAuthError) return false
+      return failureCount < 1
+    },
   })
+
+  useEffect(() => {
+    if (!isError || !(error instanceof ApiHttpError) || !error.isAuthError) return
+    expireSession()
+    navigate('/login', { replace: true })
+  }, [isError, error, expireSession, navigate])
 
   const organizations = useMemo(() => {
     const all = data?.organizations || []
@@ -29,8 +60,18 @@ export const OrgProvider = ({ children }) => {
     return all.filter((org) => allowed.has(org.id))
   }, [data?.organizations, isAuthenticated, isPlatformAdmin, orgGrants])
 
+  const invalidateOrgScopedQueries = useCallback(async () => {
+    await queryClient.cancelQueries()
+    await queryClient.invalidateQueries()
+  }, [queryClient])
+
   useLayoutEffect(() => {
     if (routeOrgId) {
+      if (lastSyncedRouteOrgRef.current !== null && lastSyncedRouteOrgRef.current !== routeOrgId) {
+        void invalidateOrgScopedQueries()
+      }
+      lastSyncedRouteOrgRef.current = routeOrgId
+      userSelectedOrgRef.current = routeOrgId
       setActiveOrgIdCache(routeOrgId)
       if (routeOrgId !== activeOrgId) {
         setActiveOrgId(routeOrgId)
@@ -38,6 +79,13 @@ export const OrgProvider = ({ children }) => {
       return
     }
     if (!organizations.length) return
+    const pending = userSelectedOrgRef.current
+    if (pending && pending === activeOrgId && !organizations.some((o) => o.id === pending)) {
+      return
+    }
+    if (pending && organizations.some((o) => o.id === pending)) {
+      userSelectedOrgRef.current = ''
+    }
     const exists = activeOrgId && organizations.some((o) => o.id === activeOrgId)
     const next = exists ? activeOrgId : organizations[0].id
     if (!next) return
@@ -47,12 +95,14 @@ export const OrgProvider = ({ children }) => {
     if (next !== activeOrgId) {
       setActiveOrgId(next)
     }
-  }, [organizations, activeOrgId, routeOrgId])
+  }, [organizations, activeOrgId, routeOrgId, invalidateOrgScopedQueries])
 
   const setActiveOrgIdPublic = useCallback(async (orgId, { navigate: shouldNavigate = true } = {}) => {
     if (!orgId) return
+    userSelectedOrgRef.current = orgId
     setActiveOrgIdCache(orgId)
     setActiveOrgId(orgId)
+    await invalidateOrgScopedQueries()
     if (shouldNavigate && location.pathname.startsWith('/app/orgs/')) {
       const target = remapTenantPathToOrg(location.pathname, location.search, orgId)
       if (target !== `${location.pathname}${location.search}`) {
@@ -60,7 +110,13 @@ export const OrgProvider = ({ children }) => {
       }
     }
     await refetch()
-  }, [location.pathname, location.search, navigate, refetch])
+  }, [location.pathname, location.search, navigate, refetch, invalidateOrgScopedQueries])
+
+  const orgLoadError = useMemo(() => {
+    if (!isError || error == null) return null
+    if (error instanceof ApiHttpError && error.isAuthError) return null
+    return error.message || 'Could not load organizations'
+  }, [isError, error])
 
   const value = useMemo(() => {
     const resolved =
@@ -75,8 +131,20 @@ export const OrgProvider = ({ children }) => {
       setActiveOrgId: setActiveOrgIdPublic,
       refetchOrganizations: refetch,
       isLoading,
+      isOrgError: isError,
+      orgLoadError,
     }
-  }, [organizations, activeOrgId, routeOrgId, data?.running_org_ids, setActiveOrgIdPublic, refetch, isLoading])
+  }, [
+    organizations,
+    activeOrgId,
+    routeOrgId,
+    data?.running_org_ids,
+    setActiveOrgIdPublic,
+    refetch,
+    isLoading,
+    isError,
+    orgLoadError,
+  ])
 
   return <OrgContext.Provider value={value}>{children}</OrgContext.Provider>
 }

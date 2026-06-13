@@ -13,6 +13,7 @@ from local_rag import vectorstore
 from local_rag.core.context import RAGContext
 from local_rag.formatters import compile_xml_context
 from local_rag.index.registry import reset_index_backend
+from local_rag.logger import log
 from local_rag.retrieval import RetrievalOutcome, execute_retrieval
 from local_rag.runtime_config.state import get_active_manifest
 from local_rag.settings import Settings, get_settings
@@ -73,7 +74,14 @@ class RetrievalEngine:
             ctx = self.context
             ok1 = ctx.index_backend.load()
             ok2 = ctx.reranker.preload()
-            self._bootstrapped = bool(ok1 and ok2 and ctx.index_backend.is_ready())
+            self._bootstrapped = bool(ok1 and ctx.index_backend.is_ready())
+        if not self._bootstrapped:
+            log.error("RetrievalEngine bootstrap failed index_backend=%s reranker=%s", ok1, ok2)
+        elif not ok2:
+            log.warning(
+                "RetrievalEngine started without reranker preload; "
+                "configure models in the catalog before retrieval"
+            )
         return self._bootstrapped
 
     def is_ready(self) -> bool:

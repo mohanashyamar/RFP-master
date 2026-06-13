@@ -2,70 +2,60 @@
 
 from __future__ import annotations
 
-import logging
-
-from local_rag.ingest.corpus_tags import load_corpus_tags, merge_corpus_tags_into_meta
-
-_OPTIONAL_META_KEYS = (
-    "rerank_text",
-    "content_hash",
-    "ingest_source",
-    "section_id",
-    "parent_text",
-    "access_mode",
-    "access_read",
-    "pii_detected",
-    "source_last_modified",
-    "chunk_kind",
-    "sheet_name",
-    "row_index",
-    "truncated",
-    "group_label",
-    "absent_in",
-    "absent_in_truncated",
-    "absent_in_count",
-    "period",
-    "column_index",
-    "source_row",
-    "source_encoding",
-    "excel_table_name",
-    "zone",
-    "rows_total",
-    "rows_included",
-    "columns",
-    "column_types_json",
-    "truncated_fields",
-    "truncated_chars",
+from local_rag.ingest.chunk_meta_optional import (
+    apply_optional_meta_keys,
+    merge_corpus_tags,
+    merge_scope_and_acl,
 )
-_log = logging.getLogger(__name__)
+from local_rag.org.isolation import OrgIsolationError
+
+
+def _scope_fields_from_project(
+    project_id: str,
+    *,
+    used_fallback: bool = False,
+) -> dict[str, str]:
+    from local_rag.logger import log
+    from local_rag.org.storage import resolve_project_org_context
+
+    org_id, node_id = resolve_project_org_context(project_id)
+    if not org_id:
+        raise OrgIsolationError(
+            f"Collection {project_id!r} is not linked to an organization. "
+            "Link it in the workspace before ingest.",
+        )
+    if used_fallback:
+        log.warning(
+            "scope_fields_for_active_project: request manifest missing; "
+            "resolved scope from active org/project context (project_id=%s, org_id=%s)",
+            project_id,
+            org_id,
+        )
+    fields: dict[str, str] = {"project_id": project_id, "org_id": org_id}
+    if node_id:
+        fields["structure_node_id"] = node_id
+    return fields
 
 
 def scope_fields_for_active_project() -> dict[str, str]:
     """Org/collection scope metadata for the active ingest manifest."""
-    try:
-        from local_rag.runtime_config.state import get_request_manifest
-        from local_rag.org.storage import resolve_project_org_context
+    from local_rag.org.context import get_active_org_id
+    from local_rag.project.context import get_active_project_id
+    from local_rag.runtime_config.state import get_request_manifest
 
-        active = get_request_manifest()
-        if active is None:
-            return {}
+    active = get_request_manifest()
+    if active is not None:
         project_id = str(getattr(active, "project_id", "") or "")
-        if not project_id:
-            return {}
-        fields: dict[str, str] = {"project_id": project_id}
-        try:
-            org_id, node_id = resolve_project_org_context(project_id)
-        except Exception as exc:
-            _log.warning("Failed to resolve org scope for project %s: %s", project_id, exc)
-            return fields
-        if org_id:
-            fields["org_id"] = org_id
-        if node_id:
-            fields["structure_node_id"] = node_id
-        return fields
-    except Exception as exc:
-        _log.warning("Failed to resolve ingest scope metadata: %s", exc)
-        return {}
+        if project_id:
+            return _scope_fields_from_project(project_id)
+    project_id = (get_active_project_id() or "").strip()
+    org_id = (get_active_org_id() or "").strip()
+    if project_id and org_id:
+        return _scope_fields_from_project(project_id, used_fallback=True)
+    raise OrgIsolationError(
+        "Ingest scope metadata requires an active project manifest or org/project context. "
+        "Run ingest under project_runtime_scope or set active org and project before indexing.",
+    )
 
 
 def chunk_item_to_index_meta(
@@ -95,35 +85,10 @@ def chunk_item_to_index_meta(
         "ingested_at": ingested_at,
         "chunk_index": chunk_index,
     }
-    for key in _OPTIONAL_META_KEYS:
-        value = item.get(key)
-        if value is None or value == "":
-            continue
-        if key == "truncated":
-            meta_row[key] = bool(value)
-            continue
-        if key == "row_index":
-            try:
-                meta_row[key] = int(value)
-            except (TypeError, ValueError):
-                meta_row[key] = value
-            continue
-        meta_row[key] = value
-    global_tags = load_corpus_tags()
-    if global_tags:
-        merge_corpus_tags_into_meta(meta_row, global_tags)
-    doc_tags = item.get("doc_tags")
-    if isinstance(doc_tags, dict):
-        merge_corpus_tags_into_meta(meta_row, doc_tags)
+    apply_optional_meta_keys(item, meta_row)
+    merge_corpus_tags(meta_row, item)
     extra = scope_fields if scope_fields is not None else scope_fields_for_active_project()
-    for key, value in extra.items():
-        if value:
-            meta_row[key] = str(value)
-    from local_rag.security.document_acl import acl_fields_for_ingest
-
-    for key, value in acl_fields_for_ingest().items():
-        if value:
-            meta_row[key] = str(value)
+    merge_scope_and_acl(meta_row, extra)
     return dict(coerce_metadata_row(meta_row))
 
 

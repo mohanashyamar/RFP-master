@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from local_rag.core.context import RAGContext
+from local_rag.logger import log
 
 
 @dataclass(frozen=True)
@@ -28,10 +29,12 @@ class SystemHealth:
 
 def probe_health(ctx: RAGContext | None = None, *, use_active_context: bool = True) -> SystemHealth:
     """Probe vector store, reranker, LLM, and model server readiness from context."""
-    import os
     from local_rag.core.active_context import get_active_context
     from local_rag.generation.config import generation_from_manifest
-    from local_rag.models.routing import resolve_embedding_server_url, resolve_reranker_server_url
+    from local_rag.models.routing import (
+        embedding_inference_configured,
+        reranker_inference_configured,
+    )
 
     if ctx is None and use_active_context:
         try:
@@ -48,14 +51,15 @@ def probe_health(ctx: RAGContext | None = None, *, use_active_context: bool = Tr
         )
     started = True
     cfg = ctx.config
+    manifest = ctx.manifest if isinstance(ctx.manifest, dict) else None
     model_status = {
-        "embedding_server": bool(
-            resolve_embedding_server_url(cfg.models.embedding_model)
-            or os.getenv("EMBEDDING_SERVER_URL", "").strip()
+        "embedding_server": embedding_inference_configured(
+            cfg.models.embedding_model,
+            manifest,
         ),
-        "reranker_server": bool(
-            resolve_reranker_server_url(cfg.models.reranker_model)
-            or os.getenv("RERANKER_SERVER_URL", "").strip()
+        "reranker_server": reranker_inference_configured(
+            cfg.models.reranker_model,
+            manifest,
         ),
     }
     gen_cfg = generation_from_manifest(ctx.manifest)
@@ -83,7 +87,8 @@ def chroma_reachable() -> bool:
 
         chroma_server_heartbeat()
         return True
-    except Exception:
+    except Exception as exc:
+        log.warning("[health] chroma unreachable: %s", exc)
         return False
 
 
@@ -137,7 +142,8 @@ def _ready_from_health_endpoint(base: str, timeout_s: float) -> bool:
             if isinstance(payload, dict) and payload.get("status") == "loading":
                 return False
             return True
-    except Exception:
+    except Exception as exc:
+        log.warning("[health] embedding server health check failed: %s", exc)
         return False
 
 
@@ -203,7 +209,8 @@ def model_server_reachable() -> bool | None:
                 response = client.get(f"{base.rstrip('/')}/health")
                 if response.status_code >= 400:
                     return False
-        except Exception:
+        except Exception as exc:
+            log.warning("[health] model server unreachable: %s", exc)
             return False
     return True
 

@@ -8,8 +8,7 @@ from typing import Any
 
 import httpx
 
-from local_rag.models.routing import resolve_server_url
-from local_rag.models.servers import load_servers
+from local_rag.models.routing import MODEL_SERVER_REGISTRY, resolve_server_url
 
 _CACHE_TTL_S = 30.0
 _cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
@@ -33,7 +32,7 @@ def _model_in_local_set(model_id: str, local_models: set[str]) -> bool:
 
 
 def _capabilities_path(server_id: str) -> str:
-    reg = load_servers().get(server_id, {})
+    reg = MODEL_SERVER_REGISTRY.get(server_id, {})
     path = str(reg.get("capabilities_path", "/capabilities") or "/capabilities").strip()
     if not path.startswith("/"):
         path = f"/{path}"

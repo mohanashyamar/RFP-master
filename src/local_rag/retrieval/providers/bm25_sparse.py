@@ -9,6 +9,7 @@ from local_rag.index.bm25_store import load_bm25_payload
 from local_rag.index.bm25_store_backend import resolve_bm25_store
 from local_rag.index.fusion import align_sparse_chunk_ids_from_dense
 from local_rag.index.types import SearchResult
+from local_rag.logger import log
 
 
 def bm25_max_chunks() -> int:
@@ -44,6 +45,11 @@ class BM25SparseProvider:
         cap = bm25_max_chunks()
         if cap > 0 and len(ids) > cap:
             self._skipped_large_corpus = True
+            log.warning(
+                "[retrieval] BM25 sparse search disabled — corpus %d exceeds cap %d",
+                len(ids),
+                cap,
+            )
             return False
         return True
 

@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 
 from local_rag.org.storage import project_bm25_path
+from local_rag.logger import log
 
 BM25_JSON_NAME = "bm25_corpus.json"
 BM25_HMAC_NAME = "bm25_index.hmac"
@@ -197,7 +198,43 @@ def write_bm25_sidecar(db_path: Path, *, json_text: str, hmac_text: str) -> None
         write_text_under_root(db_path, "bm25_index.hmac.tmp", hmac_text)
         replace_file_under_root(db_path, "bm25_corpus.json.tmp", BM25_JSON_NAME)
         replace_file_under_root(db_path, "bm25_index.hmac.tmp", BM25_HMAC_NAME)
-    except OSError:
+    except OSError as exc:
+        log.warning("[bm25] Sidecar write failed path=%s: %s", db_path, exc)
+        if backend_name != "local":
+            return
+        raise
+
+
+def write_bm25_sidecar_atomic(db_path: Path, *, json_text: str) -> None:
+    """Persist BM25 as a single atomic write with the HMAC embedded in the JSON.
+
+    Unlike :func:`write_bm25_sidecar`, this performs only one ``os.replace`` on
+    the local filesystem, eliminating the crash window that existed between the
+    two separate replace calls.  Any stale HMAC sidecar from the old format is
+    removed after the new file lands so the load path won't fall back to a stale
+    signature.
+    """
+    from local_rag.security.paths import replace_file_under_root, write_text_under_root
+
+    scope = resolve_bm25_storage_scope(db_path)
+    backend_name = bm25_storage_backend_name()
+    if scope is not None and backend_name != "local":
+        org_id, project_id = scope
+        storage = resolve_bm25_object_storage()
+        storage.write(org_id, project_id, BM25_JSON_NAME, json_text.encode("utf-8"))
+        # HMAC is embedded in the JSON; delete any stale sidecar object.
+        try:
+            storage.delete(org_id, project_id, BM25_HMAC_NAME)
+        except Exception:
+            pass
+    try:
+        db_path.mkdir(parents=True, exist_ok=True)
+        write_text_under_root(db_path, "bm25_corpus.json.tmp", json_text)
+        replace_file_under_root(db_path, "bm25_corpus.json.tmp", BM25_JSON_NAME)
+        # Remove stale two-file sidecar; non-fatal if absent.
+        (db_path / BM25_HMAC_NAME).unlink(missing_ok=True)
+    except OSError as exc:
+        log.warning("[bm25] Sidecar write failed path=%s: %s", db_path, exc)
         if backend_name != "local":
             return
         raise

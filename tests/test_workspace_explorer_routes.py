@@ -72,7 +72,7 @@ def test_workspace_explorer_rejects_filter_outside_scope(org_a: str) -> None:
         patch("local_rag.workspace.org.assert_scope_in_org"),
         patch(
             "api.routes.workspace.list_scope_documents",
-            side_effect=ValueError("Collection 'rfp' is outside the selected organization scope."),
+            side_effect=ValueError("Collection 'proposals' is outside the selected organization scope."),
         ),
     ):
         response = TestClient(app).get(
@@ -80,7 +80,7 @@ def test_workspace_explorer_rejects_filter_outside_scope(org_a: str) -> None:
             params={
                 "scope_node_id": "root",
                 "org_id": org_a,
-                "filter_project_id": "rfp",
+                "filter_project_id": "proposals",
             },
             headers={"X-Org-Id": org_a},
         )

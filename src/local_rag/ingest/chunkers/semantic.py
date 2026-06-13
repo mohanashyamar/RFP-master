@@ -5,6 +5,11 @@ from __future__ import annotations
 import re
 
 from local_rag.contracts.parser import Chunk
+from local_rag.ingest.chunkers.semantic_split import (
+    append_sentence,
+    buffer_with_overlap,
+    flush_chunk,
+)
 from local_rag.runtime_config.access import active_rag_config
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
@@ -27,18 +32,11 @@ class SemanticTextChunker:
         chunks: list[Chunk] = []
         buffer = ""
         for sentence in sentences:
-            candidate = f"{buffer} {sentence}".strip() if buffer else sentence
+            candidate = append_sentence(buffer, sentence)
             if buffer and len(candidate) > max_chars:
-                chunks.append(Chunk(text=buffer.strip(), metadata=dict(metadata)))
-                buffer = sentence
-                if overlap > 0 and chunks:
-                    tail = chunks[-1].text[-overlap:].strip()
-                    if tail:
-                        buffer = f"{tail} {sentence}".strip()
-                    else:
-                        buffer = sentence
+                flush_chunk(chunks, buffer, metadata)
+                buffer = buffer_with_overlap(chunks[-1].text, sentence, overlap)
                 continue
             buffer = candidate
-        if buffer.strip():
-            chunks.append(Chunk(text=buffer.strip(), metadata=dict(metadata)))
+        flush_chunk(chunks, buffer, metadata)
         return chunks

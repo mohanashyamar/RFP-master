@@ -5,7 +5,12 @@ import { COPY } from '../../studio/copy'
 import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { useStructureMutations } from '../../hooks/useStructureMutations'
-import { StructureNodePanel } from '../studio/StructureNodePanel'
+import { useOrgRole } from '../../hooks/useOrgRole'
+import {
+  formatReadPrincipals,
+  parseReadPrincipals,
+  StructureNodePanel,
+} from '../studio/StructureNodePanel'
 import { StructureToolbar } from '../studio/StructureToolbar'
 import { StructureTree } from '../studio/StructureTree'
 import { buildNodesById, collectInheritedTags, findNodePath } from '../studio/structure-utils'
@@ -30,9 +35,11 @@ export const StructureEditorPanel = ({
   const onSelectNode = onSelectNodeProp ?? setInternalSelectedId
 
   const { activeOrgId } = useOrg()
+  const { canManageStructure, canManageMembers } = useOrgRole(activeOrgId)
   const { data, isLoading, error: loadError } = useWorkspaceStructure(activeOrgId)
   const { createNode, updateNode, moveNode, deleteNode } = useStructureMutations()
   const [renameValue, setRenameValue] = useState('')
+  const [permissionsValue, setPermissionsValue] = useState('')
   const [addDialog, setAddDialog] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [duplicateOpen, setDuplicateOpen] = useState(false)
@@ -68,7 +75,10 @@ export const StructureEditorPanel = ({
   }, [mutationBusy, isLoading, setBusy])
 
   useEffect(() => {
-    if (selectedNode) setRenameValue(selectedNode.display_name || '')
+    if (selectedNode) {
+      setRenameValue(selectedNode.display_name || '')
+      setPermissionsValue(formatReadPrincipals(selectedNode.permissions))
+    }
   }, [selectedNode])
 
   useEffect(() => {
@@ -88,7 +98,10 @@ export const StructureEditorPanel = ({
     if (onStructurePath) onStructurePath(breadcrumb)
   }, [breadcrumb, onStructurePath])
 
+  const structureReadOnly = !canManageStructure
+
   const handleAddRequest = (type, parentId) => {
+    if (structureReadOnly) return
     const root = nodes.find((n) => n.type === 'organization')
     const resolvedParent = parentId || selectedNode?.id || root?.id
     if (!resolvedParent) {
@@ -119,6 +132,7 @@ export const StructureEditorPanel = ({
   }
 
   const handleRenameCommit = async () => {
+    if (structureReadOnly) return
     if (!selectedNode || renameValue.trim() === selectedNode.display_name) return
     if (setError) setError('')
     try {
@@ -131,7 +145,26 @@ export const StructureEditorPanel = ({
     }
   }
 
+  const handlePermissionsCommit = async () => {
+    if (!canManageMembers || selectedNode?.type !== 'collection') return
+    const nextPermissions = parseReadPrincipals(permissionsValue)
+    const currentPermissions = selectedNode.permissions || {}
+    const same =
+      formatReadPrincipals(nextPermissions) === formatReadPrincipals(currentPermissions)
+    if (same) return
+    if (setError) setError('')
+    try {
+      await updateNode.mutateAsync({
+        nodeId: selectedNode.id,
+        body: { permissions: nextPermissions },
+      })
+    } catch {
+      setPermissionsValue(formatReadPrincipals(selectedNode.permissions))
+    }
+  }
+
   const handleMove = async (nodeId, body) => {
+    if (structureReadOnly) return
     if (setError) setError('')
     try {
       await moveNode.mutateAsync({ nodeId, body })
@@ -215,6 +248,7 @@ export const StructureEditorPanel = ({
         selectedNode={selectedNode || nodes.find((n) => n.type === 'organization')}
         structureRules={structureRules}
         busy={busy}
+        readOnly={structureReadOnly}
         onAdd={handleAddRequest}
         onDelete={() => selectedNode && setDeleteTarget(selectedNode)}
       />
@@ -227,6 +261,7 @@ export const StructureEditorPanel = ({
           onMove={handleMove}
           structureRules={structureRules}
           busy={busy}
+          readOnly={structureReadOnly}
         />
         <div className="space-y-3">
           <StructureNodePanel
@@ -236,10 +271,15 @@ export const StructureEditorPanel = ({
             renameValue={renameValue}
             onRenameChange={setRenameValue}
             onRenameCommit={handleRenameCommit}
+            permissionsValue={permissionsValue}
+            onPermissionsChange={setPermissionsValue}
+            onPermissionsCommit={handlePermissionsCommit}
+            canEditPermissions={canManageMembers}
+            readOnly={structureReadOnly}
             busy={busy}
             inheritedTags={inheritedTags}
           />
-          {selectedNode?.type === 'collection' && selectedNode.project_id && (
+          {selectedNode?.type === 'collection' && selectedNode.project_id && !structureReadOnly && (
             <button
               type="button"
               disabled={busy}

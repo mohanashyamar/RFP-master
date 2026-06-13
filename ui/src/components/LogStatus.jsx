@@ -1,10 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-
-const fetchStatus = () =>
-  fetch('/api/logs/status').then((response) => {
-    if (!response.ok) throw new Error(`Log status failed (${response.status})`)
-    return response.json()
-  })
+import { requestJson } from '../lib/api-client'
 
 export default function LogStatus() {
   const [status, setStatus] = useState(null)
@@ -13,7 +8,7 @@ export default function LogStatus() {
 
   const load = useCallback(() => {
     setError('')
-    fetchStatus()
+    requestJson('/api/logs/status')
       .then(setStatus)
       .catch((err) => setError(err.message))
   }, [])
@@ -24,7 +19,7 @@ export default function LogStatus() {
 
   const handleRotate = () => {
     setRotating(true)
-    fetch('/api/logs/rotate', { method: 'POST' })
+    requestJson('/api/logs/rotate', { method: 'POST' })
       .then(() => load())
       .catch((err) => setError(err.message))
       .finally(() => setRotating(false))

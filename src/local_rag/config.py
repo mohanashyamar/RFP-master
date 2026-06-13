@@ -23,21 +23,10 @@ LOG_DIR: Path = PROJECT_ROOT / "logs"
 VECTOR_DB_PATH: Path = PROJECT_ROOT / "vector_db"
 KNOWLEDGE_BASE_PATH: Path = PROJECT_ROOT / "knowledge_base"
 COLLECTION_NAME: str = "smartd_kb"
-def _initial_model_defaults() -> tuple[str, str, str]:
-    from local_rag.settings_schema import BUILTIN_DEFAULTS
-
-    return (
-        BUILTIN_DEFAULTS["EMBEDDING_MODEL"],
-        BUILTIN_DEFAULTS["RERANKER_MODEL"],
-        BUILTIN_DEFAULTS["EMBEDDING_QUERY_FAMILY"],
-    )
-
-
-_EMBED, _RERANK, _QUERY_FAMILY = _initial_model_defaults()
-EMBEDDING_MODEL: str = _EMBED
-RERANKER_MODEL: str = _RERANK
+EMBEDDING_MODEL: str = ""
+RERANKER_MODEL: str = ""
 RETRIEVAL_PRESET: str = "recommended"
-EMBEDDING_QUERY_FAMILY: str = _QUERY_FAMILY
+EMBEDDING_QUERY_FAMILY: str = "plain"
 VECTOR_FETCH_PER_QUERY: int = 10
 RERANK_POOL_MULTIPLIER: int = 4
 RRF_K: int = 60

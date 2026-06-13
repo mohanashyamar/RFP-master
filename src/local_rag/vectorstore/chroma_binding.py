@@ -90,24 +90,18 @@ class VectorStoreManager:
         self._selected_embedding_model = selected_model
         self._dimension_mismatch_message = ""
         from local_rag.index.bm25_store_backend import resolve_bm25_store
-        from local_rag.models.routing import resolve_embedding_server_url
+        from local_rag.models.routing import embedding_inference_configured
+        from local_rag.providers.factory import build_embedding_provider_for_model
 
-        import os
-
-        base_url = (
-            resolve_embedding_server_url(selected_model)
-            or os.getenv("EMBEDDING_SERVER_URL", "").strip()
-        )
-        if not base_url:
+        if not embedding_inference_configured(selected_model):
             raise RuntimeError(
-                f"EMBEDDING_SERVER_URL is not configured. "
-                f"A model-server container must be running for model '{selected_model}'."
+                f"Embedding inference is not configured for model '{selected_model}'. "
+                "Set EMBEDDING_SERVER_URL / catalog server env, or JINA_API_KEY with "
+                "EMBEDDING_INFERENCE_PROVIDER=jina_cloud."
             )
-        log.info(f"[vectorstore] HTTP embedding provider: {selected_model}")
+        log.info("[vectorstore] embedding provider: %s", selected_model)
         try:
-            from local_rag.providers.embedding.http_inference import HttpEmbeddingProvider
-
-            provider = HttpEmbeddingProvider(selected_model)
+            provider = build_embedding_provider_for_model(selected_model)
             self._embed_fn_doc, self._embed_fn_query = load_provider_embedding_functions(
                 provider,
                 embedding_model=selected_model,
@@ -144,7 +138,7 @@ class VectorStoreManager:
             self._bound_fingerprint = self._binding_fingerprint()
             elapsed = time.perf_counter() - t0
             chunk_count = self._collection.count() if self._collection else 0
-            log.info(f"[vectorstore] Ready in {elapsed:.1f}s — {chunk_count} chunks")
+            log.info("[vectorstore] Ready in %.1fs — %d chunks", elapsed, chunk_count)
             mark_kb_revision_synced()
             return True
         except Exception as e:
@@ -152,7 +146,7 @@ class VectorStoreManager:
 
             if isinstance(e, DimensionMismatch):
                 raise
-            log.error(f"[vectorstore] Unexpected load error: {e}")
+            log.error("[vectorstore] Unexpected load error: %s", e)
             return False
 
     def _clear_binding_unlocked(self) -> None:
@@ -172,7 +166,8 @@ class VectorStoreManager:
             return self._collection.count()
         except (chromadb.errors.NotFoundError, chromadb.errors.InternalError) as err:
             log.warning(
-                "[vectorstore] Stale Chroma collection on count: %s — reloading binding.",
+                "[vectorstore] Stale Chroma collection %s on count: %s — reloading binding.",
+                config.active_collection_name(),
                 err,
             )
             if self._load_unlocked():
@@ -243,8 +238,10 @@ class VectorStoreManager:
             ValueError,
         ) as err:
             log.warning(
-                f"[vectorstore] Chroma query failed (collection recreated or stale handle?): {err} "
-                "— reloading from disk once."
+                "[vectorstore] Chroma query failed for collection %s (recreated or stale handle?): %s "
+                "— reloading from disk once.",
+                config.active_collection_name(),
+                err,
             )
             if self.load(force=True):
                 query_embeddings = self._embed_fn_query(query_texts)

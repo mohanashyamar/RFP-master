@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { useOrg } from '../context/OrgContext'
+import { useSafeNavigate } from './useSafeNavigate'
+import { sanitizeInternalPath } from '../lib/safe-internal-path'
 import { useTenantRoutes } from './useTenantRoutes'
 
 /**
@@ -12,7 +14,7 @@ import { useTenantRoutes } from './useTenantRoutes'
 export const useOrgLibraryRouteGuard = (libraries) => {
   const routes = useTenantRoutes()
   const { projectId: routeProjectId } = useParams()
-  const navigate = useNavigate()
+  const navigate = useSafeNavigate(routes.libraries)
   const { activeOrgId, setActiveOrgId } = useOrg()
   const prevOrgIdRef = useRef(activeOrgId)
   const [confirmSwitch, setConfirmSwitch] = useState(null)
@@ -34,7 +36,7 @@ export const useOrgLibraryRouteGuard = (libraries) => {
   const handleConfirmSwitch = () => {
     setConfirmSwitch(null)
     toast.info('Returned to library list for the selected organization.')
-    navigate(routes.libraries, { replace: true })
+    navigate(sanitizeInternalPath(routes.libraries, routes.libraries), { replace: true })
     prevOrgIdRef.current = activeOrgId
   }
 

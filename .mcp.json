@@ -4,7 +4,7 @@
       "url": "http://127.0.0.1:8081/mcp",
       "headers": {
         "X-API-Key": "",
-        "X-Org-Id": "rfp"
+        "X-Org-Id": "default"
       }
     }
   }

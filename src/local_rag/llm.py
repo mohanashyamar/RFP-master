@@ -62,22 +62,28 @@ def llm_generation_context(
 def _resolve_llm_connection() -> tuple[str, str, str, str]:
     models = active_rag_config().models
     overrides = _llm_overrides.get()
-    if overrides is not None:
-        provider = overrides.provider or os.getenv("LLM_PROVIDER", models.llm_provider or "")
-        api_key = overrides.api_key or os.getenv("LLM_API_KEY", models.llm_api_key or "")
-        model = overrides.model or os.getenv("LLM_MODEL", models.llm_model or "")
-        base_url = overrides.base_url or os.getenv("LLM_BASE_URL", models.llm_base_url or "")
-    else:
-        provider = os.getenv("LLM_PROVIDER", models.llm_provider or "")
-        api_key = os.getenv("LLM_API_KEY", models.llm_api_key or "")
-        model = os.getenv("LLM_MODEL", models.llm_model or "")
-        base_url = os.getenv("LLM_BASE_URL", models.llm_base_url or "")
-    return (
-        str(provider).lower().strip(),
-        str(api_key).strip(),
-        str(model).strip(),
-        str(base_url).strip(),
-    )
+    provider = (overrides.provider if overrides else "") or os.getenv("LLM_PROVIDER", models.llm_provider or "")
+    api_key = (overrides.api_key if overrides else "") or os.getenv("LLM_API_KEY", models.llm_api_key or "")
+    model = (overrides.model if overrides else "") or os.getenv("LLM_MODEL", models.llm_model or "")
+    base_url = (overrides.base_url if overrides else "") or os.getenv("LLM_BASE_URL", models.llm_base_url or "")
+    if model.strip():
+        from local_rag.db.model_catalog_resolve import resolve_llm_catalog_row
+        from local_rag.db.model_catalog_store import decrypt_catalog_api_key
+        from local_rag.generation.runtime import get_generation_org_id
+
+        row = resolve_llm_catalog_row(model, org_id=get_generation_org_id())
+        if row is not None:
+            provider = (row.provider_tag or provider or "openai").lower().strip()
+            model = row.repo_id
+            if row.base_url:
+                base_url = row.base_url.strip()
+            if row.api_key_enc and not api_key.strip():
+                api_key = decrypt_catalog_api_key(row)
+    provider = str(provider).lower().strip()
+    api_key = str(api_key).strip()
+    model = str(model).strip()
+    base_url = str(base_url).strip()
+    return provider, api_key, model, base_url
 
 def default_system_prompt() -> str:
     """Legacy helper; prefer GenerationPipeline + template registry."""
@@ -99,18 +105,18 @@ def _effective_max_output_tokens() -> int:
     raw = int(active_rag_config().models.llm_max_output_tokens or 8192)
     return max(256, min(raw, 200_000))
 
-_PROVIDER_BASE_URLS: dict[str, str] = {
-    "openai": OPENAI_DEFAULT_BASE_URL,
-    "groq":    "https://api.groq.com/openai/v1",
-    "gemini":  "https://generativelanguage.googleapis.com/v1beta/openai/v1",
-    "ollama":  "http://localhost:11434/v1",
-}
+def _openai_compatible_base_url(provider: str, base_url: str) -> str:
+    effective_base = base_url.strip() or OPENAI_DEFAULT_BASE_URL
+    effective_base = effective_base.rstrip("/")
+    if not effective_base.endswith("/v1"):
+        effective_base += "/v1"
+    return effective_base
 
 
 _HYDE_PROMPT = (
-    "Write a short hypothetical passage (2-4 sentences) that would appear in an RFP "
-    "response document answering this question. Use professional vendor tone. "
-    "Do not say you are hypothetical."
+    "Write a short hypothetical passage (2-4 sentences) that would appear in the "
+    "organization's knowledge base answering this question. Use professional, "
+    "factual tone. Do not say you are hypothetical."
 )
 
 
@@ -120,14 +126,6 @@ def generate_hyde_passage(question: str) -> str:
         f"{_HYDE_PROMPT}\n\nQuestion: {question}",
         "<reference_materials><document>HyDE seed.</document></reference_materials>",
     )
-
-
-def _openai_compatible_base_url(provider: str, base_url: str) -> str:
-    effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, OPENAI_DEFAULT_BASE_URL)
-    effective_base = effective_base.rstrip("/")
-    if not effective_base.endswith("/v1"):
-        effective_base += "/v1"
-    return effective_base
 
 
 def _stream_chat_body(
@@ -237,10 +235,7 @@ async def generate_async(
         return await _call_anthropic_async(
             api_key, model, effective_user, max_out, system=effective_system, temperature=temperature,
         )
-    effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, OPENAI_DEFAULT_BASE_URL)
-    effective_base = effective_base.rstrip("/")
-    if not effective_base.endswith("/v1"):
-        effective_base += "/v1"
+    effective_base = _openai_compatible_base_url(provider, base_url)
     return await _call_openai_compat_async(
         api_key, model, effective_base, effective_user, max_out,
         system=effective_system, temperature=temperature,
@@ -255,7 +250,7 @@ def generate(question: str, context: str) -> str:
         log.warning("[llm] Not configured — set LLM_PROVIDER and LLM_MODEL in Settings.")
         raise ValueError(ERR_LLM_NOT_CONFIGURED)
 
-    log.info(f"[llm] provider={provider}  model={model}")
+    log.info("[llm] provider=%s  model=%s", provider, model)
     user_message = f"{context}\n\nQuestion: {question}"
     t0 = time.perf_counter()
     max_out = _effective_max_output_tokens()
@@ -265,13 +260,10 @@ def generate(question: str, context: str) -> str:
             raise ValueError(ERR_ANTHROPIC_API_KEY_REQUIRED)
         result = _call_anthropic(api_key, model, user_message, max_out)
     else:
-        effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, OPENAI_DEFAULT_BASE_URL)
-        effective_base = effective_base.rstrip("/")
-        if not effective_base.endswith("/v1"):
-            effective_base += "/v1"
+        effective_base = _openai_compatible_base_url(provider, base_url)
         result = _call_openai_compat(api_key, model, effective_base, user_message, max_out)
 
-    log.info(f"[llm] answer ready  {time.perf_counter() - t0:.2f}s  {len(result)} chars")
+    log.info("[llm] answer ready  %.2fs  %d chars", time.perf_counter() - t0, len(result))
     return result
 
 
@@ -289,10 +281,7 @@ def complete_task(*, system: str, user: str, max_tokens: int = 512) -> str:
         if not api_key:
             raise ValueError(ERR_ANTHROPIC_API_KEY_REQUIRED)
         return _call_anthropic(api_key, model, user, cap, system=system)
-    effective_base = base_url or _PROVIDER_BASE_URLS.get(provider, OPENAI_DEFAULT_BASE_URL)
-    effective_base = effective_base.rstrip("/")
-    if not effective_base.endswith("/v1"):
-        effective_base += "/v1"
+    effective_base = _openai_compatible_base_url(provider, base_url)
     return _call_openai_compat(api_key, model, effective_base, user, cap, system=system)
 
 
@@ -487,7 +476,7 @@ def _call_openai_compat(
             )
         return content
     except httpx.TimeoutException:
-        log.error(f"[llm] Request to {base_url} timed out (120 s)")
+        log.error("[llm] Request to %s timed out (120 s)", base_url)
         raise
     except httpx.HTTPStatusError as exc:
         log.error(

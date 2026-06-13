@@ -21,7 +21,7 @@
     {
       "fileMatch": ["^versions\\.env$"],
       "matchStrings": [
-        "PYTHON_BASE=(?<depName>python)@(?<currentDigest>sha256:[a-f0-9]+)"
+        "PYTHON_BASE=(?<depName>cgr\\.dev/chainguard/python)@(?<currentDigest>sha256:[a-f0-9]+)"
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"

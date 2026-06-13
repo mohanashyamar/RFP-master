@@ -88,7 +88,7 @@ def test_list_projects_includes_running_ids() -> None:
         manifest = MagicMock()
         manifest.project_id = "demo"
         manifest.display_name = "Demo"
-        manifest.search_stack = "balanced"
+        manifest.embedding = {"model": "BAAI/bge-m3"}
         manifest.status = "ready"
         mock_load.return_value = manifest
         mock_get_reg.return_value.list_running.return_value = ["demo"]

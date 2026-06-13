@@ -5,13 +5,11 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import logging
 from pathlib import Path
 from typing import Any
 
-from rank_bm25 import BM25Okapi
-
 from local_rag import config
+from local_rag.logger import log
 from local_rag.db_crypto import (
     decrypt_documents_batch,
     decrypt_metadata,
@@ -22,9 +20,7 @@ from local_rag.db_crypto import (
 from local_rag.index.parent_child import search_result_from_stored_hit
 from local_rag.index.types import SearchResult, tokenize_for_bm25
 
-_log = logging.getLogger(__name__)
-
-_DEFAULT_DEV_KEY = "rfp-bm25-index-dev-key"
+_DEFAULT_DEV_KEY = "smartd-bm25-index-dev-key"
 
 BM25_JSON_NAME = "bm25_corpus.json"
 BM25_HMAC_NAME = "bm25_index.hmac"
@@ -47,7 +43,7 @@ def _hmac_key() -> bytes:
     enc_raw = (config.SMARTD_DB_ENCRYPTION_KEY or "").strip()
     if enc_raw:
         return hmac.new(
-            b"rfp-bm25-hmac-v1",
+            b"smartd-bm25-hmac-v1",
             enc_raw.encode("utf-8"),
             hashlib.sha256,
         ).digest()
@@ -58,7 +54,7 @@ def _hmac_key() -> bytes:
             "SMARTD_BM25_HMAC_KEY or SMARTD_DB_ENCRYPTION_KEY is required for BM25 index signing "
             "(or use SMARTD_DEPLOY_PROFILE=dev-docker for local development only)."
         )
-    _log.warning("BM25 HMAC key not set — using dev key, not safe for production")
+    log.warning("BM25 HMAC key not set — using dev key, not safe for production")
     return _DEFAULT_DEV_KEY.encode("utf-8")
 
 
@@ -85,7 +81,6 @@ def _write_json_corpus(
     metadatas: list[dict],
     tokenized: list[list[str]],
 ) -> None:
-    _json_path, _hmac_path = _bm25_paths(db_path)
     payload = {
         "version": 2,
         "ids": ids,
@@ -93,63 +88,87 @@ def _write_json_corpus(
         "metadatas": metadatas,
         "tokenized": tokenized,
     }
+    # Sign the payload before adding the hmac field so the signature covers a
+    # deterministic serialisation (sort_keys guarantees stable key order).
+    inner_text = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    payload["hmac"] = _sign_bytes(inner_text.encode("utf-8"))
+    final_text = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     try:
-        text = json.dumps(payload, ensure_ascii=False)
-        signature = _sign_bytes(text.encode("utf-8"))
-        from local_rag.index.bm25_object_storage import write_bm25_sidecar
+        from local_rag.index.bm25_object_storage import write_bm25_sidecar_atomic
 
-        write_bm25_sidecar(db_path, json_text=text, hmac_text=signature)
+        write_bm25_sidecar_atomic(db_path, json_text=final_text)
     except (TypeError, OSError, ValueError) as exc:
-        _log.warning("BM25 JSON corpus not written: %s", exc)
+        log.warning("BM25 JSON corpus not written: %s", exc)
+
+
+def _verify_inline_hmac(raw_text: str) -> bool:
+    """Verify a BM25 JSON file where the HMAC is embedded as a top-level field."""
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError:
+        return False
+    stored_hmac = data.get("hmac")
+    if not stored_hmac:
+        return False
+    # Reconstruct the payload as signed: all fields except "hmac", same sort_keys.
+    inner = {k: v for k, v in data.items() if k != "hmac"}
+    inner_text = json.dumps(inner, ensure_ascii=False, sort_keys=True)
+    return hmac.compare_digest(_sign_bytes(inner_text.encode("utf-8")), stored_hmac)
 
 
 def _load_from_json_corpus(json_path: Path, *, db_path: Path) -> dict | None:
+    from local_rag.index.bm25_corpus_load import (
+        parse_bm25_corpus_payload,
+        read_verified_local_json,
+        read_verified_sidecar,
+    )
     from local_rag.index.bm25_object_storage import read_bm25_sidecar
 
-    sidecar = read_bm25_sidecar(db_path)
-    if sidecar is None:
-        if not json_path.is_file():
-            return None
+    # Fast path: inline-HMAC format (single-file, one atomic write).
+    if json_path.is_file():
         try:
             raw_text = json_path.read_text(encoding="utf-8")
-            _, hmac_path = _bm25_paths(db_path)
-            if not _verify_signed_bytes(raw_text.encode("utf-8"), hmac_path):
-                _log.warning("BM25 JSON HMAC mismatch — ignoring %s", json_path.name)
-                return None
-        except (json.JSONDecodeError, OSError) as exc:
-            _log.warning("BM25 JSON corpus unreadable: %s", exc)
-            return None
-    else:
-        raw_text, signature = sidecar
-        if not _verify_signature(raw_text.encode("utf-8"), signature):
-            _log.warning("BM25 JSON HMAC mismatch — ignoring sidecar at %s", db_path)
-            return None
-    try:
-        raw = json.loads(raw_text)
-    except json.JSONDecodeError as exc:
-        _log.warning("BM25 JSON corpus unreadable: %s", exc)
+            if _verify_inline_hmac(raw_text):
+                return parse_bm25_corpus_payload(raw_text)
+        except OSError:
+            pass
+
+    # Fallback: two-file sidecar format (backward compat with older builds).
+    _, hmac_path = _bm25_paths(db_path)
+    raw_text = read_verified_sidecar(
+        db_path,
+        read_bm25_sidecar=read_bm25_sidecar,
+        verify_signature=_verify_signature,
+    )
+    if raw_text is None:
+        raw_text = read_verified_local_json(
+            json_path,
+            verify_signed_bytes=_verify_signed_bytes,
+            hmac_path=hmac_path,
+        )
+    if raw_text is None:
         return None
-    tokenized = raw.get("tokenized") or []
-    if not tokenized:
-        return None
-    return {
-        "index": BM25Okapi(tokenized),
-        "documents": raw.get("documents") or [],
-        "metadatas": raw.get("metadatas") or [],
-        "ids": raw.get("ids") or [],
-    }
+    return parse_bm25_corpus_payload(raw_text)
 
 
-def rebuild_bm25_from_collection(collection: Any, db_path: Path | None = None) -> None:
+def rebuild_bm25_from_collection(collection: Any, *, db_path: Path) -> None:
     """Rebuild BM25 from full Chroma collection (decrypt before tokenize)."""
     _rebuild_bm25_from_pages(_iter_collection_pages(collection), db_path=db_path)
 
 
-def rebuild_bm25_from_dense_store(store: Any, db_path: Path | None = None) -> None:
+def rebuild_bm25_from_dense_store(
+    store: Any,
+    *,
+    db_path: Path,
+    org_id: str | None = None,
+) -> None:
     """Rebuild BM25 by scanning a ``DenseVectorStore`` implementation."""
     from local_rag.index.bm25_dense_export import iter_dense_store_chunks
 
-    _rebuild_bm25_from_pages(iter_dense_store_chunks(store), db_path=db_path)
+    _rebuild_bm25_from_pages(
+        iter_dense_store_chunks(store, org_id=org_id),
+        db_path=db_path,
+    )
 
 
 def _iter_collection_pages(collection: Any, *, batch_size: int = 5000):
@@ -173,10 +192,10 @@ def _iter_collection_pages(collection: Any, *, batch_size: int = 5000):
         offset += len(batch_ids)
 
 
-def _rebuild_bm25_from_pages(pages, *, db_path: Path | None = None) -> None:
-    target = db_path or config.active_vector_db_path()
+def _rebuild_bm25_from_pages(pages, *, db_path: Path) -> None:
+    target = db_path
     target.mkdir(parents=True, exist_ok=True)
-    json_path, hmac_path = _bm25_paths(target)
+    _json_path, _hmac_path = _bm25_paths(target)
     legacy_pkl = target / BM25_PICKLE_NAME
 
     ids: list[str] = []
@@ -192,7 +211,7 @@ def _rebuild_bm25_from_pages(pages, *, db_path: Path | None = None) -> None:
 
         delete_bm25_sidecar(target)
         legacy_pkl.unlink(missing_ok=True)
-        _log.warning("BM25 rebuild: collection empty — index files removed.")
+        log.warning("BM25 rebuild: collection empty — index files removed.")
         return
 
     plain_docs = decrypt_documents_batch(list(docs))
@@ -209,7 +228,7 @@ def _rebuild_bm25_from_pages(pages, *, db_path: Path | None = None) -> None:
         tokenized=tokenized,
     )
     legacy_pkl.unlink(missing_ok=True)
-    _log.info("BM25 index written — %s documents.", len(docs))
+    log.info("BM25 index written — %s documents.", len(docs))
 
 
 def decode_stored_hit(doc: str, meta: dict) -> tuple[str, dict]:
@@ -230,7 +249,7 @@ def load_bm25_payload(db_path: Path) -> dict | None:
 
     legacy_pkl = db_path / BM25_PICKLE_NAME
     if legacy_pkl.is_file():
-        _log.warning(
+        log.warning(
             "Legacy BM25 pickle index at %s — re-run ingest to rebuild signed JSON index.",
             legacy_pkl,
         )

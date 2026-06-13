@@ -6,12 +6,16 @@ import {
   assignPromptTemplate,
   generatePreview,
   getLibraryPrompts,
-  listBuilderModels,
   listCredentials,
   saveLibraryPrompts,
 } from '../../../studio/builder-api'
+import { listModelsForRole, formatModelDropdownLabel } from '../../../studio/model-catalog-api'
+import { useOrg } from '../../../context/OrgContext'
 import { savePromptTemplate } from '../../../studio/templates-api'
 import { slugFromLabel, validateTemplateId } from '../../../lib/template-form'
+import { readTemplateDragId } from '../../../lib/product-storage-keys.js'
+
+const DEFAULT_CONTEXT_PROFILE = 'default'
 
 const DEFAULT_USER_TEMPLATE = '{{context}}\n\nQuestion: {{question}}'
 
@@ -19,6 +23,7 @@ const DEFAULT_SYSTEM =
   'You are an expert assistant. Use ONLY the provided reference materials. Do not invent facts. Answer clearly and concisely.'
 
 export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
+  const { activeOrgId } = useOrg()
   const gen = blocks?.generator || {}
   const prompts = gen.prompts || {}
   const [chatModels, setChatModels] = useState([])
@@ -52,7 +57,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
   }
 
   useEffect(() => {
-    listBuilderModels('chat')
+    listModelsForRole('chat', { orgId: activeOrgId })
       .then((r) => setChatModels(r.models || []))
       .catch(() => {})
     listCredentials()
@@ -80,7 +85,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
         })
         .catch(() => {})
     }
-  }, [projectId, setDesign])
+  }, [projectId, setDesign, activeOrgId])
 
   const handleSavePrompts = async () => {
     if (!projectId) return
@@ -193,6 +198,16 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
       </label>
       <label className="block">
         <span className="block">Model</span>
+        {!chatModels.length && (
+          <p className="mt-1 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">
+            No chat models are currently available. Contact your administrator.
+          </p>
+        )}
+        {chatModels.some((m) => m.id === gen.model && m.needs_connection) && (
+          <p className="mt-1 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">
+            Selected model requires an organization API key. Connect it under Platform → Organization defaults → Cloud inference models.
+          </p>
+        )}
         <select
           className="mt-1 w-full border rounded px-2 py-1"
           value={gen.model || ''}
@@ -201,7 +216,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
           <option value="">Inherit from settings</option>
           {chatModels.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.label}
+              {formatModelDropdownLabel(m)}
             </option>
           ))}
         </select>
@@ -231,11 +246,11 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
         <span className="block">Context profile</span>
         <select
           className="mt-1 w-full border rounded px-2 py-1"
-          value={gen.context_profile || 'rfp'}
+          value={gen.context_profile || DEFAULT_CONTEXT_PROFILE}
           onChange={(e) => updateGenerator({ context_profile: e.target.value })}
         >
-          <option value="rfp">RFP (default)</option>
-          <option value="default">Generic</option>
+          <option value="default">Generic (default)</option>
+          <option value="proposals">Proposals / questionnaires (example)</option>
         </select>
       </label>
       <div className="flex items-center justify-between gap-2">
@@ -268,9 +283,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
           event.preventDefault()
-          const droppedId =
-            event.dataTransfer.getData('application/x-rfp-template-id') || event.dataTransfer.getData('text/plain')
-          handleDropTemplate(droppedId.trim())
+          handleDropTemplate(readTemplateDragId(event.dataTransfer).trim())
         }}
         onClick={() => setTemplatePickerOpen(true)}
       >

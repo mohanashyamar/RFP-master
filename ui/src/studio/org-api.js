@@ -1,4 +1,5 @@
 import { requestJson } from '../lib/api-client'
+import { ApiHttpError } from '../lib/api-http-error'
 import {
   buildCursorMcpConfigClient,
   buildOrgConnectionDetailsClient,
@@ -17,12 +18,19 @@ export const getOrgConnectionDetails = (orgId) =>
 const apiOrigin = () =>
   globalThis.window === undefined ? '' : globalThis.window.location.origin
 
+const connectionDetailsUnavailable = (reason, message) => ({
+  unavailable: true,
+  reason,
+  message,
+  _client_fallback: true,
+})
+
 /** Load connection details; falls back to client-built payload if API route is missing. */
 export const loadCursorMcpConfig = async (organizations = []) => {
   try {
     return await getCursorMcpConfig()
   } catch (error) {
-    if (!isConnectionDetailsNotFound(error) && error?.status !== 404) throw error
+    if (!isConnectionDetailsNotFound(error)) throw error
     return buildCursorMcpConfigClient(organizations)
   }
 }
@@ -34,6 +42,12 @@ export const loadOrgConnectionDetails = async (
   try {
     return await getOrgConnectionDetails(orgId)
   } catch (error) {
+    if (error instanceof ApiHttpError && error.isForbidden) {
+      return connectionDetailsUnavailable(
+        'permission_denied',
+        'You do not have permission to view connection details for this organization.',
+      )
+    }
     if (!isConnectionDetailsNotFound(error)) throw error
     const fallback = buildOrgConnectionDetailsClient({
       orgId,
@@ -86,6 +100,21 @@ export const syncOrgProjects = (orgId) =>
 
 export const retagOrganization = (orgId) =>
   requestJson(`/api/organizations/${encodeURIComponent(orgId)}/retag`, { method: 'POST' })
+
+export const listOrgMembers = (orgId) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/members`)
+
+export const replaceOrgMembers = (orgId, members) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/members`, {
+    method: 'PUT',
+    body: JSON.stringify({ members }),
+  })
+
+export const inviteOrgMember = (orgId, body) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/members/invite`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
 
 /** Primary org query — search when generate is false. */
 export const orgQuery = (orgId, body) =>

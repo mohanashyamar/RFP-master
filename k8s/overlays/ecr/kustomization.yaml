@@ -1,0 +1,19 @@
+# ECR image mapping — mirrors Jenkins Kaniko destinations (set newTag per release).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../
+
+images:
+  - name: smartd-api-cpu
+    newName: 953432264391.dkr.ecr.us-east-1.amazonaws.com/api/product
+    newTag: api_Release-2606_b0
+
+  - name: smartd-ui
+    newName: 953432264391.dkr.ecr.us-east-1.amazonaws.com/ui/product
+    newTag: ui_Release-2606_b0
+
+  - name: smartd-bge
+    newName: 953432264391.dkr.ecr.us-east-1.amazonaws.com/bge/product
+    newTag: bge_Release-2606_b0

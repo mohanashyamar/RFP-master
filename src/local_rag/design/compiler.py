@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from local_rag.compatibility import validate_project
-from local_rag.compatibility.stacks import default_stack_id
 from local_rag.compatibility.types import CompatibilityIssue
 from local_rag.design.compiler_blocks import (
     ORG_ID_PLACEHOLDER,
@@ -19,6 +18,7 @@ from local_rag.design.compiler_platform import (
     library_project_ids,
     merge_platform_nodes,
 )
+from local_rag.formatting.profiles import DEFAULT_CONTEXT_PROFILE
 from local_rag.design.loader import (
     default_library_design,
     load_library_design,
@@ -62,7 +62,9 @@ def _generator_to_manifest(gen_block: dict[str, Any]) -> dict[str, Any]:
         "model": str(gen_block.get("model", "") or ""),
         "temperature": float(gen_block.get("temperature", 0.2)),
         "max_output_tokens": int(gen_block.get("max_output_tokens", 4096)),
-        "context_profile": str(gen_block.get("context_profile", "rfp") or "rfp"),
+        "context_profile": str(
+            gen_block.get("context_profile", DEFAULT_CONTEXT_PROFILE) or DEFAULT_CONTEXT_PROFILE
+        ).strip().lower(),
         "prompts": {
             "answer_system": str(prompts.get("answer_system", "") or ""),
             "user_template": str(
@@ -208,7 +210,7 @@ def compile_library(
     slice_data = model_block_to_slice(embed_block, rerank_block, chunk_block, retrieve_block)
     manifest = load_manifest(design.project_id)
     if manifest is None:
-        manifest = new_project_manifest(design.project_id, search_stack=default_stack_id())
+        manifest = new_project_manifest(design.project_id)
     _apply_library_blocks_to_manifest(
         manifest,
         design=design,

@@ -5,7 +5,7 @@ const LoginPortalPage = () => (
   <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
     <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
       <h1 className="text-xl font-semibold text-slate-900">{STUDIO_TITLE}</h1>
-      <p className="mt-1 text-sm text-slate-600">Choose how you want to sign in</p>
+        <p className="mt-1 text-sm text-slate-600">Dev bootstrap sign-in (not for production)</p>
       <div className="mt-6 space-y-3">
         <Link
           to="/login/vendor"
@@ -22,6 +22,11 @@ const LoginPortalPage = () => (
           Organization workspace
         </Link>
       </div>
+      <p className="mt-6 text-center text-sm text-slate-600">
+        <Link to="/login" className="text-indigo-600 hover:underline">
+          Back to workspace sign in
+        </Link>
+      </p>
     </div>
   </div>
 )

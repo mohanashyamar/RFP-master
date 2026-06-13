@@ -52,8 +52,10 @@ class GenerationPipeline:
         manifest: dict[str, Any] | None = None,
         *,
         ctx: RAGContext | None = None,
+        org_id: str | None = None,
     ) -> None:
         self._ctx = ctx
+        self._org_id = (org_id or "").strip() or None
         raw = manifest or {}
         project_id = str(raw.get("project_id", ""))
         gen_raw = merge_prompts_from_files(project_id, dict(raw.get("generation") or {}))
@@ -120,7 +122,7 @@ class GenerationPipeline:
         )
         t0 = time.perf_counter()
         try:
-            with generation_llm_env(self._config):
+            with generation_llm_env(self._config, org_id=self._org_id):
                 answer = await llm.generate_async(
                     question,
                     context,
@@ -183,7 +185,7 @@ class GenerationPipeline:
             context=context,
         )
         try:
-            with generation_llm_env(self._config):
+            with generation_llm_env(self._config, org_id=self._org_id):
                 async for token in llm.generate_stream_async(
                     question,
                     context,

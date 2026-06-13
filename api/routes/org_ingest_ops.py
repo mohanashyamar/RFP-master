@@ -1,0 +1,77 @@
+"""Org-admin ingest operations (DLQ, reindex flags)."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from api.deps.org_request import require_org_path_admin
+from api.errors import ErrorCode, problem_detail
+
+router = APIRouter(prefix="/api/organizations", tags=["organizations", "ingest"])
+
+
+@router.get("/{org_id}/ingest/ops")
+def get_org_ingest_ops(
+    org_id: Annotated[str, Depends(require_org_path_admin)],
+) -> dict[str, Any]:
+    from api.jobs.ingest_queue import (
+        count_org_active_jobs,
+        ingest_queue_depth,
+        ingest_webhook_retry_depth,
+        list_dlq_entries,
+    )
+
+    return {
+        "org_id": org_id,
+        "active_jobs": count_org_active_jobs(org_id),
+        "queue_depth": ingest_queue_depth(org_id=org_id),
+        "dlq_depth": len(list_dlq_entries(org_id=org_id, limit=200)),
+        "webhook_retry_depth": ingest_webhook_retry_depth(),
+    }
+
+
+@router.get("/{org_id}/ingest/dlq")
+def list_org_ingest_dlq(
+    org_id: Annotated[str, Depends(require_org_path_admin)],
+    limit: int = 50,
+) -> dict[str, Any]:
+    from api.jobs.ingest_queue import list_dlq_entries
+
+    capped = max(1, min(limit, 200))
+    return {"org_id": org_id, "items": list_dlq_entries(limit=capped, org_id=org_id)}
+
+
+@router.post("/{org_id}/ingest/dlq/{job_id}/requeue")
+def requeue_org_ingest_dlq(
+    org_id: Annotated[str, Depends(require_org_path_admin)],
+    job_id: str,
+) -> dict[str, Any]:
+    from api.jobs.ingest_queue import requeue_dlq_job
+
+    if not requeue_dlq_job(job_id, org_id=org_id):
+        raise HTTPException(
+            status_code=404,
+            detail=problem_detail(
+                code=ErrorCode.NOT_FOUND,
+                detail=f"Ingest job {job_id!r} not found in org DLQ.",
+            ),
+        )
+    return {"status": "ok", "org_id": org_id, "job_id": job_id}
+
+
+@router.get("/{org_id}/projects/{project_id}/ingest/reindex-required")
+def get_project_reindex_required(
+    org_id: Annotated[str, Depends(require_org_path_admin)],
+    project_id: str,
+) -> dict[str, Any]:
+    from api.services.ingest_reindex_flag import is_reindex_required
+    from local_rag.org.isolation import assert_project_in_org
+
+    assert_project_in_org(project_id, org_id)
+    return {
+        "org_id": org_id,
+        "project_id": project_id,
+        "reindex_required": is_reindex_required(project_id),
+    }

@@ -10,7 +10,7 @@ from local_rag.project.loader import load_manifest, save_manifest
 from local_rag.project.manifest import new_project_manifest
 from local_rag.workspace.loader import load_workspace, workspace_path
 from local_rag.workspace.migrate import adopt_legacy_projects
-from local_rag.workspace.operations import add_node, delete_node, detach_node, move_node
+from local_rag.workspace.operations import add_node, delete_node, detach_node, move_node, update_node
 from local_rag.workspace.structure_floating import is_structure_floating
 from local_rag.workspace.project_factory import project_dir
 from local_rag.workspace.schema import NODE_COLLECTION, NODE_DIVISION, NODE_TEAM, allowed_child_types
@@ -285,6 +285,24 @@ def test_build_structure_response_scoped_by_org_id(isolated_workspace: Path) -> 
     scoped = build_structure_response(ws, org_id=org_id)
     assert all(n.get("org_id") in (org_id, None) for n in scoped["nodes"])
     assert len(scoped["nodes"]) <= len(ws.nodes)
+
+
+def test_update_node_persists_permissions(isolated_workspace: Path) -> None:
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    coll = add_node(
+        node_type=NODE_COLLECTION,
+        display_name="Restricted",
+        parent_id=root.id,
+    )[1]
+    updated = update_node(coll.id, permissions={"read": ["alice", "bob"]})
+    assert updated.permissions == {"read": ["alice", "bob"]}
+    reloaded = load_workspace().node_by_id(coll.id)
+    assert reloaded is not None
+    assert reloaded.permissions == {"read": ["alice", "bob"]}
+    cleared = update_node(coll.id, permissions={})
+    assert cleared.permissions == {}
 
 
 def test_delete_collection_archives_when_cascade_soft(isolated_workspace: Path) -> None:

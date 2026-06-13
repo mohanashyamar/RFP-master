@@ -39,18 +39,18 @@ $SmartdNoBrowser = $NoBrowser
 . (Join-Path $SmartdRoot "scripts\docker\compose-stack-common.ps1")
 $SmartdComposeArgs = Get-SmartdDevComposeFileArgs
 
-function Get-DefaultStackModels {
-    $stacksPath = Join-Path $SmartdRoot "models\search_stacks.json"
-    if (-not (Test-Path $stacksPath)) {
-        throw "Missing models/search_stacks.json — cannot resolve default embed/rerank ids"
+function Get-DefaultCatalogModels {
+    $catalogPath = Join-Path $SmartdRoot "alembic\seeds\catalog.json"
+    if (-not (Test-Path $catalogPath)) {
+        throw "Missing alembic/seeds/catalog.json — cannot resolve default embed/rerank ids"
     }
-    $doc = Get-Content $stacksPath -Raw | ConvertFrom-Json
-    $defaultId = [string]$doc.default_stack_id
-    $stack = @($doc.stacks | Where-Object { $_.id -eq $defaultId } | Select-Object -First 1)
-    if (-not $stack) {
-        throw "Default stack '$defaultId' not found in models/search_stacks.json"
+    $doc = Get-Content $catalogPath -Raw | ConvertFrom-Json
+    $embed = @($doc.models | Where-Object { $_.role -eq 'embedding' } | Select-Object -First 1)
+    $rerank = @($doc.models | Where-Object { $_.role -eq 'rerank' } | Select-Object -First 1)
+    if (-not $embed -or -not $rerank) {
+        throw "catalog.json must include at least one embedding and one rerank model"
     }
-    return [string]$stack.embedding_model, [string]$stack.reranker_model
+    return [string]$embed.id, [string]$rerank.id
 }
 
 function Get-SafeModelDirName {
@@ -61,7 +61,7 @@ function Get-SafeModelDirName {
 }
 
 function Test-ModelsInstalled {
-    $embeddingModel, $rerankerModel = Get-DefaultStackModels
+    $embeddingModel, $rerankerModel = Get-DefaultCatalogModels
     $modelsRoot = Join-Path $SmartdRoot "models\local"
     $embDir = Join-Path $modelsRoot (Get-SafeModelDirName $embeddingModel)
     $rerDir = Join-Path $modelsRoot (Get-SafeModelDirName $rerankerModel)

@@ -60,9 +60,6 @@ def test_audit_log_enqueues_entry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("local_rag.db.audit.principal_id", lambda: "user-1")
     captured: list[AuditEntry] = []
 
-    def _capture(entry: AuditEntry) -> None:
-        captured.append(entry)
-
     with patch("local_rag.db.audit._ensure_worker"), patch("local_rag.db.audit._audit_queue") as mock_q:
         mock_q.put.side_effect = lambda e: captured.append(e)
         q_hash = query_text_hash("find contracts")

@@ -1,20 +1,28 @@
-import { useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/ui/button'
 import { useAuth } from '../context/AuthContext'
+import { useSafeNavigate } from '../hooks/useSafeNavigate'
+import { showBootstrapLogin } from '../lib/bootstrap-login'
+import { resolvePostLoginDestination } from '../lib/post-login-redirect'
+import { sanitizeInternalPath } from '../lib/safe-internal-path'
+import { readWorkspaceOrgHint } from '../lib/workspace-sign-in-url'
 import { STUDIO_TITLE } from '../studio/copy'
 
 const LoginPage = () => {
-  const { login, isAuthenticated, isLoading } = useAuth()
-  const navigate = useNavigate()
+  const { login, isAuthenticated, isLoading, user } = useAuth()
+  const navigate = useSafeNavigate('/app/home')
   const location = useLocation()
+  const [searchParams] = useSearchParams()
+  const orgHint = useMemo(() => readWorkspaceOrgHint(searchParams), [searchParams])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   if (!isLoading && isAuthenticated) {
-    const redirectTo = location.state?.from || '/app/home'
+    const destination = resolvePostLoginDestination(user, orgHint)
+    const redirectTo = sanitizeInternalPath(location.state?.from, destination.path)
     return <Navigate to={redirectTo} replace />
   }
 
@@ -23,8 +31,13 @@ const LoginPage = () => {
     setError('')
     setSubmitting(true)
     try {
-      await login(email.trim(), password)
-      const redirectTo = location.state?.from || '/app/home'
+      const profile = await login(email.trim(), password)
+      const destination = resolvePostLoginDestination(profile, orgHint)
+      if (destination.reason === 'no_org_grants' && !profile?.is_platform_admin) {
+        navigate('/login/no-access', { replace: true })
+        return
+      }
+      const redirectTo = sanitizeInternalPath(location.state?.from, destination.path)
       navigate(redirectTo, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed.')
@@ -43,7 +56,9 @@ const LoginPage = () => {
     <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
       <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
         <h1 className="text-xl font-semibold text-slate-900">{STUDIO_TITLE}</h1>
-        <p className="mt-1 text-sm text-slate-600">Sign in to your workspace</p>
+        <p className="mt-1 text-sm text-slate-600">
+          {orgHint ? `Sign in to ${orgHint}` : 'Sign in to your workspace'}
+        </p>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-medium text-slate-700">
             <span className="block">Email</span>
@@ -80,6 +95,14 @@ const LoginPage = () => {
             {submitting ? 'Signing in…' : 'Sign in'}
           </Button>
         </form>
+        {showBootstrapLogin && (
+          <p className="mt-4 text-center text-xs text-slate-500">
+            Dev tools:{' '}
+            <Link to="/login/portal" className="text-indigo-600 hover:underline">
+              bootstrap sign-in
+            </Link>
+          </p>
+        )}
       </div>
     </div>
   )

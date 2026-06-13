@@ -27,14 +27,20 @@ def bootstrap_runtime(*, apply_active_project: bool = True) -> dict[str, str]:
     freeze_runtime_security_flags()
     import local_rag.config as config_mod
 
+    values: dict[str, str]
     if apply_active_project:
         from local_rag.project.bootstrap import apply_active_project_to_runtime
-        apply_active_project_to_runtime()
-    from local_rag.runtime_config.resolver import reload_runtime_config
-    values = reload_runtime_config()
+        from local_rag.runtime_config.resolver import get_runtime_config, reload_runtime_config
+
+        if apply_active_project_to_runtime() is not None:
+            values = get_runtime_config()
+        else:
+            values = reload_runtime_config()
+    else:
+        from local_rag.runtime_config.resolver import reload_runtime_config
+
+        values = reload_runtime_config()
     config_mod._RUNTIME_BOOTSTRAPPED = True  # noqa: SLF001
-    from local_rag.core.config_builder import refresh_active_rag_config
-    refresh_active_rag_config()
     from local_rag.core.active_context import clear_active_context, set_active_context
     from local_rag.core.context_builder import RAGContextBuilder
     try:
@@ -44,7 +50,14 @@ def bootstrap_runtime(*, apply_active_project: bool = True) -> dict[str, str]:
     from local_rag.db_crypto import validate_encryption_key_at_startup
 
     validate_encryption_key_at_startup()
+    from local_rag.ingest.limits_env import enforce_ingest_limit_configuration, log_ingest_limit_warnings
+
+    enforce_ingest_limit_configuration()
+    log_ingest_limit_warnings()
     _log_vector_storage_warnings()
+    from local_rag.db.catalog_startup_warnings import log_catalog_startup_warnings
+
+    log_catalog_startup_warnings()
     return values
 
 
@@ -73,6 +86,38 @@ def load_project_dotenv(project_id: str) -> Path | None:
     from local_rag.project.loader import ENV_FILENAME, project_dir
 
     env_path = project_dir(project_id) / ENV_FILENAME
+    if not env_path.is_file():
+        return None
+    load_dotenv(dotenv_path=env_path, override=False)
+    return env_path
+
+
+def snapshot_org_env(org_id: str) -> dict[str, str]:
+    """Read org ``.env`` values for spawn-based worker propagation (no host mutation)."""
+    from dotenv import dotenv_values
+
+    from local_rag.org.env_secrets import org_env_path
+
+    oid = (org_id or "").strip()
+    if not oid:
+        return {}
+    env_path = org_env_path(oid)
+    if not env_path.is_file():
+        return {}
+    raw = dotenv_values(env_path)
+    return {str(key): str(value) for key, value in raw.items() if key and value is not None}
+
+
+def load_org_dotenv(org_id: str) -> Path | None:
+    """Load ``orgs/<org_id>/.env`` without overriding host or root ``.env`` values."""
+    from dotenv import load_dotenv
+
+    from local_rag.org.env_secrets import org_env_path
+
+    oid = (org_id or "").strip()
+    if not oid:
+        return None
+    env_path = org_env_path(oid)
     if not env_path.is_file():
         return None
     load_dotenv(dotenv_path=env_path, override=False)

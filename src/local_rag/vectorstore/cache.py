@@ -6,6 +6,7 @@ import threading
 import warnings
 from collections import OrderedDict
 
+from local_rag.logger import log
 from local_rag.vectorstore.chroma_binding import VectorStoreManager
 from local_rag.runtime_config.access import runtime_str
 
@@ -86,8 +87,14 @@ def get_db() -> VectorStoreManager:
         if cached is not None:
             return cached
         while len(_manager_cache) >= _MANAGER_CACHE_MAX:
-            _, evicted = _manager_cache.popitem(last=False)
+            evicted_key, evicted = _manager_cache.popitem(last=False)
             evicted.reset_binding()
+            log.warning(
+                "VectorStore manager cache evicted key=%s cache_size=%d max=%d",
+                evicted_key,
+                len(_manager_cache),
+                _MANAGER_CACHE_MAX,
+            )
         manager = VectorStoreManager()
         _manager_cache[key] = manager
         return manager

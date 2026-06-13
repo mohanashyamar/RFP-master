@@ -40,7 +40,6 @@ def test_enqueue_registers_queue_key_for_worker() -> None:
     with patch("api.jobs.ingest_queue._redis_client", return_value=fake):
         record = enqueue_ingest_job("ns-test", {"project_id": "demo", "org_id": "default"})
 
-    assert INGEST_QUEUE_KEY in fake.sets.get(INGEST_QUEUES_SET_KEY, set())
     assert "ingest:queue:default" in fake.sets.get(INGEST_QUEUES_SET_KEY, set())
     assert "ingest:queue:default" in fake.lists
     payload = json.loads(fake.lists["ingest:queue:default"][0])
@@ -52,16 +51,19 @@ def test_resolve_ingest_queue_keys_scoped_to_tenant(monkeypatch) -> None:
     fake = _FakeRedis()
     monkeypatch.setenv("TENANT_NAMESPACE", "acme")
     keys = resolve_ingest_queue_keys(fake)
-    assert keys == ["ingest:queue:acme"]
+    assert keys == ["ingest:queue:acme:high", "ingest:queue:acme"]
+    assert "ingest:queue:acme:high" in fake.sets.get(INGEST_QUEUES_SET_KEY, set())
     assert "ingest:queue:acme" in fake.sets.get(INGEST_QUEUES_SET_KEY, set())
 
 
 def test_resolve_ingest_queue_keys_uses_registered_set() -> None:
     fake = _FakeRedis()
     fake.sadd(INGEST_QUEUES_SET_KEY, INGEST_QUEUE_KEY)
-    assert resolve_ingest_queue_keys(fake) == [INGEST_QUEUE_KEY]
+    keys = resolve_ingest_queue_keys(fake)
+    assert INGEST_QUEUE_KEY in keys
 
 
 def test_resolve_ingest_queue_keys_falls_back_to_default() -> None:
     fake = _FakeRedis()
-    assert resolve_ingest_queue_keys(fake) == [INGEST_QUEUE_KEY]
+    keys = resolve_ingest_queue_keys(fake)
+    assert INGEST_QUEUE_KEY in keys

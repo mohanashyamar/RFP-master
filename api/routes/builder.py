@@ -25,10 +25,13 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.errors import raise_from_exception
+from api.errors import ErrorCode, problem_detail, raise_from_exception
 from pydantic import BaseModel, Field
 
-from api.deps.org_scope import require_project_in_org
+from api.deps.admin import require_platform_admin
+from api.deps.api_key_scope import assert_caller_may_access_org
+from api.deps.org_role import require_api_authenticated, require_org_admin, require_org_reader
+from api.deps.org_scope import require_project_member_in_org, require_project_reader_in_org
 
 from local_rag.design.compiler import compile_all, compile_library, compile_platform
 from local_rag.logger import log
@@ -150,19 +153,60 @@ class GeneratePreviewBody(BaseModel):
     max_results: int = Field(default=5, ge=1, le=20)
 
 
+class OrgInferenceSecretsBody(BaseModel):
+    jina_api_key: str | None = None
+    cohere_api_key: str | None = None
+
+
+def _require_path_org_admin(org_id: str) -> str:
+    oid = (org_id or "").strip()
+    if not oid:
+        raise HTTPException(status_code=400, detail="Organization id is required.")
+    assert_caller_may_access_org(oid)
+    require_org_admin(oid)
+    return oid
+
+
+def _require_platform_design_writer(org_id: str | None) -> None:
+    oid = (org_id or "").strip()
+    if oid:
+        _require_path_org_admin(oid)
+        return
+    require_platform_admin()
+
+
+def _issues_payload(issues: list) -> list[dict[str, str]]:
+    return [
+        {
+            "code": i.code,
+            "severity": i.severity,
+            "message": i.message,
+            "remediation": i.remediation,
+        }
+        for i in issues
+    ]
+
+
 @router.get("/blocks")
-async def get_blocks() -> dict[str, Any]:
+async def get_blocks(
+    _: Annotated[None, Depends(require_api_authenticated)],
+) -> dict[str, Any]:
     return {"blocks": BLOCK_METADATA}
 
 
 @router.get("/templates")
-async def get_templates() -> dict[str, Any]:
+async def get_templates(
+    _: Annotated[None, Depends(require_api_authenticated)],
+) -> dict[str, Any]:
     from local_rag.design.templates import list_templates
     return {"templates": list_templates()}
 
 
-@router.post("/templates/{template_id}/apply", responses=RESPONSE_404)
-async def apply_template(template_id: str) -> dict[str, Any]:
+@router.post("/templates/{template_id}/apply", responses=merge_responses(RESPONSE_403, RESPONSE_404))
+async def apply_template(
+    template_id: str,
+    _: Annotated[None, Depends(require_platform_admin)],
+) -> dict[str, Any]:
     from local_rag.design.templates import get_template
     from local_rag.design.loader import save_platform_design
     from local_rag.design.schema import PlatformDesign
@@ -179,6 +223,11 @@ async def apply_template(template_id: str) -> dict[str, Any]:
 async def get_platform_design(
     org_id: Annotated[str | None, Query(description="Organization id for platform design")] = None,
 ) -> dict[str, Any]:
+    oid = (org_id or "").strip()
+    if oid:
+        require_org_reader(oid)
+    else:
+        require_platform_admin()
     design = load_platform_design(org_id=org_id)
     issues = validate_platform_design(design)
     return {
@@ -187,38 +236,131 @@ async def get_platform_design(
     }
 
 
-@router.put("/platform/design")
+@router.put("/platform/design", responses=merge_responses(RESPONSE_403, RESPONSE_422))
 async def put_platform_design(
     body: PlatformDesignBody,
     compile_after: Annotated[bool, Query(alias="compile")] = True,
     org_id: Annotated[str | None, Query(description="Organization id for platform design")] = None,
 ) -> dict[str, Any]:
+    _require_platform_design_writer(org_id)
     design = PlatformDesign.from_dict(body.design)
-    if compile_after:
-        return save_platform_settings(design, org_id=org_id)
-    save_platform_design(design, org_id=org_id)
     issues = validate_platform_design(design)
-    return {
-        "saved": True,
-        "applied": False,
-        "issues": [{"code": i.code, "severity": i.severity, "message": i.message} for i in issues],
-        "post_save_hint": "ready",
-    }
+    if any(i.severity == "block" for i in issues):
+        save_platform_design(design, org_id=org_id)
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": ErrorCode.VALIDATION_ERROR.value,
+                "detail": "Platform design has blocking validation issues.",
+                "issues": _issues_payload(issues),
+                "saved": True,
+                "applied": False,
+                "status": "blocked",
+            },
+        )
+    try:
+        if compile_after:
+            return save_platform_settings(design, org_id=org_id)
+        save_platform_design(design, org_id=org_id)
+        return {
+            "saved": True,
+            "applied": False,
+            "issues": _issues_payload(issues),
+            "post_save_hint": "ready",
+        }
+    except ValueError as exc:
+        log.warning("Platform design save failed validation: %s", exc)
+        raise HTTPException(
+            status_code=422,
+            detail=problem_detail(code=ErrorCode.VALIDATION_ERROR, detail=str(exc)),
+        ) from exc
+    except Exception as exc:
+        log.error("Platform design save failed: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=422,
+            detail=problem_detail(
+                code=ErrorCode.REQUEST_INVALID,
+                detail="Platform design could not be compiled. Check model and structure settings.",
+            ),
+        ) from exc
 
 
-@router.post("/platform/design/reset")
+@router.post("/platform/design/reset", responses=merge_responses(RESPONSE_403, RESPONSE_422))
 async def post_reset_platform_design(
     org_id: Annotated[str | None, Query(description="Organization id for platform design")] = None,
 ) -> dict[str, Any]:
-    return reset_platform_settings(org_id=org_id)
+    _require_platform_design_writer(org_id)
+    try:
+        return reset_platform_settings(org_id=org_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=problem_detail(code=ErrorCode.VALIDATION_ERROR, detail=str(exc)),
+        ) from exc
 
 
-@router.post("/platform/design/compile")
+@router.post("/platform/design/compile", responses=merge_responses(RESPONSE_403, RESPONSE_422))
 async def post_compile_platform(
     org_id: Annotated[str | None, Query(description="Organization id for platform design")] = None,
 ) -> dict[str, Any]:
+    _require_platform_design_writer(org_id)
     design = load_platform_design(org_id=org_id)
-    return compile_all(design, org_id=org_id)
+    issues = validate_platform_design(design)
+    if any(i.severity == "block" for i in issues):
+        return {
+            "issues": _issues_payload(issues),
+            "status": "blocked",
+        }
+    try:
+        return compile_all(design, org_id=org_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=problem_detail(code=ErrorCode.VALIDATION_ERROR, detail=str(exc)),
+        ) from exc
+
+
+@router.get(
+    "/orgs/{org_id}/inference-secrets",
+    responses=RESPONSE_403,
+    deprecated=True,
+)
+async def get_org_inference_secrets(
+    org_id: Annotated[str, Depends(_require_path_org_admin)],
+) -> dict[str, bool]:
+    raise HTTPException(
+        status_code=410,
+        detail=problem_detail(
+            code=ErrorCode.VALIDATION_ERROR,
+            detail=(
+                "Inference secrets API removed. Connect cloud models via "
+                "POST /api/organizations/{org_id}/models/connect "
+                "(Platform → Organization defaults → Cloud inference models)."
+            ),
+        ),
+    )
+
+
+@router.put(
+    "/orgs/{org_id}/inference-secrets",
+    responses=RESPONSE_403,
+    deprecated=True,
+)
+async def put_org_inference_secrets(
+    org_id: Annotated[str, Depends(_require_path_org_admin)],
+    body: OrgInferenceSecretsBody,
+) -> dict[str, bool]:
+    raise HTTPException(
+        status_code=410,
+        detail=problem_detail(
+            code=ErrorCode.VALIDATION_ERROR,
+            detail=(
+                "Inference secrets API removed. Connect cloud models via "
+                "POST /api/organizations/{org_id}/models/connect "
+                "(Platform → Organization defaults → Cloud inference models)."
+            ),
+        ),
+    )
 
 
 def _platform_for_library(project_id: str) -> Any:
@@ -229,7 +371,7 @@ def _platform_for_library(project_id: str) -> Any:
 
 @router.get("/libraries/{project_id}/design")
 async def get_library_design(
-    project_id: Annotated[str, Depends(require_project_in_org)],
+    project_id: Annotated[str, Depends(require_project_member_in_org)],
 ) -> dict[str, Any]:
     design = load_library_design(project_id, create_if_missing=True)
     platform = _platform_for_library(project_id)
@@ -243,7 +385,7 @@ async def get_library_design(
 
 @router.put("/libraries/{project_id}/design")
 async def put_library_design(
-    project_id: Annotated[str, Depends(require_project_in_org)],
+    project_id: Annotated[str, Depends(require_project_member_in_org)],
     body: LibraryDesignBody,
     compile_after: Annotated[bool, Query(alias="compile")] = True,
 ) -> dict[str, Any]:
@@ -266,14 +408,14 @@ async def put_library_design(
 
 @router.post("/libraries/{project_id}/design/reset", responses=RESPONSE_404)
 async def post_reset_library_design(
-    project_id: Annotated[str, Depends(require_project_in_org)],
+    project_id: Annotated[str, Depends(require_project_member_in_org)],
 ) -> dict[str, Any]:
     return reset_library_settings(project_id)
 
 
 @router.post("/libraries/{project_id}/design/compile")
 async def post_compile_library_design(
-    project_id: Annotated[str, Depends(require_project_in_org)],
+    project_id: Annotated[str, Depends(require_project_member_in_org)],
 ) -> dict[str, Any]:
     design = load_library_design(project_id, create_if_missing=True)
     platform = _platform_for_library(project_id)
@@ -291,7 +433,7 @@ async def post_compile_library_design(
 
 @router.post("/libraries/{project_id}/apply", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def post_apply_library(
-    project_id: Annotated[str, Depends(require_project_in_org)],
+    project_id: Annotated[str, Depends(require_project_member_in_org)],
 ) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
@@ -318,7 +460,7 @@ async def post_apply_library(
 
 @router.get("/libraries/{project_id}/prompts")
 async def get_library_prompts(
-    project_id: Annotated[str, Depends(require_project_in_org)],
+    project_id: Annotated[str, Depends(require_project_member_in_org)],
 ) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     prompts = {}
@@ -338,7 +480,7 @@ async def get_library_prompts(
 
 @router.put("/libraries/{project_id}/prompts")
 async def put_library_prompts(
-    project_id: Annotated[str, Depends(require_project_in_org)],
+    project_id: Annotated[str, Depends(require_project_member_in_org)],
     body: PromptsBody,
 ) -> dict[str, Any]:
     save_prompt_file(project_id, PROMPT_ANSWER_SYSTEM_FILE, body.answer_system)
@@ -361,7 +503,7 @@ async def put_library_prompts(
 
 @router.post("/libraries/{project_id}/prompt-templates/{template_id}/assign", responses=RESPONSE_404)
 async def assign_library_prompt_template(
-    project_id: Annotated[str, Depends(require_project_in_org)],
+    project_id: Annotated[str, Depends(require_project_member_in_org)],
     template_id: str,
 ) -> dict[str, Any]:
     template = get_template_registry().get(template_id)
@@ -395,7 +537,7 @@ async def assign_library_prompt_template(
 
 @router.post("/libraries/{project_id}/generate-preview", responses=merge_responses(RESPONSE_400, RESPONSE_404, RESPONSE_502, RESPONSE_503))
 async def post_generate_preview(
-    project_id: Annotated[str, Depends(require_project_in_org)],
+    project_id: Annotated[str, Depends(require_project_reader_in_org)],
     body: GeneratePreviewBody,
 ) -> dict[str, Any]:
     import time
@@ -419,10 +561,10 @@ async def post_generate_preview(
             max_results=body.max_results,
         )
     except ValueError as exc:
-        log.warning(f"Generate preview failed project={project_id}: {exc}")
+        log.warning("Generate preview failed project=%s: %s", project_id, exc)
         raise_from_exception(exc, status_code=400)
     except Exception as exc:
-        log.error(f"Generate preview error project={project_id}: {exc}")
+        log.error("Generate preview error project=%s: %s", project_id, exc)
         raise_from_exception(exc, status_code=502)
     outcome = result.outcome
     chunks = [
@@ -459,7 +601,7 @@ async def get_models(
         try:
             models = await list_live_models(role=role or "embedding", credential_id=credential_id)
         except Exception as exc:
-            log.warning(f"List live models failed role={role} cred={credential_id}: {exc}")
+            log.warning("List live models failed role=%s cred=%s: %s", role, credential_id, exc)
             raise_from_exception(exc, status_code=502)
         return {"models": models, "source": "provider"}
     models = list_builder_models(role=role, source=source)
@@ -471,8 +613,11 @@ async def get_credentials() -> dict[str, Any]:
     return {"credentials": list_credentials()}
 
 
-@router.post("/credentials")
-async def post_credential(body: CredentialBody) -> dict[str, Any]:
+@router.post("/credentials", responses=RESPONSE_403)
+async def post_credential(
+    body: CredentialBody,
+    _: Annotated[None, Depends(require_platform_admin)],
+) -> dict[str, Any]:
     meta = upsert_credential(
         label=body.label,
         provider=body.provider,
@@ -483,15 +628,21 @@ async def post_credential(body: CredentialBody) -> dict[str, Any]:
     return {"credential": meta}
 
 
-@router.delete("/credentials/{credential_id}", responses=RESPONSE_404)
-async def remove_credential(credential_id: str) -> dict[str, Any]:
+@router.delete("/credentials/{credential_id}", responses=merge_responses(RESPONSE_403, RESPONSE_404))
+async def remove_credential(
+    credential_id: str,
+    _: Annotated[None, Depends(require_platform_admin)],
+) -> dict[str, Any]:
     if not delete_credential(credential_id):
         raise HTTPException(status_code=404, detail="Credential not found.")
     return {"ok": True, "credential_id": credential_id}
 
 
-@router.post("/credentials/{credential_id}/test", responses=RESPONSE_404)
-async def test_credential(credential_id: str) -> dict[str, Any]:
+@router.post("/credentials/{credential_id}/test", responses=merge_responses(RESPONSE_403, RESPONSE_404))
+async def test_credential(
+    credential_id: str,
+    _: Annotated[None, Depends(require_platform_admin)],
+) -> dict[str, Any]:
     from local_rag.design.credentials import get_credential_secret
     from local_rag.design.providers_client import detect_provider, fetch_openai_compatible_models
 
@@ -502,5 +653,10 @@ async def test_credential(credential_id: str) -> dict[str, Any]:
     try:
         models = await fetch_openai_compatible_models(base_url, str(cred.get("api_key", "")))
     except Exception as exc:
-        return {"ok": False, "provider": detect_provider(base_url), "error": str(exc)}
+        from api.safe_errors import client_safe_message
+
+        raise HTTPException(
+            status_code=502,
+            detail=client_safe_message(exc, context="credential_test", default="Connection failed."),
+        ) from exc
     return {"ok": True, "provider": detect_provider(base_url), "model_count": len(models)}

@@ -9,9 +9,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from api.errors import ErrorCode, problem_detail
+from local_rag.logger import log
 from local_rag.security.api_key_registry import resolve_api_key_from_headers
 from local_rag.security.rate_limit.policy import RateLimitPolicyKind, rate_limit_enabled
-from local_rag.security.rate_limit.service import check_rate_limit
+from local_rag.security.rate_limit.service import check_rate_limit_async
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -22,8 +23,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             request.client.host if request.client else "anon"
         )
         bucket = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
-        result = check_rate_limit(kind=RateLimitPolicyKind.GENERAL, bucket_key=bucket)
+        result = await check_rate_limit_async(kind=RateLimitPolicyKind.GENERAL, bucket_key=bucket)
         if result.unavailable:
+            log.error(
+                "Rate limit backend unavailable path=%s bucket=%s",
+                request.url.path,
+                bucket,
+            )
             return JSONResponse(
                 status_code=503,
                 content=problem_detail(
@@ -32,6 +38,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 ),
             )
         if result.limited:
+            client_ip = request.client.host if request.client else "unknown"
+            log.warning(
+                "Rate limit exceeded ip=%s path=%s bucket=%s",
+                client_ip,
+                request.url.path,
+                bucket,
+            )
             return JSONResponse(
                 status_code=429,
                 content=problem_detail(

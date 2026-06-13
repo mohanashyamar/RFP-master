@@ -22,8 +22,9 @@ class _FakeRedis:
 
 
 def test_denylist_marks_and_checks_jti(monkeypatch) -> None:
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     fake = _FakeRedis()
-    monkeypatch.setattr("local_rag.security.jwt_denylist._redis_client", lambda: fake)
+    monkeypatch.setattr("local_rag.security.jwt_denylist._cached_redis_client", fake)
     jti = "test-jti"
     expires_at = int(time.time()) + 120
     assert deny_access_token_jti(jti, expires_at_unix=expires_at) is True
@@ -32,6 +33,24 @@ def test_denylist_marks_and_checks_jti(monkeypatch) -> None:
 
 
 def test_denylist_without_redis_is_noop(monkeypatch) -> None:
-    monkeypatch.setattr("local_rag.security.jwt_denylist._redis_client", lambda: None)
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setattr("local_rag.security.jwt_denylist._cached_redis_client", None)
     assert deny_access_token_jti("jti", expires_at_unix=int(time.time()) + 60) is False
     assert is_access_token_jti_denied("jti") is False
+
+
+def test_denylist_fail_closed_when_redis_configured_but_unavailable(monkeypatch) -> None:
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+    monkeypatch.setattr("local_rag.security.jwt_denylist._get_redis_client", lambda: None)
+    assert is_access_token_jti_denied("jti") is True
+
+
+def test_get_redis_client_returns_cached_client_not_callable(monkeypatch) -> None:
+    fake = _FakeRedis()
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+    monkeypatch.setattr("local_rag.security.jwt_denylist._cached_redis_client", fake)
+    from local_rag.security.jwt_denylist import _get_redis_client
+
+    client = _get_redis_client()
+    assert client is fake
+    assert not callable(client)

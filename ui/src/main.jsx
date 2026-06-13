@@ -6,8 +6,11 @@ import { InferenceStackProvider } from './context/InferenceStackContext'
 import { LibraryProvider } from './context/LibraryContext'
 import { OrgProvider } from './context/OrgContext'
 import { AppProviders } from './app/AppProviders'
+import { initOrgFromRoute } from './lib/active-org-id'
 import ProductApp from './product/ProductApp'
 import './index.css'
+
+initOrgFromRoute()
 
 /** Opt into React Router v7 behavior early (silences v6 future-flag console warnings). */
 const routerFuture = {

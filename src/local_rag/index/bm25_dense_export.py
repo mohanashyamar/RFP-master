@@ -9,11 +9,12 @@ from typing import Any
 def iter_dense_store_chunks(
     store: Any,
     *,
+    org_id: str | None = None,
     batch_size: int = 5000,
 ) -> Iterator[tuple[list[str], list[str], list[dict]]]:
     """Yield ``(ids, documents, metadatas)`` pages from a dense store."""
     if hasattr(store, "iter_all_chunks"):
-        yield from store.iter_all_chunks(batch_size=batch_size)
+        yield from store.iter_all_chunks(org_id=org_id, batch_size=batch_size)
         return
     collection = getattr(store, "_collection", None)
     if collection is None:

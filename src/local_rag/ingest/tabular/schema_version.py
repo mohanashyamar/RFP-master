@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import logging
+from local_rag.logger import log
 
 TABULAR_INDEX_SCHEMA_VERSION = 3
 _TABULAR_STAMP_KEY = "tabular_index_schema_version"
-
-_log = logging.getLogger(__name__)
 
 
 def stamp_tabular_schema_version(manifest_dict: dict) -> dict:
@@ -42,7 +40,7 @@ def is_tabular_index_stale(manifest_dict: dict | None) -> bool:
 def warn_if_tabular_index_stale(project_id: str, manifest_dict: dict | None) -> None:
     if not is_tabular_index_stale(manifest_dict):
         return
-    _log.warning(
+    log.warning(
         "Project %r tabular index schema is stale — re-ingest required for "
         "sheet_name, chunk_kind, period, absent_in, columns, and column_types metadata filters.",
         project_id,

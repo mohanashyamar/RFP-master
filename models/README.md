@@ -21,7 +21,9 @@ Configure models from these JSON files:
 2. Add a compose service and set `url_env` in the deployment environment.
 3. Set `SERVER_ID` on the embed/rerank (or Jina) image to match `id`.
 
-Default stack uses **`embed-server`** (port 8002) for embeddings and **`rerank-server`** (port 8003) for reranking. Optional Jina combined server remains under profile `model-jina`.
+Default stack uses Jenkins **`bge`** image (`smartd-bge:local`) on port **8002** for both embeddings and reranking. Catalog logical IDs `embed-server` / `rerank-server` resolve to `http://bge:8002` via `MODEL_SERVER_EMBED_URL` / `MODEL_SERVER_RERANK_URL`. Optional Jina server (`smartd-jina:local`, port 8001) remains under profile `model-jina`.
+
+**Model choice** is per org/project (`kb.project.yaml` / platform design) — not pinned on the `bge` container. The server uses policy `lazy_hf`: weights load on the first `/embed` or `/rerank` for the requested `model` id. Set `MODEL_SERVER_PRELOAD=true` only when you want a specific default pair warmed at startup (prod tuning).
 
 ## Local dev
 

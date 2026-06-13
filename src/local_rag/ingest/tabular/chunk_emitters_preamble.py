@@ -28,10 +28,7 @@ def make_preamble_summary(
 def yield_preamble_chunks(
     *,
     name: str,
-    ext: str,
     sheet_name: str,
-    sheet_idx: int,
-    total: int,
     preamble_lines: list[str],
     inline_ctx: str,
     meta_base: dict,

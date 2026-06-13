@@ -66,20 +66,10 @@ spec:
               kubernetes.io/metadata.name: ${PLATFORM_NS}
           podSelector:
             matchLabels:
-              app: embed-server
+              app: bge
       ports:
         - protocol: TCP
           port: 8002
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ${PLATFORM_NS}
-          podSelector:
-            matchLabels:
-              app: rerank-server
-      ports:
-        - protocol: TCP
-          port: 8003
     - to:
         - podSelector:
             matchLabels:

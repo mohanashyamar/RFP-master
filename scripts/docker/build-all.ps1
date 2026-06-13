@@ -92,7 +92,7 @@ if (-not $SkipSyncEnv) {
     if ($LASTEXITCODE -ne 0) { throw "sync_env failed" }
 }
 
-$services = @("api", "embed-server", "rerank-server")
+$services = @("api", "bge")
 if (-not $SkipUi) { $services += "ui" }
 if ($IncludeJina) { $services += "model-server-jina" }
 
@@ -111,10 +111,9 @@ if ($Registry) {
     if (-not $SkipUi) {
         Publish-Image -LocalName "smartd-ui" -RemoteName "smartd-ui"
     }
-    Publish-Image -LocalName "smartd-embed-server" -RemoteName "smartd-embed-server"
-    Publish-Image -LocalName "smartd-rerank-server" -RemoteName "smartd-rerank-server"
+    Publish-Image -LocalName "smartd-bge" -RemoteName "smartd-bge"
     if ($IncludeJina) {
-        Publish-Image -LocalName "smartd-model-server-jina" -RemoteName "smartd-model-server-jina"
+        Publish-Image -LocalName "smartd-jina" -RemoteName "smartd-jina"
     }
 }
 

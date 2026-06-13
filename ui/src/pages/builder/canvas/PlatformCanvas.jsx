@@ -1,7 +1,8 @@
 import PropTypes from 'prop-types'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { parseStructureNodeId } from '../../../components/navigation/nav-routes'
+import { useSearchParams } from 'react-router-dom'
+import { useSafeNavigate } from '../../../hooks/useSafeNavigate'
+import { sanitizeInternalPath } from '../../../lib/safe-internal-path'
 import { useTenantRoutes } from '../../../hooks/useTenantRoutes'
 import {
   Background,
@@ -13,6 +14,8 @@ import {
 import '@xyflow/react/dist/style.css'
 import { toast } from 'sonner'
 import { useOrg } from '../../../context/OrgContext'
+import { useOrgRole } from '../../../hooks/useOrgRole'
+import { OrgIngestDlqPanel } from '../../tenant/OrgIngestDlqPanel'
 import { useWorkspaceStructure } from '../../../hooks/useApiQuery'
 import { useStructureMutations } from '../../../hooks/useStructureMutations'
 import { isStructureFloating } from '../../studio/structure-floating'
@@ -20,7 +23,6 @@ import { buildNodesById } from '../../studio/structure-utils'
 import { patchOrganization } from '../../../studio/workspace-api'
 import {
   getPlatformDesign,
-  listBuilderModels,
   listCredentials,
   resetPlatformDesign,
   savePlatformDesign,
@@ -28,6 +30,7 @@ import {
   testCredential,
   deleteCredential,
 } from '../../../studio/builder-api'
+import { listModelsForRole } from '../../../studio/model-catalog-api'
 import {
   clearCanvasPositions,
   getCanvasStorageKey,
@@ -58,10 +61,10 @@ import { defaultCredentialForm } from '../../../components/CredentialForm'
 import { ConfirmModal } from '../../../components/ConfirmModal'
 import { isEditableTarget } from '../../../lib/keyboard-guards'
 import { useOrganizationStructureSelection } from '../OrganizationStructureContext'
+import { getStoredValue, setStoredValue } from '../../../lib/product-storage-keys.js'
 
-const LEGACY_CANVAS_KEY = 'rfp-product:canvas:platform-v2'
 const CANVAS_STORAGE_KEY = getCanvasStorageKey('platform', 2)
-const COMPACT_LAYOUT_TOAST_KEY = 'rfp-product:structure-compact-layout-toast'
+const COMPACT_LAYOUT_TOAST_SUFFIX = 'structure-compact-layout-toast'
 
 const NODE_TYPES = {
   organization: OrgNode,
@@ -74,16 +77,32 @@ const EDGE_TYPES = {
   hierarchy: HierarchyEdge,
 }
 
+const MINIMAP_NODE_COLORS = {
+  organization: '#475569',
+  division: '#6366f1',
+  team: '#818cf8',
+  collection: '#3b82f6',
+}
+
+const MINIMAP_NODE_COLOR_DEFAULT = '#94a3b8'
+
+function getMinimapNodeColor(node) {
+  return MINIMAP_NODE_COLORS[node.type] ?? MINIMAP_NODE_COLOR_DEFAULT
+}
+
 // --- Main canvas ---
 export function PlatformCanvas({ view = 'structure' }) {
   const showStructure = view === 'structure'
   const showInfrastructure = view === 'infrastructure'
   const compactChrome = showStructure
-  const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
   const routes = useTenantRoutes()
+  const navigate = useSafeNavigate(routes.home)
   const { organizations, activeOrgId, setActiveOrgId } = useOrg()
   const canvasOrgId = activeOrgId
+  const { canManageStructure, canManageMembers } = useOrgRole(canvasOrgId)
+  const structureReadOnly = !canManageStructure
+  const structureReadOnlyRef = useRef(structureReadOnly)
+  structureReadOnlyRef.current = structureReadOnly
 
   // Workspace structure (hierarchy)
   const {
@@ -94,6 +113,7 @@ export function PlatformCanvas({ view = 'structure' }) {
   } = useWorkspaceStructure(canvasOrgId)
   const { selectedNodeId, setSelectedNodeId } = useOrganizationStructureSelection()
   const mutations = useStructureMutations()
+  const [searchParams, setSearchParams] = useSearchParams()
   const urlNodeId = searchParams.get('node') || ''
 
   useEffect(() => {
@@ -140,23 +160,25 @@ export function PlatformCanvas({ view = 'structure' }) {
 
   // Load saved canvas positions from localStorage once
   useEffect(() => {
-    let saved = loadCanvasPositions(CANVAS_STORAGE_KEY)
-    if (!saved) {
-      saved = loadCanvasPositions(LEGACY_CANVAS_KEY)
-      if (saved) {
-        saveCanvasPositions(CANVAS_STORAGE_KEY, Object.entries(saved).map(([id, position]) => ({ id, position })))
-      }
-    }
-    savedPositionsRef.current = saved || {}
+    savedPositionsRef.current = loadCanvasPositions(CANVAS_STORAGE_KEY) || {}
   }, [])
 
   // Load infrastructure design
+  const refreshInfraModels = useCallback(async () => {
+    if (!canvasOrgId) return
+    const [emb, rnk] = await Promise.all([
+      listModelsForRole('embedding', { orgId: canvasOrgId }),
+      listModelsForRole('rerank', { orgId: canvasOrgId }),
+    ])
+    setOfflineModels({ embedding: emb.models || [], rerank: rnk.models || [] })
+  }, [canvasOrgId])
+
   useEffect(() => {
     if (!canvasOrgId) return
     Promise.all([
       getPlatformDesign(canvasOrgId),
-      listBuilderModels('embedding'),
-      listBuilderModels('rerank'),
+      listModelsForRole('embedding', { orgId: canvasOrgId }),
+      listModelsForRole('rerank', { orgId: canvasOrgId }),
       listCredentials(),
     ])
       .then(([d, emb, rnk, creds]) => {
@@ -210,6 +232,7 @@ export function PlatformCanvas({ view = 'structure' }) {
   const callbacksRef = useRef({})
   callbacksRef.current = {
     onRenameOrg: async (newName) => {
+      if (structureReadOnlyRef.current) return
       try {
         await patchOrganization({ display_name: newName })
         mutationsRef.current.invalidate()
@@ -218,16 +241,22 @@ export function PlatformCanvas({ view = 'structure' }) {
       }
     },
     onRenameNode: (nodeId, newName) => {
+      if (structureReadOnlyRef.current) return
       mutationsRef.current.updateNode.mutate({ nodeId, body: { display_name: newName } })
     },
-    onAddChild: (parentId, childType) => setAddDialog({ parentId, childType }),
+    onAddChild: (parentId, childType) => {
+      if (structureReadOnlyRef.current) return
+      setAddDialog({ parentId, childType })
+    },
     onDelete: (nodeId) => {
+      if (structureReadOnlyRef.current) return
       const n = nodesByIdRef.current[nodeId]
       if (n && n.type !== 'organization') setDeleteTarget(n)
     },
     onOpenLibrary: (projectId) =>
-      navigate(routes.libraryDocuments(projectId)),
+      navigate(sanitizeInternalPath(routes.libraryDocuments(projectId), routes.libraries)),
     onReparent: (childId, parentId) => {
+      if (structureReadOnlyRef.current) return
       if (!childId || !parentId) return
       mutationsRef.current.moveNode.mutateAsync({
         nodeId: childId,
@@ -239,6 +268,7 @@ export function PlatformCanvas({ view = 'structure' }) {
       callbacksRef.current.handleDetachNode(childId)
     },
     handleDetachNode: async (childId) => {
+      if (structureReadOnlyRef.current) return
       const child = nodesByIdRef.current[childId]
       if (!child || child.type === 'organization') return
       if (!child.parent_id || isStructureFloating(child)) {
@@ -306,11 +336,11 @@ export function PlatformCanvas({ view = 'structure' }) {
         CANVAS_STORAGE_KEY,
         Object.entries(compact).map(([id, position]) => ({ id, position })),
       )
-      if (!sessionStorage.getItem(COMPACT_LAYOUT_TOAST_KEY)) {
+      if (!getStoredValue(sessionStorage, COMPACT_LAYOUT_TOAST_SUFFIX)) {
         toast.info(
           'Applied compact layout. Use Reset layout on the canvas if you had custom positions.',
         )
-        sessionStorage.setItem(COMPACT_LAYOUT_TOAST_KEY, '1')
+        setStoredValue(sessionStorage, COMPACT_LAYOUT_TOAST_SUFFIX, '1')
       }
     }
     setNodes(rfNodes)
@@ -396,6 +426,7 @@ export function PlatformCanvas({ view = 'structure' }) {
 
   const onConnect = useCallback(
     (connection) => {
+      if (structureReadOnlyRef.current) return
       const { source, target } = connection
       const child = nodesById[target]
       const parent = nodesById[source]
@@ -411,6 +442,7 @@ export function PlatformCanvas({ view = 'structure' }) {
 
   const onReconnect = useCallback(
     (_oldEdge, newConnection) => {
+      if (structureReadOnlyRef.current) return
       const source = newConnection.source
       const target = newConnection.target
       if (!source || !target) {
@@ -496,6 +528,10 @@ export function PlatformCanvas({ view = 'structure' }) {
       })
       const dragged = nodesById[node.id]
       if (newParentId && newParentId !== dragged?.parent_id) {
+        if (structureReadOnlyRef.current) {
+          persistNodePosition(node)
+          return
+        }
         handleStructureReparent(node.id, newParentId)
       } else if (movedEnough && dragged) {
         const overlapped = findOverlappedNode({ draggedNode: node, rfNodes: nodes, nodesById })
@@ -609,7 +645,10 @@ export function PlatformCanvas({ view = 'structure' }) {
   }, [showStructure, compactChrome, scheduleStructureFit])
 
   const handleTreeMove = useCallback(
-    (nodeId, body) => mutations.moveNode.mutateAsync({ nodeId, body }),
+    (nodeId, body) => {
+      if (structureReadOnlyRef.current) return Promise.resolve()
+      return mutations.moveNode.mutateAsync({ nodeId, body })
+    },
     [mutations.moveNode],
   )
 
@@ -618,7 +657,7 @@ export function PlatformCanvas({ view = 'structure' }) {
     const handler = (e) => {
       if (e.key !== 'Delete' && e.key !== 'Backspace') return
       if (isEditableTarget(document.activeElement)) return
-      if (mutationBusy) return
+      if (mutationBusy || structureReadOnlyRef.current) return
       if (selectedEdgeId) {
         e.preventDefault()
         detachEdgeLink(selectedEdgeId)
@@ -668,14 +707,27 @@ export function PlatformCanvas({ view = 'structure' }) {
   }
 
   const handleInfraSave = async () => {
+    if (structureReadOnly) return
     setInfraBusy(true)
     setInfraError('')
     try {
       const res = await savePlatformDesign(design, true, canvasOrgId)
+      if (res.status === 'blocked') {
+        const messages = (res.issues || []).map((issue) => issue.message).filter(Boolean).join(' ')
+        setInfraError(messages || 'Save blocked by validation issues.')
+        toast.error(messages || 'Could not apply organization defaults.')
+        return
+      }
       setInfraPostSaveHint(res.post_save_hint || 'ready')
       toast.success('Organization defaults saved.')
     } catch (e) {
-      setInfraError(e.message)
+      const issueMessages = (e.body?.issues || [])
+        .map((issue) => issue.message)
+        .filter(Boolean)
+        .join(' ')
+      const message = issueMessages || e.message || 'Save failed.'
+      setInfraError(message)
+      toast.error(message)
     } finally {
       setInfraBusy(false)
     }
@@ -795,17 +847,6 @@ export function PlatformCanvas({ view = 'structure' }) {
     setSelectedNodeId(null)
     setSelectedEdgeId(null)
   }, [setSelectedNodeId])
-
-  // Minimap node color
-  const minimapNodeColor = useCallback((n) => {
-    const colors = {
-      organization: '#475569',
-      division: '#6366f1',
-      team: '#818cf8',
-      collection: '#3b82f6',
-    }
-    return colors[n.type] || '#94a3b8'
-  }, [])
 
   if (structureLoading) {
     return (
@@ -936,6 +977,7 @@ export function PlatformCanvas({ view = 'structure' }) {
           onMoveNode={handleTreeMove}
           structureRules={structureRules}
           mutationBusy={mutationBusy}
+          readOnly={structureReadOnly}
         >
           <div ref={canvasAreaRef} className="flex-1 min-h-0 relative">
             <svg className="absolute w-0 h-0" aria-hidden>
@@ -972,7 +1014,7 @@ export function PlatformCanvas({ view = 'structure' }) {
               onNodeDrag={onNodeDrag}
               onNodeDragStart={onNodeDragStart}
               onNodeDragStop={onNodeDragStop}
-              nodesConnectable
+              nodesConnectable={!structureReadOnly}
               edgesReconnectable={false}
               minZoom={0.2}
               maxZoom={2}
@@ -984,7 +1026,7 @@ export function PlatformCanvas({ view = 'structure' }) {
               <MiniMap
                 position="bottom-right"
                 className="!m-3 !rounded-md !border !border-slate-200 !shadow-sm"
-                nodeColor={minimapNodeColor}
+                nodeColor={getMinimapNodeColor}
                 zoomable
                 pannable
               />
@@ -1007,11 +1049,17 @@ export function PlatformCanvas({ view = 'structure' }) {
             nodesById={nodesById}
             organization={organization}
             mutations={mutations}
+            readOnly={structureReadOnly}
+            canEditPermissions={canManageMembers}
             onClose={() => setSelectedNodeId(null)}
             onDeleteNode={(node) => setDeleteTarget(node)}
           />
         )}
       </div>
+      )}
+
+      {showInfrastructure && canManageMembers && canvasOrgId && (
+        <OrgIngestDlqPanel orgId={canvasOrgId} />
       )}
 
       {showInfrastructure && (
@@ -1020,7 +1068,9 @@ export function PlatformCanvas({ view = 'structure' }) {
       <InfraAccordion
         design={design}
         offlineModels={offlineModels}
+        orgId={canvasOrgId}
         busy={infraBusy || mutationBusy}
+        readOnly={structureReadOnly}
         defaultOpen
         onBlockChange={(blockId, blockData) =>
           setDesign((prev) => ({ ...prev, blocks: { ...prev?.blocks, [blockId]: blockData } }))
@@ -1033,6 +1083,7 @@ export function PlatformCanvas({ view = 'structure' }) {
         onSaveCredential={handleSaveCredential}
         onTestCredential={handleTestCredential}
         onDeleteCredential={handleDeleteCredential}
+        onModelsChanged={refreshInfraModels}
       />
       </>
       )}

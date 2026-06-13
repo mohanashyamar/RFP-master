@@ -50,18 +50,18 @@ def test_recall_at_k() -> None:
         _outcome(documents=["ISO 27001"]),
         _outcome(documents=["unrelated"]),
     ]
-    assert recall_at_k(rows, outcomes, top_k=5) == 0.5
+    assert recall_at_k(rows, outcomes, top_k=5) == pytest.approx(0.5)
 
 
 def test_record_feedback_writes_jsonl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FEEDBACK_STORE_ENABLED", "1")
     monkeypatch.setattr("local_rag.feedback.store._feedback_path", lambda: tmp_path / "feedback.jsonl")
-    stored = record_feedback(rating=1, query="security policy", project_id="rfp")
+    stored = record_feedback(rating=1, query="security policy", project_id="proposals")
     assert stored["stored"] is True
     lines = (tmp_path / "feedback.jsonl").read_text(encoding="utf-8").strip().splitlines()
     payload = json.loads(lines[0])
     assert payload["rating"] == 1
-    assert payload["project_id"] == "rfp"
+    assert payload["project_id"] == "proposals"
 
 
 def test_grounding_check_appends_note_when_ungrounded(monkeypatch: pytest.MonkeyPatch) -> None:

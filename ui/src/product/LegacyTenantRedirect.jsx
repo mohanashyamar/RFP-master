@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { Navigate, useLocation } from 'react-router-dom'
 import { buildTenantRoutes, libraryTabFromPath, parseLibraryProjectId } from '../components/navigation/nav-routes'
 import { useOrg } from '../context/OrgContext'
@@ -22,7 +23,7 @@ export const LegacyTenantRedirect = ({ target }) => {
 
   const orgId = resolveOrgId(organizations)
   if (!orgId) {
-    return <Navigate to="/login/org" replace />
+    return <Navigate to="/login/select-org" replace />
   }
 
   const routes = buildTenantRoutes(orgId)
@@ -46,4 +47,8 @@ export const LegacyTenantRedirect = ({ target }) => {
   }
 
   return <Navigate to={routes.home} replace />
+}
+
+LegacyTenantRedirect.propTypes = {
+  target: PropTypes.string.isRequired,
 }

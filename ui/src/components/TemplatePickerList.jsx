@@ -1,6 +1,7 @@
 import PropTypes from 'prop-types'
 import { useState } from 'react'
 import { usePromptTemplatesList } from '../hooks/usePromptTemplates'
+import { writeTemplateDragId } from '../lib/product-storage-keys.js'
 import { getPromptTemplate } from '../studio/templates-api'
 
 export const TemplatePickerList = ({ onSelect, busy: externalBusy }) => {
@@ -22,8 +23,7 @@ export const TemplatePickerList = ({ onSelect, busy: externalBusy }) => {
   }
 
   const handleDragStart = (event, templateId) => {
-    event.dataTransfer.setData('application/x-rfp-template-id', templateId)
-    event.dataTransfer.setData('text/plain', templateId)
+    writeTemplateDragId(event.dataTransfer, templateId)
     event.dataTransfer.effectAllowed = 'copy'
   }
 

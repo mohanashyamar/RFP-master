@@ -36,9 +36,9 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 999
-        runAsGroup: 999
-        fsGroup: 999
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
       volumes:
         - name: redis-data
           persistentVolumeClaim:
@@ -52,6 +52,8 @@ spec:
           imagePullPolicy: Always
           command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
           securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
@@ -73,6 +75,7 @@ spec:
             limits:
               cpu: "500m"
               memory: "512Mi"
+              ephemeral-storage: "512Mi"
           livenessProbe:
             exec:
               command: ["redis-cli", "ping"]

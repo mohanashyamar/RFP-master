@@ -1,7 +1,10 @@
 import { useState } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { Button } from '../components/ui/button'
 import { useAuth } from '../context/AuthContext'
+import { useSafeNavigate } from '../hooks/useSafeNavigate'
+import { bootstrapLoginDefaults } from '../lib/bootstrap-login'
+import { sanitizeInternalPath } from '../lib/safe-internal-path'
 import { STUDIO_TITLE } from '../studio/copy'
 
 const postLoginPath = (profile) => {
@@ -10,16 +13,17 @@ const postLoginPath = (profile) => {
 }
 
 const VendorLoginPage = () => {
-  const { loginVendor, isAuthenticated, isLoading, user } = useAuth()
-  const navigate = useNavigate()
+  const { login, loginVendor, logout, isAuthenticated, isLoading, user } = useAuth()
+  const navigate = useSafeNavigate('/admin')
   const location = useLocation()
-  const [username, setUsername] = useState('admin')
+  const defaults = bootstrapLoginDefaults()
+  const [emailOrUsername, setEmailOrUsername] = useState(defaults.username)
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  if (!isLoading && isAuthenticated) {
-    const redirectTo = location.state?.from || postLoginPath(user)
+  if (!isLoading && isAuthenticated && user?.is_platform_admin) {
+    const redirectTo = sanitizeInternalPath(location.state?.from, postLoginPath(user))
     return <Navigate to={redirectTo} replace />
   }
 
@@ -28,8 +32,16 @@ const VendorLoginPage = () => {
     setError('')
     setSubmitting(true)
     try {
-      const profile = await loginVendor(username.trim(), password)
-      const redirectTo = location.state?.from || postLoginPath(profile)
+      const trimmed = emailOrUsername.trim()
+      const profile = trimmed.includes('@')
+        ? await login(trimmed, password)
+        : await loginVendor(trimmed, password)
+      if (!profile?.is_platform_admin) {
+        await logout()
+        setError('Vendor platform access requires a platform administrator account.')
+        return
+      }
+      const redirectTo = sanitizeInternalPath(location.state?.from, postLoginPath(profile))
       navigate(redirectTo, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed.')
@@ -45,15 +57,15 @@ const VendorLoginPage = () => {
         <p className="mt-1 text-sm text-slate-600">Vendor platform sign in</p>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-medium text-slate-700">
-            <span className="block">Username</span>
+            <span className="block">Email</span>
             <input
               type="text"
               autoComplete="username"
               required
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              value={emailOrUsername}
+              onChange={(e) => setEmailOrUsername(e.target.value)}
               className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
-              aria-label="Username"
+              aria-label="Vendor email or bootstrap username"
             />
           </label>
           <label className="block text-sm font-medium text-slate-700">
@@ -79,7 +91,7 @@ const VendorLoginPage = () => {
         </form>
         <p className="mt-4 text-center text-sm text-slate-600">
           <Link to="/login" className="text-indigo-600 hover:underline">
-            Back to sign-in options
+            Workspace sign in
           </Link>
         </p>
       </div>

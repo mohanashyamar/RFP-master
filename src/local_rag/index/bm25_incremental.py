@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+from contextlib import contextmanager
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +17,36 @@ from local_rag.index.bm25_store import (
 )
 from local_rag.index.types import tokenize_for_bm25
 from local_rag.logger import log
+
+
+@contextmanager
+def _bm25_sidecar_write_lock(db_path: Path) -> Iterator[None]:
+    json_path, _ = _bm25_paths(db_path)
+    lock_path = json_path.with_suffix(json_path.suffix + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(lock_path, "a+b")
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        if sys.platform == "win32":
+            import msvcrt
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+        else:
+            import fcntl
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+        handle.close()
 
 
 def _load_bm25_corpus_rows(db_path: Path) -> tuple[list[str], list[str], list[dict]] | None:
@@ -68,7 +101,7 @@ def _append_bm25_additions(
     return True
 
 
-def _clear_empty_bm25_sidecar(db_path: Path, json_path: Path) -> None:
+def _clear_empty_bm25_sidecar(db_path: Path) -> None:
     from local_rag.index.bm25_object_storage import delete_bm25_sidecar
 
     delete_bm25_sidecar(db_path)
@@ -90,27 +123,28 @@ def try_incremental_bm25_update(
     json_path, _ = _bm25_paths(db_path)
     if not json_path.is_file() and read_bm25_sidecar(db_path) is None:
         return False
-    loaded = _load_bm25_corpus_rows(db_path)
-    if loaded is None:
-        return False
-    ids, documents, metadatas = loaded
-    if not ids and not added_ids:
-        return False
-    ids, documents, metadatas = _apply_bm25_deletions(ids, documents, metadatas, deleted_ids)
-    if not _append_bm25_additions(collection, ids, documents, metadatas, added_ids):
-        return False
-    if not documents:
-        _clear_empty_bm25_sidecar(db_path, json_path)
-        return True
-    tokenized = [tokenize_for_bm25(d) for d in documents]
-    stored_docs, stored_metas = prepare_storage_batch(documents, metadatas)
-    _write_json_corpus(
-        db_path,
-        ids=ids,
-        documents=stored_docs,
-        metadatas=stored_metas,
-        tokenized=tokenized,
-    )
+    with _bm25_sidecar_write_lock(db_path):
+        loaded = _load_bm25_corpus_rows(db_path)
+        if loaded is None:
+            return False
+        ids, documents, metadatas = loaded
+        if not ids and not added_ids:
+            return False
+        ids, documents, metadatas = _apply_bm25_deletions(ids, documents, metadatas, deleted_ids)
+        if not _append_bm25_additions(collection, ids, documents, metadatas, added_ids):
+            return False
+        if not documents:
+            _clear_empty_bm25_sidecar(db_path)
+            return True
+        tokenized = [tokenize_for_bm25(d) for d in documents]
+        stored_docs, stored_metas = prepare_storage_batch(documents, metadatas)
+        _write_json_corpus(
+            db_path,
+            ids=ids,
+            documents=stored_docs,
+            metadatas=stored_metas,
+            tokenized=tokenized,
+        )
     log.info(
         "BM25 incremental update — +%s -%s chunk(s), corpus size %s.",
         len(added_ids),

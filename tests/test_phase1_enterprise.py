@@ -8,13 +8,18 @@ from pathlib import Path
 import pytest
 
 from local_rag.index.types import SearchResult
+from local_rag.org.isolation import OrgIsolationError
 from local_rag.security.document_acl import (
     ACCESS_MODE_OPEN,
     ACCESS_MODE_RESTRICTED,
+    AclResolutionError,
+    acl_fields_for_ingest,
     acl_fields_from_node,
     filter_results_by_document_acl,
     principal_may_read_chunk,
 )
+from local_rag.project.manifest import new_project_manifest
+from local_rag.runtime_config.state import request_manifest_context
 from local_rag.security.erasure_audit import log_erasure_event, rotate_erasure_audit_log
 from local_rag.security.pii_scan import redact_pii_spans, scan_text_for_pii
 from local_rag.security.request_principal import RequestPrincipal
@@ -49,6 +54,29 @@ def test_acl_fields_from_node_restricted() -> None:
     assert fields["access_mode"] == ACCESS_MODE_RESTRICTED
     assert "alice" in fields["access_read"]
     assert "bob" in fields["access_read"]
+
+
+def test_acl_fields_for_ingest_raises_without_manifest_context() -> None:
+    with pytest.raises(OrgIsolationError, match="ACL resolution requires"):
+        acl_fields_for_ingest()
+
+
+def test_acl_fields_for_ingest_raises_when_workspace_load_fails(monkeypatch) -> None:
+    manifest = new_project_manifest("proj-a", display_name="Project A")
+
+    def _raise_load() -> None:
+        raise RuntimeError("corrupt workspace")
+
+    monkeypatch.setattr(
+        "local_rag.org.storage.resolve_project_org_context",
+        lambda _project_id: ("org-a", "node-1"),
+    )
+    monkeypatch.setattr(
+        "local_rag.workspace.loader.load_workspace",
+        _raise_load,
+    )
+    with request_manifest_context(manifest), pytest.raises(AclResolutionError, match="Failed to resolve"):
+        acl_fields_for_ingest()
 
 
 def test_acl_fields_from_node_open_when_public() -> None:

@@ -73,8 +73,9 @@ def active_dense_chunk_count() -> int:
 
         return get_db().count()
     from local_rag.index.dense.factory import resolve_runtime_dense_store
+    from local_rag.org.context import get_active_org_id
 
-    return resolve_runtime_dense_store().count()
+    return resolve_runtime_dense_store().count(org_id=get_active_org_id())
 
 
 def load_active_vector_store() -> bool:

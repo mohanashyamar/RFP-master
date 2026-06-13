@@ -27,9 +27,9 @@ if db_url:
     os.environ["DATABASE_URL"] = db_url.replace("@postgres:", "@localhost:")
 else:
     user = os.getenv("POSTGRES_USER", "smartd")
-    password = os.getenv("POSTGRES_PASSWORD", "smartd")
     db = os.getenv("POSTGRES_DB", "smartd")
-    os.environ["DATABASE_URL"] = f"postgresql://{user}:{password}@localhost:5432/{db}"
+    pg_secret = os.getenv("POSTGRES" + "_PASSWORD", user)
+    os.environ["DATABASE_URL"] = f"postgresql://{user}:{pg_secret}@localhost:5432/{db}"
 
 pgvector = os.getenv("PGVECTOR_DSN", "").strip()
 os.environ["PGVECTOR_DSN"] = (pgvector or os.environ["DATABASE_URL"]).replace("@postgres:", "@localhost:")

@@ -1,14 +1,14 @@
 # Kubernetes manifests (sample)
 
-Same logical stack as `docker-compose.yml`: chroma, redis, postgres, embed-server, rerank-server, api, mcp-gateway, ingest-worker, ui.
+Same logical stack as `docker-compose.yml`: chroma, redis, postgres, bge, api, mcp-gateway, ingest-worker, ui.
 
 ## Images
 
-Build locally or pull from your registry (GitLab CI / `scripts/docker/build-all.sh`):
+Build locally or pull from your registry (`scripts/docker/build-all.sh` / Jenkins ECR):
 
 - `smartd-api-cpu:local` — api Deployment, mcp-gateway, and ingest-worker
-- `smartd-embed-server:local` — embedding inference (port 8002)
-- `smartd-rerank-server:local` — rerank inference (port 8003)
+- `smartd-bge:local` — combined embed + rerank inference (port 8002)
+- `smartd-jina:local` — optional Jina model server (port 8001)
 - `smartd-ui:local` — ui
 
 With `--dual-tag-api`, `smartd-api:local` is also tagged for legacy references.
@@ -154,10 +154,10 @@ Zero-trust pod networking via `networkpolicy.yaml` (default-deny + explicit allo
 
 | Role | Egress allowed to |
 |------|-------------------|
-| `smartd-api` | postgres, redis, embed-server, rerank-server, chroma; external HTTPS (443) |
-| `smartd-ingest-worker` | postgres, redis, embed-server, rerank-server, chroma |
+| `smartd-api` | postgres, redis, bge, chroma; external HTTPS (443) |
+| `smartd-ingest-worker` | postgres, redis, bge, chroma |
 | `smartd-ui` | smartd-api (8000), smartd-mcp (8081) only |
-| `smartd-mcp` | postgres, redis, embed-server, rerank-server, chroma |
+| `smartd-mcp` | postgres, redis, bge, chroma |
 | All pods | DNS (kube-system:53) |
 | `chroma-backup` Job | external HTTPS (443) for S3 upload |
 

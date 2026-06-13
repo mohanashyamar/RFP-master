@@ -5,9 +5,17 @@ export const StructureToolbar = ({
   selectedNode,
   structureRules,
   busy,
+  readOnly = false,
   onAdd,
   onDelete,
 }) => {
+  if (readOnly) {
+    return (
+      <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+        Structure is read-only for your role. Contact an org admin to change divisions, teams, or collections.
+      </p>
+    )
+  }
   const parentType = selectedNode?.type ?? 'organization'
   const addOptions = addOptionsFromRules(structureRules)
   const allowed = addOptions.filter((o) => o.parentTypes.includes(parentType))
@@ -55,6 +63,7 @@ StructureToolbar.propTypes = {
   selectedNode: structureNodePropType,
   structureRules: PropTypes.object,
   busy: PropTypes.bool,
+  readOnly: PropTypes.bool,
   onAdd: PropTypes.func.isRequired,
   onDelete: PropTypes.func.isRequired,
 }

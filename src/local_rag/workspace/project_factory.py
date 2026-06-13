@@ -5,7 +5,6 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from local_rag.compatibility import default_stack_id
 from local_rag.project.loader import (
     load_manifest,
     project_dir,
@@ -34,7 +33,8 @@ def unique_project_id(base_name: str, existing: set[str]) -> str:
 def create_collection_project(
     node: StructureNode,
     *,
-    search_stack: str | None = None,
+    embedding_model: str | None = None,
+    reranker_model: str | None = None,
 ) -> str:
     """Create kb.project.yaml and project dirs for a collection node."""
     if not node.project_id:
@@ -46,7 +46,8 @@ def create_collection_project(
     manifest = new_project_manifest(
         node.project_id,
         display_name=node.display_name,
-        search_stack=search_stack or default_stack_id(),
+        embedding_model=embedding_model,
+        reranker_model=reranker_model,
         org_id=org_id,
     )
     tags = dict(node.default_tags)

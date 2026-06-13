@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from local_rag.db.postgres import ensure_schema, get_postgres_connection, is_postgres_store_enabled
+from local_rag.logger import log
 
 
 @dataclass(frozen=True)
@@ -53,10 +54,23 @@ def get_organization(org_id: str) -> OrganizationRow | None:
 
 
 def is_org_active(org_id: str) -> bool:
+    """Return whether the organization may accept traffic.
+
+    When ``PROJECT_STORE`` is not ``postgres``, the organizations table is
+    unavailable and this function returns ``True`` unless the in-memory org
+    registry marks the organization as stopped.
+    """
     row = get_organization(org_id)
-    if row is None:
-        return True
-    return row.is_active
+    if row is not None:
+        return row.is_active
+    try:
+        from local_rag.org_registry import get_org_registry
+
+        if get_org_registry().is_org_stopped(org_id):
+            return False
+    except Exception:
+        pass
+    return True
 
 
 def soft_delete_organization(org_id: str) -> bool:
@@ -73,6 +87,8 @@ def soft_delete_organization(org_id: str) -> bool:
             (org_id,),
         )
         conn.commit()
+        if cur.rowcount > 0:
+            log.warning("[security] Org soft-deleted org_id=%s actor=system", org_id)
         return cur.rowcount > 0
 
 
@@ -93,7 +109,10 @@ def sync_api_key_orgs(
     org_ids: list[str] | str,
     *,
     wildcard: bool = False,
+    org_roles: dict[str, str] | None = None,
 ) -> None:
+    from local_rag.security.org_roles import API_KEY_ROLE_MEMBER, normalize_api_key_role
+
     conn.execute("DELETE FROM api_key_orgs WHERE key_id = %s", (key_id,))
     if wildcard or org_ids == "*" or org_ids == ["*"]:
         return
@@ -103,12 +122,20 @@ def sync_api_key_orgs(
     else:
         value = str(org_ids).strip()
         normalized = {value} if value and value != "*" else set()
+    role_map = org_roles or {}
     for oid in sorted(normalized):
+        role = normalize_api_key_role(role_map.get(oid, API_KEY_ROLE_MEMBER))
         conn.execute(
             """
-            INSERT INTO api_key_orgs (key_id, org_id)
-            VALUES (%s, %s)
-            ON CONFLICT (key_id, org_id) DO NOTHING
+            INSERT INTO api_key_orgs (key_id, org_id, role)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (key_id, org_id) DO UPDATE SET role = EXCLUDED.role
             """,
-            (key_id, oid),
+            (key_id, oid, role),
+        )
+    if normalized:
+        log.info(
+            "[security] API key org associations synced key_id=%d keys=%d",
+            key_id,
+            len(normalized),
         )

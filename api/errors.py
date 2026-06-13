@@ -19,6 +19,7 @@ class ErrorCode(str, Enum):
     ORG_NOT_FOUND = "ORG_NOT_FOUND"
     ORG_ACCESS_DENIED = "ORG_ACCESS_DENIED"
     REQUEST_INVALID = "REQUEST_INVALID"
+    VALIDATION_ERROR = "VALIDATION_ERROR"
     RATE_LIMIT_EXCEEDED = "RATE_LIMIT_EXCEEDED"
     SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
     NOT_FOUND = "NOT_FOUND"
@@ -60,13 +61,16 @@ def raise_problem(
 
 
 def map_org_isolation_error(exc: OrgIsolationError) -> tuple[int, ErrorCode, str]:
+    from local_rag.logger import log
+
     message = str(exc) or "Organization access denied."
+    log.warning("[security] Org isolation: %s", message)
     lowered = message.lower()
     if "not found" in lowered:
-        return 404, ErrorCode.ORG_NOT_FOUND, message
+        return 404, ErrorCode.ORG_NOT_FOUND, "Organization not found."
     if "required" in lowered:
-        return 400, ErrorCode.REQUEST_INVALID, message
-    return 403, ErrorCode.ORG_ACCESS_DENIED, message
+        return 400, ErrorCode.REQUEST_INVALID, "Organization scope is required."
+    return 403, ErrorCode.ORG_ACCESS_DENIED, "Access denied."
 
 
 def raise_from_exception(
@@ -84,9 +88,14 @@ def raise_from_exception(
             detail=detail,
             correlation_id=correlation_id,
         )
+    code_by_status = {
+        404: ErrorCode.NOT_FOUND,
+        409: ErrorCode.CONFLICT,
+        422: ErrorCode.VALIDATION_ERROR,
+    }
     raise_problem(
         status_code,
-        code=ErrorCode.REQUEST_INVALID,
+        code=code_by_status.get(status_code, ErrorCode.REQUEST_INVALID),
         detail=fallback_detail,
         correlation_id=correlation_id,
     )

@@ -51,6 +51,7 @@ const SortableRow = ({
   selectedId,
   onSelect,
   dropTargetId,
+  readOnly = false,
 }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: row.id,
@@ -84,17 +85,19 @@ const SortableRow = ({
         }
       }}
     >
-      <button
-        type="button"
-        className="text-slate-400 hover:text-slate-600 cursor-grab active:cursor-grabbing px-1"
-        aria-label={`Drag ${row.display_name}`}
-        {...attributes}
-        {...listeners}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.stopPropagation()}
-      >
-        ⠿
-      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          className="text-slate-400 hover:text-slate-600 cursor-grab active:cursor-grabbing px-1"
+          aria-label={`Drag ${row.display_name}`}
+          {...attributes}
+          {...listeners}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          ⠿
+        </button>
+      )}
       <span className="text-sm shrink-0" aria-hidden>
         {TYPE_ICONS[row.type] || '•'}
       </span>
@@ -118,6 +121,7 @@ export const StructureTree = ({
   onMove,
   structureRules,
   busy,
+  readOnly = false,
   panelClassName,
 }) => {
   const rows = useMemo(() => flattenTree(tree), [tree])
@@ -132,7 +136,7 @@ export const StructureTree = ({
     const { active, over } = event
     setActiveId(null)
     setDropTargetId(null)
-    if (!over || active.id === over.id || busy) return
+    if (readOnly || !over || active.id === over.id || busy) return
     const dragged = nodesById[active.id]
     const target = nodesById[over.id]
     if (!dragged || !target) return
@@ -173,6 +177,7 @@ export const StructureTree = ({
               selectedId={selectedId}
               onSelect={onSelect}
               dropTargetId={dropTargetId}
+              readOnly={readOnly}
             />
           ))}
         </SortableContext>
@@ -218,6 +223,7 @@ SortableRow.propTypes = {
   selectedId: PropTypes.string,
   onSelect: PropTypes.func.isRequired,
   dropTargetId: PropTypes.string,
+  readOnly: PropTypes.bool,
 }
 
 StructureTree.propTypes = {
@@ -228,5 +234,6 @@ StructureTree.propTypes = {
   onMove: PropTypes.func.isRequired,
   structureRules: PropTypes.object,
   busy: PropTypes.bool,
+  readOnly: PropTypes.bool,
   panelClassName: PropTypes.string,
 }

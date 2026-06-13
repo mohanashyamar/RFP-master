@@ -44,15 +44,6 @@ class XmlDelimitedFormatter:
         return sanitize_tool_output("\n".join(lines))
 
 
-_RFP_FORMATTER = XmlDelimitedFormatter(
-    root_tag="rfp_reference_materials",
-    preamble_lines=(
-        "  When drafting answers, mirror the tone, formality, and level of detail of these passages; avoid generic AI or marketing filler unless it appears here.",
-        "  Answer as the company (we/our) in paragraphs, not as a summary of 'the documents' or 'the RFP response'.",
-    ),
-)
-
-
 def default_max_context_chars() -> int:
     from local_rag.formatting.token_budget import default_max_context_chars as _token_budget_chars
 
@@ -60,14 +51,13 @@ def default_max_context_chars() -> int:
 
 
 def _formatter_for_profile(profile_id: str | None) -> XmlDelimitedFormatter:
-    if profile_id is None or profile_id.strip().lower() in ("", "rfp"):
-        return _RFP_FORMATTER
-    from local_rag.formatting.profiles import get_context_formatter
+    from local_rag.formatting.profiles import DEFAULT_CONTEXT_PROFILE, get_context_formatter
 
+    key = (profile_id or DEFAULT_CONTEXT_PROFILE).strip() or DEFAULT_CONTEXT_PROFILE
     try:
-        return get_context_formatter(profile_id)
+        return get_context_formatter(key)
     except ValueError:
-        return _RFP_FORMATTER
+        return get_context_formatter(DEFAULT_CONTEXT_PROFILE)
 
 
 def compile_xml_context(

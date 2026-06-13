@@ -18,9 +18,22 @@ from local_rag.security.api_key_registry import (
 
 def test_parse_scoped_keys_admin_and_tenant() -> None:
     raw = json.dumps({"admin": ["*"], "tenant": ["org-a", "org-b"]})
-    registry = _parse_scoped_keys(raw)
+    registry, role_maps = _parse_scoped_keys(raw)
     assert "*" in registry["admin"]
     assert registry["tenant"] == frozenset({"org-a", "org-b"})
+    assert role_maps["tenant"]["org-a"] == "member"
+
+
+def test_parse_scoped_keys_with_explicit_roles() -> None:
+    raw = json.dumps(
+        {
+            "reader": [{"org": "org-a", "role": "readonly"}],
+            "writer": [{"org": "org-a", "role": "member"}],
+        }
+    )
+    registry, role_maps = _parse_scoped_keys(raw)
+    assert registry["reader"] == frozenset({"org-a"})
+    assert role_maps["reader"]["org-a"] == "readonly"
 
 
 def test_authenticate_legacy_admin_key(monkeypatch: pytest.MonkeyPatch) -> None:

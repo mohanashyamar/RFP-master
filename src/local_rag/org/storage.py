@@ -6,6 +6,7 @@ import re
 import shutil
 from pathlib import Path
 
+from local_rag.logger import log
 from local_rag.org.isolation import OrgIsolationError
 from local_rag.workspace.loader import load_workspace, workspace_root
 from local_rag.workspace.org import node_org_id
@@ -21,6 +22,7 @@ def org_workspace_dir(org_id: str) -> Path:
     root = (workspace_root() / "orgs").resolve()
     candidate = (root / org_id).resolve()
     if not candidate.is_relative_to(root):
+        log.warning("[security] Unsafe org_id rejected org_id=%r", org_id)
         raise OrgIsolationError(f"Unsafe organization id path: {org_id!r}")
     return candidate
 
@@ -72,16 +74,17 @@ def project_index_block(
     provider: str = "chroma",
     database_name: str | None = None,
     collection_name: str | None = None,
-) -> dict[str, str | dict[str, str]]:
+) -> dict[str, str | dict[str, str] | bool]:
     """Index block for a project — org tenant/database, per-project collection and BM25."""
     coll = project_collection_name(project_id, manifest_collection=collection_name)
-    block: dict[str, str | dict[str, str]] = {
+    block: dict[str, str | dict[str, str] | bool] = {
         "backend": provider,
         "tenant": org_tenant(org_id),
         "database": org_database(org_id, database_name),
         "path": org_vector_db_path_relative(org_id),
         "collection": coll,
         "bm25_path": project_bm25_path_relative(org_id, project_id),
+        "org_scoped": True,
     }
     backend = provider.lower()
     if backend == "pgvector":
@@ -134,6 +137,7 @@ def resolve_project_org_context(project_id: str) -> tuple[str | None, str | None
 def validate_org_id_segment(org_id: str) -> None:
     value = (org_id or "").strip()
     if not value or not _VALID_ORG_ID.fullmatch(value):
+        log.warning("[security] Unsafe org_id rejected org_id=%r", org_id)
         raise OrgIsolationError(
             "Organization id contains unsupported characters. "
             "Allowed: letters, numbers, hyphen, underscore.",

@@ -36,10 +36,10 @@ INTERNAL_DEFAULTS: dict[str, str] = {
 
 
 def _model_server_backend_env_keys() -> tuple[str, ...]:
-    from local_rag.models.servers import load_servers
-
     keys: list[str] = []
-    for row in load_servers().values():
+    from local_rag.models.routing import MODEL_SERVER_REGISTRY
+
+    for row in MODEL_SERVER_REGISTRY.values():
         env_key = str(row.get("url_env", "") or "").strip()
         if env_key:
             keys.append(env_key)
@@ -65,11 +65,10 @@ BACKEND_ENV_KEYS = backend_env_keys()
 
 def model_server_urls() -> dict[str, str]:
     """Registry server id → resolved base URL."""
-    from local_rag.models.routing import resolve_server_url
-    from local_rag.models.servers import load_servers
+    from local_rag.models.routing import list_known_server_ids, resolve_server_url
 
     out: dict[str, str] = {}
-    for server_id in load_servers():
+    for server_id in list_known_server_ids():
         url = resolve_server_url(server_id)
         if url:
             out[server_id] = url
@@ -77,11 +76,10 @@ def model_server_urls() -> dict[str, str]:
 
 
 def _model_server_env_lines_for_local() -> dict[str, str]:
-    from local_rag.models.routing import resolve_server_url
-    from local_rag.models.servers import load_servers
+    from local_rag.models.routing import MODEL_SERVER_REGISTRY, resolve_server_url
 
     lines: dict[str, str] = {}
-    for server_id, row in load_servers().items():
+    for server_id, row in MODEL_SERVER_REGISTRY.items():
         env_key = str(row.get("url_env", "") or "").strip()
         if not env_key:
             continue
@@ -89,24 +87,6 @@ def _model_server_env_lines_for_local() -> dict[str, str]:
         if url:
             lines[env_key] = url
     return lines
-
-
-def _inference_models_env_lines() -> dict[str, str]:
-    """Default embed/rerank from models/search_stacks.json (not .env templates)."""
-    from local_rag.models.product_data import default_stack_row
-
-    row = default_stack_row()
-    if not row:
-        return {}
-    embed = str(row.get("embedding_model", "") or "").strip()
-    rerank = str(row.get("reranker_model", "") or "").strip()
-    if not embed or not rerank:
-        return {}
-    return {
-        "EMBEDDING_MODEL": embed,
-        "RERANKER_MODEL": rerank,
-        "RETRIEVAL_PRESET": "recommended",
-    }
 
 
 def deploy_profile() -> str:
@@ -168,7 +148,6 @@ def apply_ports_to_env_dict(
         "CHROMA_HOST": os.getenv("CHROMA_HOST", "chroma").strip() or "chroma",
         "CHROMA_PORT": os.getenv("CHROMA_PORT", "8000").strip() or "8000",
         **_model_server_env_lines_for_local(),
-        **_inference_models_env_lines(),
         "SMARTD_API_TARGET": os.getenv("SMARTD_API_TARGET", INTERNAL_DEFAULTS["smartd_api_target"]).strip()
         or INTERNAL_DEFAULTS["smartd_api_target"],
         "SMARTD_MCP_TARGET": os.getenv("SMARTD_MCP_TARGET", INTERNAL_DEFAULTS["smartd_mcp_target"]).strip()

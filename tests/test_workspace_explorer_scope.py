@@ -23,13 +23,13 @@ def test_list_scope_documents_returns_scoped_payload() -> None:
         page_size=25,
         sort_by="source",
         sort_order="asc",
-        filters=ExplorerFilters(filter_project_id="rfp"),
+        filters=ExplorerFilters(filter_project_id="proposals"),
     )
     with patch("local_rag.workspace.explorer._scoped_grouped_rows") as mock_rows:
         mock_rows.return_value = [
             {
-                "project_id": "rfp",
-                "project_display_name": "RFP",
+                "project_id": "proposals",
+                "project_display_name": "Proposals (example)",
                 "source": "Flagship Blog Rewritten.pdf",
                 "doc_type": "pdf",
                 "team": "",
@@ -47,7 +47,7 @@ def test_list_scope_documents_returns_scoped_payload() -> None:
 
 def test_allowed_project_ids_rejects_collection_outside_scope() -> None:
     with pytest.raises(ValueError, match="outside the selected organization scope"):
-        _allowed_project_ids("node-ce2444080057", "rfp")
+        _allowed_project_ids("node-ce2444080057", "proposals")
 
 
 def test_scan_grouped_rows_logs_missing_metadata(caplog: pytest.LogCaptureFixture) -> None:
@@ -57,8 +57,8 @@ def test_scan_grouped_rows_logs_missing_metadata(caplog: pytest.LogCaptureFixtur
                 "ids": ["1", "2", "3"],
                 "metadatas": [
                     {"project_id": "", "source": "a.pdf"},
-                    {"project_id": "rfp", "source": ""},
-                    {"project_id": "rfp", "source": "ok.pdf"},
+                    {"project_id": "proposals", "source": ""},
+                    {"project_id": "proposals", "source": "ok.pdf"},
                 ],
             }
 
@@ -66,9 +66,9 @@ def test_scan_grouped_rows_logs_missing_metadata(caplog: pytest.LogCaptureFixtur
         rows = _scan_grouped_rows(
             collection=DummyCollection(),
             where=None,
-            project_names={"rfp": "RFP"},
+            project_names={"proposals": "Proposals (example)"},
             source_query="",
-            fallback_project_id="rfp",
+            fallback_project_id="proposals",
         )
     assert len(rows) == 2
     sources = sorted(row["source"] for row in rows)
@@ -89,10 +89,10 @@ def test_scan_grouped_rows_infers_project_id_from_collection_scope() -> None:
     rows = _scan_grouped_rows(
         collection=DummyCollection(),
         where=None,
-        project_names={"rfp": "RFP"},
+        project_names={"proposals": "Proposals (example)"},
         source_query="",
-        fallback_project_id="rfp",
+        fallback_project_id="proposals",
     )
     assert len(rows) == 1
-    assert rows[0]["project_id"] == "rfp"
+    assert rows[0]["project_id"] == "proposals"
     assert rows[0]["source"] == "legacy.pdf"

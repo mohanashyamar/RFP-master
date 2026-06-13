@@ -9,11 +9,11 @@ from pathlib import Path
 
 from local_rag.ingest.bm25_rebuild import rebuild_bm25_after_ingest
 from local_rag.ingest.build_db_run import IngestRunStats, run_staged_file_ingest
-from local_rag.ingest.cancel import CANCELLED_ERROR, IngestCancelToken
-from local_rag.ingest.errors import IngestCancelled
+from local_rag.ingest.cancel import CANCELLED_ERROR, PAUSED_ERROR, IngestCancelToken
+from local_rag.ingest.errors import IngestCancelled, IngestPaused
 from local_rag.ingest.file_state import FileHashTracker, save_file_hashes
-from local_rag.ingest.index_persist import open_ingest_collection
-from local_rag.ingest.pipeline_scope import resolve_ingest_project_id
+from local_rag.ingest.index_persist import open_ingest_collection, resolve_ingest_backend_name
+from local_rag.ingest.org_context import require_active_ingest_org_id
 from local_rag.ingest.source_key import ingest_source_key
 from local_rag.ingest.sweep import sweep_removed_sources
 from local_rag.ingest.types import IngestResult
@@ -29,17 +29,6 @@ from local_rag.vectorstore import bump_kb_revision_marker
 _PROGRESS_TOTAL = 5
 
 
-def prepare_ingest_org_context(ctx: object | None) -> None:
-    """Set active org for ingest."""
-    from local_rag.org.context import get_active_org_id, set_active_org_id
-    from local_rag.org.isolation import require_org_for_ingest
-
-    ingest_project_id = resolve_ingest_project_id(ctx)
-    org_id = require_org_for_ingest(ingest_project_id)
-    if get_active_org_id() is None:
-        set_active_org_id(org_id)
-
-
 def ingest_result_for_setup_errors(
     setup_errors: list[str],
     *,
@@ -52,7 +41,7 @@ def ingest_result_for_setup_errors(
     for message in setup_errors:
         log.error(message)
     if files is None:
-        raise SystemExit(1)
+        raise RuntimeError("; ".join(setup_errors) or "Ingest setup failed")
     return IngestResult(
         added=0,
         deleted=0,
@@ -120,23 +109,49 @@ def _sweep_stale_sources(
     dry_run: bool,
     project_id: str | None,
     stats: IngestRunStats,
-    dense_store=None,
 ) -> None:
     if not effective_sweep or dry_run:
         return
+    org_id: str | None = None
+    if project_id:
+        try:
+            org_id = require_active_ingest_org_id()
+        except Exception as exc:
+            log.warning(
+                "sweep_removed_sources skipped: org context unavailable for project %s: %s",
+                project_id,
+                exc,
+            )
+            return
+    if not org_id or not project_id:
+        log.warning(
+            "sweep_removed_sources skipped: org_id and project_id required for tenant-safe sweep "
+            "(org_id=%r project_id=%r)",
+            org_id,
+            project_id,
+        )
+        return
     active_keys = {ingest_source_key(path, staging_roots=roots) for path in all_files}
+    sweep_kwargs = {"org_id": org_id, "project_id": project_id}
     if collection is not None and hasattr(collection, "get"):
-        swept, swept_ids, swept_sources = sweep_removed_sources(collection, active_keys)
+        swept, swept_ids, swept_sources = sweep_removed_sources(collection, active_keys, **sweep_kwargs)
     else:
         from local_rag.ingest.sweep import sweep_removed_sources_store
 
-        swept, swept_ids, swept_sources = sweep_removed_sources_store(collection, active_keys)
+        swept, swept_ids, swept_sources = sweep_removed_sources_store(
+            collection,
+            active_keys,
+            **sweep_kwargs,
+        )
     stats.deleted += swept
     stats.deleted_chunk_ids.extend(swept_ids)
-    if project_id and swept_sources:
-        hash_tracker = FileHashTracker(project_id)
+    if swept_sources:
+        hash_tracker = FileHashTracker(project_id, org_id=org_id)
         hash_tracker.remove_keys(swept_sources)
         hash_tracker.flush()
+        from local_rag.db.ingest_document_store import soft_delete_by_source_keys
+
+        soft_delete_by_source_keys(org_id, project_id, swept_sources)
 
 
 def _log_ingest_complete(
@@ -158,6 +173,16 @@ def _log_ingest_complete(
     )
 
 
+def _delete_committed_chunk_ids(target, chunk_ids: list[str]) -> None:
+    if not chunk_ids or target is None:
+        return
+    if hasattr(target, "delete_by_ids"):
+        target.delete_by_ids(chunk_ids)
+        return
+    if hasattr(target, "delete"):
+        target.delete(ids=list(chunk_ids))
+
+
 def _cancelled_ingest_result(
     *,
     setup_errors: list[str],
@@ -170,11 +195,28 @@ def _cancelled_ingest_result(
     clean_first: bool,
     cfg,
     emit_progress: Callable[[str, int, int], None],
+    project_id: str | None = None,
+    org_id: str | None = None,
 ) -> IngestResult:
     all_errors = setup_errors + stats.errors + [CANCELLED_ERROR]
     elapsed = (time.perf_counter() - started) * 1000.0
     if clean_guard is not None:
         clean_guard.discard_backup()
+    if not dry_run and stats.added_chunk_ids:
+        rollback_ids = list(stats.added_chunk_ids)
+        try:
+            _delete_committed_chunk_ids(collection, rollback_ids)
+            stats.added = 0
+            stats.added_chunk_ids.clear()
+            log.warning(
+                "Ingest cancelled — removed %d partially committed chunk(s) before BM25 rebuild.",
+                len(rollback_ids),
+            )
+        except Exception as exc:
+            log.warning(
+                "Ingest cancelled — failed to delete partial chunks (%s); index may be inconsistent.",
+                exc,
+            )
     bm25_ready = False
     bm25_ms = 0.0
     index_consistent = True
@@ -208,6 +250,7 @@ def _cancelled_ingest_result(
         deleted=stats.deleted,
         unchanged=stats.unchanged,
         quarantined=stats.quarantined,
+        dropped=stats.dropped,
         errors=all_errors,
         elapsed_ms=elapsed,
         bm25_ready=bm25_ready,
@@ -215,6 +258,75 @@ def _cancelled_ingest_result(
         cancelled=True,
         index_consistent=index_consistent,
         dry_run=dry_run,
+        org_id=org_id,
+        project_id=project_id,
+        failed_files=list(stats.failed_files),
+        failed_file_count=len(stats.failed_files),
+        total_files=stats.total_files,
+        file_outcomes=list(stats.file_outcomes),
+        completed_paths=list(stats.completed_paths),
+    )
+
+
+def _paused_ingest_result(
+    *,
+    setup_errors: list[str],
+    stats: IngestRunStats,
+    started: float,
+    dry_run: bool,
+    clean_guard,
+    collection,
+    dense_store,
+    clean_first: bool,
+    cfg,
+    emit_progress: Callable[[str, int, int], None],
+    all_files: list[Path],
+    project_id: str | None = None,
+    org_id: str | None = None,
+) -> IngestResult:
+    remaining = [str(path) for path in all_files if str(path) not in set(stats.completed_paths)]
+    all_errors = setup_errors + stats.errors + [PAUSED_ERROR]
+    elapsed = (time.perf_counter() - started) * 1000.0
+    if clean_guard is not None:
+        clean_guard.discard_backup()
+    bm25_ready = False
+    bm25_ms = 0.0
+    index_consistent = True
+    if not dry_run and (stats.added > 0 or stats.deleted > 0):
+        chroma_col, bm25_store = _resolve_bm25_sources(collection, dense_store)
+        if chroma_col is not None or bm25_store is not None:
+            try:
+                bm25_ready, bm25_ms = _run_bm25_rebuild(
+                    chroma_col, stats, clean_first=clean_first, cfg=cfg, dense_store=bm25_store,
+                )
+                index_consistent = bm25_ready
+            except Exception as exc:
+                index_consistent = False
+                log.warning("Ingest paused — BM25 rebuild failed (%s).", exc)
+            if bm25_ready:
+                bump_kb_revision_marker()
+    emit_progress("paused", _PROGRESS_TOTAL, _PROGRESS_TOTAL)
+    return IngestResult(
+        added=stats.added,
+        deleted=stats.deleted,
+        unchanged=stats.unchanged,
+        quarantined=stats.quarantined,
+        dropped=stats.dropped,
+        errors=all_errors,
+        elapsed_ms=elapsed,
+        bm25_ready=bm25_ready,
+        bm25_rebuild_ms=bm25_ms,
+        paused=True,
+        index_consistent=index_consistent,
+        dry_run=dry_run,
+        org_id=org_id,
+        project_id=project_id,
+        failed_files=list(stats.failed_files),
+        failed_file_count=len(stats.failed_files),
+        total_files=stats.total_files,
+        file_outcomes=list(stats.file_outcomes),
+        completed_paths=list(stats.completed_paths),
+        remaining_paths=remaining,
     )
 
 
@@ -233,6 +345,7 @@ def _ingest_into_collection(
     emit_progress: Callable[[str, int, int], None],
     emit_note: Callable[[str], None] | None = None,
     dense_store=None,
+    ingest_source: str = "api:ingest",
 ) -> tuple[IngestRunStats, str, bool, float]:
     emit_progress("collection", 2, _PROGRESS_TOTAL)
     log_step3_incremental(cfg, len(all_files), project_id=project_id)
@@ -251,6 +364,7 @@ def _ingest_into_collection(
         cancel_token=cancel_token,
         dry_run=dry_run,
         on_note=emit_note,
+        ingest_source=ingest_source,
     )
     _sweep_stale_sources(
         collection,
@@ -260,7 +374,6 @@ def _ingest_into_collection(
         dry_run=dry_run,
         project_id=project_id,
         stats=stats,
-        dense_store=dense_store,
     )
     if stats.added == 0 and stats.deleted == 0:
         log.info("      No chunk adds or deletes (all staged content unchanged).")
@@ -285,7 +398,9 @@ def _ingest_into_collection(
         )
         bump_kb_revision_marker()
     if stats.quarantined:
-        log.info(f"      Quarantined chunks (content safety): {stats.quarantined}")
+        log.info("      Quarantined chunks (content safety): %d", stats.quarantined)
+    if stats.dropped:
+        log.info("      Dropped chunks (below min-char threshold): %d", stats.dropped)
     return stats, ingested_at, bm25_ready, bm25_ms
 
 
@@ -304,8 +419,17 @@ def execute_ingest_pipeline(
     cfg,
     emit_progress: Callable[[str, int, int], None],
     emit_note: Callable[[str], None] | None = None,
+    ingest_source: str = "api:ingest",
 ) -> IngestResult:
     """Open collection, ingest staged files, rebuild BM25; handle cancel/rollback."""
+    from local_rag.org.context import get_active_org_id
+    from local_rag.org.isolation import OrgIsolationError
+
+    org_id = get_active_org_id()
+    if clean_first and not dry_run and not project_id:
+        raise OrgIsolationError("project_id is required when clean_first=True")
+    allow_unscoped_backend = project_id is None
+    backend = resolve_ingest_backend_name(allow_unscoped=allow_unscoped_backend)
     clean_guard = None
     collection = None
     dense_store = None
@@ -316,19 +440,27 @@ def execute_ingest_pipeline(
             clean_first=clean_first and not dry_run,
             embedding_fn=embedding_fn,
             dry_run=dry_run,
+            backend=backend,
+            allow_unscoped=allow_unscoped_backend,
         )
         ingest_target = collection if collection is not None else dense_store
-        if not clean_first and not dry_run and collection is not None and collection.count() > 0:
-            from local_rag.ingest.dimension_guard import assert_embedding_dimension_compatible
-            from local_rag.providers.embedding.http_inference import HttpEmbeddingProvider
+        if not clean_first and not dry_run:
+            from local_rag.ingest.dimension_guard import (
+                assert_dense_store_dimension_compatible,
+                assert_embedding_dimension_compatible,
+            )
             from local_rag.index.embedding_functions import ProviderBackedEmbeddingFunction
+            from local_rag.providers.factory import build_embedding_provider_for_model
             _model_id = cfg.models.embedding_model
             query_fn = ProviderBackedEmbeddingFunction(
-                _model_id, HttpEmbeddingProvider(_model_id), is_query=True
+                _model_id, build_embedding_provider_for_model(_model_id), is_query=True
             )
-            assert_embedding_dimension_compatible(collection, query_fn)
+            if collection is not None and collection.count() > 0:
+                assert_embedding_dimension_compatible(collection, query_fn)
+            elif dense_store is not None and dense_store.count(org_id=require_active_ingest_org_id()) > 0:
+                assert_dense_store_dimension_compatible(dense_store)
         if clean_first and project_id and not dry_run:
-            save_file_hashes(project_id, {})
+            save_file_hashes(project_id, {}, org_id=require_active_ingest_org_id())
         stats, _ingested_at, bm25_ready, bm25_ms = _ingest_into_collection(
             all_files=all_files,
             collection=ingest_target,
@@ -343,20 +475,34 @@ def execute_ingest_pipeline(
             emit_progress=emit_progress,
             emit_note=emit_note,
             dense_store=dense_store,
+            ingest_source=ingest_source,
         )
         if clean_guard is not None:
             clean_guard.discard_backup()
+        index_consistent = (
+            len(setup_errors) == 0
+            and len(stats.errors) == 0
+            and bm25_ready
+        )
         return IngestResult(
             added=stats.added,
             deleted=stats.deleted,
             unchanged=stats.unchanged,
             quarantined=stats.quarantined,
+            dropped=stats.dropped,
             errors=setup_errors + stats.errors,
             elapsed_ms=(time.perf_counter() - started) * 1000.0,
             bm25_ready=bm25_ready,
             bm25_rebuild_ms=bm25_ms,
-            index_consistent=True,
+            index_consistent=index_consistent,
             dry_run=dry_run,
+            org_id=org_id,
+            project_id=project_id,
+            failed_files=list(stats.failed_files),
+            failed_file_count=len(stats.failed_files),
+            total_files=stats.total_files,
+            file_outcomes=list(stats.file_outcomes),
+            completed_paths=list(stats.completed_paths),
         )
     except IngestCancelled:
         return _cancelled_ingest_result(
@@ -370,6 +516,24 @@ def execute_ingest_pipeline(
             clean_first=clean_first,
             cfg=cfg,
             emit_progress=emit_progress,
+            project_id=project_id,
+            org_id=org_id,
+        )
+    except IngestPaused:
+        return _paused_ingest_result(
+            setup_errors=setup_errors,
+            stats=stats,
+            started=started,
+            dry_run=dry_run,
+            clean_guard=clean_guard,
+            collection=ingest_target,
+            dense_store=dense_store,
+            clean_first=clean_first,
+            cfg=cfg,
+            emit_progress=emit_progress,
+            all_files=all_files,
+            project_id=project_id,
+            org_id=org_id,
         )
     except Exception:
         if clean_guard is not None:

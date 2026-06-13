@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from local_rag.core.context_builder import RAGContextBuilder
 from local_rag.core.rag_config import RAGConfig, ModelConfig, RetrievalConfig, IngestConfig, StorageConfig
-from local_rag.providers.llm.anthropic import AnthropicLLM
+from local_rag.providers.lazy_providers import LazyLLM, LazyReranker
 from local_rag.providers.reranker.http_cross_encoder import HttpCrossEncoderReranker
 from pathlib import Path
 from unittest.mock import patch
@@ -36,10 +36,12 @@ def test_builds_http_reranker_when_server_url_set() -> None:
         patch("local_rag.plugins.discovery.register_builtin_plugins", lambda: None),
     ):
         ctx = RAGContextBuilder.from_config(_minimal_config(), manifest=manifest)
-    assert isinstance(ctx.reranker, HttpCrossEncoderReranker)
+    assert isinstance(ctx.reranker, LazyReranker)
+    assert ctx.reranker.preload()
+    assert isinstance(ctx.reranker._delegate, HttpCrossEncoderReranker)
 
 
-def test_raises_when_reranker_server_not_configured() -> None:
+def test_defers_reranker_error_until_preload() -> None:
     manifest = {"retrieval": {"rerank": {"provider": "local"}}}
     with (
         patch("local_rag.providers.factory.resolve_reranker_server_url", return_value=None),
@@ -47,8 +49,21 @@ def test_raises_when_reranker_server_not_configured() -> None:
         patch("local_rag.plugins.discovery.load_plugins", lambda: None),
         patch("local_rag.plugins.discovery.register_builtin_plugins", lambda: None),
     ):
-        with pytest.raises(RuntimeError, match="RERANKER_SERVER_URL"):
-            RAGContextBuilder.from_config(_minimal_config(), manifest=manifest)
+        ctx = RAGContextBuilder.from_config(_minimal_config(), manifest=manifest)
+    assert isinstance(ctx.reranker, LazyReranker)
+    assert ctx.reranker.preload() is False
+
+
+def test_context_builder_defers_cohere_env_boot_crash(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RERANKER_INFERENCE_PROVIDER", "cohere_cloud")
+    monkeypatch.delenv("COHERE_API_KEY", raising=False)
+    with (
+        patch("local_rag.providers.factory.resolve_reranker_server_url", return_value="http://model-server:8002"),
+        patch("local_rag.plugins.discovery.load_plugins", lambda: None),
+        patch("local_rag.plugins.discovery.register_builtin_plugins", lambda: None),
+    ):
+        ctx = RAGContextBuilder.from_config(_minimal_config(), manifest={})
+    assert isinstance(ctx.reranker, LazyReranker)
 
 
 def test_builds_anthropic_llm_from_config() -> None:
@@ -65,4 +80,4 @@ def test_builds_anthropic_llm_from_config() -> None:
         patch("local_rag.plugins.discovery.register_builtin_plugins", lambda: None),
     ):
         ctx = RAGContextBuilder.from_config(cfg, manifest={})
-    assert isinstance(ctx.llm, AnthropicLLM)
+    assert isinstance(ctx.llm, LazyLLM)

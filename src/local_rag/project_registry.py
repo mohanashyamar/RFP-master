@@ -8,6 +8,7 @@ from typing import Any
 
 from local_rag import vectorstore
 from local_rag.core.context import RAGContext
+from local_rag.logger import log
 from local_rag.project.loader import load_manifest
 from local_rag.project.manifest import ProjectManifest
 from local_rag.project_scope import project_runtime_scope
@@ -54,6 +55,7 @@ class ProjectRegistry:
                 return False
         manifest = manifest or load_manifest(project_id)
         if manifest is None:
+            log.error("[project] Registry start failed — missing manifest project=%s", project_id)
             raise KeyError(f"Project not found: {project_id}")
         snapshot = snapshot if snapshot is not None else RuntimeSnapshot.from_manifest(manifest)
         manifest_dict = manifest.to_dict() if hasattr(manifest, "to_dict") else manifest

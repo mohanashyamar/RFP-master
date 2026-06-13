@@ -85,8 +85,8 @@ export const COPY = {
   narrowSearchEmptyTags:
     'Filters are active but no document labels were set at index time. Add labels on the Files step and re-index.',
   lastIndexedLabel: 'Last indexed',
-  step4Title: 'Search quality',
-  step4Hint: 'Pick one tier. Indexing and search models are matched for you.',
+  step4Title: 'Models',
+  step4Hint: 'Choose embedding and reranker models independently. Chunk size controls how documents are split for indexing.',
   step4Faq: 'Your files are stored in a search index built with the indexing model you chose. Search uses that index plus an optional reranking step on the same text.',
   step5Title: 'Try it & connect',
   step5Hint: 'Test a question, then connect your assistant.',

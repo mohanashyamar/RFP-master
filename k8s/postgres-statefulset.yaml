@@ -28,15 +28,25 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 999
-        runAsGroup: 999
-        fsGroup: 999
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: run
+          emptyDir:
+            sizeLimit: 16Mi
       containers:
         - name: postgres
           image: pgvector/pgvector:pg16
           imagePullPolicy: Always
           securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
           ports:
@@ -65,6 +75,7 @@ spec:
             limits:
               cpu: "2"
               memory: "4Gi"
+              ephemeral-storage: "2Gi"
           livenessProbe:
             exec:
               command:
@@ -84,6 +95,10 @@ spec:
           volumeMounts:
             - name: postgres-data
               mountPath: /var/lib/postgresql/data
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /var/run/postgresql
   volumeClaimTemplates:
     - metadata:
         name: postgres-data

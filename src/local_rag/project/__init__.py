@@ -13,7 +13,7 @@ from local_rag.project.loader import (
     project_dir,
     record_ingest_complete,
     save_manifest,
-    set_search_stack,
+    set_project_models,
     write_project_env,
 )
 from local_rag.project.manifest import (
@@ -37,7 +37,7 @@ __all__ = [
     "project_dir",
     "record_ingest_complete",
     "save_manifest",
-    "set_search_stack",
+    "set_project_models",
     "validate_project_id",
     "write_project_env",
 ]

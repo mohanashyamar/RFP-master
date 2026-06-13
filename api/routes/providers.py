@@ -127,7 +127,7 @@ async def get_provider_models(req: ProviderModelsRequest) -> ProviderModelsRespo
             error=egress.reason or "URL not allowed.",
         )
     provider = _detect_provider(req.base_url)
-    log.info(f"PROVIDERS | base_url='{req.base_url}' | detected='{provider}'")
+    log.debug("PROVIDERS | base_url='%s' | detected='%s'", req.base_url, provider)
 
     models : list[str] = []
     error  : str | None = None
@@ -150,7 +150,7 @@ async def get_provider_models(req: ProviderModelsRequest) -> ProviderModelsRespo
         error = str(e)
 
     if error:
-        log.warning(f"PROVIDERS fetch failed: {error}")
+        log.warning("PROVIDERS fetch failed: %s", error)
 
     return ProviderModelsResponse(
         base_url      = req.base_url,

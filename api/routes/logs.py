@@ -23,8 +23,13 @@ import queue
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
+
+from api.deps.admin import require_platform_admin
+from api.openapi_responses import RESPONSE_403
 
 from local_rag import config
 from local_rag.logger import (
@@ -88,8 +93,8 @@ async def get_log_status() -> dict:
     }
 
 
-@router.post("/rotate")
-async def rotate_logs() -> dict:
+@router.post("/rotate", responses=RESPONSE_403)
+async def rotate_logs(_: Annotated[None, Depends(require_platform_admin)]) -> dict:
     """Rotate app.log and retrieval_audit.jsonl immediately."""
     app_rotated = rotate_app_log_file()
     audit_rotated = rotate_retrieval_audit_log(max_bytes=0)
@@ -104,7 +109,11 @@ async def tail_log(lines: int = 200) -> dict:
     path = Path(LOG_FILE)
     if not path.is_file():
         return {"lines": [], "total": 0}
-    all_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    try:
+        all_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        log.warning("Log tail read failed path=%s error=%s", path, exc)
+        return {"lines": [], "total": 0}
     return {"lines": all_lines[-line_count:], "total": len(all_lines)}
 
 
@@ -138,6 +147,8 @@ async def stream_logs(request: Request):
     """
     q: queue.Queue = queue.Queue(maxsize=_QUEUE_MAXSIZE)
     add_subscriber(q)
+    client_ip = None if request.client is None else request.client.host
+    log.debug("Log stream connected ip=%s", client_ip)
 
     async def generator():
         try:
@@ -158,6 +169,7 @@ async def stream_logs(request: Request):
                     yield f"data: {json.dumps(entry)}\n\n"
         finally:
             remove_subscriber(q)
+            log.debug("Log stream disconnected ip=%s", client_ip)
 
     return StreamingResponse(
         generator(),

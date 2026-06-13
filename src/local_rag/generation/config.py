@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
-from local_rag.formatting.profiles import KNOWN_PROFILE_IDS
+from local_rag.formatting.profiles import DEFAULT_CONTEXT_PROFILE, KNOWN_PROFILE_IDS
 from local_rag.generation.template_registry import resolve_generation_prompts
 
 DEFAULT_USER_TEMPLATE = "{{context}}\n\nQuestion: {{question}}"
@@ -27,7 +27,7 @@ class GenerationConfig:
     model: str = ""
     temperature: float = 0.2
     max_output_tokens: int = 4096
-    context_profile: str = "rfp"
+    context_profile: str = DEFAULT_CONTEXT_PROFILE
     answer_system: str = ""
     user_template: str = DEFAULT_USER_TEMPLATE
 
@@ -48,7 +48,9 @@ def generation_from_manifest(manifest: dict[str, Any] | None) -> GenerationConfi
         model=str(raw.get("model", "") or "").strip(),
         temperature=float(raw.get("temperature", 0.2)),
         max_output_tokens=_resolve_max_output_tokens(raw),
-        context_profile=str(raw.get("context_profile", "rfp") or "rfp").strip().lower(),
+        context_profile=str(
+            raw.get("context_profile", DEFAULT_CONTEXT_PROFILE) or DEFAULT_CONTEXT_PROFILE
+        ).strip().lower(),
         answer_system=answer_system,
         user_template=user_template,
     )

@@ -11,6 +11,80 @@ from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 from local_rag.logger import log
 
 
+def _download_extra_args() -> dict[str, str]:
+    owner = os.environ.get("AWS_EXPECTED_BUCKET_OWNER", "").strip()
+    if not owner:
+        return {}
+    return {"ExpectedBucketOwner": owner}
+
+
+def _normalized_prefix(prefix: str) -> str:
+    if prefix and not prefix.endswith("/"):
+        return f"{prefix}/"
+    return prefix
+
+
+def _stage_matching_objects(
+    client,
+    *,
+    bucket: str,
+    prefix: str,
+    staging_dir: Path,
+    allowed: frozenset[str],
+    extra_args: dict[str, str],
+) -> list[Path]:
+    paginator = client.get_paginator("list_objects_v2")
+    prefix = _normalized_prefix(prefix)
+    staged: list[Path] = []
+    for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+        for item in page.get("Contents") or []:
+            staged_path = _stage_object_if_allowed(
+                client,
+                bucket=bucket,
+                prefix=prefix,
+                item=item,
+                staging_dir=staging_dir,
+                allowed=allowed,
+                extra_args=extra_args,
+            )
+            if staged_path is not None:
+                staged.append(staged_path)
+    return staged
+
+
+def _stage_object_if_allowed(
+    client,
+    *,
+    bucket: str,
+    prefix: str,
+    item: dict,
+    staging_dir: Path,
+    allowed: frozenset[str],
+    extra_args: dict[str, str],
+) -> Path | None:
+    key = str(item.get("Key") or "")
+    if not key or key.endswith("/"):
+        return None
+    suffix = Path(key).suffix.lower()
+    if suffix not in allowed:
+        return None
+    rel = key[len(prefix):] if prefix and key.startswith(prefix) else key
+    from local_rag.security.paths import resolve_path_under_root
+
+    try:
+        dest = resolve_path_under_root(staging_dir / rel, staging_dir)
+    except ValueError as exc:
+        log.warning("S3 connector skipped path-traversal key bucket=%s key=%s: %s", bucket, key, exc)
+        return None
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    client.download_file(bucket, key, str(dest), ExtraArgs=extra_args or None)
+    last_modified = item.get("LastModified")
+    if isinstance(last_modified, datetime):
+        ts = last_modified.timestamp()
+        os.utime(dest, (ts, ts))
+    return dest
+
+
 def _parse_s3_uri(value: str) -> tuple[str, str]:
     text = (value or "").strip()
     if text.startswith("s3://"):
@@ -53,28 +127,15 @@ class S3BucketConnector(IngestConnector):
         staging_dir = staging_dir.resolve()
         staging_dir.mkdir(parents=True, exist_ok=True)
         client = boto3.client("s3")
-        paginator = client.get_paginator("list_objects_v2")
-        prefix = connector._prefix
-        if prefix and not prefix.endswith("/"):
-            prefix = f"{prefix}/"
-        staged: list[Path] = []
-        for page in paginator.paginate(Bucket=connector._bucket, Prefix=prefix):
-            for item in page.get("Contents") or []:
-                key = str(item.get("Key") or "")
-                if not key or key.endswith("/"):
-                    continue
-                suffix = Path(key).suffix.lower()
-                if suffix not in allowed:
-                    continue
-                rel = key[len(prefix):] if prefix and key.startswith(prefix) else key
-                dest = staging_dir / rel
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                client.download_file(connector._bucket, key, str(dest))
-                last_modified = item.get("LastModified")
-                if isinstance(last_modified, datetime):
-                    ts = last_modified.timestamp()
-                    os.utime(dest, (ts, ts))
-                staged.append(dest)
+        extra_args = _download_extra_args()
+        staged = _stage_matching_objects(
+            client,
+            bucket=connector._bucket,
+            prefix=connector._prefix,
+            staging_dir=staging_dir,
+            allowed=allowed,
+            extra_args=extra_args,
+        )
         log.info(
             "[connector:s3] staged %s file(s) from s3://%s/%s",
             len(staged),

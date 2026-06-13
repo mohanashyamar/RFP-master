@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -43,11 +42,19 @@ def attach_project_file_handler(project_id: str) -> None:
             backupCount=_PROJECT_LOG_BACKUP_COUNT,
             encoding="utf-8",
         )
-        handler.setFormatter(logging.Formatter(
-            fmt="%(asctime)s [%(levelname)-8s] %(name)s - %(message)s",
+        from local_rag.logger import ContextInjectingFilter, ProjectPhaseFormatter, SensitiveDataFilter
+
+        handler.setFormatter(ProjectPhaseFormatter(
+            fmt=(
+                "%(asctime)s [%(levelname)-8s] %(name)s:%(lineno)d"
+                "%(project_id_fmt)s%(phase_fmt)s%(request_id_fmt)s"
+                "%(org_id_fmt)s%(component_fmt)s - %(message)s"
+            ),
             datefmt="%Y-%m-%d %H:%M:%S",
         ))
         handler.setLevel(logging.DEBUG)
+        handler.addFilter(ContextInjectingFilter())
+        handler.addFilter(SensitiveDataFilter())
         log.addHandler(handler)
         _PROJECT_HANDLERS[project_id] = handler
 

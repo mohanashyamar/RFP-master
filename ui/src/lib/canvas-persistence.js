@@ -1,4 +1,6 @@
-const STORAGE_PREFIX = 'rfp-product:canvas:'
+import { PRODUCT_STORAGE_PREFIX } from './product-storage-keys.js'
+
+const STORAGE_PREFIX = `${PRODUCT_STORAGE_PREFIX}canvas:`
 
 export const getCanvasStorageKey = (scope, designVersion = 1) =>
   `${STORAGE_PREFIX}${scope}:v${designVersion}`

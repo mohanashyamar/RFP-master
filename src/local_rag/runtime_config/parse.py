@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import warnings
+from local_rag.logger import log
 
 
 def parse_positive_int_env(var_name: str, raw: str | None, default: int) -> int:
@@ -11,18 +11,10 @@ def parse_positive_int_env(var_name: str, raw: str | None, default: int) -> int:
     try:
         value = int(raw.strip())
     except ValueError:
-        warnings.warn(
-            f"{var_name} invalid integer {raw!r}; using default {default}",
-            UserWarning,
-            stacklevel=3,
-        )
+        log.warning("%s invalid integer %r; using default %d", var_name, raw, default)
         return default
     if value <= 0:
-        warnings.warn(
-            f"{var_name} must be > 0 (got {value}); using default {default}",
-            UserWarning,
-            stacklevel=3,
-        )
+        log.warning("%s must be > 0 (got %d); using default %d", var_name, value, default)
         return default
     return value
 
@@ -33,18 +25,10 @@ def parse_positive_float_env(var_name: str, raw: str | None, default: float) -> 
     try:
         value = float(raw.strip())
     except ValueError:
-        warnings.warn(
-            f"{var_name} invalid float {raw!r}; using default {default}",
-            UserWarning,
-            stacklevel=3,
-        )
+        log.warning("%s invalid float %r; using default %s", var_name, raw, default)
         return default
     if value <= 0:
-        warnings.warn(
-            f"{var_name} must be > 0 (got {value}); using default {default}",
-            UserWarning,
-            stacklevel=3,
-        )
+        log.warning("%s must be > 0 (got %s); using default %s", var_name, value, default)
         return default
     return value
 

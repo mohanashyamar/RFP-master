@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field
 
 from api.deps.admin import require_platform_admin
 from api.openapi_responses import RESPONSE_400, RESPONSE_404, RESPONSE_501, RESPONSE_503, merge_responses
+from local_rag.logger import log
+from local_rag.security.request_principal import get_request_principal
 
 router = APIRouter(prefix="/api/admin/keys", tags=["admin"])
 
@@ -77,6 +79,8 @@ def create_api_key(
 
     key_secret = secrets.token_urlsafe(32)
     actor_user_id, actor_ip = _actor_context(request)
+    principal = get_request_principal()
+    actor = getattr(principal, "user_id", None) if principal else actor_user_id
     try:
         key_id, _key_hash = insert_api_key(
             key_secret,
@@ -87,7 +91,9 @@ def create_api_key(
             actor_ip=actor_ip,
         )
     except ValueError as exc:
+        log.warning("Admin API key create failed actor=%s scope=%s error=%s", actor or "api-key", req.resolved_org_scope(), exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    log.info("Admin API key created key_id=%s scope=%s label=%s actor=%s ip=%s", key_id, req.resolved_org_scope(), req.label, actor or "api-key", actor_ip)
     invalidate_api_key_cache()
     return ApiKeyCreateResponse(status="ok", id=key_id, key_secret=key_secret)
 
@@ -103,8 +109,12 @@ def revoke_api_key(
     from local_rag.security.postgres_api_keys import revoke_api_key_by_id
 
     actor_user_id, actor_ip = _actor_context(request)
+    principal = get_request_principal()
+    actor = getattr(principal, "user_id", None) if principal else actor_user_id
     if not revoke_api_key_by_id(key_id, actor_user_id=actor_user_id, actor_ip=actor_ip):
+        log.warning("Admin API key revoke failed: not found key_id=%s actor=%s", key_id, actor or "api-key")
         raise HTTPException(status_code=404, detail="API key not found.")
+    log.info("Admin API key revoked key_id=%s actor=%s ip=%s", key_id, actor or "api-key", actor_ip)
     invalidate_api_key_cache()
     return {"status": "revoked"}
 
@@ -120,9 +130,13 @@ def rotate_api_key(
     from local_rag.security.postgres_api_keys import rotate_api_key_by_id
 
     actor_user_id, actor_ip = _actor_context(request)
+    principal = get_request_principal()
+    actor = getattr(principal, "user_id", None) if principal else actor_user_id
     rotated = rotate_api_key_by_id(key_id, actor_user_id=actor_user_id, actor_ip=actor_ip)
     if rotated is None:
+        log.warning("Admin API key rotate failed: not found key_id=%s actor=%s", key_id, actor or "api-key")
         raise HTTPException(status_code=404, detail="API key not found.")
     new_id, new_secret, _new_hash = rotated
+    log.info("Admin API key rotated old_key_id=%s new_key_id=%s actor=%s ip=%s", key_id, new_id, actor or "api-key", actor_ip)
     invalidate_api_key_cache()
     return ApiKeyCreateResponse(status="rotated", id=new_id, key_secret=new_secret)

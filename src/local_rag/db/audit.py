@@ -166,7 +166,7 @@ def query_data_audit_log(
     ]
 
 
-def shutdown_audit_worker(*, timeout: float = 2.0) -> None:
+def shutdown_audit_worker() -> None:
     """Drain pending audit writes on application shutdown."""
     global _worker_started
     with _worker_lock:

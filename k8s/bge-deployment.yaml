@@ -1,0 +1,89 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: bge
+spec:
+  selector:
+    app: bge
+  ports:
+    - port: 8002
+      targetPort: 8002
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bge
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bge
+  template:
+    metadata:
+      labels:
+        app: bge
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+        - name: models
+          emptyDir:
+            sizeLimit: 50Gi
+        - name: hf-cache
+          emptyDir:
+            sizeLimit: 20Gi
+      containers:
+        - name: bge
+          image: smartd-bge:local
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: models
+              mountPath: /models
+            - name: hf-cache
+              mountPath: /models/.hf_cache
+          ports:
+            - containerPort: 8002
+          env:
+            - name: SERVER_ID
+              value: bge
+            - name: MODEL_SERVER_PORT
+              value: "8002"
+            - name: MODELS_ROOT
+              value: /models
+            - name: LOCAL_MODELS_DIR
+              value: /models/local
+            - name: HF_HOME
+              value: /models/.hf_cache
+            - name: HF_HUB_OFFLINE
+              value: "false"
+            - name: MODEL_SERVER_PRELOAD
+              value: "false"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8002
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8002
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "8Gi"
+              ephemeral-storage: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "14Gi"

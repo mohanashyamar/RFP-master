@@ -1,8 +1,10 @@
 import PropTypes from 'prop-types'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { AnswerSources, resolveAnswerSources } from '../../components/AnswerSources'
 import { CopyButton } from '../../components/CopyButton'
+import { useStreamAbort } from '../../hooks/useStreamAbort'
+import { buildProjectGenerateBody } from '../../studio/query-contract'
 import { consumeGenerateStream } from '../../studio/stream-generate'
 
 function getGenerationStatusBadgeClass(generationEnabled, llmConfigured) {
@@ -39,13 +41,11 @@ export function OperateGeneratePreview({ projectId, generationEnabled, llmConfig
   const [sources, setSources] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const abortRef = useRef(null)
+  const { beginStream, endStream } = useStreamAbort()
 
   const handleGenerate = async () => {
     if (!projectId || !question.trim()) return
-    abortRef.current?.abort()
-    const controller = new AbortController()
-    abortRef.current = controller
+    const signal = beginStream()
     setBusy(true)
     setError('')
     setAnswer('')
@@ -54,7 +54,7 @@ export function OperateGeneratePreview({ projectId, generationEnabled, llmConfig
     try {
       await consumeGenerateStream(
         `/api/projects/${encodeURIComponent(projectId)}/generate/stream`,
-        { question: question.trim(), max_results: 5 },
+        buildProjectGenerateBody({ query: question.trim(), maxResults: 5 }),
         {
           onToken: (token) => setAnswer((prev) => prev + token),
           onDone: (payload) => {
@@ -68,16 +68,20 @@ export function OperateGeneratePreview({ projectId, generationEnabled, llmConfig
             toast.error(msg)
           },
         },
-        { signal: controller.signal },
+        { signal },
       )
     } catch (e) {
-      if (e.name !== 'AbortError') {
-        setError(e.message)
-        toast.error(e.message)
+      if (e.name === 'AbortError') {
+        const message = 'Generation was cancelled or timed out'
+        setError(message)
+        toast.error(message)
+        return
       }
+      setError(e.message)
+      toast.error(e.message)
     } finally {
+      endStream()
       setBusy(false)
-      abortRef.current = null
     }
   }
 

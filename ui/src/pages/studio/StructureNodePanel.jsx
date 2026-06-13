@@ -22,6 +22,20 @@ const formatSummary = (summary) => {
   return 'No documents indexed yet'
 }
 
+const formatReadPrincipals = (permissions) => {
+  const readers = permissions?.read
+  if (!Array.isArray(readers) || readers.length === 0) return ''
+  return readers.map((item) => String(item).trim()).filter(Boolean).join(', ')
+}
+
+const parseReadPrincipals = (value) => {
+  const readers = value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+  return readers.length ? { read: readers } : {}
+}
+
 export const StructureNodePanel = ({
   node,
   organization,
@@ -29,6 +43,11 @@ export const StructureNodePanel = ({
   renameValue,
   onRenameChange,
   onRenameCommit,
+  permissionsValue = '',
+  onPermissionsChange,
+  onPermissionsCommit,
+  canEditPermissions = false,
+  readOnly = false,
   busy,
   inheritedTags = [],
 }) => {
@@ -56,7 +75,7 @@ export const StructureNodePanel = ({
         id="node-rename"
         type="text"
         value={renameValue}
-        disabled={busy || node.type === 'organization'}
+        disabled={busy || readOnly || node.type === 'organization'}
         onChange={(e) => onRenameChange(e.target.value)}
         onBlur={onRenameCommit}
         onKeyDown={(e) => {
@@ -137,17 +156,56 @@ export const StructureNodePanel = ({
           </ul>
         </div>
       )}
+      {node.type === 'collection' && canEditPermissions && (
+        <div className="space-y-2 border-t border-slate-100 pt-3">
+          <label className="block text-xs font-medium text-slate-500" htmlFor="node-readers">
+            Read access (optional)
+          </label>
+          <input
+            id="node-readers"
+            type="text"
+            value={permissionsValue}
+            disabled={busy || readOnly}
+            placeholder="alice, bob or public"
+            onChange={(e) => onPermissionsChange?.(e.target.value)}
+            onBlur={onPermissionsCommit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                onPermissionsCommit?.()
+              }
+            }}
+            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+          />
+          <p className="text-xs text-slate-500">
+            Comma-separated principals allowed to search this collection. Leave empty for open access.
+          </p>
+        </div>
+      )}
+      {node.type === 'collection' && !canEditPermissions && formatReadPrincipals(node.permissions) && (
+        <div>
+          <p className="text-xs font-medium text-slate-500 mb-1">Read access</p>
+          <p className="text-sm text-slate-700">{formatReadPrincipals(node.permissions)}</p>
+        </div>
+      )}
     </div>
   )
 }
 
 StructureNodePanel.propTypes = {
   busy: PropTypes.bool,
+  canEditPermissions: PropTypes.bool,
   inheritedTags: PropTypes.arrayOf(PropTypes.object),
   node: PropTypes.object,
+  onPermissionsChange: PropTypes.func,
+  onPermissionsCommit: PropTypes.func,
   onRenameChange: PropTypes.func,
   onRenameCommit: PropTypes.func,
   organization: PropTypes.object,
+  permissionsValue: PropTypes.string,
+  readOnly: PropTypes.bool,
   renameValue: PropTypes.string,
   storageProfileLabel: PropTypes.string,
 }
+
+export { formatReadPrincipals, parseReadPrincipals }

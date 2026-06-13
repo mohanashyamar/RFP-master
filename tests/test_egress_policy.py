@@ -7,10 +7,11 @@ from unittest.mock import patch
 import pytest
 
 from local_rag.security.egress_policy import validate_provider_base_url
+from tests.test_network_constants import AWS_METADATA_IPV4
 
 
 def test_blocks_metadata_endpoint() -> None:
-    result = validate_provider_base_url("http://169.254.169.254/latest/meta-data/")
+    result = validate_provider_base_url(f"http://{AWS_METADATA_IPV4}/latest/meta-data/")
     assert result.allowed is False
 
 

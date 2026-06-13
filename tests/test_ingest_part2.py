@@ -13,6 +13,10 @@ from local_rag.ingest.incremental import apply_incremental_ingest
 
 
 def test_corpus_tags_doc_tags_override_global(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "local_rag.security.document_acl.acl_fields_for_ingest",
+        lambda: {"access_mode": "open"},
+    )
     monkeypatch.setenv(
         "INGEST_CORPUS_TAGS",
         '{"corpus_type": "static_env"}',
@@ -32,12 +36,20 @@ def test_corpus_tags_doc_tags_override_global(monkeypatch: pytest.MonkeyPatch) -
         doc_hash="abc",
         ingested_at="2026-01-01T00:00:00Z",
         chunk_index=0,
-        scope_fields={},
+        scope_fields={"project_id": "proj-a", "org_id": "org-a"},
     )
     assert meta["corpus_type"] == "llm_value"
 
 
-def test_duplicate_content_hash_removes_excess_old_ids() -> None:
+def test_duplicate_content_hash_removes_excess_old_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "local_rag.ingest.chunk_meta.scope_fields_for_active_project",
+        lambda: {"org_id": "org-test", "project_id": "proj-test"},
+    )
+    monkeypatch.setattr(
+        "local_rag.security.document_acl.acl_fields_for_ingest",
+        lambda: {"access_mode": "open"},
+    )
     collection = MagicMock()
     collection.get.return_value = {
         "ids": ["chunk_a", "chunk_b"],
@@ -84,11 +96,12 @@ def test_ingest_state_versioned_format(tmp_path: Path, monkeypatch: pytest.Monke
         "local_rag.project.loader.project_dir",
         lambda _pid: project_dir,
     )
-    save_file_hashes("demo", {"a.txt": "fullhash123"})
-    loaded = load_file_hashes("demo")
+    save_file_hashes("demo", {"a.txt": "fullhash123"}, allow_legacy=True)
+    loaded = load_file_hashes("demo", allow_legacy=True)
     assert loaded == {"a.txt": "fullhash123"}
     raw = (project_dir / "ingest_state.json").read_text(encoding="utf-8")
     assert f'"version": {INGEST_STATE_VERSION}' in raw
+    assert '"ingest_config_fingerprint"' in raw
 
 
 def test_build_database_requires_org_id_without_project(tmp_path: Path) -> None:
@@ -100,7 +113,10 @@ def test_build_database_requires_org_id_without_project(tmp_path: Path) -> None:
         "local_rag.ingest.build_db.resolve_ingest_project_id",
         return_value=None,
     ), patch(
-        "local_rag.org.isolation.require_org_for_ingest",
+        "local_rag.ingest.org_context.resolve_ingest_project_id",
+        return_value=None,
+    ), patch(
+        "local_rag.ingest.org_context.require_org_for_ingest",
         side_effect=OrgIsolationError("no org"),
     ):
         from local_rag.ingest.build_db import build_database

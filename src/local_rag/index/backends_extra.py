@@ -19,6 +19,7 @@ class PgVectorBm25Backend:
     def status(self) -> KBStatus:
         from local_rag import config
         from local_rag.index.dense.pgvector_store import PgVectorDenseStore
+        from local_rag.org.context import get_active_org_id
 
         store = PgVectorDenseStore.from_runtime_config()
         if not store.is_ready():
@@ -31,9 +32,11 @@ class PgVectorBm25Backend:
                 collection_name=store._collection,
                 message="pgvector store not ready — check PGVECTOR_DSN and alembic_vector migration.",
             )
+        org_id = (get_active_org_id() or "").strip()
+        chunk_count = store.count(org_id=org_id) if org_id else 0
         return KBStatus(
             ready=True,
-            chunk_count=store.count(),
+            chunk_count=chunk_count,
             source_files=[],
             embedding_model=config.EMBEDDING_MODEL,
             db_path="postgres",

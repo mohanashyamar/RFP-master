@@ -51,7 +51,10 @@ def _org_id_for_project_ids(project_ids: list[str]) -> str:
     if len(org_ids) > 1:
         raise OrgIsolationError("Scoped search spans multiple organizations.")
     if not org_ids:
-        return ""
+        raise OrgIsolationError(
+            "No collections in scope resolve to an organization. "
+            "Link collections in the workspace before searching.",
+        )
     return next(iter(org_ids))
 
 
@@ -220,14 +223,15 @@ def execute_scoped_search(
             project_ids=[],
             summary=ScopedSearchSummary(0, 0, 0, 0),
         )
-    org_id = _org_id_for_project_ids(project_ids)
-    if not org_id:
+    try:
+        org_id = _org_id_for_project_ids(project_ids)
+    except OrgIsolationError as exc:
         return ScopedSearchOutcome(
-            status="empty_scope",
-            message="No collections in scope for an organization.",
+            status="isolation_error",
+            message=str(exc),
             hits=[],
-            project_ids=[],
-            summary=ScopedSearchSummary(0, 0, 0, 0),
+            project_ids=project_ids,
+            summary=ScopedSearchSummary(len(project_ids), 0, 0, len(project_ids)),
         )
     from local_rag.org_registry import get_org_registry
 
@@ -247,6 +251,17 @@ def execute_scoped_search(
         return ScopedSearchOutcome(
             status="empty_scope",
             message="No collections in scope for the active organization.",
+            hits=[],
+            project_ids=[],
+            summary=ScopedSearchSummary(0, 0, 0, 0),
+        )
+    from local_rag.workspace.access import filter_projects_with_read_access
+
+    project_ids = filter_projects_with_read_access(project_ids)
+    if not project_ids:
+        return ScopedSearchOutcome(
+            status="empty_scope",
+            message="No authorized collections in scope for this caller.",
             hits=[],
             project_ids=[],
             summary=ScopedSearchSummary(0, 0, 0, 0),

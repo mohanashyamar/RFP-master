@@ -1,10 +1,6 @@
 {
     "sonarlint.connectedMode.connections.sonarqube": [],
     "sonarlint.connectedMode.connections.sonarcloud": [],
-    "sonarlint.connectedMode.project": {
-        "connectionId": "local-sonarqube",
-        "projectKey": "rfp-master"
-    },
     "snyk.advanced.autoSelectOrganization": true,
     "snyk.advanced.organization": "3bda5c66-43b5-4d26-80ab-d282a6e5b5d2",
     "snyk.scanning.iac.enabled": false,

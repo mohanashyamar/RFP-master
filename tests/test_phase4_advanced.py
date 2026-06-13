@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from local_rag.core.rag_config import RetrievalConfig
 from local_rag.ingest.chunkers.semantic import SemanticTextChunker
 from local_rag.retrieval.multi_hop import decompose_subqueries, merge_search_results
@@ -65,7 +67,7 @@ def test_merge_search_results_dedupes_by_fusion_key() -> None:
     ]
     merged = merge_search_results(left, right)
     assert len(merged) == 1
-    assert merged[0].vector_score == 0.9
+    assert merged[0].vector_score == pytest.approx(0.9)
 
 
 def test_trace_export_noop_without_endpoint(monkeypatch) -> None:

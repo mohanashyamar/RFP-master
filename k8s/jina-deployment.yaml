@@ -1,0 +1,78 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: jina
+spec:
+  selector:
+    app: jina
+  ports:
+    - port: 8003
+      targetPort: 8003
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jina
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: jina
+  template:
+    metadata:
+      labels:
+        app: jina
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      volumes:
+        - name: hf-cache
+          emptyDir:
+            sizeLimit: 20Gi
+      containers:
+        - name: jina
+          image: smartd-jina:local
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: hf-cache
+              mountPath: /app/.cache/huggingface
+          ports:
+            - containerPort: 8003
+          env:
+            - name: SERVER_ID
+              value: jina
+            - name: MODEL_SERVER_PORT
+              value: "8003"
+            - name: HF_HUB_OFFLINE
+              value: "false"
+            - name: MODEL_SERVER_PRELOAD
+              value: "false"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8003
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8003
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "8Gi"
+              ephemeral-storage: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "14Gi"

@@ -6,6 +6,7 @@ import { OrgStatusBadges } from '../../components/OrgStatusBadges'
 import { buildTenantRoutes } from '../../components/navigation/nav-routes'
 import { useOrg } from '../../context/OrgContext'
 import { deriveQueryGate, isOrgWarm } from '../../lib/org-status'
+import { buildWorkspaceSignInUrl } from '../../lib/workspace-sign-in-url'
 import { OrgConnectionDetails } from './OrgConnectionDetails'
 import {
   createOrganization,
@@ -107,8 +108,14 @@ export const OrganizationsPanel = () => {
       if (res.organization?.id) {
         await setActiveOrgId(res.organization.id, { navigate: false })
         navigate(buildTenantRoutes(res.organization.id).organizationStructure)
+        const signInUrl = buildWorkspaceSignInUrl(res.organization.id)
+        toast.success('Organization created', {
+          description: `Workspace sign-in: ${signInUrl}`,
+          duration: 10000,
+        })
+      } else {
+        toast.success('Organization created')
       }
-      toast.success('Organization created')
     } catch (err) {
       toast.error(err.message)
     } finally {
@@ -143,6 +150,18 @@ export const OrganizationsPanel = () => {
       toast.error(err.message)
     } finally {
       setBusyOrg('')
+      setMenuOrgId(null)
+    }
+  }
+
+  const handleCopySignInUrl = async (orgId, displayName) => {
+    const signInUrl = buildWorkspaceSignInUrl(orgId)
+    try {
+      await globalThis.navigator.clipboard.writeText(signInUrl)
+      toast.success(`Copied workspace sign-in URL for ${displayName || orgId}`)
+    } catch (err) {
+      toast.error(err.message || 'Could not copy sign-in URL')
+    } finally {
       setMenuOrgId(null)
     }
   }
@@ -304,6 +323,13 @@ export const OrganizationsPanel = () => {
                   </button>
                   {menuOrgId === org.id && (
                     <div className="absolute right-0 top-full mt-1 z-10 bg-white border border-slate-200 rounded-md shadow-lg py-1 min-w-[9rem]">
+                      <button
+                        type="button"
+                        className="block w-full text-left text-xs px-3 py-1.5 hover:bg-slate-50"
+                        onClick={() => handleCopySignInUrl(org.id, org.display_name)}
+                      >
+                        Copy sign-in URL
+                      </button>
                       <button
                         type="button"
                         className="block w-full text-left text-xs px-3 py-1.5 hover:bg-slate-50"

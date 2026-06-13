@@ -32,9 +32,9 @@ def _tag_keys_from_manifest_dict(manifest: dict) -> set[str]:
 
 def _tag_keys_from_active_manifest() -> set[str]:
     try:
-        from local_rag.runtime_config.state import get_active_manifest
+        from local_rag.runtime_config.state import get_request_manifest
 
-        active = get_active_manifest()
+        active = get_request_manifest()
         if active is None:
             return set()
         if hasattr(active, "corpus"):
@@ -46,6 +46,11 @@ def _tag_keys_from_active_manifest() -> set[str]:
         return _tag_keys_from_corpus(corpus)
     except Exception:
         return set()
+
+
+def allowed_tag_keys_for_ingest() -> frozenset[str]:
+    """Built-in plus manifest ``corpus.allowed_tags`` for the active ingest scope."""
+    return resolve_allowed_corpus_tag_keys()
 
 
 def resolve_allowed_corpus_tag_keys(manifest: dict | None = None) -> frozenset[str]:
@@ -85,17 +90,29 @@ def parse_corpus_tags_json(
     return out
 
 
+def _filter_tags_by_allowed(tags: dict[str, str], allowed_keys: frozenset[str]) -> dict[str, str]:
+    return {
+        key: value
+        for key, value in tags.items()
+        if key in allowed_keys and value
+    }
+
+
 def load_corpus_tags() -> dict[str, str]:
     """Load corpus tags from active ``RAGConfig`` when set, else ``INGEST_CORPUS_TAGS`` env."""
+    allowed_keys = allowed_tag_keys_for_ingest()
     try:
         from local_rag.core.config_builder import get_active_rag_config
 
         tags = get_active_rag_config().ingest.corpus_tags
         if tags:
-            return dict(tags)
+            return _filter_tags_by_allowed(dict(tags), allowed_keys)
     except Exception:
         pass
-    return parse_corpus_tags_json(os.getenv("INGEST_CORPUS_TAGS", ""))
+    return parse_corpus_tags_json(
+        os.getenv("INGEST_CORPUS_TAGS", ""),
+        allowed_keys=allowed_keys,
+    )
 
 
 def merge_corpus_tags_into_meta(

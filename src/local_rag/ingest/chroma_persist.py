@@ -75,11 +75,14 @@ def open_chroma_collection(
     )
     meta = _collection_metadata()
     if clean_first and not dry_run:
+        from local_rag.org.context import get_active_org_id
+
         guard = prepare_clean_rebuild(
             client,
             collection_name,
             embedding_fn,
             db_path=cfg.active_bm25_path(),
+            org_id=get_active_org_id(),
         )
         collection = create_collection_or_open(
             client,
@@ -117,6 +120,8 @@ def ingest_parsed_file(
     staging_roots: list[Path] | None = None,
     cancel_check: Callable[[], None] | None = None,
     dry_run: bool = False,
+    scope_fields: dict | None = None,
+    project_id: str | None = None,
 ) -> tuple[int, int, int, list[str], list[str], list[str]]:
     """Enrich and incrementally persist chunks for one file."""
     if parsed_chunks:
@@ -124,10 +129,11 @@ def ingest_parsed_file(
         from local_rag.ingest.source_mtime import source_last_modified_iso
 
         source_mtime = source_last_modified_iso(filepath)
-        parsed_chunks = [
-            {**item, "source_last_modified": source_mtime}
-            for item in parsed_chunks
-        ]
+        if source_mtime is not None:
+            parsed_chunks = [
+                {**item, "source_last_modified": source_mtime}
+                for item in parsed_chunks
+            ]
         parsed_chunks = apply_plugin_enrichers(filepath, parsed_chunks)
         parsed_chunks = enrich_chunk_payloads(filepath, parsed_chunks)
     ingest_batch_size = active_rag_config().ingest.batch_size
@@ -145,6 +151,11 @@ def ingest_parsed_file(
                 batch_size=ingest_batch_size,
             )
 
+    from local_rag.ingest.chunk_meta import scope_fields_for_active_project
+
+    resolved_scope = scope_fields if scope_fields is not None else scope_fields_for_active_project()
+    resolved_project_id = project_id or resolved_scope.get("project_id")
+
     return apply_incremental_ingest(
         collection,
         embedding_fn,
@@ -156,4 +167,86 @@ def ingest_parsed_file(
         staging_roots=staging_roots,
         cancel_check=cancel_check,
         dry_run=dry_run,
+        scope_fields=resolved_scope,
+        project_id=str(resolved_project_id) if resolved_project_id else None,
+    )
+
+
+def _enrich_chunk_batch(filepath: Path, chunks: list[dict]) -> list[dict]:
+    if not chunks:
+        return chunks
+    from local_rag.ingest.chunk_enrichers import apply_plugin_enrichers
+    from local_rag.ingest.doc_enricher import enrich_chunk_payloads
+    from local_rag.ingest.source_mtime import source_last_modified_iso
+
+    source_mtime = source_last_modified_iso(filepath)
+    enriched = chunks
+    if source_mtime is not None:
+        enriched = [{**item, "source_last_modified": source_mtime} for item in enriched]
+    enriched = apply_plugin_enrichers(filepath, enriched)
+    return enrich_chunk_payloads(filepath, enriched)
+
+
+def ingest_streaming_file(
+    collection,
+    embedding_fn,
+    filepath: Path,
+    chunk_iter,
+    *,
+    ingested_at: str,
+    staging_roots: list[Path] | None = None,
+    cancel_check: Callable[[], None] | None = None,
+    dry_run: bool = False,
+    scope_fields: dict | None = None,
+    project_id: str | None = None,
+) -> tuple[int, int, int, list[str], list[str], list[str]]:
+    """Enrich and incrementally persist chunks from a streaming iterator."""
+    from local_rag.ingest.chunking_stream import stream_window_size
+    from local_rag.ingest.incremental_stream import apply_incremental_ingest_streaming
+
+    ingest_batch_size = active_rag_config().ingest.batch_size
+
+    def _batch_add(coll, embed, ids, docs, metas):
+        for i in range(0, len(docs), ingest_batch_size):
+            if cancel_check is not None:
+                cancel_check()
+            collection_add_batch(
+                coll,
+                embed,
+                ids[i : i + ingest_batch_size],
+                docs[i : i + ingest_batch_size],
+                metas[i : i + ingest_batch_size],
+                batch_size=ingest_batch_size,
+            )
+
+    from local_rag.ingest.chunk_meta import scope_fields_for_active_project
+
+    resolved_scope = scope_fields if scope_fields is not None else scope_fields_for_active_project()
+    resolved_project_id = project_id or resolved_scope.get("project_id")
+    window = stream_window_size()
+
+    def _enriched_iter():
+        batch: list[dict] = []
+        for chunk in chunk_iter:
+            batch.append(chunk)
+            if len(batch) >= window:
+                yield from _enrich_chunk_batch(filepath, batch)
+                batch.clear()
+        if batch:
+            yield from _enrich_chunk_batch(filepath, batch)
+
+    return apply_incremental_ingest_streaming(
+        collection,
+        embedding_fn,
+        filepath,
+        _enriched_iter(),
+        doc_hash=file_hash(filepath),
+        ingested_at=ingested_at,
+        batch_add=_batch_add,
+        staging_roots=staging_roots,
+        cancel_check=cancel_check,
+        dry_run=dry_run,
+        scope_fields=resolved_scope,
+        project_id=str(resolved_project_id) if resolved_project_id else None,
+        window_size=window,
     )

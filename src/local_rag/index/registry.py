@@ -6,6 +6,7 @@ from typing import Any
 
 from local_rag.index.backend import ChromaBm25Backend, IndexBackend
 from local_rag.index.backends_extra import PgVectorBm25Backend, QdrantBm25Backend
+from local_rag.index.vector_engine import resolve_active_vector_backend
 
 _BACKENDS: dict[str, type] = {
     "chroma": ChromaBm25Backend,
@@ -37,9 +38,13 @@ _active_fingerprint: str = ""
 
 
 def _backend_fingerprint(index_config: dict[str, Any] | None, name: str) -> str:
+    from local_rag.org.context import get_active_org_id
+
     cfg = index_config or {}
+    org_id = (get_active_org_id() or "").strip()
     return "|".join([
         name,
+        org_id,
         str(cfg.get("path", "")),
         str(cfg.get("collection", "")),
         str(cfg.get("embedding_model", "")),
@@ -48,8 +53,15 @@ def _backend_fingerprint(index_config: dict[str, Any] | None, name: str) -> str:
 
 def resolve_backend_name(index_config: dict[str, Any] | None) -> str:
     if not index_config:
-        return "chroma"
-    return str(index_config.get("backend", "chroma")).lower()
+        from local_rag.org.context import get_active_org_id
+
+        return resolve_active_vector_backend(None, org_id=get_active_org_id())
+    manifest_backend = index_config.get("backend")
+    if manifest_backend is not None and str(manifest_backend).strip():
+        return str(manifest_backend).strip().lower()
+    from local_rag.org.context import get_active_org_id
+
+    return resolve_active_vector_backend(None, org_id=get_active_org_id())
 
 
 def get_index_backend(index_config: dict[str, Any] | None = None) -> IndexBackend:

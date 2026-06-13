@@ -30,7 +30,7 @@ ENV_LOCAL = $(wildcard .env.local)
 # versions.env is always loaded first — it defines image tags (CHROMA_VERSION, REDIS_VERSION etc.)
 COMPOSE_ENV_FILES = --env-file versions.env $(if $(ENV_FILE),--env-file .env,) $(if $(ENV_LOCAL),--env-file .env.local,)
 
-.PHONY: dev dev-pgvector dev-qdrant prod pgvector gpu observe down dev-recreate logs ps build build-all chroma-reset dev-urls preflight preflight-for-up sync-env-dev sync-env-prod bootstrap-secrets lock k8s-diff k8s-secret k8s-apply k8s-provision-tenant ops-deploy-checklist hooks scan eval-retrieval
+.PHONY: dev dev-pgvector dev-qdrant prod pgvector gpu observe down dev-recreate logs ps build build-all chroma-reset dev-urls preflight preflight-for-up sync-env-dev sync-env-prod bootstrap-secrets lock k8s-diff k8s-secret k8s-apply k8s-provision-tenant ops-deploy-checklist hooks scan eval-retrieval check-branding
 
 ## Regenerate all Docker lock files from their respective requirements-*.txt sources.
 ## Run this whenever you change versions in requirements-*.txt or pyproject.toml,
@@ -39,11 +39,11 @@ lock:
 	uv pip compile docker/api/requirements-cpu.txt \
 	    -o docker/api/requirements-cpu.lock \
 	    --generate-hashes --only-binary :all: \
-	    --python-version 3.13 --python-platform linux
+	    --python-version 3.14 --python-platform linux
 	uv pip compile docker/model-server/requirements-gpu.txt \
 	    -o docker/model-server/requirements-gpu.lock \
 	    --generate-hashes --only-binary :all: \
-	    --python-version 3.13 --python-platform linux
+	    --python-version 3.14 --python-platform linux
 
 ## Install git hooks (run once after cloning).
 hooks:
@@ -105,7 +105,7 @@ down:
 # Recreate containers from latest code/images without wiping model-server HF cache (.data/) or Chroma volumes.
 dev-recreate: preflight-for-up
 	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) down --remove-orphans
-	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) build api ingest-worker model-server ui
+	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) build api ingest-worker bge ui
 	$(LIVE) $(COMPOSE_ENV_FILES) $(PROFILES_STACK) up -d --force-recreate
 
 chroma-reset:
@@ -154,3 +154,7 @@ build-all:
 
 eval-retrieval:
 	python -m local_rag.eval.run_retrieval_eval --gold eval/retrieval_gold.jsonl --top-k 5 --min-recall 0
+
+## Fail if legacy RFP product identifiers reappear in platform code paths.
+check-branding:
+	python -m pytest tests/test_platform_branding_guard.py -q

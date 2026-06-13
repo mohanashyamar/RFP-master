@@ -31,8 +31,14 @@ def test_source_last_modified_iso_from_file(tmp_path: Path) -> None:
     target = tmp_path / "sample.txt"
     target.write_text("hello", encoding="utf-8")
     value = source_last_modified_iso(target)
+    assert value is not None
     assert value.endswith("Z")
     assert "T" in value
+
+
+def test_source_last_modified_iso_missing_file_returns_none(tmp_path: Path) -> None:
+    missing = tmp_path / "gone.txt"
+    assert source_last_modified_iso(missing) is None
 
 
 def test_query_cache_roundtrip() -> None:

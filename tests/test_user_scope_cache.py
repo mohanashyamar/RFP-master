@@ -20,7 +20,7 @@ def test_user_scope_cache_reuses_loader_until_invalidated(monkeypatch: pytest.Mo
         return UserScopeSnapshot(
             is_active=True,
             is_platform_admin=False,
-            org_grants=frozenset({"org-a"}),
+            org_roles={"org-a": "member"},
             token_version=1,
         )
 

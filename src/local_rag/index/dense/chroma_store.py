@@ -6,8 +6,8 @@ from typing import Any, Callable
 
 from local_rag.db_crypto import collection_add_batch
 from local_rag.index.bm25_store import decode_stored_hit
+from local_rag.index.dense.chroma_client_helpers import merge_org_chroma_where, resolve_chroma_org_id
 from local_rag.index.filters import IndexFilter
-from local_rag.index.filters_chroma import translate_index_filter_to_chroma
 from local_rag.index.parent_child import search_result_from_stored_hit
 from local_rag.index.types import SearchResult, similarity_from_chroma_cosine_distance
 from local_rag.ingest.source_key import source_lookup_keys
@@ -32,19 +32,34 @@ class ChromaDenseStore:
     def is_ready(self) -> bool:
         return self._collection is not None
 
-    def count(self) -> int:
+    def count(self, *, org_id: str | None = None) -> int:
         if self._collection is None:
             return 0
-        return int(self._collection.count())
+        oid = resolve_chroma_org_id(org_id=org_id, operation="count")
+        where = merge_org_chroma_where(oid, None)
+        try:
+            return int(self._collection.count(where=where))
+        except TypeError:
+            row = self._collection.get(where=where, include=[])
+            return len(row.get("ids") or [])
 
-    def get_chunks_for_source(self, source: str) -> tuple[list[str], list[dict]]:
+    def get_chunks_for_source(
+        self,
+        source: str,
+        *,
+        org_id: str | None = None,
+    ) -> tuple[list[str], list[dict]]:
+        oid = resolve_chroma_org_id(org_id=org_id, operation="get_chunks_for_source")
         all_ids: list[str] = []
         all_metas: list[dict] = []
         seen: set[str] = set()
         for lookup in source_lookup_keys(source):
             try:
+                from local_rag.index.engines._helpers import merge_org_filter
+
+                where = merge_org_filter(oid, {"source": {"$eq": lookup}})
                 row = self._collection.get(
-                    where={"source": {"$eq": lookup}},
+                    where=where,
                     include=["metadatas"],
                 )
             except Exception as exc:
@@ -85,22 +100,37 @@ class ChromaDenseStore:
                     metadatas=metadatas[start:end],
                 )
 
-    def delete_by_ids(self, ids: list[str]) -> None:
-        if ids:
-            self._collection.delete(ids=ids)
+    def delete_by_ids(self, ids: list[str], *, org_id: str | None = None) -> None:
+        if not ids or self._collection is None:
+            return
+        oid = resolve_chroma_org_id(org_id=org_id, operation="delete_by_ids")
+        row = self._collection.get(ids=ids, include=["metadatas"])
+        allowed: list[str] = []
+        for chunk_id, meta in zip(row.get("ids") or [], row.get("metadatas") or []):
+            meta_org = str((meta or {}).get("org_id") or "").strip()
+            if meta_org == oid:
+                allowed.append(chunk_id)
+        if allowed:
+            self._collection.delete(ids=allowed)
 
-    def delete_by_source(self, source: str) -> int:
-        before = self.count()
-        self._collection.delete(where={"source": {"$eq": source}})
-        return max(0, before - self.count())
+    def delete_by_source(self, source: str, *, org_id: str | None = None) -> int:
+        oid = resolve_chroma_org_id(org_id=org_id, operation="delete_by_source")
+        before = self.count(org_id=oid)
+        from local_rag.index.engines._helpers import merge_org_filter
+
+        self._collection.delete(where=merge_org_filter(oid, {"source": {"$eq": source}}))
+        return max(0, before - self.count(org_id=oid))
 
     def query_by_text(
         self,
         query: str,
         top_k: int,
         filters: IndexFilter = None,
+        *,
+        org_id: str | None = None,
     ) -> list[SearchResult]:
-        where = translate_index_filter_to_chroma(filters)
+        oid = resolve_chroma_org_id(org_id=org_id, filters=filters, operation="query_by_text")
+        where = merge_org_chroma_where(oid, filters)
         embeddings = self._embed_query([query])
         kwargs: dict = {
             "query_embeddings": embeddings,
@@ -126,3 +156,32 @@ class ChromaDenseStore:
                 vector_score=round(similarity_from_chroma_cosine_distance(dists[index]), 4),
             ))
         return hits
+
+    def iter_all_chunks(
+        self,
+        *,
+        org_id: str | None = None,
+        batch_size: int = 5000,
+    ):
+        if self._collection is None:
+            return
+        oid = resolve_chroma_org_id(org_id=org_id, operation="iter_all_chunks")
+        where = merge_org_chroma_where(oid, None)
+        offset = 0
+        capped = max(1, batch_size)
+        while True:
+            row = self._collection.get(
+                where=where,
+                include=["documents", "metadatas"],
+                limit=capped,
+                offset=offset,
+            )
+            ids = row.get("ids") or []
+            if not ids:
+                break
+            docs = row.get("documents") or []
+            metas = row.get("metadatas") or []
+            yield ids, docs, metas
+            offset += len(ids)
+            if len(ids) < capped:
+                break

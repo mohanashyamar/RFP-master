@@ -1,5 +1,7 @@
 /** In-memory access token + sessionStorage refresh token. */
 
+import { clearOrgContext } from './active-org-id'
+
 const REFRESH_TOKEN_KEY = 'rag-studio:refresh-token'
 
 let accessToken = ''
@@ -26,6 +28,7 @@ export const setAuthTokens = ({ access_token: nextAccess, refresh_token: nextRef
 export const clearAuthSession = () => {
   accessToken = ''
   expiresAtMs = 0
+  clearOrgContext()
   if (globalThis.sessionStorage !== undefined) {
     globalThis.sessionStorage.removeItem(REFRESH_TOKEN_KEY)
   }

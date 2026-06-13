@@ -14,19 +14,21 @@ from local_rag.logger import log
 _LOCK_NAME = "ingest.lock"
 
 
-def _lock_path_for_db(db_path: Path) -> Path:
-    return db_path.resolve() / _LOCK_NAME
-
-
 @contextmanager
-def ingest_file_lock(db_path: Path, *, label: str) -> Iterator[None]:
+def ingest_file_lock(
+    db_path: Path,
+    *,
+    label: str,
+    project_id: str | None = None,
+) -> Iterator[None]:
     """
     Exclusive lock under the vector DB directory.
 
     Raises ``IngestBusy`` when another process holds the lock.
     """
     db_path.mkdir(parents=True, exist_ok=True)
-    lock_path = _lock_path_for_db(db_path)
+    lock_name = f"ingest.{project_id}.lock" if project_id else _LOCK_NAME
+    lock_path = db_path.resolve() / lock_name
     handle = open(lock_path, "a+b")
     try:
         if sys.platform == "win32":

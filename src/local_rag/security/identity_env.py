@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 
 from local_rag.db.postgres import is_postgres_store_enabled
+from local_rag.logger import log
 from local_rag.security.jwt_auth import is_jwt_configured
+from local_rag.security.bootstrap_policy import bootstrap_env_violations
 from local_rag.security.secret_placeholders import (
     is_forbidden_production_database_url,
     is_forbidden_production_jwt_secret,
@@ -33,6 +35,7 @@ def _secret_violations() -> list[str]:
             "BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must be unset; "
             "use scripts/create_admin.py for the first admin user."
         )
+    violations.extend(bootstrap_env_violations())
     return violations
 
 
@@ -42,4 +45,6 @@ def validate_identity_environment() -> None:
         return
     violations = _secret_violations()
     if violations:
+        for v in violations:
+            log.error("[security] Identity environment violation: %s", v)
         raise RuntimeError(" ".join(violations))

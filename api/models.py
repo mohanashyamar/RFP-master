@@ -1,7 +1,7 @@
 """
 api/models.py
 -------------
-Pydantic request and response schemas for the RFP Vector DB API.
+Pydantic request and response schemas for the SmartD API.
 
 Designed with future extensibility in mind:
   - LLM provider fields exist but are optional (future use)
@@ -38,7 +38,7 @@ class SearchRequest(BaseModel):
     )
     filter_source: str | None = Field(
         default=None,
-        description="Restrict results to a specific source filename, e.g. 'rfp_2024.pdf'.",
+        description="Restrict results to a specific source filename, e.g. 'policy_2024.pdf'.",
     )
     filter_doc_type: str | None = Field(
         default=None,
@@ -80,20 +80,9 @@ class SearchRequest(BaseModel):
         default=None,
         description="Restrict results to column_slice chunks for a specific period/column header.",
     )
-
-
-class RFPFillRequest(BaseModel):
-    """POST /api/rfp/fill (JSON body variant — for pre-extracted questions)."""
-
-    questions: list[str] = Field(
-        ...,
-        description="List of RFP questions to search the knowledge base for.",
-        examples=[["What is your data security policy?", "Describe your team size."]],
-    )
-    max_results_per_question: int = Field(
-        default=5,
-        ge=1,
-        le=20,
+    filter_corpus_tags: dict[str, str] | None = Field(
+        default=None,
+        description="Additional corpus tag key-value filters applied at retrieval.",
     )
 
 
@@ -176,33 +165,6 @@ class SearchResponse(BaseModel):
     answer        : str | None = None
     llm_provider  : str | None = None
     llm_model     : str | None = None
-
-
-class QuestionAnswer(BaseModel):
-    """A single question with its retrieved context chunks."""
-
-    question      : str
-    top_source    : str | None = None
-    top_confidence: float      = 0.0
-    status        : str = "no_match"
-    compiled_context: str | None = Field(
-        default=None,
-        description="Markdown+XML formatted string of all chunks, optimized for LLM prompt injection."
-    )
-    # Future: synthesized answer from LLM
-    answer        : str | None = None
-
-
-class RFPFillResponse(BaseModel):
-    """Response for POST /api/rfp/fill."""
-
-    status         : str = Field(description="ok | kb_not_ready | empty_kb | no_match | retrieval_error")
-    message        : str = ""
-    total_questions: int
-    answered       : int        # questions with at least one chunk found
-    needs_review   : int        # questions with no or low-confidence results
-    results        : list[QuestionAnswer]
-    metadata       : dict[str, Any] = Field(default_factory=dict)
 
 
 class HealthResponse(BaseModel):

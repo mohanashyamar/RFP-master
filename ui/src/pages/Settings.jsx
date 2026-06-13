@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types'
 import { useState, useEffect, useRef } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { showDevInference } from '../lib/product-mode'
 import { useInferenceStack } from '../context/InferenceStackContext'
 import { buildSavePayloadDirty } from './settings/settings-keys'
@@ -8,19 +9,33 @@ import { Card, Label, Input, Select } from './settings/settings-ui'
 import { LocalInferencePanel } from './settings/LocalInferencePanel'
 import { InferenceStackBanner } from './settings/InferenceStackBanner'
 import { RetrievalSettingsCard } from './settings/RetrievalSettingsCard'
+import { VectorBackendSettingsCard } from './settings/VectorBackendSelector'
+import { getActiveOrgId } from '../lib/active-org-id'
 import { SETTINGS_NAV_EVENT, consumePendingSwitchToLocal } from './settings/settings-navigation'
-import { applyLocalStackPreset } from './settings/inference-presets'
 import {
   getAnswerGenerationDescription,
   validateSettingsBeforeSave,
 } from './settings/settings-save-validation'
+import { listActiveModels, formatModelDropdownLabel } from '../studio/model-catalog-api'
+import { fetchWithAuthRetry, requestJson } from '../lib/api-client'
 
-const PROVIDER_HINTS = {
-  openai:    { model: 'gpt-4o',                    baseUrl: '' },
-  anthropic: { model: 'claude-opus-4-7',            baseUrl: '' },
-  groq:      { model: 'llama-3.3-70b-versatile',   baseUrl: '' },
-  gemini:    { model: 'gemini-1.5-flash',           baseUrl: '' },
-  ollama:    { model: 'llama3.2',                   baseUrl: 'http://localhost:11434' },
+async function applyCatalogModelDefaults(prev, orgId = null) {
+  const resolvedOrgId = orgId || getActiveOrgId() || null
+  const [embedRes, rerankRes] = await Promise.all([
+    listActiveModels('offline_embedding', resolvedOrgId),
+    listActiveModels('offline_reranking', resolvedOrgId),
+  ])
+  const embed = embedRes.models?.[0]
+  const rerank = rerankRes.models?.[0]
+  if (!embed || !rerank) {
+    throw new Error('No active embedding/reranker models in catalog')
+  }
+  return {
+    ...prev,
+    EMBEDDING_MODEL: embed.repo_id,
+    RERANKER_MODEL: rerank.repo_id,
+    EMBEDDING_QUERY_FAMILY: embed.query_style || embed.embedding_family || 'plain',
+  }
 }
 
 export default function Settings({ variant = 'dev' }) {
@@ -46,8 +61,8 @@ export default function Settings({ variant = 'dev' }) {
   useEffect(() => {
     if (!consumePendingSwitchToLocal()) return
     const base = Object.keys(contextCfg).length ? contextCfg : cfg
-    applyLocalStackPreset(base).then(setCfg).catch((err) => {
-      toast.error(err?.message || 'Failed to load local inference preset')
+    applyCatalogModelDefaults(base).then(setCfg).catch((err) => {
+      toast.error(err?.message || 'Failed to load catalog models')
     })
   }, [contextCfg])
 
@@ -55,8 +70,8 @@ export default function Settings({ variant = 'dev' }) {
     const onSettingsNav = (e) => {
       if (e.detail?.expandRetrieval) setExpandRetrieval(true)
       if (e.detail?.switchToLocal) {
-        applyLocalStackPreset(cfg).then(setCfg).catch((err) => {
-          toast.error(err?.message || 'Failed to load local inference preset')
+        applyCatalogModelDefaults(cfg).then(setCfg).catch((err) => {
+          toast.error(err?.message || 'Failed to load catalog models')
         })
       }
       if (e.detail?.openInferenceStack) {
@@ -84,13 +99,31 @@ export default function Settings({ variant = 'dev' }) {
 
   const set = (key, val) => setCfg(prev => ({ ...prev, [key]: val }))
 
-  const handleProviderChange = (provider) => {
-    const hint = PROVIDER_HINTS[provider]
-    setCfg(prev => ({
+  const activeOrgId = getActiveOrgId()
+
+  const { data: onlineLlmData } = useQuery({
+    queryKey: ['models', 'online_llm', activeOrgId || ''],
+    queryFn: () => listActiveModels('online_llm', activeOrgId || null),
+    staleTime: 60_000,
+  })
+  const onlineLlms = onlineLlmData?.models || []
+
+  const handleLlmSelection = (repoId) => {
+    if (!repoId) {
+      setCfg((prev) => ({
+        ...prev,
+        LLM_PROVIDER: '',
+        LLM_MODEL: '',
+        LLM_BASE_URL: '',
+      }))
+      return
+    }
+    const selected = onlineLlms.find((row) => row.repo_id === repoId)
+    setCfg((prev) => ({
       ...prev,
-      LLM_PROVIDER: provider,
-      LLM_MODEL: prev.LLM_MODEL || (hint?.model ?? ''),
-      LLM_BASE_URL: prev.LLM_BASE_URL || (hint?.baseUrl ?? ''),
+      LLM_PROVIDER: selected?.provider_tag || prev.LLM_PROVIDER || 'openai',
+      LLM_MODEL: repoId,
+      LLM_BASE_URL: prev.LLM_BASE_URL || '',
     }))
   }
 
@@ -102,32 +135,25 @@ export default function Settings({ variant = 'dev' }) {
     }
     setSaving(true)
     try {
-      const r = await fetch('/api/config', {
+      const data = await requestJson('/api/config', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ updates: buildSavePayloadDirty(cfg, baselineCfg) }),
       })
-      if (r.ok) {
-        const data = await r.json()
-        setSaveInfo(data)
-        setBaselineCfg(prev => ({ ...prev, ...cfg }))
-        await refreshConfig()
-        if (data.restart_required) {
-          setRestartRequired(true)
-          toast.success( `Settings saved — restart required (${(data.restart_required_keys || []).join(', ') || 'model settings'}).`)
-        } else if (data.applied_live) {
-          toast.success( 'Settings saved and applied live.')
-        } else if ((data.changed_keys || []).length === 0) {
-          toast.success( 'No changes to save.')
-        } else {
-          toast.success( 'Settings saved.')
-        }
+      setSaveInfo(data)
+      setBaselineCfg(prev => ({ ...prev, ...cfg }))
+      await refreshConfig()
+      if (data.restart_required) {
+        setRestartRequired(true)
+        toast.success(`Settings saved — restart required (${(data.restart_required_keys || []).join(', ') || 'model settings'}).`)
+      } else if (data.applied_live) {
+        toast.success('Settings saved and applied live.')
+      } else if ((data.changed_keys || []).length === 0) {
+        toast.success('No changes to save.')
       } else {
-        const err = await r.json().catch(() => ({}))
-        toast.error( err.detail || 'Save failed.')
+        toast.success('Settings saved.')
       }
-    } catch {
-      toast.error( 'Cannot reach API. Is the server running?')
+    } catch (err) {
+      toast.error(err?.message || 'Cannot reach API. Is the server running?')
     }
     setSaving(false)
   }
@@ -136,7 +162,7 @@ export default function Settings({ variant = 'dev' }) {
     if (saving) return
     setRestarting(true)
     const restartEndpoint = scope === 'all' ? '/api/config/restart-all' : '/api/config/restart'
-    await fetch(restartEndpoint, { method: 'POST' }).catch(() => {})
+    await fetchWithAuthRetry({ url: restartEndpoint, init: { method: 'POST' }, includeJson: false }).catch(() => {})
     let attempts = 0
     const poll = setInterval(async () => {
       attempts++
@@ -147,7 +173,7 @@ export default function Settings({ variant = 'dev' }) {
         return
       }
       try {
-        const r = await fetch('/api/health')
+        const r = await fetchWithAuthRetry({ url: '/api/health/live', includeJson: false })
         if (r.ok) {
           clearInterval(poll)
           setRestarting(false)
@@ -177,15 +203,23 @@ export default function Settings({ variant = 'dev' }) {
   }
 
   const provider = cfg.LLM_PROVIDER || ''
+  const selectedLlm = onlineLlms.find((row) => row.repo_id === (cfg.LLM_MODEL || ''))
   const llmProviderOptions = [
     { value: '', label: 'Disabled (search only)' },
-    { value: 'openai', label: 'OpenAI' },
-    { value: 'anthropic', label: 'Anthropic' },
-    { value: 'groq', label: 'Groq' },
-    { value: 'gemini', label: 'Google Gemini' },
-    { value: 'ollama', label: 'Ollama (local)' },
+    ...onlineLlms.map((row) => ({
+      value: row.repo_id,
+      label: formatModelDropdownLabel({
+        id: row.repo_id,
+        label: row.display_name || row.repo_id,
+        requires_org_credential: row.requires_org_credential,
+        org_connected: row.org_connected,
+        needs_connection: row.requires_org_credential && !row.org_connected,
+      }),
+    })),
   ]
   const showBaseUrl = provider === 'ollama' || cfg.LLM_BASE_URL
+  const modelPlaceholder = selectedLlm?.display_name || cfg.LLM_MODEL || 'model-name'
+  const baseUrlPlaceholder = provider === 'ollama' ? 'http://localhost:11434' : 'https://…'
 
   return (
     <div className="space-y-5">
@@ -246,7 +280,7 @@ export default function Settings({ variant = 'dev' }) {
 
       {showDevStack && (
         <div ref={stackRef} id="inference-stack-card" className="scroll-mt-24">
-          <Card title="Inference stack" description="Model-server HTTP for embeddings and rerank.">
+          <Card title="Inference stack" description="Local model-server or Jina Cloud for embeddings and rerank.">
             <LocalInferencePanel cfg={cfg} setCfg={setCfg} />
           </Card>
         </div>
@@ -257,20 +291,30 @@ export default function Settings({ variant = 'dev' }) {
         description={getAnswerGenerationDescription(vendorPlatform)}
       >
         <div className="space-y-4">
+          {!onlineLlms.length && (
+            <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              No online LLMs are currently available. Contact your platform administrator to register models.
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label>Provider</Label>
+              <Label>Answer model</Label>
               <Select
-                value={provider}
-                onChange={handleProviderChange}
+                value={cfg.LLM_MODEL || ''}
+                onChange={handleLlmSelection}
                 options={llmProviderOptions}
               />
             </div>
             <div>
-              <Label>Model</Label>
-              <Input value={cfg.LLM_MODEL} onChange={v => set('LLM_MODEL', v)}
-                placeholder={PROVIDER_HINTS[provider]?.model || 'model-name'} />
+              <Label>Provider tag</Label>
+              <Input value={provider} onChange={v => set('LLM_PROVIDER', v)}
+                placeholder="openai" />
             </div>
+          </div>
+          <div>
+            <Label>Model</Label>
+            <Input value={cfg.LLM_MODEL} onChange={v => set('LLM_MODEL', v)}
+              placeholder={modelPlaceholder} />
           </div>
           <div>
             <Label>{provider === 'ollama' ? 'API Key (not required)' : 'API Key'}</Label>
@@ -281,7 +325,7 @@ export default function Settings({ variant = 'dev' }) {
             <div>
               <Label hint="optional override">Base URL</Label>
               <Input value={cfg.LLM_BASE_URL} onChange={v => set('LLM_BASE_URL', v)}
-                placeholder={PROVIDER_HINTS[provider]?.baseUrl || 'https://…'} monospace />
+                placeholder={baseUrlPlaceholder} monospace />
             </div>
           )}
           <div>
@@ -304,6 +348,10 @@ export default function Settings({ variant = 'dev' }) {
         set={set}
         defaultExpanded={expandRetrieval}
       />
+
+      {showDevStack && (
+        <VectorBackendSettingsCard orgId={getActiveOrgId()} onMigrationComplete={refreshConfig} />
+      )}
 
       {showDevStack && (
         <Card

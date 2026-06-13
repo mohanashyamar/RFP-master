@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass
 
 from local_rag.core.rag_config import RetrievalConfig
+from local_rag.logger import log
 from local_rag.retrieval.providers.bm25_sparse import BM25SparseProvider
 from local_rag.retrieval.providers.chroma_dense import ChromaDenseProvider
 from local_rag.retrieval.providers.protocol import RetrievalProvider
@@ -32,7 +33,8 @@ def _default_provider_names() -> tuple[str, ...]:
         backend = resolve_backend_name(index if isinstance(index, dict) else None)
         dense = _BACKEND_DEFAULT_DENSE.get(backend, "chroma-dense")
         return (dense, "bm25-sparse")
-    except Exception:
+    except Exception as exc:
+        log.warning("[retrieval] Provider manifest resolution failed: %s", exc)
         return _DEFAULT_PROVIDERS
 
 
@@ -75,6 +77,7 @@ def build_weighted_providers(cfg: RetrievalConfig) -> list[WeightedProvider]:
     for name in names:
         provider = registry.get(name)
         if provider is None:
+            log.warning("[retrieval] Unknown provider skipped name=%s", name)
             continue
         out.append(WeightedProvider(provider=provider, weight=_weight_for_name(name, cfg)))
     if not out:

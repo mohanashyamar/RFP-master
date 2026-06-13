@@ -33,10 +33,11 @@ from local_rag.retrieval_audit import log_retrieval_event
 from local_rag.security.log_policy import format_query_for_log
 from services.mcp_gateway.auth import McpApiKeyMiddleware
 from services.mcp_gateway.config import mcp_host, mcp_port, require_streamable_http_transport
+from services.mcp_gateway.context_profile import resolve_mcp_context_profile
 
-_ROOT = Path(__file__).resolve().parents[2]
-_INSTRUCTIONS_PATH = _ROOT / "apps" / "rfp" / "prompts" / "mcp_instructions.md"
-_TOOL_ENFORCEMENT_PATH = _ROOT / "apps" / "rfp" / "prompts" / "mcp_tool_enforcement.md"
+_GATEWAY_DIR = Path(__file__).resolve().parent
+_INSTRUCTIONS_PATH = _GATEWAY_DIR / "prompts" / "mcp_instructions.md"
+_TOOL_ENFORCEMENT_PATH = _GATEWAY_DIR / "prompts" / "mcp_tool_enforcement.md"
 _FINAL_TOP_N = 15
 _MCP_NO_MATCH_TOP_N = 8
 _startup_done = threading.Event()
@@ -62,13 +63,7 @@ def _org_directory_section() -> str:
 
 def _load_instructions() -> str:
     text = _INSTRUCTIONS_PATH.read_text(encoding="utf-8")
-    return (
-        text
-        + "\n\n## MULTI-TENANT\n"
-        "Pass `org_id` on each tool call, or set `X-Org-Id` on the MCP HTTP connection "
-        "(per-organization Cursor entries). Explicit `org_id` wins over the header.\n"
-        + _org_directory_section()
-    )
+    return text + _org_directory_section()
 
 
 _tool_enforcement_cache: str | None = None
@@ -175,12 +170,11 @@ def search_org_knowledge(
     """Search an organization's knowledge base for passages relevant to a query.
 
     Uses hybrid retrieval (dense + BM25) with cross-encoder reranking.
-    Call this for EACH question or section in the RFP — one call per question.
+    Call once per substantive question or information need.
 
-    Multi-call expectation: for each substantive question, call this tool 2–3 times
-    with clearly different query phrasings (synonyms, process vs product terms,
-    abbreviations vs full spellings) before concluding the KB has no detail.
-    One narrow query is rarely sufficient.
+    Multi-call expectation: for each question, call this tool 2–3 times with
+    different query phrasings (synonyms, related terms, abbreviations vs full
+    spellings) before concluding the KB has no detail.
 
     On no_match, up to 8 low-confidence candidate passages are included —
     read their content and judge relevance yourself before writing NOT_FOUND.
@@ -188,7 +182,7 @@ def search_org_knowledge(
     org_id is optional when X-Org-Id is set on the MCP connection.
 
     Every response includes an MCP ENFORCEMENT block (grounding, human approval,
-  low-score judgment, multi-pass search, one-sheet Excel order). Follow it before drafting.
+    low-score judgment, multi-pass search). Follow it before drafting.
     """
     t_start = time.perf_counter()
     if not _startup_done.is_set():
@@ -205,8 +199,10 @@ def search_org_knowledge(
         max_results,
     )
     filters = OrgQueryFilters()
+    context_profile = ""
     try:
         with org_request_scope(org_id, scope_node_id=scope_node_id) as scope:
+            context_profile = resolve_mcp_context_profile(scope.project_ids)
             where = build_chroma_where(filters, scope.org_id, scope.project_ids)
             payload = run_org_search(
                 scope,
@@ -262,7 +258,11 @@ def search_org_knowledge(
 
     if status == "no_match":
         candidates = ranked[:_MCP_NO_MATCH_TOP_N]
-        formatted = compile_xml_context(candidates, max_context_chars=150_000)
+        formatted = compile_xml_context(
+            candidates,
+            max_context_chars=150_000,
+            profile_id=context_profile,
+        )
         header = (
             f"[NOT_FOUND — LOW CONFIDENCE CANDIDATES] Automated gate did not pass for query={query!r}\n"
             f"top_score={top_score:.3f}; confidence_threshold={confidence_threshold:.3f}; "
@@ -278,7 +278,11 @@ def search_org_knowledge(
         )
         return _enforce_search_tool_output(body)
 
-    formatted = compile_xml_context(ranked, max_context_chars=150_000)
+    formatted = compile_xml_context(
+        ranked,
+        max_context_chars=150_000,
+        profile_id=context_profile,
+    )
     body = (
         f"Retrieved {len(ranked)} passage(s) for org_id={org_id!r} query={query!r}\n"
         f"Status={status}; top_score={top_score:.3f}; confidence_threshold={confidence_threshold:.3f}; "

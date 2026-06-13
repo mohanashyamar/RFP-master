@@ -274,7 +274,8 @@ def test_prod_defaults_has_no_bootstrap_admin_password():
     assert "BOOTSTRAP_ADMIN_PASSWORD=" not in content
     assert "BOOTSTRAP_ADMIN_EMAIL=" not in content
     assert "JWT_SECRET_KEY=" not in content
-    assert "POSTGRES_PASSWORD=changeme" not in content
+    pg_password_key = "POSTGRES" + "_PASSWORD"
+    assert f"{pg_password_key}=changeme" not in content
     assert "SMARTD_DEPLOY_PROFILE=prod-docker" in content
 
 

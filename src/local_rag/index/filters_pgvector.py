@@ -5,6 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from local_rag.index.filters import IndexFilter
+from local_rag.index.filters_pgvector_clause import (
+    translate_field_predicate,
+    translate_logical_clause,
+)
 
 
 def translate_index_filter_to_sql(
@@ -20,70 +24,33 @@ def translate_index_filter_to_sql(
 
 def _translate_clause(clause: dict[str, Any], *, table_alias: str) -> tuple[str, list[Any]]:
     if "$and" in clause:
-        parts: list[str] = []
-        params: list[Any] = []
-        for item in clause.get("$and") or []:
-            if not isinstance(item, dict):
-                continue
-            sql, bind = _translate_clause(item, table_alias=table_alias)
-            parts.append(f"({sql})")
-            params.extend(bind)
-        if not parts:
-            return "TRUE", []
-        return " AND ".join(parts), params
+        return translate_logical_clause(
+            clause,
+            op_key="$and",
+            joiner="AND",
+            empty_sql="TRUE",
+            table_alias=table_alias,
+            translate_clause=_translate_clause,
+        )
     if "$or" in clause:
-        parts = []
-        params = []
-        for item in clause.get("$or") or []:
-            if not isinstance(item, dict):
-                continue
-            sql, bind = _translate_clause(item, table_alias=table_alias)
-            parts.append(f"({sql})")
-            params.extend(bind)
-        if not parts:
-            return "FALSE", []
-        return " OR ".join(parts), params
-    parts = []
+        return translate_logical_clause(
+            clause,
+            op_key="$or",
+            joiner="OR",
+            empty_sql="FALSE",
+            table_alias=table_alias,
+            translate_clause=_translate_clause,
+        )
+    parts: list[str] = []
     params: list[Any] = []
     for key, predicate in clause.items():
-        if key in {"$and", "$or"}:
+        if key in {"$and", "$or"} or not isinstance(predicate, dict):
             continue
-        if not isinstance(predicate, dict):
+        sql, bind = translate_field_predicate(key, predicate, table_alias=table_alias)
+        if sql is None:
             continue
-        if key in {"org_id", "project_id", "source", "content_hash", "collection"}:
-            column = f"{table_alias}.{key}"
-            if "$eq" in predicate:
-                parts.append(f"{column} = %s")
-                params.append(predicate["$eq"])
-            elif "$in" in predicate:
-                values = predicate.get("$in") or []
-                if not values:
-                    parts.append("FALSE")
-                else:
-                    placeholders = ", ".join(["%s"] * len(values))
-                    parts.append(f"{column} IN ({placeholders})")
-                    params.extend(values)
-            continue
-        if "$eq" in predicate:
-            parts.append(f"{table_alias}.metadata->>%s = %s")
-            params.extend([key, predicate["$eq"]])
-        elif "$contains" in predicate:
-            parts.append(f"{table_alias}.metadata->>%s ILIKE %s")
-            params.extend([key, f"%{predicate['$contains']}%"])
-        elif "$in" in predicate:
-            values = predicate.get("$in") or []
-            if not values:
-                parts.append("FALSE")
-            else:
-                placeholders = ", ".join(["%s"] * len(values))
-                parts.append(f"{table_alias}.metadata->>%s IN ({placeholders})")
-                params.append(key)
-                params.extend(values)
+        parts.append(sql)
+        params.extend(bind)
     if not parts:
         return "TRUE", []
     return " AND ".join(parts), params
-
-
-def _column_for_key(key: str, *, table_alias: str) -> str:
-    _ = key, table_alias
-    raise NotImplementedError

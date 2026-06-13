@@ -20,7 +20,7 @@ def audit_log_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def test_writes_jsonl_when_enabled(audit_log_dir: Path) -> None:
     log_retrieval_event(
-        tool="search_rfp_knowledge",
+        tool="search_org_knowledge",
         query="security policy encryption",
         status="ok",
         result_count=2,
@@ -31,7 +31,7 @@ def test_writes_jsonl_when_enabled(audit_log_dir: Path) -> None:
     lines = log_path.read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 1
     entry = json.loads(lines[0])
-    assert entry["tool"] == "search_rfp_knowledge"
+    assert entry["tool"] == "search_org_knowledge"
     assert entry["result_count"] == 2
     assert entry["sources"] == ["policy.pdf"]
     assert "security policy" not in entry.get("query", "")
@@ -41,7 +41,7 @@ def test_skips_when_disabled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setitem(vars(config), "LOG_DIR", tmp_path)
     monkeypatch.setenv("RETRIEVAL_AUDIT_MODE", "off")
     log_retrieval_event(
-        tool="search_rfp_knowledge",
+        tool="search_org_knowledge",
         query="q",
         status="ok",
         result_count=0,

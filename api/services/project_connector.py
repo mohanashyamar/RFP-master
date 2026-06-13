@@ -60,6 +60,7 @@ def run_folder_connector(
     if not source.is_dir():
         raise HTTPException(status_code=400, detail="Source path is not a directory.")
     if not path_under_connector_root(source):
+        log.warning("[security] Folder connector path outside allowed roots project_id=%s path=%s", project_id, source)
         raise HTTPException(status_code=403, detail="Source path is outside allowed connector roots.")
     apply_project(manifest, sync_process_runtime=True)
     exts_raw = (manifest.corpus or {}).get("allowed_extensions") or []
@@ -83,7 +84,7 @@ def run_folder_connector(
         daemon=True,
     )
     thread.start()
-    log.info(f"Folder connector staged {len(staged_paths)} file(s) from {source}")
+    log.info("Folder connector staged project_id=%s files=%d source=%s", project_id, len(staged_paths), source)
     return {
         "ok": True,
         "staged_count": len(staged_paths),

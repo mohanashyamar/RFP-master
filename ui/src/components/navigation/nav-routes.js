@@ -1,5 +1,7 @@
 /** Route paths and layout helpers for product navigation. */
 
+import { sanitizeInternalPath } from '../../lib/safe-internal-path'
+
 export const ORG_ROUTE_PREFIX = '/app/orgs'
 
 const enc = (value) => encodeURIComponent(value)
@@ -48,15 +50,17 @@ export const VENDOR_ROUTES = {
   onboarding: '/onboarding',
 }
 
+const legacyTenantRoutes = buildTenantRoutes('')
+
 /** @deprecated Legacy path aliases — use VENDOR_ROUTES or buildTenantRoutes */
 export const ROUTES = {
   home: VENDOR_ROUTES.home,
-  organization: TENANT_ROUTES.organization,
-  organizationStructure: TENANT_ROUTES.organizationStructure,
-  organizationInfrastructure: TENANT_ROUTES.organizationInfrastructure,
+  organization: legacyTenantRoutes.organization,
+  organizationStructure: legacyTenantRoutes.organizationStructure,
+  organizationInfrastructure: legacyTenantRoutes.organizationInfrastructure,
   builderLegacy: '/builder',
-  libraries: TENANT_ROUTES.libraries,
-  search: TENANT_ROUTES.search,
+  libraries: legacyTenantRoutes.libraries,
+  search: legacyTenantRoutes.search,
   settings: VENDOR_ROUTES.platform,
   onboarding: VENDOR_ROUTES.onboarding,
 }
@@ -95,17 +99,26 @@ export const parseStructureNodeId = (search) => {
 }
 
 export const remapTenantPathToOrg = (pathname, search, orgId) => {
+  const safePathname = sanitizeInternalPath(pathname, `${ORG_ROUTE_PREFIX}/default/home`)
   const routes = buildTenantRoutes(orgId)
-  if (pathname.match(/^\/app\/orgs\/[^/]+\/home/)) return routes.home
-  if (pathname.includes('/connection')) return routes.connection
-  if (pathname.includes('/organization/infrastructure')) return routes.organizationInfrastructure
-  if (pathname.includes('/organization')) return routes.organizationStructure + search
-  if (pathname.includes('/libraries/')) {
-    const projectId = parseLibraryProjectId(pathname)
-    const tab = libraryTabFromPath(pathname)
-    return projectId ? routes.libraryTab(projectId, tab) : routes.libraries
+  const fallback = routes.home
+  if (/^\/app\/orgs\/[^/]+\/home/.exec(safePathname)) return fallback
+  if (safePathname.includes('/connection')) return routes.connection
+  if (safePathname.includes('/organization/infrastructure')) return routes.organizationInfrastructure
+  if (safePathname.includes('/organization')) {
+    return sanitizeInternalPath(routes.organizationStructure + search, fallback)
   }
-  if (pathname.includes('/documents')) return routes.documents + search
-  if (pathname.includes('/query')) return routes.search + search
-  return routes.home
+  if (safePathname.includes('/libraries/')) {
+    const projectId = parseLibraryProjectId(safePathname)
+    const tab = libraryTabFromPath(safePathname)
+    return sanitizeInternalPath(
+      projectId ? routes.libraryTab(projectId, tab) : routes.libraries,
+      fallback,
+    )
+  }
+  if (safePathname.includes('/documents')) {
+    return sanitizeInternalPath(routes.documents + search, fallback)
+  }
+  if (safePathname.includes('/query')) return sanitizeInternalPath(routes.search + search, fallback)
+  return fallback
 }

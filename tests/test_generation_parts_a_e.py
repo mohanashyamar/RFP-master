@@ -125,8 +125,14 @@ def test_project_generate_where_scopes_project_for_org_store(monkeypatch) -> Non
         "local_rag.org.storage.resolve_vector_index_for_project",
         lambda _project_id, _index: {"path": "projects/_workspace/orgs/org-a/vector_db"},
     )
+    monkeypatch.setattr(
+        "local_rag.org.storage.require_project_org_id",
+        lambda _project_id: "org-a",
+    )
     monkeypatch.setattr("api.services.project_generate.build_chroma_where", _fake_build_chroma_where)
     req = GenerateRequest(question="q", max_results=3)
     result = _where_from_request_for_project(req, "project-a", type("M", (), {"index": {}})())
     assert result == {"ok": True}
-    assert captured["project_id"] == "project-a"
+    assert captured["project_scope"] == "project-a"
+    assert captured["org_id"] == "org-a"
+    assert captured["require_org_id"] is True

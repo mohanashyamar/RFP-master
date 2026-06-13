@@ -17,6 +17,7 @@ from local_rag.db.rls import (
     reset_connection_rls,
 )
 from local_rag.org.context import reset_active_org_id, set_active_org_id
+from tests.fixture_secrets import fixture_rls_user_id
 
 _MIGRATION_PATH = (
     Path(__file__).resolve().parents[1] / "alembic" / "versions" / "008_row_level_security.py"
@@ -103,7 +104,7 @@ def test_live_rls_user_org_grants_adversarial() -> None:
         pytest.skip("PROJECT_STORE=postgres required")
     org_a = "rls-test-org-a"
     org_b = "rls-test-org-b"
-    user_id = "00000000-0000-4000-8000-000000000099"
+    user_id = fixture_rls_user_id()
     with get_postgres_connection(bypass_rls=True) as conn:
         for org_id in (org_a, org_b):
             conn.execute(

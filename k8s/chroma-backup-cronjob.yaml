@@ -50,9 +50,9 @@ spec:
           automountServiceAccountToken: true
           securityContext:
             runAsNonRoot: true
-            runAsUser: 1000
-            runAsGroup: 1000
-            fsGroup: 1000
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
           volumes:
             - name: chroma-data
               persistentVolumeClaim:
@@ -68,6 +68,13 @@ spec:
             - name: backup
               image: amazon/aws-cli:2.27.55
               imagePullPolicy: IfNotPresent
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 10001
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
               command: ["/bin/bash", "/scripts/backup-chroma.sh"]
               envFrom:
                 - configMapRef:

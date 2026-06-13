@@ -14,6 +14,7 @@ from local_rag.security.rate_limit.service import (
     check_rate_limit,
     evaluate_login_rate_limit,
 )
+from tests.test_network_constants import TEST_CLIENT_IPV4_A, TEST_CLIENT_IPV4_B
 
 
 @pytest.fixture(autouse=True)
@@ -34,14 +35,14 @@ def test_login_rate_limit_fail_closed_without_redis_or_postgres(
     monkeypatch.setenv("PROJECT_STORE", "yaml")
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("AUTH_LOGIN_FAIL_CLOSED", "1")
-    status = evaluate_login_rate_limit(client_ip="10.0.0.1", email="user@example.com")
+    status = evaluate_login_rate_limit(client_ip=TEST_CLIENT_IPV4_A, email="user@example.com")
     assert status == LoginRateLimitStatus.UNAVAILABLE
 
 
 def test_login_fail_closed_when_all_backends_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AUTH_LOGIN_FAIL_CLOSED", "1")
     monkeypatch.setenv("RATE_LIMIT_BACKEND", "redis_only")
-    status = evaluate_login_rate_limit(client_ip="10.0.0.2", email="user2@example.com")
+    status = evaluate_login_rate_limit(client_ip=TEST_CLIENT_IPV4_B, email="user2@example.com")
     assert status == LoginRateLimitStatus.UNAVAILABLE
 
 

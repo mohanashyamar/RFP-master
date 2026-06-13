@@ -24,23 +24,28 @@ _STOPWORDS = frozenset({
 
 # Domain teams register extra variants via register_synonym_variants() at app startup.
 _EXTRA_SYNONYM_VARIANTS: dict[str, tuple[str, ...]] = {}
-_RFP_TEMPLATE_TRIGGERS: frozenset[str] = frozenset()
-_RFP_TEMPLATE_FN: Callable[[str], list[str]] | None = None
+_DOMAIN_TEMPLATE_TRIGGERS: frozenset[str] = frozenset()
+_DOMAIN_TEMPLATE_FN: Callable[[str], list[str]] | None = None
+_DOMAIN_TEMPLATE_MODES = frozenset({
+    "full",
+    "domain",
+    "domain_templates",
+})
 
 
 def register_synonym_variants(mapping: dict[str, tuple[str, ...]]) -> None:
-    """Register domain-specific synonym expansions (e.g. from apps/rfp/synonyms.py)."""
+    """Register domain-specific synonym expansions (e.g. apps.examples.proposals)."""
     _EXTRA_SYNONYM_VARIANTS.update(mapping)
 
 
-def register_rfp_templates(
+def register_domain_templates(
     triggers: frozenset[str],
     template_fn: Callable[[str], list[str]],
 ) -> None:
-    """Register RFP template variants from a product app (e.g. apps.rfp)."""
-    global _RFP_TEMPLATE_TRIGGERS, _RFP_TEMPLATE_FN
-    _RFP_TEMPLATE_TRIGGERS = triggers
-    _RFP_TEMPLATE_FN = template_fn
+    """Register domain-specific query template variants from a product app."""
+    global _DOMAIN_TEMPLATE_TRIGGERS, _DOMAIN_TEMPLATE_FN
+    _DOMAIN_TEMPLATE_TRIGGERS = triggers
+    _DOMAIN_TEMPLATE_FN = template_fn
 
 
 @dataclass(frozen=True)
@@ -134,8 +139,8 @@ def expand_query(query: str) -> QueryExpansionResult:
     else:
         variants.extend(_focus_phrases(original, max_phrases=4))
         variants.extend(_synonym_variants(query_lower))
-    if _should_add_rfp_templates(query_lower, mode) and _RFP_TEMPLATE_FN is not None:
-        variants.extend(_RFP_TEMPLATE_FN(original))
+    if _should_add_domain_templates(query_lower, mode) and _DOMAIN_TEMPLATE_FN is not None:
+        variants.extend(_DOMAIN_TEMPLATE_FN(original))
 
     search_variants = _dedupe_variants(variants, max_variants)
     if not search_variants:
@@ -155,14 +160,14 @@ def expand_query(query: str) -> QueryExpansionResult:
 
 
 def legacy_full_variants(query: str) -> list[str]:
-    """Legacy alias: original query plus RFP templates (QUERY_VARIANT_MODE=full)."""
-    templates = _RFP_TEMPLATE_FN(query) if _RFP_TEMPLATE_FN is not None else []
+    """Legacy alias: original query plus domain templates (QUERY_VARIANT_MODE=full)."""
+    templates = _DOMAIN_TEMPLATE_FN(query) if _DOMAIN_TEMPLATE_FN is not None else []
     return [query, *templates]
 
 
-def _should_add_rfp_templates(query_lower: str, mode: str) -> bool:
-    if _RFP_TEMPLATE_FN is None:
+def _should_add_domain_templates(query_lower: str, mode: str) -> bool:
+    if _DOMAIN_TEMPLATE_FN is None:
         return False
-    if mode in ("full", "rfp", "rfp_templates"):
+    if mode in _DOMAIN_TEMPLATE_MODES:
         return True
-    return any(trigger in query_lower for trigger in _RFP_TEMPLATE_TRIGGERS)
+    return any(trigger in query_lower for trigger in _DOMAIN_TEMPLATE_TRIGGERS)

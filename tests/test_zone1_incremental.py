@@ -15,6 +15,22 @@ from local_rag.ingest.incremental import apply_incremental_ingest
 from local_rag.ingest.parse_files import _apply_true_header_row, _find_true_header_row_index
 
 
+@pytest.fixture(autouse=True)
+def _incremental_ingest_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "local_rag.ingest.chunk_meta.scope_fields_for_active_project",
+        lambda: {"org_id": "org-test", "project_id": "proj-test"},
+    )
+    monkeypatch.setattr(
+        "local_rag.security.document_acl.acl_fields_for_ingest",
+        lambda: {"access_mode": "open"},
+    )
+    monkeypatch.setattr(
+        "local_rag.ingest.incremental._resolve_dense_store",
+        lambda _collection, _embedding_fn: None,
+    )
+
+
 def test_load_corpus_tags_from_env(monkeypatch) -> None:
     monkeypatch.setenv(
         "INGEST_CORPUS_TAGS",

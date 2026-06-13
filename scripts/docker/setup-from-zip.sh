@@ -109,7 +109,7 @@ else
   echo "First embed/rerank start will download weights into .data/model-server-hf (one-time; large download)."
 fi
 
-services=(api embed-server rerank-server ingest-worker)
+services=(api bge ingest-worker)
 if [ "$INCLUDE_JINA" -eq 1 ]; then
   services+=(model-server-jina)
 fi

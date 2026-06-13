@@ -13,6 +13,9 @@ def test_delete_chunks_by_source_delegates() -> None:
     mock_mgr.delete_by_source.return_value = 3
     with patch("local_rag.index.operations.get_db", return_value=mock_mgr), patch(
         "local_rag.index.operations.bump_kb_revision_marker",
+    ), patch(
+        "local_rag.index.registry.resolve_backend_name",
+        return_value="chroma",
     ):
         deleted = operations.delete_chunks_by_source("doc.pdf")
     mock_mgr.delete_by_source.assert_called_once_with("doc.pdf")

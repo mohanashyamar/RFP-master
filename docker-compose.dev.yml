@@ -18,7 +18,6 @@ x-dev-api-volumes: &dev-api-volumes
   - ./services:/app/services
   - ./config:/app/config
   - ./templates:/app/templates
-  - ./models:/app/models
   - ./scripts:/app/scripts
   - ./alembic:/app/alembic
   - ./alembic.ini:/app/alembic.ini
@@ -39,12 +38,11 @@ services:
     ports:
       - "${REDIS_HOST_PORT:-6379}:6379"
 
-  embed-server:
+  bge:
     command:
-      - python
       - -m
       - uvicorn
-      - embed_app:app
+      - app:app
       - --host
       - "0.0.0.0"
       - --port
@@ -58,36 +56,11 @@ services:
       <<: *dev-watch-env
     volumes:
       - ./docker/model-server/common.py:/app/common.py
-      - ./docker/model-server/embed_app.py:/app/embed_app.py
-      - ./models:/app/models
-      - ./.data/model-server-hf:/app/.cache/huggingface
+      - ./docker/model-server/app.py:/app/app.py
+      - ./docker/model-server/catalog_download.py:/app/catalog_download.py
+      - ./models:/models
     ports:
-      - "${EMBED_SERVER_HOST_PORT:-8002}:8002"
-
-  rerank-server:
-    command:
-      - python
-      - -m
-      - uvicorn
-      - rerank_app:app
-      - --host
-      - "0.0.0.0"
-      - --port
-      - "8003"
-      - --reload
-      - --reload-dir
-      - /app
-      - --reload-delay
-      - "1"
-    environment:
-      <<: *dev-watch-env
-    volumes:
-      - ./docker/model-server/common.py:/app/common.py
-      - ./docker/model-server/rerank_app.py:/app/rerank_app.py
-      - ./models:/app/models
-      - ./.data/model-server-hf:/app/.cache/huggingface
-    ports:
-      - "${RERANK_SERVER_HOST_PORT:-8003}:8003"
+      - "${BGE_SERVER_HOST_PORT:-8002}:8002"
 
   api:
     command:
@@ -113,6 +86,8 @@ services:
     environment:
       <<: *dev-watch-env
       INGEST_WORKER_HEALTH_HOST_PORT: ${INGEST_WORKER_HEALTH_HOST_PORT:-}
+      SMARTD_DEPLOY_PROFILE: ${SMARTD_DEPLOY_PROFILE:-dev-docker}
+      SMARTD_ENABLE_BOOTSTRAP_USERS: ${SMARTD_ENABLE_BOOTSTRAP_USERS:-true}
     volumes: *dev-api-volumes
 
   mcp-gateway:
@@ -150,7 +125,6 @@ services:
       - /app/services
       - /app/config
       - /app/templates
-      - /app/models
       - /app/.env
       - /app/.env.local
     environment:
@@ -162,7 +136,6 @@ services:
       - ./services:/app/services
       - ./config:/app/config
       - ./templates:/app/templates
-      - ./models:/app/models
       - ./scripts:/app/scripts
       - ./alembic:/app/alembic
       - ./alembic.ini:/app/alembic.ini
@@ -182,6 +155,10 @@ services:
     environment:
       SMARTD_API_TARGET: http://api:8000
       SMARTD_MCP_TARGET: http://mcp-gateway:8081
+      # Vite dev-only UI flags (never set in prod nginx image build)
+      VITE_ENABLE_BOOTSTRAP_LOGIN: ${VITE_ENABLE_BOOTSTRAP_LOGIN:-}
+      VITE_DEV_ORG_ID: ${VITE_DEV_ORG_ID:-}
+      VITE_DEV_USERNAME: ${VITE_DEV_USERNAME:-}
     volumes:
       - ./ui:/ui
       - ui-node-modules:/ui/node_modules

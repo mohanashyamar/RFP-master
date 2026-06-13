@@ -26,8 +26,7 @@ $trivyIgnore = Join-Path $root ".trivyignore"
 
 $images = @(
     "smartd-api-cpu:$Tag",
-    "smartd-embed-server:$Tag",
-    "smartd-rerank-server:$Tag",
+    "smartd-bge:$Tag",
     "smartd-ui:$Tag"
 )
 
@@ -35,7 +34,7 @@ $severity = if ($IncludeLow) { "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL" } else { "HIGH
 
 foreach ($image in $images) {
     Write-Host "`n=== $image ===" -ForegroundColor Cyan
-    $timeout = if ($image -like "*embed-server*" -or $image -like "*rerank-server*") { "45m" } else { "15m" }
+    $timeout = if ($image -like "*bge*") { "45m" } else { "15m" }
     $unfixed = if ($IgnoreUnfixed) { "--ignore-unfixed" } else { $null }
     $trivyArgs = @("image", "--scanners", "vuln", "--severity", $severity, "--timeout", $timeout, "--ignorefile", $trivyIgnore, $unfixed, $image) | Where-Object { $_ }
     $prevEap = $ErrorActionPreference

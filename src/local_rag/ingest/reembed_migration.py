@@ -104,6 +104,24 @@ def promote_shadow_collection(
         log.warning("Could not delete shadow collection %r after promote: %s", shadow, exc)
     bump_kb_revision_marker()
     log.info("Promoted shadow collection %r -> %r (%s chunks)", shadow, collection_name, shadow_count)
+    try:
+        from local_rag import config
+        from local_rag.ingest.bm25_rebuild import rebuild_bm25_after_ingest
+
+        bm25_ready, bm25_ms = rebuild_bm25_after_ingest(
+            active,
+            clean_first=True,
+            added_chunk_ids=[],
+            deleted_chunk_ids=[],
+            db_path=config.active_bm25_path(),
+        )
+        log.info(
+            "BM25 rebuild after re-embed promote ready=%s elapsed_ms=%.0f",
+            bm25_ready,
+            bm25_ms,
+        )
+    except Exception as exc:
+        log.warning("BM25 rebuild after re-embed promote failed: %s", exc)
     return ReembedMigrationState(
         active_collection=collection_name,
         shadow_collection=shadow,

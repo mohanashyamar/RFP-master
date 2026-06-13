@@ -15,7 +15,7 @@ from typing import Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from local_rag import config
+from local_rag.logger import log
 
 ENC_PREFIX = "enc:v1:"
 _NONCE_BYTES = 12
@@ -25,12 +25,18 @@ _key_load_attempted = False
 _cached_key_source: str = ""
 
 
+def _config_str(name: str, default: str = "") -> str:
+    from local_rag import config
+
+    return str(getattr(config, name, default) or default).strip()
+
+
 class DbEncryptionError(RuntimeError):
     """Raised when encryption is misconfigured or ciphertext is invalid."""
 
 
 def is_db_encryption_enabled() -> bool:
-    return bool((getattr(config, "SMARTD_DB_ENCRYPTION_KEY", "") or "").strip())
+    return bool(_config_str("SMARTD_DB_ENCRYPTION_KEY"))
 
 
 def reset_key_cache_for_tests() -> None:
@@ -63,7 +69,7 @@ def _load_key() -> bytes | None:
     if _key_load_attempted:
         return _cached_key
     _key_load_attempted = True
-    raw = (getattr(config, "SMARTD_DB_ENCRYPTION_KEY", "") or "").strip()
+    raw = _config_str("SMARTD_DB_ENCRYPTION_KEY")
     _cached_key_source = raw
     if not raw:
         _cached_key = None
@@ -71,10 +77,16 @@ def _load_key() -> bytes | None:
     try:
         key = base64.b64decode(raw, validate=True)
     except Exception as exc:
+        log.critical("[security] DB encryption key invalid: %s", exc)
         raise DbEncryptionError(
             "SMARTD_DB_ENCRYPTION_KEY must be standard base64 encoding 32 raw bytes."
         ) from exc
     if len(key) != _KEY_BYTES:
+        log.critical(
+            "[security] DB encryption key invalid: decoded length %d expected %d",
+            len(key),
+            _KEY_BYTES,
+        )
         raise DbEncryptionError(
             f"SMARTD_DB_ENCRYPTION_KEY must decode to {_KEY_BYTES} bytes (got {len(key)})."
         )
@@ -103,6 +115,7 @@ def decrypt_text(stored: str) -> str:
         return stored
     key = _load_key()
     if key is None:
+        log.error("[security] DB decryption failed: encryption key not configured")
         raise DbEncryptionError(
             "Encrypted chunks are present but SMARTD_DB_ENCRYPTION_KEY is not set."
         )
@@ -110,6 +123,7 @@ def decrypt_text(stored: str) -> str:
     try:
         raw = base64.urlsafe_b64decode(payload.encode("ascii"))
     except Exception as exc:
+        log.error("[security] DB decryption failed: invalid payload encoding: %s", exc)
         raise DbEncryptionError("Invalid encrypted document payload.") from exc
     if len(raw) < _NONCE_BYTES + 1:
         raise DbEncryptionError("Encrypted document payload is too short.")
@@ -117,6 +131,7 @@ def decrypt_text(stored: str) -> str:
     try:
         return AESGCM(key).decrypt(nonce, ciphertext, None).decode("utf-8")
     except Exception as exc:
+        log.error("[security] DB decryption failed: %s", exc)
         raise DbEncryptionError("Failed to decrypt document (wrong key or corrupt data).") from exc
 
 

@@ -2,7 +2,7 @@ import PropTypes from 'prop-types'
 import { useQuery } from '@tanstack/react-query'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
-import { listBuilderModels } from '../../studio/builder-api'
+import { listModelsForRole } from '../../studio/model-catalog-api'
 
 const roleLabel = (role) => {
   if (role === 'embedding') return 'Embedding'
@@ -11,10 +11,17 @@ const roleLabel = (role) => {
   return role || 'Model'
 }
 
-const modelStatusLabel = (role, installed) => {
-  if (role === 'chat') return 'Available'
-  if (installed) return 'On server'
+const modelStatusLabel = (model) => {
+  if (model.status === 'cloud_byok') return 'Cloud (BYOK)'
+  if (model.role === 'chat') return 'Available'
+  if (model.installed) return 'On server'
   return 'Not configured'
+}
+
+const modelBadgeVariant = (model, role) => {
+  if (model.status === 'cloud_byok') return 'outline'
+  if (model.installed || role === 'chat') return 'success'
+  return 'outline'
 }
 
 const subtitleFor = (model) => {
@@ -25,7 +32,7 @@ const subtitleFor = (model) => {
 }
 
 const fetchRoleCatalog = async (role) => {
-  const res = await listBuilderModels(role, 'offline')
+  const res = await listModelsForRole(role, { source: 'offline' })
   return (res.models || []).map((m) => ({ ...m, role: m.role || role }))
 }
 
@@ -73,8 +80,8 @@ export const ModelCatalogList = ({ role }) => {
                 <p className="text-xs text-slate-500 mt-0.5 font-mono truncate">{model.id}</p>
                 <p className="text-xs text-slate-500 mt-0.5">{subtitleFor(model)}</p>
               </div>
-              <Badge variant={model.installed || role === 'chat' ? 'success' : 'outline'}>
-                {modelStatusLabel(role, model.installed)}
+              <Badge variant={modelBadgeVariant(model, role)}>
+                {modelStatusLabel(model)}
               </Badge>
             </div>
           </li>

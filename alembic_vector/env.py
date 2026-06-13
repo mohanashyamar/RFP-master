@@ -27,7 +27,7 @@ def _sqlalchemy_url(dsn: str) -> str:
     return url.replace("%", "%%")
 
 
-dsn = os.getenv("PGVECTOR_DSN", "").strip()
+dsn = os.getenv("PGVECTOR_DSN", "").strip() or os.getenv("DATABASE_URL", "").strip()
 if dsn:
     config.set_main_option("sqlalchemy.url", _sqlalchemy_url(dsn))
 

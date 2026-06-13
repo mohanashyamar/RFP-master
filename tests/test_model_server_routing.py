@@ -1,4 +1,4 @@
-"""Model-server URL resolution from catalog + servers registry."""
+"""Model-server URL resolution from catalog metadata and environment."""
 
 from __future__ import annotations
 
@@ -7,12 +7,13 @@ import json
 import pytest
 
 from local_rag.models.routing import (
+    MODEL_SERVER_REGISTRY,
     catalog_server_for_model,
+    list_known_server_ids,
     resolve_embedding_server_url,
     resolve_server_url,
     validate_embedding_route_for_ingest,
 )
-from local_rag.models.servers import load_servers
 
 
 def test_bge_base_resolves_embed_server_url(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -30,7 +31,7 @@ def test_bge_small_resolves_via_catalog_server(monkeypatch: pytest.MonkeyPatch) 
     assert url == "http://embed-server:8002"
 
 
-def test_resolve_server_url_from_registry_default(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resolve_server_url_compose_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MODEL_SERVER_JINA_URL", raising=False)
     url = resolve_server_url("model-server-jina")
     assert url == "http://model-server-jina:8001"
@@ -44,23 +45,28 @@ def test_validate_embedding_route_missing_server(monkeypatch: pytest.MonkeyPatch
     assert "vendor/unknown-embedding" in msg
 
 
-def test_all_catalog_inference_models_have_server() -> None:
-    from pathlib import Path
-
-    catalog_path = Path(__file__).resolve().parent.parent / "models" / "catalog.json"
-    data = json.loads(catalog_path.read_text(encoding="utf-8"))
-    registry = load_servers()
-    for row in data.get("models", []):
-        if row.get("role") not in ("embedding", "rerank"):
-            continue
-        server = str(row.get("server", "") or "").strip()
-        assert server, f"catalog model {row.get('id')} missing server"
-        assert server in registry, f"unknown server {server!r} for {row.get('id')}"
+def test_model_server_registry_covers_logical_ids() -> None:
+    assert "bge" in MODEL_SERVER_REGISTRY
+    assert "embed-server" in MODEL_SERVER_REGISTRY
+    assert "rerank-server" in MODEL_SERVER_REGISTRY
+    assert set(list_known_server_ids()) == set(MODEL_SERVER_REGISTRY.keys())
 
 
 def test_resolve_model_endpoint_from_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    from local_rag.compatibility.types import ModelSpec
     from local_rag.models.routing import clear_routing_cache, resolve_model_endpoint
 
+    def _fake_spec(model_id: str):
+        endpoints = {
+            "BAAI/bge-m3": "/embed",
+            "BAAI/bge-reranker-v2-m3": "/rerank",
+        }
+        endpoint = endpoints.get(model_id)
+        if endpoint is None:
+            return None
+        return ModelSpec.from_dict({"id": model_id, "role": "embedding", "endpoint": endpoint})
+
+    monkeypatch.setattr("local_rag.models.routing.get_model_spec", _fake_spec)
     clear_routing_cache()
     monkeypatch.delenv("EMBEDDING_SERVER_ENDPOINT", raising=False)
     assert resolve_model_endpoint("BAAI/bge-m3", role="embedding", default="/embed") == "/embed"

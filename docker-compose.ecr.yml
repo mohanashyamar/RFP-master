@@ -1,0 +1,29 @@
+# Pull Jenkins-built ECR images instead of local builds (ECS / shared-registry teams).
+# Usage:
+#   export ECR_TAG=api_Release-2606_b42
+#   docker compose -f docker-compose.yml -f docker-compose.raas.yml -f docker-compose.ecr.yml up -d
+
+services:
+  api:
+    image: 953432264391.dkr.ecr.us-east-1.amazonaws.com/api/product:${ECR_API_TAG:-${ECR_TAG:-latest}}
+    build: !reset null
+
+  mcp-gateway:
+    image: 953432264391.dkr.ecr.us-east-1.amazonaws.com/api/product:${ECR_API_TAG:-${ECR_TAG:-latest}}
+    build: !reset null
+
+  ingest-worker:
+    image: 953432264391.dkr.ecr.us-east-1.amazonaws.com/api/product:${ECR_API_TAG:-${ECR_TAG:-latest}}
+    build: !reset null
+
+  ui:
+    image: 953432264391.dkr.ecr.us-east-1.amazonaws.com/ui/product:${ECR_UI_TAG:-${ECR_TAG:-latest}}
+    build: !reset null
+
+  bge:
+    image: 953432264391.dkr.ecr.us-east-1.amazonaws.com/bge/product:${ECR_BGE_TAG:-${ECR_TAG:-latest}}
+    build: !reset null
+
+  model-server-jina:
+    image: 953432264391.dkr.ecr.us-east-1.amazonaws.com/jina/product:${ECR_JINA_TAG:-${ECR_TAG:-latest}}
+    build: !reset null

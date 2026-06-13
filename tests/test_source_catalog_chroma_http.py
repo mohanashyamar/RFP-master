@@ -31,7 +31,7 @@ def test_chroma_indexed_sources_http_uses_tenant_database(monkeypatch) -> None:
     ) as create_client:
         sources, hashes = chroma_indexed_sources(
             Path("/ignored"),
-            "rfp_kb",
+            "proposals_kb",
             tenant="test",
             database="test_db",
         )
@@ -44,7 +44,7 @@ def test_project_indexed_sources_passes_index_tenant_database(monkeypatch) -> No
     monkeypatch.setenv("CHROMA_HOST", "chroma.test")
     index_block = {
         "path": "projects/_workspace/orgs/test/vector_db",
-        "collection": "rfp_kb",
+        "collection": "proposals_kb",
         "tenant": "test",
         "database": "test_db",
     }
@@ -63,9 +63,9 @@ def test_project_indexed_sources_passes_index_tenant_database(monkeypatch) -> No
             return_value=({}, set()),
         ) as chroma_sources,
     ):
-        project_indexed_sources("rfp")
+        project_indexed_sources("proposals")
     chroma_sources.assert_called_once()
     _args, kwargs = chroma_sources.call_args
     assert kwargs.get("tenant") == "test"
     assert kwargs.get("database") == "test_db"
-    assert "rfp_kb" in _args[1]
+    assert "proposals_kb" in _args[1]

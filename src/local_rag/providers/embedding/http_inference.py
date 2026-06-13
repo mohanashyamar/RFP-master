@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import time
+
 import httpx
 
 from local_rag.compatibility.catalog import get_model_spec
@@ -11,8 +14,9 @@ from local_rag.models.routing import resolve_embedding_server_url, resolve_model
 class HttpEmbeddingProvider:
     """EmbeddingProvider backed by a remote inference server."""
 
-    def __init__(self, model_id: str) -> None:
+    def __init__(self, model_id: str, *, model_path: str | None = None) -> None:
         self._model_id = model_id
+        self._model_path = (model_path or "").strip() or model_id
         self._base_url = resolve_embedding_server_url(model_id)
         self._dimension: int | None = None
 
@@ -42,11 +46,19 @@ class HttpEmbeddingProvider:
             raise RuntimeError("EMBEDDING_SERVER_URL or catalog server routing is not configured")
         endpoint = resolve_model_endpoint(self._model_id, role="embedding", default="/embed")
         url = f"{self._base_url.rstrip('/')}{endpoint}"
-        payload = {"inputs": texts, "model": self._model_id}
-        with httpx.Client(timeout=120.0) as client:
+        payload = {"inputs": texts, "model": self._model_path}
+        timeout = float(os.getenv("EMBED_HTTP_TIMEOUT_SECONDS", "120") or "120")
+        started = time.perf_counter()
+        with httpx.Client(timeout=timeout) as client:
             response = client.post(url, json=payload)
             response.raise_for_status()
             data = response.json()
+        from local_rag.telemetry.metrics import record_embed_latency
+
+        record_embed_latency(
+            provider=self._model_id,
+            elapsed_ms=(time.perf_counter() - started) * 1000.0,
+        )
         from local_rag.telemetry.usage import get_usage_accumulator
 
         accumulator = get_usage_accumulator(create=True)

@@ -1,19 +1,22 @@
 import { requestForm, requestJson } from '../lib/api-client'
+import { buildOrgRequestHeaders, normalizeFeedbackPayload } from './query-contract'
 
 export { requestJson as request } from '../lib/api-client'
 
-export const fetchStacks = () => requestJson('/api/projects/stacks')
 export const fetchCapabilities = () => requestJson('/api/environment/capabilities')
 export const listProjects = (orgId) => {
-  const suffix = orgId ? `?org_id=${encodeURIComponent(orgId)}` : ''
-  return requestJson(`/api/projects${suffix}`)
+  const options = {}
+  if (orgId) {
+    options.headers = buildOrgRequestHeaders(orgId)
+  }
+  return requestJson('/api/projects', options)
 }
 export const getProject = (id, options) =>
   requestJson(`/api/projects/${encodeURIComponent(id)}`, options)
 export const createProject = (body) => requestJson('/api/projects', { method: 'POST', body: JSON.stringify(body) })
 export const updateProject = (id, body) => requestJson(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) })
+export const setProjectModels = (id, body) => updateProject(id, body)
 export const duplicateProject = (id, body) => requestJson(`/api/projects/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: JSON.stringify(body) })
-export const setStack = (id, search_stack) => requestJson(`/api/projects/${encodeURIComponent(id)}/stack`, { method: 'POST', body: JSON.stringify({ search_stack }) })
 export const applyProject = (id) => requestJson(`/api/projects/${encodeURIComponent(id)}/apply`, { method: 'POST' })
 export const startProject = (id) => requestJson(`/api/projects/${encodeURIComponent(id)}/start`, { method: 'POST' })
 export const stopProject = (id) => requestJson(`/api/projects/${encodeURIComponent(id)}/stop`, { method: 'POST' })
@@ -52,7 +55,21 @@ export const getManifestIt = (id) => requestJson(`/api/projects/${encodeURICompo
 export const troubleshoot = (id, q) => requestJson(`/api/projects/${encodeURIComponent(id)}/troubleshoot?q=${encodeURIComponent(q)}`)
 
 export const submitFeedback = (body) =>
-  requestJson('/api/feedback', { method: 'POST', body: JSON.stringify(body) })
+  requestJson('/api/feedback', {
+    method: 'POST',
+    body: JSON.stringify(
+      normalizeFeedbackPayload({
+        rating: body.rating,
+        query: body.query,
+        answer: body.answer,
+        projectId: body.project_id,
+        orgId: body.org_id,
+        sources: body.sources,
+        correction: body.correction,
+        resultIds: body.result_ids,
+      }),
+    ),
+  })
 
 export const fetchMetadataValues = (projectId, field) =>
   requestJson(
@@ -72,7 +89,7 @@ export const startProjectIngest = (
   projectId,
   clean_first = false,
   formats = null,
-  sweep_removed_sources = false,
+  sweep_removed_sources = true,
 ) =>
   requestJson(`/api/projects/${encodeURIComponent(projectId)}/ingest/start`, {
     method: 'POST',

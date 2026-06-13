@@ -53,7 +53,8 @@ class IngestPipeline:
         from local_rag.ingest.build_db import build_database
 
         project_id = resolve_ingest_project_id(self._ctx)
-        with ingest_running_scope(project_id):
+        require_project = project_id is not None
+        with ingest_running_scope(project_id, require_project_id=require_project):
             return build_database(
                 paths,
                 clean_first=clean_first,
@@ -66,6 +67,7 @@ class IngestPipeline:
                 cancel_token=cancel_token,
                 dry_run=dry_run,
                 config_already_active=True,
+                allow_unscoped=not require_project,
             )
 
     async def run_async(

@@ -21,13 +21,13 @@ import {
   applyDesignTemplate,
   compilePlatformDesign,
   getPlatformDesign,
-  listBuilderModels,
   listDesignTemplates,
   listCredentials,
   saveCredential,
   savePlatformDesign,
   testCredential,
 } from '../../studio/builder-api'
+import { listModelsForRole } from '../../studio/model-catalog-api'
 import { CredentialForm, defaultCredentialForm } from '../../components/CredentialForm'
 
 const PLATFORM_BLOCKS = [
@@ -101,8 +101,8 @@ export const PlatformBuilder = () => {
   const refresh = useCallback(async () => {
     const [data, embed, rerank, creds, tpl] = await Promise.all([
       getPlatformDesign(),
-      listBuilderModels('embedding'),
-      listBuilderModels('rerank'),
+      listModelsForRole('embedding'),
+      listModelsForRole('rerank'),
       listCredentials(),
       listDesignTemplates(),
     ])

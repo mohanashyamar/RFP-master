@@ -1,9 +1,12 @@
-import { useState } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/ui/button'
 import { buildTenantRoutes } from '../components/navigation/nav-routes'
 import { useAuth } from '../context/AuthContext'
+import { useSafeNavigate } from '../hooks/useSafeNavigate'
+import { bootstrapLoginDefaults } from '../lib/bootstrap-login'
 import { setActiveOrgIdCache } from '../lib/active-org-id'
+import { sanitizeInternalPath } from '../lib/safe-internal-path'
 import { STUDIO_TITLE } from '../studio/copy'
 
 const postLoginPath = (profile, orgId) => {
@@ -15,16 +18,23 @@ const postLoginPath = (profile, orgId) => {
 
 const OrgLoginPage = () => {
   const { loginOrg, isAuthenticated, isLoading, user } = useAuth()
-  const navigate = useNavigate()
+  const navigate = useSafeNavigate('/app/home')
   const location = useLocation()
-  const [username, setUsername] = useState('admin')
-  const [orgId, setOrgId] = useState('default')
+  const [searchParams] = useSearchParams()
+  const defaults = useMemo(() => bootstrapLoginDefaults(), [])
+  const orgFromUrl = (searchParams.get('org') || '').trim()
+  const [username, setUsername] = useState(defaults.username)
+  const [orgId, setOrgId] = useState(orgFromUrl || defaults.orgId)
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const hideOrgField = Boolean(orgFromUrl)
 
   if (!isLoading && isAuthenticated) {
-    const redirectTo = location.state?.from || postLoginPath(user, orgId)
+    const redirectTo = sanitizeInternalPath(
+      location.state?.from,
+      postLoginPath(user, orgId),
+    )
     return <Navigate to={redirectTo} replace />
   }
 
@@ -33,10 +43,13 @@ const OrgLoginPage = () => {
     setError('')
     setSubmitting(true)
     try {
-      const trimmedOrgId = orgId.trim()
+      const trimmedOrgId = orgId.trim().toLowerCase()
       const profile = await loginOrg(username.trim(), trimmedOrgId, password)
       setActiveOrgIdCache(trimmedOrgId)
-      const redirectTo = location.state?.from || postLoginPath(profile, trimmedOrgId)
+      const redirectTo = sanitizeInternalPath(
+        location.state?.from,
+        postLoginPath(profile, trimmedOrgId),
+      )
       navigate(redirectTo, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed.')
@@ -49,19 +62,26 @@ const OrgLoginPage = () => {
     <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
       <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
         <h1 className="text-xl font-semibold text-slate-900">{STUDIO_TITLE}</h1>
-        <p className="mt-1 text-sm text-slate-600">Organization workspace sign in</p>
+        <p className="mt-1 text-sm text-slate-600">Organization bootstrap sign in (dev)</p>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
-          <label className="block text-sm font-medium text-slate-700">
-            <span className="block">Organization ID</span>
-            <input
-              type="text"
-              required
-              value={orgId}
-              onChange={(e) => setOrgId(e.target.value)}
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
-              aria-label="Organization ID"
-            />
-          </label>
+          {!hideOrgField && (
+            <label className="block text-sm font-medium text-slate-700">
+              <span className="block">Organization ID</span>
+              <input
+                type="text"
+                required
+                value={orgId}
+                onChange={(e) => setOrgId(e.target.value)}
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                aria-label="Organization ID"
+              />
+            </label>
+          )}
+          {hideOrgField && (
+            <p className="text-sm text-slate-600">
+              Organization: <span className="font-medium text-slate-900">{orgFromUrl}</span>
+            </p>
+          )}
           <label className="block text-sm font-medium text-slate-700">
             <span className="block">Username</span>
             <input
@@ -97,7 +117,7 @@ const OrgLoginPage = () => {
         </form>
         <p className="mt-4 text-center text-sm text-slate-600">
           <Link to="/login" className="text-indigo-600 hover:underline">
-            Back to sign-in options
+            Back to workspace sign in
           </Link>
         </p>
       </div>

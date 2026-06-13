@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom'
+import { NavLink, Outlet, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
 import { useLibrary } from '../../context/LibraryContext'
 import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
+import { useSafeNavigate } from '../../hooks/useSafeNavigate'
+import { sanitizeInternalPath } from '../../lib/safe-internal-path'
 import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 import { listProjects } from '../../studio/api'
 import { LIBRARY_TABS } from '../../studio/copy'
@@ -18,7 +20,7 @@ const tabClass = ({ isActive }) =>
 export const LibraryWorkspace = () => {
   const routes = useTenantRoutes()
   const { projectId: routeProjectId, orgId: routeOrgId } = useParams()
-  const navigate = useNavigate()
+  const navigate = useSafeNavigate(routes.libraries)
   const queryClient = useQueryClient()
   const { activeOrgId } = useOrg()
   const { setActiveLibrary } = useLibrary()
@@ -77,9 +79,9 @@ export const LibraryWorkspace = () => {
                   return
                 }
                 const parts = globalThis.location.pathname.split('/')
-                const segment = parts[parts.length - 1]
+                const segment = parts.at(-1)
                 const tab = ['documents', 'design', 'connect'].includes(segment) ? segment : 'documents'
-                navigate(routes.libraryTab(id, tab))
+                navigate(sanitizeInternalPath(routes.libraryTab(id, tab), routes.libraries))
               }}
               className="border border-slate-300 rounded-lg px-2 py-1 text-sm"
             >
@@ -121,7 +123,7 @@ export const LibraryWorkspace = () => {
         onSuccess={(newId) => {
           queryClient.invalidateQueries({ queryKey: ['workspace', 'structure'] })
           refetch()
-          navigate(routes.libraryDocuments(newId))
+          navigate(sanitizeInternalPath(routes.libraryDocuments(newId), routes.libraries))
         }}
       />
       <Outlet context={{ displayName: selected.display_name }} />

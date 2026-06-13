@@ -63,6 +63,8 @@ def test_rebuild_bm25_after_ingest_full_on_clean_first(tmp_path: Path) -> None:
 
 
 def test_cancel_token_stops_between_files(tmp_path: Path) -> None:
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+
     files = []
     for idx in range(3):
         path = tmp_path / f"f{idx}.txt"
@@ -80,18 +82,22 @@ def test_cancel_token_stops_between_files(tmp_path: Path) -> None:
 
     cfg = MagicMock()
     cfg.ingest.parse_workers = 1
-    with patch("local_rag.runtime_config.access.active_rag_config", return_value=cfg), patch(
-        "local_rag.ingest.build_db_run._ingest_single_file",
-        side_effect=fake_ingest,
-    ):
-        with pytest.raises(IngestCancelled):
-            run_staged_file_ingest(
-                files,
-                collection,
-                MagicMock(),
-                ingested_at="2026-01-01T00:00:00Z",
-                cancel_token=token,
-            )
+    org_token = set_active_org_id("test-org")
+    try:
+        with patch("local_rag.runtime_config.access.active_rag_config", return_value=cfg), patch(
+            "local_rag.ingest.build_db_run._ingest_single_file",
+            side_effect=fake_ingest,
+        ):
+            with pytest.raises(IngestCancelled):
+                run_staged_file_ingest(
+                    files,
+                    collection,
+                    MagicMock(),
+                    ingested_at="2026-01-01T00:00:00Z",
+                    cancel_token=token,
+                )
+    finally:
+        reset_active_org_id(org_token)
 
 
 def test_build_database_cancel_emits_progress_and_revision(tmp_path: Path) -> None:
@@ -110,6 +116,9 @@ def test_build_database_cancel_emits_progress_and_revision(tmp_path: Path) -> No
         "local_rag.ingest.build_db.collect_source_files_with_skips",
         return_value=([resolved], []),
     ), patch(
+        "local_rag.models.routing.validate_embedding_route_for_ingest",
+        return_value=None,
+    ), patch(
         "local_rag.ingest.chroma_persist.open_chroma_collection",
         return_value=(collection, None),
     ), patch(
@@ -127,7 +136,13 @@ def test_build_database_cancel_emits_progress_and_revision(tmp_path: Path) -> No
     ), patch(
         "local_rag.ingest.build_db_flow.bump_kb_revision_marker",
     ) as bump_mock, patch("local_rag.ingest.build_db.log_ingest_banner"), patch(
-        "local_rag.org.isolation.require_org_for_ingest",
+        "local_rag.ingest.build_db.resolve_ingest_project_id",
+        return_value=None,
+    ), patch(
+        "local_rag.ingest.org_context.resolve_ingest_project_id",
+        return_value=None,
+    ), patch(
+        "local_rag.ingest.org_context.require_org_for_ingest",
         return_value="test-org",
     ):
         cfg = cfg_mock.return_value
@@ -154,6 +169,9 @@ def test_build_database_cancelled_rebuilds_bm25(tmp_path: Path) -> None:
         "local_rag.ingest.build_db.collect_source_files_with_skips",
         return_value=([resolved], []),
     ), patch(
+        "local_rag.models.routing.validate_embedding_route_for_ingest",
+        return_value=None,
+    ), patch(
         "local_rag.ingest.chroma_persist.open_chroma_collection",
         return_value=(collection, None),
     ), patch(
@@ -166,7 +184,13 @@ def test_build_database_cancelled_rebuilds_bm25(tmp_path: Path) -> None:
         "local_rag.ingest.build_db_flow._run_bm25_rebuild",
         bm25_mock,
     ), patch("local_rag.ingest.build_db.log_ingest_banner"), patch(
-        "local_rag.org.isolation.require_org_for_ingest",
+        "local_rag.ingest.build_db.resolve_ingest_project_id",
+        return_value=None,
+    ), patch(
+        "local_rag.ingest.org_context.resolve_ingest_project_id",
+        return_value=None,
+    ), patch(
+        "local_rag.ingest.org_context.require_org_for_ingest",
         return_value="test-org",
     ):
         cfg = cfg_mock.return_value
@@ -190,6 +214,9 @@ def test_build_database_returns_cancelled_result(tmp_path: Path) -> None:
         "local_rag.ingest.build_db.collect_source_files_with_skips",
         return_value=([resolved], []),
     ), patch(
+        "local_rag.models.routing.validate_embedding_route_for_ingest",
+        return_value=None,
+    ), patch(
         "local_rag.ingest.chroma_persist.open_chroma_collection",
         return_value=(collection, None),
     ), patch(
@@ -199,7 +226,13 @@ def test_build_database_returns_cancelled_result(tmp_path: Path) -> None:
         "local_rag.ingest.build_db_flow.run_staged_file_ingest",
         side_effect=IngestCancelled(CANCELLED_ERROR),
     ), patch("local_rag.ingest.build_db.log_ingest_banner"), patch(
-        "local_rag.org.isolation.require_org_for_ingest",
+        "local_rag.ingest.build_db.resolve_ingest_project_id",
+        return_value=None,
+    ), patch(
+        "local_rag.ingest.org_context.resolve_ingest_project_id",
+        return_value=None,
+    ), patch(
+        "local_rag.ingest.org_context.require_org_for_ingest",
         return_value="test-org",
     ):
         cfg = cfg_mock.return_value

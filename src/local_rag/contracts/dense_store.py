@@ -15,10 +15,15 @@ class DenseVectorStore(Protocol):
     def is_ready(self) -> bool:
         ...
 
-    def count(self) -> int:
+    def count(self, *, org_id: str | None = None) -> int:
         ...
 
-    def get_chunks_for_source(self, source: str) -> tuple[list[str], list[dict]]:
+    def get_chunks_for_source(
+        self,
+        source: str,
+        *,
+        org_id: str | None = None,
+    ) -> tuple[list[str], list[dict]]:
         ...
 
     def upsert_batch(
@@ -29,10 +34,10 @@ class DenseVectorStore(Protocol):
     ) -> None:
         ...
 
-    def delete_by_ids(self, ids: list[str]) -> None:
+    def delete_by_ids(self, ids: list[str], *, org_id: str | None = None) -> None:
         ...
 
-    def delete_by_source(self, source: str) -> int:
+    def delete_by_source(self, source: str, *, org_id: str | None = None) -> int:
         ...
 
     def query_by_text(
@@ -40,5 +45,7 @@ class DenseVectorStore(Protocol):
         query: str,
         top_k: int,
         filters: IndexFilter = None,
+        *,
+        org_id: str | None = None,
     ) -> list[SearchResult]:
         ...

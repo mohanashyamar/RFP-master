@@ -13,3 +13,7 @@ class IngestBusy(RuntimeError):
 
 class IngestCancelled(Exception):
     """Operator or API requested cooperative ingest stop."""
+
+
+class IngestPaused(Exception):
+    """Operator requested cooperative ingest pause (checkpoint preserved)."""

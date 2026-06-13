@@ -26,10 +26,12 @@ from local_rag.index.bm25_store import (
 )
 
 
-def test_parse_org_project_from_bm25_path() -> None:
-    path = Path("projects/_workspace/orgs/acme/bm25/rfp")
-    assert parse_org_project_from_bm25_path(path) == ("acme", "rfp")
-    assert parse_org_project_from_bm25_path(Path("/tmp/test")) is None
+def test_parse_org_project_from_bm25_path(tmp_path: Path) -> None:
+    path = Path("projects/_workspace/orgs/acme/bm25/proposals")
+    assert parse_org_project_from_bm25_path(path) == ("acme", "proposals")
+    invalid_path = tmp_path / "not" / "a" / "bm25" / "layout"
+    invalid_path.mkdir(parents=True)
+    assert parse_org_project_from_bm25_path(invalid_path) is None
 
 
 def test_local_backend_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -59,16 +61,17 @@ def test_s3_backend_read_write_delete(monkeypatch: pytest.MonkeyPatch) -> None:
     client = MagicMock()
     client.exceptions.NoSuchKey = type("NoSuchKey", (Exception,), {})
 
-    def put_object(*, Bucket: str, Key: str, Body: bytes) -> None:
-        store[Key] = Body
+    def put_object(**kwargs) -> None:
+        store[kwargs["Key"]] = kwargs["Body"]
 
-    def get_object(*, Bucket: str, Key: str) -> dict:
-        if Key not in store:
+    def get_object(**kwargs) -> dict:
+        key = kwargs["Key"]
+        if key not in store:
             raise client.exceptions.NoSuchKey({"Error": {"Code": "NoSuchKey"}}, "GetObject")
-        return {"Body": MagicMock(read=lambda: store[Key])}
+        return {"Body": MagicMock(read=lambda: store[key])}
 
-    def delete_object(*, Bucket: str, Key: str) -> None:
-        store.pop(Key, None)
+    def delete_object(**kwargs) -> None:
+        store.pop(kwargs["Key"], None)
 
     client.put_object = put_object
     client.get_object = get_object
@@ -93,7 +96,7 @@ def test_rebuild_persists_to_s3_when_configured(
     db_path = tmp_path / "projects" / "_workspace" / "orgs" / "org-a" / "bm25" / "proj-b"
     store: dict[str, bytes] = {}
     client = MagicMock()
-    client.put_object = lambda *, Bucket, Key, Body: store.update({Key: Body})
+    client.put_object = lambda **kwargs: store.update({kwargs["Key"]: kwargs["Body"]})
     client.get_object = MagicMock(
         side_effect=lambda **kwargs: {"Body": MagicMock(read=lambda: store[kwargs["Key"]])},
     )

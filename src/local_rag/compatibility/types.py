@@ -33,6 +33,8 @@ class ModelSpec:
     recommended_overlap_tokens: int | None = None
     rerank_passage_tokens: int | None = None
     compatible_rerankers: tuple[str, ...] = field(default_factory=tuple)
+    cloud_model_id: str | None = None
+    cloud_inference_provider: str | None = None
     min_recommended_ram_gb: float | None = None
     block_on_insufficient_hardware: bool = False
 
@@ -54,36 +56,10 @@ class ModelSpec:
             recommended_overlap_tokens=raw.get("recommended_overlap_tokens"),
             rerank_passage_tokens=raw.get("rerank_passage_tokens"),
             compatible_rerankers=tuple(str(r) for r in rerankers),
+            cloud_model_id=raw.get("cloud_model_id"),
+            cloud_inference_provider=raw.get("cloud_inference_provider"),
             min_recommended_ram_gb=raw.get("min_recommended_ram_gb"),
             block_on_insufficient_hardware=bool(raw.get("block_on_insufficient_hardware", False)),
-        )
-
-
-@dataclass(frozen=True)
-class SearchStackSpec:
-    id: str
-    label: str
-    description: str
-    embedding_model: str
-    reranker_model: str
-    chunk_tokens: int
-    overlap_tokens: int
-    min_recommended_ram_gb: float | None = None
-    requires_rebuild_on_switch_from: tuple[str, ...] = field(default_factory=tuple)
-
-    @classmethod
-    def from_dict(cls, raw: dict[str, Any]) -> SearchStackSpec:
-        rebuild_from = raw.get("requires_rebuild_on_switch_from") or []
-        return cls(
-            id=str(raw["id"]),
-            label=str(raw["label"]),
-            description=str(raw.get("description", "")),
-            embedding_model=str(raw["embedding_model"]),
-            reranker_model=str(raw["reranker_model"]),
-            chunk_tokens=int(raw["chunk_tokens"]),
-            overlap_tokens=int(raw["overlap_tokens"]),
-            min_recommended_ram_gb=raw.get("min_recommended_ram_gb"),
-            requires_rebuild_on_switch_from=tuple(str(x) for x in rebuild_from),
         )
 
 

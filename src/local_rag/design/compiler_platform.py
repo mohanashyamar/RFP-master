@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from local_rag.workspace.migrate import DEFAULT_ORG_ID
-from local_rag.workspace.org import node_org_id
 from local_rag.workspace.schema import OrganizationRecord, StructureNode, WorkspaceManifest
 
 
@@ -48,32 +47,25 @@ def merge_platform_nodes(
     oid: str,
 ) -> None:
     """Merge platform structure nodes without dropping workspace-managed libraries."""
-    for node in new_nodes:
-        if not node.org_id:
-            node.org_id = oid
+    from local_rag.design.compiler_platform_merge import (
+        partition_nodes_for_merge,
+        reparent_kept_nodes,
+        stamp_org_id_on_nodes,
+        sync_org_display_name,
+    )
+
+    stamp_org_id_on_nodes(new_nodes, oid)
     new_ids = {node.id for node in new_nodes}
-    library_types = _library_types(ws)
-    replaced_ids: set[str] = set()
-    kept_nodes: list[StructureNode] = []
-    for node in ws.nodes:
-        resolved = node.org_id or node_org_id(node, ws)
-        if resolved != oid:
-            kept_nodes.append(node)
-            continue
-        if node.project_id and node.type in library_types and node.id not in new_ids:
-            kept_nodes.append(node)
-            continue
-        replaced_ids.add(node.id)
-    new_root = next((n for n in new_nodes if n.parent_id is None), None)
-    if new_root is not None:
-        for node in kept_nodes:
-            if node.parent_id in replaced_ids:
-                node.parent_id = new_root.id
+    kept_nodes, replaced_ids = partition_nodes_for_merge(
+        ws,
+        org_id=oid,
+        new_ids=new_ids,
+        library_types=_library_types(ws),
+    )
+    new_root = next((node for node in new_nodes if node.parent_id is None), None)
+    reparent_kept_nodes(kept_nodes, replaced_ids=replaced_ids, new_root=new_root)
     ws.nodes = kept_nodes + new_nodes
-    if new_root:
-        record = ws.organization_by_id(oid)
-        if record is not None:
-            record.display_name = new_root.display_name
+    sync_org_display_name(ws, org_id=oid, new_root=new_root)
 
 
 def compile_org_id_for_platform(

@@ -7,7 +7,7 @@ server {
     client_max_body_size ${MAX_UPLOAD_SIZE_MB}m;
 
     location /mcp/ {
-        proxy_pass http://mcp-gateway:8081/;
+        proxy_pass http://${SMARTD_MCP_UPSTREAM}/;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header Connection "";
@@ -17,7 +17,7 @@ server {
     }
 
     location /api/ {
-        proxy_pass http://api:8000;
+        proxy_pass http://${SMARTD_API_UPSTREAM};
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;

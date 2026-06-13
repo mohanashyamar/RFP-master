@@ -1,23 +1,24 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTenantRoutes } from '../hooks/useTenantRoutes'
 import { useQuery } from '@tanstack/react-query'
-import { toast } from 'sonner'
 import { useLibrary } from '../context/LibraryContext'
 import { NAV } from '../studio/copy'
-import { AnswerSources, resolveAnswerSources } from '../components/AnswerSources'
+import { AnswerSources } from '../components/AnswerSources'
 import { CopyButton } from '../components/CopyButton'
 import { FeedbackButtons } from '../components/FeedbackButtons'
 import { QueryHistoryList } from '../components/QueryHistoryList'
 import { RetrievalStatusBanner } from '../components/RetrievalStatusBanner'
 import { SearchPassageList } from '../components/SearchPassageList'
 import { useQueryHistory } from '../hooks/useQueryHistory'
+import { useStreamAbort } from '../hooks/useStreamAbort'
 import { useOrg } from '../context/OrgContext'
 import { useHealth, useWorkspaceStructure } from '../hooks/useApiQuery'
-import { listProjects, searchProject, testSearch } from '../studio/api'
-import { consumeGenerateStream } from '../studio/stream-generate'
-import { normalizeSearchResult } from '../studio/normalize-result'
-import { orgQuery, orgQueryStream } from '../studio/org-api'
+import { listProjects } from '../studio/api'
+import { QueryPageAlerts } from './QueryPageAlerts'
+import { isQueryActionDisabled } from './query-page-disabled'
+import { runGenerate, runSearchOnly } from './query-page-actions'
+import { useQueryPageScope } from './useQueryPageScope'
 import { StudioSearchFilters, emptySearchFilters } from './studio/StudioSearchFilters'
 import {
   hasStaleMetadataInNodes,
@@ -25,23 +26,6 @@ import {
   isOrgStructureIncomplete,
   getUnplacedStructurePresentation,
 } from '../lib/workspace-status'
-
-const buildFilterPayload = (filters) => {
-  const payload = {}
-  Object.entries(filters).forEach(([key, value]) => {
-    const text = String(value || '').trim()
-    if (text) payload[key] = text
-  })
-  return payload
-}
-
-const applySearchResponse = (res, setters) => {
-  const status = res.status || 'ok'
-  setters.setSearchStatus(status)
-  setters.setSearchMessage(res.message || '')
-  setters.setBm25Stale(Boolean(res.metadata?.bm25_stale))
-  setters.setPassages((res.results || []).map(normalizeSearchResult))
-}
 
 export default function QueryPage() {
   const routes = useTenantRoutes()
@@ -71,9 +55,22 @@ export default function QueryPage() {
     [structureData],
   )
   const unplacedCopy = getUnplacedStructurePresentation(structureData?.unplaced_count ?? 0)
-  const [projectId, setProjectId] = useState('')
-  const [scopeNodeId, setScopeNodeId] = useState('')
-  const [useScope, setUseScope] = useState(false)
+  const {
+    projectId,
+    setProjectId,
+    scopeNodeId,
+    useScope,
+    setUseScope,
+    handleScopeNodeChange,
+  } = useQueryPageScope({
+    contextProjectId,
+    urlNodeId,
+    activeOrgId,
+    structureData,
+    libraries,
+    searchParams,
+    setSearchParams,
+  })
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState(emptySearchFilters)
@@ -90,50 +87,10 @@ export default function QueryPage() {
   const [error, setError] = useState('')
   const historyKey = `product-query-${projectId || scopeNodeId || 'none'}`
   const { history, pushQuery, clearHistory } = useQueryHistory(historyKey)
+  const { beginStream, endStream } = useStreamAbort()
 
   const kbReady = health?.db_ready !== false
   const activeProjectId = useScope ? '' : projectId
-  const orgRootId = useMemo(() => {
-    const nodes = structureData?.structure?.nodes || []
-    return nodes.find((n) => n.type === 'organization')?.id || ''
-  }, [structureData])
-
-  useEffect(() => {
-    if (contextProjectId && !projectId) {
-      setProjectId(contextProjectId)
-      setUseScope(false)
-    }
-  }, [contextProjectId, projectId])
-
-  useEffect(() => {
-    if (urlNodeId) {
-      setScopeNodeId(urlNodeId)
-      setUseScope(true)
-      return
-    }
-    if (orgRootId) {
-      setScopeNodeId(orgRootId)
-    } else {
-      setScopeNodeId('')
-    }
-  }, [activeOrgId, orgRootId, urlNodeId])
-
-  const handleScopeNodeChange = (nodeId) => {
-    setScopeNodeId(nodeId)
-    const next = new URLSearchParams(searchParams)
-    if (nodeId) next.set('node', nodeId)
-    else next.delete('node')
-    setSearchParams(next, { replace: true })
-  }
-
-  useEffect(() => {
-    if (!projectId) return
-    const valid = libraries.some((lib) => lib.project_id === projectId)
-    if (!valid) {
-      setProjectId('')
-    }
-  }, [activeOrgId, libraries, projectId])
-
   const scopeOptions = useMemo(() => {
     const nodes = structureData?.structure?.nodes || []
     return nodes.filter((n) => n.type !== 'collection' || !n.project_id)
@@ -147,113 +104,67 @@ export default function QueryPage() {
     setBm25Stale(false)
   }
 
-  const handleSearchOnly = async () => {
-    if (!query.trim()) return
-    if (useScope && orgStructureIncomplete) {
-      toast.error(unplacedCopy.body)
-      return
-    }
-    pushQuery(query.trim())
-    setSearching(true)
-    resetSearchFeedback()
-    try {
-      const filterPayload = buildFilterPayload(filters)
-      const trimmed = query.trim()
-      let res
-      if (useScope) {
-        res = await orgQuery(activeOrgId, {
-          query: trimmed,
-          scope_node_id: scopeNodeId,
-          max_results: 8,
-          generate: false,
-          ...filterPayload,
-        })
-      } else if (runningIds.has(projectId)) {
-        res = await searchProject(projectId, {
-          query: trimmed,
-          max_results: 8,
-          ...filterPayload,
-        })
-      } else {
-        res = await testSearch(projectId, trimmed, 8, filterPayload)
-      }
-      applySearchResponse(res, {
-        setSearchStatus,
-        setSearchMessage,
-        setBm25Stale,
-        setPassages,
-      })
-    } catch (e) {
-      setError(e.message)
-      toast.error(e.message)
-    } finally {
-      setSearching(false)
-    }
+  const searchSetters = {
+    setSearchStatus,
+    setSearchMessage,
+    setBm25Stale,
+    setPassages,
   }
 
+  const handleSearchOnly = () =>
+    runSearchOnly({
+      query,
+      useScope,
+      orgStructureIncomplete,
+      unplacedCopy,
+      pushQuery,
+      filters,
+      activeOrgId,
+      scopeNodeId,
+      runningIds,
+      projectId,
+      setSearching,
+      resetSearchFeedback,
+      setError,
+      setters: searchSetters,
+    })
+
   const handleGenerate = async () => {
-    if (!query.trim()) return
-    if (!projectId && !useScope) return
-    if (!scopeNodeId && useScope) return
-    if (useScope && orgStructureIncomplete) {
-      toast.error(unplacedCopy.body)
-      return
-    }
-    pushQuery(query.trim())
-    setGenerating(true)
-    resetSearchFeedback()
-    setAnswer('')
-    setSources([])
-    setResultRows([])
+    const signal = beginStream()
     try {
-      const body = { question: query.trim(), max_results: 8, ...buildFilterPayload(filters) }
-      const onDone = (payload) => {
-        setAnswer(payload.answer ?? '')
-        const rows = payload.results ?? []
-        setResultRows(rows)
-        setSources(resolveAnswerSources(payload.sources, rows))
-        if (rows.length) {
-          setPassages(rows.map(normalizeSearchResult))
-        }
-        setSearchStatus(payload.status ?? 'ok')
-        setSearchMessage(payload.message ?? '')
-        setBm25Stale(Boolean(payload.metadata?.bm25_stale))
-      }
-      const runner = useScope
-        ? orgQueryStream(
-            activeOrgId,
-            { ...body, query: body.question, scope_node_id: scopeNodeId },
-            {
-              onToken: (token) => setAnswer((prev) => prev + token),
-              onDone,
-              onError: (msg) => {
-                setError(msg)
-                toast.error(msg)
-              },
-            },
-          )
-        : consumeGenerateStream(
-            `/api/projects/${encodeURIComponent(projectId)}/generate/stream`,
-            body,
-            {
-              onToken: (token) => setAnswer((prev) => prev + token),
-              onDone,
-              onError: (msg) => {
-                setError(msg)
-                toast.error(msg)
-              },
-            },
-          )
-      await runner
-    } catch (e) {
-      setError(e.message)
-      toast.error(e.message)
+      await runGenerate({
+        query,
+        projectId,
+        useScope,
+        scopeNodeId,
+        orgStructureIncomplete,
+        unplacedCopy,
+        pushQuery,
+        filters,
+        activeOrgId,
+        signal,
+        setGenerating,
+        resetSearchFeedback,
+        setAnswer,
+        setSources,
+        setResultRows,
+        setError,
+        setters: searchSetters,
+      })
     } finally {
-      setGenerating(false)
+      endStream()
     }
   }
 
   const showStatusBanner = (searchStatus && searchStatus !== 'ok') || bm25Stale
+  const actionDisabledBase = {
+    kbReady,
+    query,
+    useScope,
+    projectId,
+    scopeNodeId,
+    orgStructureIncomplete,
+  }
 
   return (
     <div className="space-y-5 max-w-3xl">
@@ -278,29 +189,15 @@ export default function QueryPage() {
           </p>
         )}
       </div>
-      {!kbReady && (
-        <output className="block text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-          Knowledge base is not ready. Index documents under Libraries before asking questions.
-        </output>
-      )}
-      {kbReady && staleMetadataInOrg && (
-        <output className={`block text-sm border rounded-lg p-3 ${staleMetadataCopy.className}`}>
-          <p className="font-medium">{staleMetadataCopy.title}</p>
-          <p className="mt-1 opacity-90">{staleMetadataCopy.body}</p>
-        </output>
-      )}
-      {kbReady && useScope && orgStructureIncomplete && (
-        <output className={`block text-sm border rounded-lg p-3 ${unplacedCopy.className}`}>
-          <p className="font-medium">{unplacedCopy.title}</p>
-          <p className="mt-1 opacity-90">{unplacedCopy.body}</p>
-          <Link
-            to={routes.organizationStructure}
-            className="inline-block mt-2 text-sm font-medium text-amber-900 underline"
-          >
-            Open structure canvas
-          </Link>
-        </output>
-      )}
+      <QueryPageAlerts
+        kbReady={kbReady}
+        staleMetadataInOrg={staleMetadataInOrg}
+        staleMetadataCopy={staleMetadataCopy}
+        useScope={useScope}
+        orgStructureIncomplete={orgStructureIncomplete}
+        unplacedCopy={unplacedCopy}
+        routes={routes}
+      />
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
         <label className="block text-sm font-medium text-slate-700">
           <span className="block">Library</span>
@@ -383,14 +280,7 @@ export default function QueryPage() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={
-              !kbReady
-              || searching
-              || !query.trim()
-              || (!useScope && !projectId)
-              || (useScope && !scopeNodeId)
-              || (useScope && orgStructureIncomplete)
-            }
+            disabled={isQueryActionDisabled({ ...actionDisabledBase, busy: searching })}
             onClick={handleSearchOnly}
             className="px-4 py-2 text-sm bg-slate-800 text-white rounded-lg disabled:opacity-40"
           >
@@ -398,14 +288,7 @@ export default function QueryPage() {
           </button>
           <button
             type="button"
-            disabled={
-              !kbReady
-              || generating
-              || !query.trim()
-              || (!useScope && !projectId)
-              || (useScope && !scopeNodeId)
-              || (useScope && orgStructureIncomplete)
-            }
+            disabled={isQueryActionDisabled({ ...actionDisabledBase, busy: generating })}
             onClick={handleGenerate}
             className="px-4 py-2 text-sm bg-indigo-600 text-white rounded-lg disabled:opacity-40"
           >

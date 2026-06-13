@@ -8,8 +8,8 @@ export const COMPAT_MESSAGES = {
   },
   CHUNK_TOO_LARGE: {
     title: 'Passages too long',
-    body: 'Passages are too long for the selected quality tier.',
-    action: 'Use Balanced stack',
+    body: 'Passages are too long for the selected embedding model.',
+    action: 'Reduce chunk size',
   },
   REINGEST_REQUIRED: {
     title: 'Rebuild required',
@@ -26,15 +26,10 @@ export const COMPAT_MESSAGES = {
     body: 'Passage overlap must be smaller than passage size.',
     action: 'Fix settings',
   },
-  STACK_SWITCH: {
-    title: 'Rebuild knowledge base',
-    body: 'You changed the search quality tier. Rebuild to continue.',
-    action: 'Rebuild now',
-  },
   RERANK_INCOMPATIBLE: {
-    title: 'Search stack',
-    body: 'Choose a recommended search quality tier.',
-    action: 'Change stack',
+    title: 'Model selection',
+    body: 'Choose compatible embedding and reranker models.',
+    action: 'Change models',
   },
 }
 

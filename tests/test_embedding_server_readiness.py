@@ -130,4 +130,4 @@ def test_ingest_job_is_running_uses_redis_snapshot() -> None:
         repo.get_namespace_job.return_value = MagicMock(
             to_dict=lambda: {"running": False, "status": "error"},
         )
-        assert ingest_job_is_running("rfp", fallback, lock) is False
+        assert ingest_job_is_running("proposals", fallback, lock) is False

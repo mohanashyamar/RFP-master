@@ -30,8 +30,6 @@ from local_rag.ingest.build_db_flow import (
 
     ingest_result_if_no_files,
 
-    prepare_ingest_org_context,
-
 )
 
 from local_rag.ingest.build_db_helpers import (
@@ -175,6 +173,10 @@ def build_database(
 
     config_already_active: bool = False,
 
+    allow_unscoped: bool = False,
+
+    ingest_source: str = "api:ingest",
+
 ) -> IngestResult:
 
     started = time.perf_counter()
@@ -199,122 +201,134 @@ def build_database(
 
     )
 
-    _maybe_activate_context(ctx, config_already_active=config_already_active)
+    from local_rag.ingest.org_context import prepare_ingest_org_context
+    from local_rag.org.context import reset_active_org_id
 
-    prepare_ingest_org_context(ctx)
-
-    from local_rag.runtime_config.access import active_rag_config
-    from local_rag.models.routing import validate_embedding_route_for_ingest
-
-    route_err = validate_embedding_route_for_ingest(active_rag_config().models.embedding_model)
-    if route_err:
-        setup_errors.append(route_err)
-
-
-
-    from local_rag.security.manifest_policy import enforce_manifest_db_encryption
-
-
-
-    manifest = getattr(ctx, "manifest", None) if ctx is not None else None
-
-    enforce_manifest_db_encryption(manifest)
-
-
-
-    early = ingest_result_for_setup_errors(
-
-        setup_errors, started=started, dry_run=dry_run, files=files,
-
-    )
-
-    if early is not None:
-
-        return early
-
-
-
-    effective_sweep = sweep_removed_sources_flag or clean_first
     project_id = resolve_ingest_project_id(ctx)  # type: ignore[arg-type]
-    roots = staging_roots
+    org_token = prepare_ingest_org_context(ctx, allow_unscoped=allow_unscoped)
+    try:
+        _maybe_activate_context(ctx, config_already_active=config_already_active)
 
-    log_ingest_banner(
-        clean_first=clean_first,
-        allowed_exts=allowed_exts,
-        project_id=project_id,
-    )
+        from local_rag.runtime_config.access import active_rag_config
+        from local_rag.models.routing import validate_embedding_route_for_ingest
 
-    all_files, skipped_paths = collect_source_files_with_skips(file_paths, allowed_exts)
-    setup_errors.extend(skipped_paths)
-    log.info(f"  Source           : staging uploads ({len(all_files)} file(s))")
-
-
-
-    empty = ingest_result_if_no_files(
-
-        all_files, setup_errors, started=started, dry_run=dry_run,
-
-    )
-
-    if empty is not None:
-
-        return empty
+        route_err = validate_embedding_route_for_ingest(active_rag_config().models.embedding_model)
+        if route_err:
+            setup_errors.append(route_err)
 
 
 
-    log.info(f"Found {len(all_files)} file(s) to consider.")
-
-    if dry_run:
-
-        log.info("Dry-run mode: no Chroma or BM25 writes will be committed.")
+        from local_rag.security.manifest_policy import enforce_manifest_db_encryption
 
 
 
-    _emit_progress("load_model", 0, _PROGRESS_TOTAL)
+        manifest = getattr(ctx, "manifest", None) if ctx is not None else None
 
-    from local_rag.runtime_config.access import active_rag_config
-    from local_rag.providers.embedding.http_inference import HttpEmbeddingProvider
-    from local_rag.index.embedding_functions import ProviderBackedEmbeddingFunction
-    from local_rag.ingest.pipeline_log import log_step1_embedding_provider
-
-    cfg = active_rag_config()
-    _model_id = cfg.models.embedding_model
-    embedding_fn = ProviderBackedEmbeddingFunction(
-        _model_id, HttpEmbeddingProvider(_model_id), is_query=False
-    )
-    log_step1_embedding_provider(cfg, embedding_fn)
+        enforce_manifest_db_encryption(manifest)
 
 
 
-    return execute_ingest_pipeline(
+        early = ingest_result_for_setup_errors(
 
-        all_files=all_files,
+            setup_errors, started=started, dry_run=dry_run, files=files,
 
-        clean_first=clean_first,
+        )
 
-        dry_run=dry_run,
+        if early is not None:
 
-        effective_sweep=effective_sweep,
+            return early
 
-        project_id=project_id,
 
-        roots=roots,
 
-        cancel_token=cancel_token,
+        effective_sweep = sweep_removed_sources_flag or clean_first
+        roots = staging_roots
+        if roots is None and project_id:
+            from local_rag.project.context import project_uploads_dir
 
-        setup_errors=setup_errors,
+            uploads = project_uploads_dir(project_id).resolve()
+            if uploads.is_dir():
+                roots = [uploads]
 
-        started=started,
+        log_ingest_banner(
+            clean_first=clean_first,
+            allowed_exts=allowed_exts,
+            project_id=project_id,
+        )
 
-        embedding_fn=embedding_fn,
+        all_files, skipped_paths = collect_source_files_with_skips(file_paths, allowed_exts)
+        setup_errors.extend(skipped_paths)
+        log.info("  Source           : staging uploads (%d file(s))", len(all_files))
 
-        cfg=cfg,
 
-        emit_progress=_emit_progress,
 
-        emit_note=on_note,
+        empty = ingest_result_if_no_files(
 
-    )
+            all_files, setup_errors, started=started, dry_run=dry_run,
+
+        )
+
+        if empty is not None:
+
+            return empty
+
+
+
+        log.info("Found %d file(s) to consider.", len(all_files))
+
+        if dry_run:
+
+            log.info("Dry-run mode: no Chroma or BM25 writes will be committed.")
+
+
+
+        _emit_progress("load_model", 0, _PROGRESS_TOTAL)
+
+        from local_rag.index.embedding_functions import ProviderBackedEmbeddingFunction
+        from local_rag.ingest.pipeline_log import log_step1_embedding_provider
+        from local_rag.providers.factory import build_embedding_provider_for_model
+
+        cfg = active_rag_config()
+        _model_id = cfg.models.embedding_model
+        embedding_fn = ProviderBackedEmbeddingFunction(
+            _model_id, build_embedding_provider_for_model(_model_id), is_query=False
+        )
+        log_step1_embedding_provider(cfg, embedding_fn)
+
+
+
+        return execute_ingest_pipeline(
+
+            all_files=all_files,
+
+            clean_first=clean_first,
+
+            dry_run=dry_run,
+
+            effective_sweep=effective_sweep,
+
+            project_id=project_id,
+
+            roots=roots,
+
+            cancel_token=cancel_token,
+
+            setup_errors=setup_errors,
+
+            started=started,
+
+            embedding_fn=embedding_fn,
+
+            cfg=cfg,
+
+            emit_progress=_emit_progress,
+
+            emit_note=on_note,
+
+            ingest_source=ingest_source,
+
+        )
+    finally:
+        reset_active_org_id(org_token)
 
 
 
@@ -322,6 +336,6 @@ def build_database(
 
 if __name__ == "__main__":
 
-    build_database()
+    build_database(ingest_source="cli:build_db")
 
 

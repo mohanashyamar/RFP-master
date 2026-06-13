@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import threading
@@ -114,37 +115,135 @@ def check_rate_limit(
     kind: RateLimitPolicyKind,
     bucket_key: str,
 ) -> RateLimitResult:
+    return _evaluate_rate_limit(kind=kind, bucket_key=bucket_key, redis_client=_redis_client())
+
+
+async def check_rate_limit_async(
+    *,
+    kind: RateLimitPolicyKind,
+    bucket_key: str,
+) -> RateLimitResult:
+    from local_rag.db.redis_client import get_async_redis_client
+
+    async_client = await get_async_redis_client()
+    return await _evaluate_rate_limit_async(
+        kind=kind,
+        bucket_key=bucket_key,
+        async_redis_client=async_client,
+    )
+
+
+def _rate_limit_context(
+    *,
+    kind: RateLimitPolicyKind,
+    bucket_key: str,
+) -> tuple[RateLimitPolicy, str, str, list[RateLimitBackendName], object | None] | None:
     if not rate_limit_enabled_for_kind(kind):
         _set_active_backend(RateLimitBackendName.UNAVAILABLE.value)
-        return RateLimitResult(
-            limited=False,
-            unavailable=False,
-            backend=RateLimitBackendName.UNAVAILABLE,
-        )
+        return None
     policy = policy_for_kind(kind)
     window_minute = int(time.time() // 60)
     digest = hashlib.sha256(bucket_key.encode("utf-8")).hexdigest()[:24]
     storage_key = f"{kind.value}:{digest}"
     mode = rate_limit_backend_mode()
-    redis_client = _redis_client()
     chain = _backend_chain(policy, mode)
+    return policy, storage_key, str(window_minute), chain, None
+
+
+def _finalize_rate_limit_result(
+    *,
+    policy: RateLimitPolicy,
+    backend: RateLimitBackendName,
+    count: int,
+) -> RateLimitResult:
+    limit = _effective_limit(policy, backend)
+    _set_active_backend(backend.value)
+    return RateLimitResult(
+        limited=count > limit,
+        unavailable=False,
+        backend=backend,
+        count=count,
+        limit=limit,
+    )
+
+
+def _evaluate_rate_limit(
+    *,
+    kind: RateLimitPolicyKind,
+    bucket_key: str,
+    redis_client: object | None,
+) -> RateLimitResult:
+    ctx = _rate_limit_context(kind=kind, bucket_key=bucket_key)
+    if ctx is None:
+        return RateLimitResult(
+            limited=False,
+            unavailable=False,
+            backend=RateLimitBackendName.UNAVAILABLE,
+        )
+    policy, storage_key, window_minute, chain, _ = ctx
+    window = int(window_minute)
     last_error: Exception | None = None
     for backend in chain:
         try:
-            count = _try_increment(backend, storage_key, window_minute, redis_client)
-            limit = _effective_limit(policy, backend)
-            _set_active_backend(backend.value)
-            return RateLimitResult(
-                limited=count > limit,
-                unavailable=False,
-                backend=backend,
-                count=count,
-                limit=limit,
-            )
+            count = _try_increment(backend, storage_key, window, redis_client)
+            return _finalize_rate_limit_result(policy=policy, backend=backend, count=count)
         except Exception as exc:
             last_error = exc
             log.debug("[rate_limit] backend %s failed: %s", backend.value, exc)
             continue
+    return _failover_rate_limit(policy=policy, storage_key=storage_key, window_minute=window, last_error=last_error)
+
+
+async def _evaluate_rate_limit_async(
+    *,
+    kind: RateLimitPolicyKind,
+    bucket_key: str,
+    async_redis_client: object | None,
+) -> RateLimitResult:
+    ctx = _rate_limit_context(kind=kind, bucket_key=bucket_key)
+    if ctx is None:
+        return RateLimitResult(
+            limited=False,
+            unavailable=False,
+            backend=RateLimitBackendName.UNAVAILABLE,
+        )
+    policy, storage_key, window_minute, chain, _ = ctx
+    window = int(window_minute)
+    last_error: Exception | None = None
+    for backend in chain:
+        try:
+            if backend == RateLimitBackendName.REDIS:
+                if async_redis_client is None:
+                    raise RuntimeError("Async Redis client unavailable")
+                count = await RedisRateLimitBackend(async_redis_client).increment_async(
+                    storage_key,
+                    window,
+                )
+            elif backend == RateLimitBackendName.POSTGRES:
+                count = await asyncio.to_thread(_POSTGRES.increment, storage_key, window)
+            else:
+                count = await asyncio.to_thread(_MEMORY.increment, storage_key, window)
+            return _finalize_rate_limit_result(policy=policy, backend=backend, count=count)
+        except Exception as exc:
+            last_error = exc
+            log.debug("[rate_limit] async backend %s failed: %s", backend.value, exc)
+            continue
+    return await asyncio.to_thread(
+        _failover_rate_limit,
+        policy=policy,
+        storage_key=storage_key,
+        window_minute=window,
+        last_error=last_error,
+    )
+
+
+def _failover_rate_limit(
+    *,
+    policy: RateLimitPolicy,
+    storage_key: str,
+    window_minute: int,
+    last_error: Exception | None,
+) -> RateLimitResult:
     if policy.fail_closed:
         _set_active_backend(RateLimitBackendName.UNAVAILABLE.value)
         if last_error is not None:
@@ -156,14 +255,10 @@ def check_rate_limit(
         )
     try:
         count = _MEMORY.increment(storage_key, window_minute)
-        limit = _effective_limit(policy, RateLimitBackendName.MEMORY)
-        _set_active_backend(RateLimitBackendName.MEMORY.value)
-        return RateLimitResult(
-            limited=count > limit,
-            unavailable=False,
+        return _finalize_rate_limit_result(
+            policy=policy,
             backend=RateLimitBackendName.MEMORY,
             count=count,
-            limit=limit,
         )
     except Exception as exc:
         log.error("[rate_limit] memory backend failed: %s", exc)
@@ -189,6 +284,7 @@ def evaluate_login_rate_limit(*, client_ip: str, email: str) -> LoginRateLimitSt
     if ip_result.unavailable:
         return LoginRateLimitStatus.UNAVAILABLE
     if ip_result.limited:
+        log.warning("[rate_limit] Login rate limit hit bucket=ip:%s", client_ip or "unknown")
         return LoginRateLimitStatus.LIMITED
     email_result = check_rate_limit(
         kind=RateLimitPolicyKind.AUTH_LOGIN,
@@ -197,6 +293,7 @@ def evaluate_login_rate_limit(*, client_ip: str, email: str) -> LoginRateLimitSt
     if email_result.unavailable:
         return LoginRateLimitStatus.UNAVAILABLE
     if email_result.limited:
+        log.warning("[rate_limit] Login rate limit hit bucket=email:%.3s***", email.strip().lower())
         return LoginRateLimitStatus.LIMITED
     return LoginRateLimitStatus.ALLOWED
 

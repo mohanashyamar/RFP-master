@@ -138,12 +138,17 @@ export const OrgConnectionDetails = ({
               {error?.message || 'Could not load connection details.'}
             </p>
           )}
-          {usedFallback && (
+          {data?.unavailable && (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1" role="status">
+              {data.message || 'Connection details are not available.'}
+            </p>
+          )}
+          {usedFallback && !data?.unavailable && (
             <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
               Built from workspace data (API route not found). Restart the API to load full MCP paths from the server.
             </p>
           )}
-          {data && (
+          {data && !data.unavailable && (
             <>
               <div className="flex justify-end">
                 <CopyButton text={copyAllText} label="Copy all" className="bg-indigo-50 border-indigo-200 text-indigo-800" />

@@ -1,13 +1,17 @@
 import PropTypes from 'prop-types'
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react'
+import { requestJson } from '../lib/api-client'
 import { showDevInference } from '../lib/product-mode'
-import {
-  localStackLabel,
-  activeIndexHint,
-  productDeploymentSummary,
-} from '../pages/settings/inference-stack'
 
 const InferenceStackContext = createContext(null)
+
+function modelSummaryLabel(cfg) {
+  const embed = cfg?.EMBEDDING_MODEL || '—'
+  const rerank = cfg?.RERANKER_MODEL || '—'
+  const embedShort = embed.split('/').pop() || embed
+  const rerankShort = rerank.split('/').pop() || rerank
+  return `${embedShort} · ${rerankShort}`
+}
 
 export function InferenceStackProvider({ children }) {
   const [cfg, setCfg] = useState({})
@@ -16,9 +20,7 @@ export function InferenceStackProvider({ children }) {
 
   const refreshConfig = useCallback(async () => {
     try {
-      const r = await fetch('/api/config')
-      if (!r.ok) throw new Error(`HTTP ${r.status}`)
-      const data = await r.json()
+      const data = await requestJson('/api/config')
       setCfg(data)
       setLoadError(null)
     } catch {
@@ -33,13 +35,13 @@ export function InferenceStackProvider({ children }) {
 
   const stackLabel = useMemo(() => {
     if (!showDevInference) {
-      return productDeploymentSummary(cfg).title
+      return 'Model-server inference'
     }
-    return localStackLabel(cfg)
+    return modelSummaryLabel(cfg)
   }, [cfg])
   const indexHint = useMemo(
-    () => (showDevInference ? activeIndexHint(cfg) : ''),
-    [cfg],
+    () => (showDevInference ? 'Index: vector_db / smartd_kb' : ''),
+    [],
   )
 
   const value = useMemo(
@@ -62,7 +64,7 @@ export function InferenceStackProvider({ children }) {
 }
 
 InferenceStackProvider.propTypes = {
-  children: PropTypes.node.isRequired,
+  children: PropTypes.node,
 }
 
 export function useInferenceStack() {

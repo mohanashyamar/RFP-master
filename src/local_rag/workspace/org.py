@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from local_rag.workspace.loader import load_workspace, save_workspace
+from local_rag.logger import log
 from local_rag.workspace.migrate import DEFAULT_STRUCTURE_SCHEMA
 from local_rag.workspace.schema import (
     NODE_ORGANIZATION,
@@ -106,13 +107,14 @@ def create_organization(
     issues = validate_workspace(manifest)
     if any(i.severity == "block" for i in issues):
         raise ValueError(issues[0].message)
-    save_workspace(manifest)
     from local_rag.db.postgres import is_postgres_store_enabled
 
     if is_postgres_store_enabled():
         from local_rag.db.organization_store import ensure_organization
 
+        # Postgres workspace_nodes.org_id FK requires organizations row first.
         ensure_organization(oid, record.display_name)
+    save_workspace(manifest)
     from local_rag.design.loader import load_platform_design, save_platform_design
     from local_rag.design.schema import default_platform_design
     from local_rag.org.storage import ensure_org_vector_store
@@ -122,6 +124,7 @@ def create_organization(
         load_platform_design(org_id=oid, create_if_missing=False)
     except FileNotFoundError:
         save_platform_design(default_platform_design(record.display_name), org_id=oid)
+    log.info("[workspace] Org created org_id=%s", oid)
     return manifest, record, root
 
 
@@ -169,6 +172,7 @@ def delete_organization(
     from local_rag.org.storage import remove_org_workspace
 
     remove_org_workspace(org_id)
+    log.info("[workspace] Org deleted org_id=%s hard_projects=%s", org_id, hard_projects)
     return removed_projects
 
 

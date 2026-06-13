@@ -103,7 +103,7 @@ function Test-SmartdApiImageMissing {
 
 function Invoke-SmartdDevImageBuild {
     param([switch]$IncludeJina)
-    $services = @("api", "embed-server", "rerank-server", "ingest-worker")
+    $services = @("api", "bge", "ingest-worker")
     if ($IncludeJina) { $services += "model-server-jina" }
     $profileArgs = @()
     if ($IncludeJina) { $profileArgs = @("--profile", "model-jina") }

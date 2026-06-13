@@ -33,7 +33,7 @@ def test_jwt_platform_admin_can_list_keys(jwt_env: None) -> None:
     snapshot = UserScopeSnapshot(
         is_active=True,
         is_platform_admin=True,
-        org_grants=frozenset(),
+        org_roles={},
         token_version=1,
     )
     with (

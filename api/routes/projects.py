@@ -17,8 +17,6 @@ from api.errors import raise_from_exception
 from pydantic import BaseModel, Field
 
 from local_rag.compatibility import (
-    default_stack_id,
-    list_stacks_for_ui,
     probe_model,
     resolve_user_status,
     validate_project,
@@ -34,7 +32,7 @@ from local_rag.project import (
     load_manifest,
     new_project_manifest,
     save_manifest,
-    set_search_stack,
+    set_project_models,
 )
 from local_rag.project.io import dumps_manifest
 from local_rag.project.mcp_snippet import build_mcp_snippet, mcp_snippet_text
@@ -49,8 +47,18 @@ from local_rag.workspace.project_factory import (
 )
 from local_rag import vectorstore
 from local_rag.logger import log, log_context
+from local_rag.security.request_principal import get_request_principal
 from api.constants import PROJECT_NOT_FOUND_DETAIL
-from api.deps.org_scope import require_project_in_org
+from api.deps.admin import require_platform_admin
+from api.deps.org_role import require_api_authenticated
+from api.deps.org_scope import (
+    ProjectOrgScope,
+    require_project_in_org,
+    require_project_member_in_org,
+    require_project_org_scope_for_member,
+    require_project_org_scope_for_reader,
+    require_project_reader_in_org,
+)
 from api.models import SearchRequest
 from api.openapi_responses import (
     merge_responses,
@@ -65,25 +73,34 @@ from api.openapi_responses import (
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 ScopedProjectId = Annotated[str, Depends(require_project_in_org)]
+ScopedProjectReaderId = Annotated[str, Depends(require_project_reader_in_org)]
+ScopedProjectMemberId = Annotated[str, Depends(require_project_member_in_org)]
+ScopedProjectOrgScope = Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)]
+ScopedProjectReaderOrgScope = Annotated[
+    ProjectOrgScope,
+    Depends(require_project_org_scope_for_reader),
+]
 
 
 class CreateProjectRequest(BaseModel):
     project_id: str = Field(..., min_length=1, max_length=64)
     display_name: str | None = None
-    search_stack: str | None = None
+    embedding_model: str | None = None
+    reranker_model: str | None = None
+    chunk_tokens: int | None = None
+    overlap_tokens: int | None = None
     template: str | None = None
 
 
 class UpdateProjectRequest(BaseModel):
     display_name: str | None = None
-    search_stack: str | None = None
+    embedding_model: str | None = None
+    reranker_model: str | None = None
+    chunk_tokens: int | None = None
+    overlap_tokens: int | None = None
     corpus: dict[str, Any] | None = None
     ingest: dict[str, Any] | None = None
     chunking: dict[str, Any] | None = None
-
-
-class StackRequest(BaseModel):
-    search_stack: str
 
 
 class DuplicateRequest(BaseModel):
@@ -107,31 +124,59 @@ def _issue_to_response(issue: CompatibilityIssue) -> IssueResponse:
     )
 
 
+def _require_active_catalog_repo_id(repo_id: str, *, model_class: str) -> None:
+    from local_rag.compatibility.catalog import get_model_spec
+    from local_rag.db.model_catalog_store import get_catalog_row_by_repo_id, is_model_catalog_enabled
+    from local_rag.db.model_catalog_types import ModelClass
+
+    repo_id = repo_id.strip()
+    if not repo_id:
+        raise HTTPException(status_code=400, detail="Model repo_id is required.")
+    mc = ModelClass(model_class)
+    if is_model_catalog_enabled():
+        row = get_catalog_row_by_repo_id(repo_id, model_class=mc, active_only=True)
+        if row is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unknown or inactive {model_class} model: {repo_id}",
+            )
+        return
+    if get_model_spec(repo_id) is None:
+        raise HTTPException(status_code=400, detail=f"Unknown model: {repo_id}")
+
+
+def _apply_model_fields(manifest: ProjectManifest, req: CreateProjectRequest | UpdateProjectRequest) -> None:
+    if req.embedding_model is not None:
+        _require_active_catalog_repo_id(req.embedding_model, model_class="offline_embedding")
+    if req.reranker_model is not None:
+        _require_active_catalog_repo_id(req.reranker_model, model_class="offline_reranking")
+    set_project_models(
+        manifest,
+        embedding_model=req.embedding_model,
+        reranker_model=req.reranker_model,
+        chunk_tokens=req.chunk_tokens,
+        overlap_tokens=req.overlap_tokens,
+    )
+
+
 def _manifest_summary(manifest: ProjectManifest) -> dict[str, Any]:
     raw = manifest.to_dict()
     issues = validate_project(raw)
     fp = manifest.index_fingerprint if isinstance(manifest.index_fingerprint, dict) else {}
     indexed_chunks = int(fp.get("chunk_count") or 0) if fp else 0
+    rerank = (manifest.retrieval.get("rerank") or {}) if isinstance(manifest.retrieval, dict) else {}
+    prose = (manifest.chunking.get("prose") or {}) if isinstance(manifest.chunking, dict) else {}
     return {
         "project_id": manifest.project_id,
         "display_name": manifest.display_name,
-        "search_stack": manifest.search_stack,
+        "embedding_model": manifest.embedding.get("model"),
+        "reranker_model": rerank.get("model"),
+        "chunk_tokens": prose.get("chunk_tokens"),
+        "overlap_tokens": prose.get("overlap_tokens"),
         "status": resolve_user_status(issues),
         "has_index": manifest.index_fingerprint is not None,
         "indexed_chunks": indexed_chunks,
     }
-
-
-@router.get("/stacks")
-async def get_search_stacks() -> dict[str, Any]:
-    return {"stacks": list_stacks_for_ui(), "default_stack_id": default_stack_id()}
-
-
-@router.get("/inference-presets")
-async def get_inference_presets() -> dict[str, Any]:
-    from local_rag.inference.presets import list_inference_presets_for_api
-
-    return {"presets": list_inference_presets_for_api()}
 
 
 @router.get("/archived")
@@ -140,24 +185,25 @@ async def get_archived_projects() -> dict[str, Any]:
 
 
 @router.post("/{project_id}/restore", responses=merge_responses(RESPONSE_404, RESPONSE_409, RESPONSE_500))
-async def restore_project(project_id: ScopedProjectId) -> dict[str, Any]:
+async def restore_project(project_id: ScopedProjectMemberId) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         try:
             restore_collection_project(project_id)
         except FileNotFoundError as exc:
-            log.warning(f"Restore project not found {project_id}: {exc}")
+            log.warning("Restore project not found project_id=%s error=%s", project_id, exc)
             raise_from_exception(exc, status_code=404)
         except FileExistsError as exc:
-            log.warning(f"Restore project conflict {project_id}: {exc}")
+            log.warning("Restore project conflict project_id=%s error=%s", project_id, exc)
             raise_from_exception(exc, status_code=409)
         manifest = load_manifest(project_id)
         if manifest is None:
             raise HTTPException(status_code=500, detail="Restore failed.")
+        log.info("Project restored project_id=%s", project_id)
         return {"ok": True, "project": _manifest_summary(manifest)}
 
 
 @router.get("/{project_id}/metadata-values", responses=merge_responses(RESPONSE_400, RESPONSE_404))
-async def get_metadata_values(project_id: ScopedProjectId, field: str) -> dict[str, Any]:
+async def get_metadata_values(project_id: ScopedProjectReaderId, field: str) -> dict[str, Any]:
     from local_rag.index import operations as index_ops
     from local_rag.project.loader import apply_project
 
@@ -190,6 +236,8 @@ async def get_projects(
     if filter_org:
         assert_caller_may_access_org(filter_org)
         allowed = set(project_ids_for_org(filter_org))
+    else:
+        require_platform_admin()
     items = []
     for pid in list_projects():
         if allowed is not None and pid not in allowed:
@@ -205,28 +253,50 @@ async def get_projects(
     }
 
 
-@router.post("", responses=merge_responses(RESPONSE_400, RESPONSE_409))
-async def create_project(req: CreateProjectRequest) -> dict[str, Any]:
+@router.post("", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_409))
+async def create_project(
+    req: CreateProjectRequest,
+    _: Annotated[None, Depends(require_platform_admin)],
+) -> dict[str, Any]:
     with log_context(project_id=req.project_id, phase="studio"):
         try:
             validate_project_id(req.project_id)
         except ValueError as exc:
-            log.warning(f"Invalid project_id={req.project_id!r}: {exc}")
+            log.warning("Invalid project_id=%r error=%s", req.project_id, exc)
             raise_from_exception(exc, status_code=400)
         if load_manifest(req.project_id) is not None:
             raise HTTPException(status_code=409, detail="Project already exists.")
+        if req.embedding_model is not None:
+            _require_active_catalog_repo_id(req.embedding_model, model_class="offline_embedding")
+        if req.reranker_model is not None:
+            _require_active_catalog_repo_id(req.reranker_model, model_class="offline_reranking")
         manifest = new_project_manifest(
             req.project_id,
             display_name=req.display_name,
-            search_stack=req.search_stack,
+            embedding_model=req.embedding_model,
+            reranker_model=req.reranker_model,
         )
+        if req.chunk_tokens is not None or req.overlap_tokens is not None:
+            set_project_models(
+                manifest,
+                chunk_tokens=req.chunk_tokens,
+                overlap_tokens=req.overlap_tokens,
+            )
         save_manifest(manifest)
-        log.info(f"Project created stack={manifest.search_stack}")
+        principal = get_request_principal()
+        actor = getattr(principal, "user_id", None) if principal else None
+        log.info(
+            "Project created project_id=%s embed=%s rerank=%s actor=%s",
+            req.project_id,
+            manifest.embedding.get("model"),
+            (manifest.retrieval.get("rerank") or {}).get("model"),
+            actor or "api-key",
+        )
         return {"project": manifest.to_dict(), "summary": _manifest_summary(manifest)}
 
 
 @router.get("/{project_id}", responses=RESPONSE_404)
-async def get_project(project_id: ScopedProjectId) -> dict[str, Any]:
+async def get_project(project_id: ScopedProjectReaderId) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
@@ -241,29 +311,37 @@ async def get_project(project_id: ScopedProjectId) -> dict[str, Any]:
 
 
 @router.delete("/{project_id}", responses=merge_responses(RESPONSE_400, RESPONSE_404))
-async def remove_project(project_id: ScopedProjectId, hard: bool = True) -> dict[str, Any]:
+async def remove_project(project_id: ScopedProjectMemberId, hard: bool = True) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         if load_manifest(project_id) is None:
             raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
+        principal = get_request_principal()
+        actor = getattr(principal, "user_id", None) if principal else None
         try:
             delete_project(project_id, hard=hard)
         except ValueError as exc:
-            log.warning(f"Delete project failed {project_id}: {exc}")
+            log.warning("Delete project failed project_id=%s error=%s", project_id, exc)
             raise_from_exception(exc, status_code=400)
-        log.info(f"Project deleted hard={hard}")
+        log.info("Project deleted project_id=%s hard=%s actor=%s", project_id, hard, actor or "api-key")
         return {"ok": True, "project_id": project_id}
 
 
 @router.patch("/{project_id}", responses=RESPONSE_404)
-async def update_project(project_id: ScopedProjectId, req: UpdateProjectRequest) -> dict[str, Any]:
+async def update_project(project_id: ScopedProjectMemberId, req: UpdateProjectRequest) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
             raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
         if req.display_name is not None:
             manifest.display_name = req.display_name
-        if req.search_stack is not None:
-            set_search_stack(manifest, req.search_stack)
+        model_fields = (
+            req.embedding_model,
+            req.reranker_model,
+            req.chunk_tokens,
+            req.overlap_tokens,
+        )
+        if any(v is not None for v in model_fields):
+            _apply_model_fields(manifest, req)
         if req.corpus is not None:
             manifest.corpus = req.corpus
         if req.ingest is not None:
@@ -271,35 +349,35 @@ async def update_project(project_id: ScopedProjectId, req: UpdateProjectRequest)
         if req.chunking is not None:
             manifest.chunking = req.chunking
         save_manifest(manifest)
-        log.info("Project updated")
-        return {"project": manifest.to_dict(), "summary": _manifest_summary(manifest)}
-
-
-@router.post("/{project_id}/stack", responses=merge_responses(RESPONSE_400, RESPONSE_404))
-async def update_stack(project_id: ScopedProjectId, req: StackRequest) -> dict[str, Any]:
-    with log_context(project_id=project_id, phase="studio"):
-        manifest = load_manifest(project_id)
-        if manifest is None:
-            raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
-        try:
-            set_search_stack(manifest, req.search_stack)
-        except ValueError as exc:
-            log.warning(f"Set search stack failed {project_id} stack={req.search_stack}: {exc}")
-            raise_from_exception(exc, status_code=400)
-        save_manifest(manifest)
         raw = manifest.to_dict()
         issues = validate_project(raw)
-        codes = [i.code for i in issues]
-        log.info(f"Search stack set to {req.search_stack} issues={codes}")
+        principal = get_request_principal()
+        actor = getattr(principal, "user_id", None) if principal else None
+        changed = [
+            f
+            for f in (
+                "display_name",
+                "embedding_model",
+                "reranker_model",
+                "chunk_tokens",
+                "overlap_tokens",
+                "corpus",
+                "ingest",
+                "chunking",
+            )
+            if getattr(req, f) is not None
+        ]
+        log.info("Project updated project_id=%s fields=%s actor=%s", project_id, changed, actor or "api-key")
         return {
             "project": raw,
+            "summary": _manifest_summary(manifest),
             "status": resolve_user_status(issues),
             "issues": [_issue_to_response(i) for i in issues],
         }
 
 
 @router.get("/{project_id}/compatibility", responses=RESPONSE_404)
-async def get_compatibility(project_id: ScopedProjectId) -> dict[str, Any]:
+async def get_compatibility(project_id: ScopedProjectReaderId) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
@@ -311,7 +389,7 @@ async def get_compatibility(project_id: ScopedProjectId) -> dict[str, Any]:
 
 
 @router.post("/{project_id}/apply", responses=merge_responses(RESPONSE_400, RESPONSE_404))
-async def apply_project_route(project_id: ScopedProjectId) -> dict[str, Any]:
+async def apply_project_route(project_id: ScopedProjectMemberId) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
@@ -320,7 +398,7 @@ async def apply_project_route(project_id: ScopedProjectId) -> dict[str, Any]:
         blocking = [i for i in issues if i.severity == "block"]
         if blocking:
             codes = [i.code for i in blocking]
-            log.warning(f"Apply blocked codes={codes}")
+            log.warning("Apply blocked project_id=%s codes=%s", project_id, codes)
             raise HTTPException(
                 status_code=400,
                 detail=json.dumps(
@@ -330,13 +408,13 @@ async def apply_project_route(project_id: ScopedProjectId) -> dict[str, Any]:
                     }
                 ),
             )
-        log.info(f"Project applied status={resolve_user_status(issues)}")
+        log.info("Project applied project_id=%s status=%s", project_id, resolve_user_status(issues))
         from local_rag import vectorstore
         try:
             from local_rag.index import operations as index_ops
             index_ops.reload_store()
         except Exception as exc:
-            log.warning(f"Vectorstore reload after apply failed: {exc}")
+            log.warning("Vectorstore reload after apply failed project_id=%s error=%s", project_id, exc)
         return {
             "ok": True,
             "status": resolve_user_status(issues),
@@ -347,16 +425,16 @@ async def apply_project_route(project_id: ScopedProjectId) -> dict[str, Any]:
 
 
 @router.post("/{project_id}/test-search", responses=merge_responses(RESPONSE_404, RESPONSE_503))
-async def test_search(project_id: ScopedProjectId, req: SearchRequest) -> dict[str, Any]:
+async def test_search(project_id: ScopedProjectReaderId, req: SearchRequest) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
-        log.info(f"Test search query_len={len(req.query)}")
+        log.debug("Test search project_id=%s query_len=%d", project_id, len(req.query))
         result = run_test_search(project_id, req)
-        log.info(f"Test search done hits={result.get('total_found', 0)}")
+        log.debug("Test search done project_id=%s hits=%d", project_id, result.get("total_found", 0))
         return result
 
 
 @router.post("/{project_id}/export", responses=merge_responses(RESPONSE_404, RESPONSE_409))
-async def export_project(project_id: ScopedProjectId, app_name: str | None = None) -> dict[str, str]:
+async def export_project(project_id: ScopedProjectMemberId, app_name: str | None = None) -> dict[str, str]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
@@ -364,9 +442,9 @@ async def export_project(project_id: ScopedProjectId, app_name: str | None = Non
         try:
             dest = export_to_app(manifest, app_name=app_name)
         except FileExistsError as exc:
-            log.warning(f"Export project conflict {project_id}: {exc}")
+            log.warning("Export project conflict project_id=%s error=%s", project_id, exc)
             raise_from_exception(exc, status_code=409)
-        log.info(f"Project exported to {dest.name}")
+        log.info("Project exported project_id=%s dest=%s", project_id, dest.name)
         return {"path": str(dest), "app_name": dest.name}
 
 
@@ -377,7 +455,7 @@ async def probe_model_route(model_id: str) -> dict[str, Any]:
 
 
 @router.post("/{project_id}/duplicate", responses=merge_responses(RESPONSE_400, RESPONSE_404, RESPONSE_409))
-async def duplicate_project_route(project_id: ScopedProjectId, req: DuplicateRequest) -> dict[str, Any]:
+async def duplicate_project_route(project_id: ScopedProjectMemberId, req: DuplicateRequest) -> dict[str, Any]:
     with log_context(project_id=req.new_project_id, phase="studio"):
         try:
             manifest = duplicate_project(
@@ -386,15 +464,15 @@ async def duplicate_project_route(project_id: ScopedProjectId, req: DuplicateReq
                 display_name=req.display_name,
             )
         except FileNotFoundError as exc:
-            log.warning(f"Duplicate project source not found {project_id}: {exc}")
+            log.warning("Duplicate project source not found src=%s error=%s", project_id, exc)
             raise_from_exception(exc, status_code=404)
         except FileExistsError as exc:
-            log.warning(f"Duplicate project conflict {req.new_project_id}: {exc}")
+            log.warning("Duplicate project conflict new_id=%s error=%s", req.new_project_id, exc)
             raise_from_exception(exc, status_code=409)
         except ValueError as exc:
-            log.warning(f"Duplicate project failed {project_id}→{req.new_project_id}: {exc}")
+            log.warning("Duplicate project failed src=%s dst=%s error=%s", project_id, req.new_project_id, exc)
             raise_from_exception(exc, status_code=400)
-        log.info(f"Project duplicated from {project_id}")
+        log.info("Project duplicated src=%s dst=%s", project_id, req.new_project_id)
         return {"project": manifest.to_dict(), "summary": _manifest_summary(manifest)}
 
 
@@ -405,12 +483,13 @@ class FolderConnectorRequest(BaseModel):
 
 
 @router.post("/{project_id}/connector/folder", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409, RESPONSE_503))
-async def connector_folder(project_id: ScopedProjectId, req: FolderConnectorRequest) -> dict[str, Any]:
+async def connector_folder(scope: ScopedProjectOrgScope, req: FolderConnectorRequest) -> dict[str, Any]:
     """Stage files from an allowlisted folder, then start ingest (same as upload + index)."""
     from api.routes.project_ingest import project_folder_ingest_runner
 
+    project_id = scope.project_id
     with log_context(project_id=project_id, phase="studio"):
-        job, lock, run_ingest = project_folder_ingest_runner(project_id)
+        job, lock, run_ingest = project_folder_ingest_runner(project_id, org_id=scope.org_id)
         return run_folder_connector(
             project_id,
             source_path=req.source_path,
@@ -425,7 +504,7 @@ async def connector_folder(project_id: ScopedProjectId, req: FolderConnectorRequ
 
 @router.post("/{project_id}/preview", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def preview_upload(
-    project_id: ScopedProjectId,
+    project_id: ScopedProjectMemberId,
     file: Annotated[UploadFile, File()],
 ) -> dict[str, Any]:
     manifest = load_manifest(project_id)
@@ -436,22 +515,22 @@ async def preview_upload(
     except HTTPException:
         raise
     except ValueError as exc:
-        log.warning(f"Preview upload failed {project_id} file={file.filename!r}: {exc}")
+        log.warning("Preview upload failed project_id=%s file=%r error=%s", project_id, file.filename, exc)
         raise_from_exception(exc, status_code=400)
 
 
 @router.get("/{project_id}/troubleshoot", responses=RESPONSE_404)
-async def troubleshoot_search_route(project_id: ScopedProjectId, q: str = "") -> dict[str, Any]:
+async def troubleshoot_search_route(project_id: ScopedProjectReaderId, q: str = "") -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
         if manifest is None:
             raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
-        log.info(f"Troubleshoot query_len={len(q)}")
+        log.debug("Troubleshoot project_id=%s query_len=%d", project_id, len(q))
         return troubleshoot_search(project_id, q)
 
 
 @router.get("/{project_id}/mcp-snippet", responses=RESPONSE_404)
-async def get_mcp_snippet(project_id: ScopedProjectId) -> dict[str, Any]:
+async def get_mcp_snippet(project_id: ScopedProjectReaderId) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
@@ -462,7 +541,7 @@ async def get_mcp_snippet(project_id: ScopedProjectId) -> dict[str, Any]:
 
 
 @router.get("/{project_id}/manifest", responses=RESPONSE_404)
-async def get_manifest_it(project_id: ScopedProjectId) -> dict[str, Any]:
+async def get_manifest_it(project_id: ScopedProjectReaderId) -> dict[str, Any]:
     """IT / operator manifest view (not shown in consumer wizard by default)."""
     manifest = load_manifest(project_id)
     if manifest is None:

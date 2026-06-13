@@ -337,9 +337,9 @@ export function IngestActions({
   onIngest,
   onCancel,
   onWipe,
-  sweepRemovedSources = false,
+  sweepRemovedSources = true,
   onSweepRemovedSourcesChange,
-  showSweepOption = false,
+  showSweepOption = true,
 }) {
   const pendingHint = pendingCount > 0
     ? `${pluralFiles(pendingCount)} ready to ingest`
@@ -395,7 +395,7 @@ export function IngestActions({
             onChange={(e) => onSweepRemovedSourcesChange(e.target.checked)}
             className="rounded border-slate-300"
           />
-          <span>Remove indexed files not in this upload batch</span>
+          <span>Mirror uploads folder — remove indexed files no longer in uploads</span>
         </label>
       )}
       <p className="text-xs text-slate-400 ml-1 w-full sm:w-auto">{pendingHint}</p>

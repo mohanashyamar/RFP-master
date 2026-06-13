@@ -65,8 +65,13 @@ def rebuild_bm25_after_ingest(
         rebuild_bm25_from_collection(collection, db_path=target)
     elif dense_store is not None:
         from local_rag.index.bm25_store import rebuild_bm25_from_dense_store
+        from local_rag.org.context import get_active_org_id
 
-        rebuild_bm25_from_dense_store(dense_store, db_path=target)
+        rebuild_bm25_from_dense_store(
+            dense_store,
+            db_path=target,
+            org_id=get_active_org_id(),
+        )
     else:
         log.warning("BM25 full rebuild skipped — no collection or dense store available.")
         return False, (time.perf_counter() - started) * 1000.0

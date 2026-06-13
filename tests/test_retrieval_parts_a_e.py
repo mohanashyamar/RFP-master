@@ -279,7 +279,7 @@ def test_scoped_search_runs_retrieval_per_project() -> None:
 def test_build_chroma_where_restricts_project_ids() -> None:
     from local_rag.index.chroma_filters import build_chroma_where
 
-    clause = build_chroma_where(project_ids=["alpha", "beta"])
+    clause = build_chroma_where(project_scope=["alpha", "beta"])
     assert clause is not None
     assert clause == {"project_id": {"$in": ["alpha", "beta"]}}
 

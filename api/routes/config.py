@@ -14,10 +14,15 @@ Keep `_BUILTIN_DEFAULTS` in sync with `os.getenv(..., default)` literals in
 import os
 import time
 from pathlib import Path
-from fastapi import APIRouter, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+
+from api.deps.admin import require_platform_admin
 from dotenv import dotenv_values, set_key
 from local_rag.logger import log
+from local_rag.security.request_principal import get_request_principal
 from local_rag import config as core_config
 from local_rag import vectorstore, reranker
 from local_rag.runtime.restart_signals import RestartKind, request_restart
@@ -105,7 +110,9 @@ def _merged_config_from_disk() -> dict[str, str]:
 
 
 @router.get("")
-def get_config() -> dict[str, str]:
+def get_config(
+    _: Annotated[None, Depends(require_platform_admin)],
+) -> dict[str, str]:
     """Return allowed keys only: `.env` values merged with built-in defaults when unset."""
     return _merged_config_from_disk()
 
@@ -114,8 +121,11 @@ class ConfigUpdate(BaseModel):
     updates: dict[str, str]
 
 
-@router.put("", responses=RESPONSE_400)
-def update_config(body: ConfigUpdate):
+@router.put("", responses=merge_responses(RESPONSE_400, RESPONSE_403))
+def update_config(
+    body: ConfigUpdate,
+    _: Annotated[None, Depends(require_platform_admin)],
+):
     """
     Write changed values back to the `.env` file.
     Only keys present in `updates` are written (partial saves supported).
@@ -136,22 +146,27 @@ def update_config(body: ConfigUpdate):
         set_key(str(_ENV_PATH), key, value, quote_mode="auto")
         os.environ[key] = value
 
+    principal = get_request_principal()
+    actor = getattr(principal, "user_id", None) if principal else None
     _SENSITIVE = {"KEY", "TOKEN", "SECRET", "PASSWORD"}
     logged = {
         k: "***" if any(s in k.upper() for s in _SENSITIVE) else merged_updates[k]
         for k in value_changed_keys
     }
     if logged:
-        log.info(f"CONFIG updated: {logged}")
+        log.info("Config updated keys=%s actor=%s", logged, actor or "api-key")
     else:
-        log.info("CONFIG save: no value changes detected")
+        log.info("Config save: no value changes detected actor=%s", actor or "api-key")
 
     restart_required_keys = sorted(set(value_changed_keys) & _RESTART_REQUIRED_KEYS)
     live_apply_keys = sorted(set(value_changed_keys) & _LIVE_APPLY_SAFE_KEYS)
     restart_required = bool(restart_required_keys)
     applied_live = False
     if value_changed_keys:
-        _reload_config_only()
+        try:
+            _reload_config_only()
+        except Exception as exc:
+            log.error("Config reload failed after disk write keys=%s error=%s", value_changed_keys, exc, exc_info=True)
         if live_apply_keys and not restart_required:
             applied_live = True
     return {
@@ -167,23 +182,27 @@ def update_config(body: ConfigUpdate):
     }
 
 
-@router.post("/restart")
-def restart_api():
+@router.post("/restart", responses=RESPONSE_403)
+def restart_api(_: Annotated[None, Depends(require_platform_admin)]):
     """
     Gracefully exit with sentinel code 3.
     Under Docker/K8s the orchestrator should restart the container so new .env values load.
     """
-    log.info("API restart triggered via UI — exiting with restart sentinel")
+    principal = get_request_principal()
+    actor = getattr(principal, "user_id", None) if principal else None
+    log.info("API restart triggered actor=%s", actor or "api-key")
     request_restart(RestartKind.API)
     return {"status": "restarting"}
 
 
-@router.post("/restart-all")
-def restart_all_services():
+@router.post("/restart-all", responses=RESPONSE_403)
+def restart_all_services(_: Annotated[None, Depends(require_platform_admin)]):
     """
     Gracefully exit with sentinel code 4.
     Under Docker/K8s the orchestrator should restart API and MCP services.
     """
-    log.info("Full restart triggered via UI — exiting with restart-all sentinel")
+    principal = get_request_principal()
+    actor = getattr(principal, "user_id", None) if principal else None
+    log.info("Full restart (API+MCP) triggered actor=%s", actor or "api-key")
     request_restart(RestartKind.API_AND_MCP)
     return {"status": "restarting_all"}

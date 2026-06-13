@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import warnings
 from types import ModuleType
 
+from local_rag.logger import log
 from local_rag.runtime_config.parse import (
     parse_bool_env,
     parse_positive_float_env,
@@ -32,8 +32,8 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
     _put(mod, "VECTOR_DB_PATH", root / _s(values, "VECTOR_DB_PATH", "vector_db"))
     _put(mod, "KNOWLEDGE_BASE_PATH", root / _s(values, "KNOWLEDGE_BASE_PATH", "knowledge_base"))
     _put(mod, "COLLECTION_NAME", _s(values, "COLLECTION_NAME", "smartd_kb"))
-    _put(mod, "EMBEDDING_MODEL", _s(values, "EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"))
-    _put(mod, "RERANKER_MODEL", _s(values, "RERANKER_MODEL", "BAAI/bge-reranker-base"))
+    _put(mod, "EMBEDDING_MODEL", _s(values, "EMBEDDING_MODEL"))
+    _put(mod, "RERANKER_MODEL", _s(values, "RERANKER_MODEL"))
     _put(mod, "RETRIEVAL_PRESET", _s(values, "RETRIEVAL_PRESET", "recommended").lower())
     family_raw = _s(values, "EMBEDDING_QUERY_FAMILY") or _s(values, "LOCAL_EMBEDDING_FAMILY", "bge")
     _put(mod, "EMBEDDING_QUERY_FAMILY", family_raw.lower())
@@ -171,10 +171,9 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
     )
     excel_raw = _s(values, "INGEST_EXCEL_MARKDOWN_MODE", "tabular").lower()
     if excel_raw not in ("tabular", "pandas_gfm", "markitdown"):
-        warnings.warn(
-            f"INGEST_EXCEL_MARKDOWN_MODE={excel_raw!r} invalid; defaulting to tabular",
-            UserWarning,
-            stacklevel=2,
+        log.warning(
+            "INGEST_EXCEL_MARKDOWN_MODE=%r invalid; defaulting to tabular",
+            excel_raw,
         )
         _put(mod, "INGEST_EXCEL_MARKDOWN_MODE", "tabular")
     else:
@@ -189,11 +188,7 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
     try:
         _put(mod, "INGEST_ANCHOR_COLUMN_INDEX", int(_s(values, "INGEST_ANCHOR_COLUMN_INDEX", "0")))
     except ValueError:
-        warnings.warn(
-            "INGEST_ANCHOR_COLUMN_INDEX invalid; using 0",
-            UserWarning,
-            stacklevel=2,
-        )
+        log.warning("INGEST_ANCHOR_COLUMN_INDEX invalid; using 0")
         _put(mod, "INGEST_ANCHOR_COLUMN_INDEX", 0)
     _put(
         mod,
@@ -220,6 +215,10 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
         parse_bool_env(values.get("INGEST_QUARANTINE_SUSPICIOUS")),
     )
     _put(mod, "MCP_LOG_REDACT", parse_bool_env(values.get("MCP_LOG_REDACT"), default=True))
+    _put(mod, "EMBEDDING_INFERENCE_PROVIDER", _s(values, "EMBEDDING_INFERENCE_PROVIDER", "model_server"))
+    _put(mod, "RERANKER_INFERENCE_PROVIDER", _s(values, "RERANKER_INFERENCE_PROVIDER", "model_server"))
+    _put(mod, "JINA_API_KEY", _s(values, "JINA_API_KEY"))
+    _put(mod, "COHERE_API_KEY", _s(values, "COHERE_API_KEY"))
     _put(mod, "LLM_PROVIDER", _s(values, "LLM_PROVIDER"))
     _put(mod, "LLM_API_KEY", _s(values, "LLM_API_KEY"))
     _put(mod, "LLM_MODEL", _s(values, "LLM_MODEL"))
@@ -235,10 +234,10 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
         "INGEST_CHUNK_SIZE_TOKENS", values.get("INGEST_CHUNK_SIZE_TOKENS"), 512,
     )
     if chunk_size > _MAX_INGEST_CHUNK_TOKENS:
-        warnings.warn(
-            f"INGEST_CHUNK_SIZE_TOKENS={chunk_size} exceeds {_MAX_INGEST_CHUNK_TOKENS}; clamping.",
-            UserWarning,
-            stacklevel=2,
+        log.warning(
+            "INGEST_CHUNK_SIZE_TOKENS=%d exceeds %d; clamping.",
+            chunk_size,
+            _MAX_INGEST_CHUNK_TOKENS,
         )
         chunk_size = _MAX_INGEST_CHUNK_TOKENS
     if chunk_size < _MIN_INGEST_CHUNK_TOKENS:
@@ -279,11 +278,7 @@ def sync_config_module(mod: ModuleType, values: dict[str, str]) -> None:
     _put(mod, "INGEST_PARENT_TEXT_MAX_CHARS", min(32_000, max(512, parent_cap)))
     pdf_mode = _s(values, "INGEST_PDF_TABLE_MODE", "auto").lower()
     if pdf_mode not in ("auto", "markitdown_only"):
-        warnings.warn(
-            f"INGEST_PDF_TABLE_MODE={pdf_mode!r} invalid; defaulting to auto",
-            UserWarning,
-            stacklevel=2,
-        )
+        log.warning("INGEST_PDF_TABLE_MODE=%r invalid; defaulting to auto", pdf_mode)
         pdf_mode = "auto"
     _put(mod, "INGEST_PDF_TABLE_MODE", pdf_mode)
     _put(

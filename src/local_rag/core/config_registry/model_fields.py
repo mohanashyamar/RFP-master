@@ -6,7 +6,7 @@ from local_rag.core.config_registry.types import ConfigFieldSpec, ConfigTier
 
 _MODEL_MANIFEST_ALWAYS = True
 
-# Manifest retrieval.profile → RETRIEVAL_PRESET (search_stacks / inference presets).
+# Manifest retrieval.profile → RETRIEVAL_PRESET (retrieval tuning presets).
 RETRIEVAL_PROFILE_TO_PRESET: dict[str, str] = {
     "balanced": "recommended",
     "fast": "recommended",
@@ -36,7 +36,7 @@ MODEL_FIELDS: tuple[ConfigFieldSpec, ...] = (
     ConfigFieldSpec(
         env_key="EMBEDDING_MODEL",
         tier=ConfigTier.MANIFEST,
-        default="BAAI/bge-small-en-v1.5",
+        default="",
         rag_attr="models.embedding_model",
         manifest_path="embedding.model",
         manifest_always_emits=_MODEL_MANIFEST_ALWAYS,
@@ -47,7 +47,7 @@ MODEL_FIELDS: tuple[ConfigFieldSpec, ...] = (
     ConfigFieldSpec(
         env_key="RERANKER_MODEL",
         tier=ConfigTier.MANIFEST,
-        default="BAAI/bge-reranker-base",
+        default="",
         rag_attr="models.reranker_model",
         manifest_path="retrieval.rerank.model",
         manifest_always_emits=_MODEL_MANIFEST_ALWAYS,
@@ -65,6 +65,46 @@ MODEL_FIELDS: tuple[ConfigFieldSpec, ...] = (
         settings_save=True,
         api_put_allowed=True,
         requires_restart=True,
+    ),
+    ConfigFieldSpec(
+        env_key="EMBEDDING_INFERENCE_PROVIDER",
+        tier=ConfigTier.MANIFEST,
+        default="model_server",
+        rag_attr="models.embedding_inference_provider",
+        manifest_path="embedding.provider",
+        settings_save=True,
+        api_put_allowed=True,
+        requires_restart=True,
+    ),
+    ConfigFieldSpec(
+        env_key="RERANKER_INFERENCE_PROVIDER",
+        tier=ConfigTier.MANIFEST,
+        default="model_server",
+        rag_attr="models.reranker_inference_provider",
+        manifest_path="retrieval.rerank.provider",
+        settings_save=True,
+        api_put_allowed=True,
+        requires_restart=True,
+    ),
+    ConfigFieldSpec(
+        env_key="JINA_API_KEY",
+        tier=ConfigTier.SECRET,
+        default="",
+        rag_attr="models.jina_api_key",
+        secret=True,
+        settings_save=True,
+        api_put_allowed=True,
+        live_apply_safe=True,
+    ),
+    ConfigFieldSpec(
+        env_key="COHERE_API_KEY",
+        tier=ConfigTier.SECRET,
+        default="",
+        rag_attr="models.cohere_api_key",
+        secret=True,
+        settings_save=True,
+        api_put_allowed=True,
+        live_apply_safe=True,
     ),
     ConfigFieldSpec(
         env_key="LLM_PROVIDER",

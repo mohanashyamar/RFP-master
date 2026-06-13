@@ -50,6 +50,8 @@ def _skip_reason_for_source_path(
 ) -> str | None:
     if not path.exists():
         return f"skipped:missing:{path.name}"
+    if path.is_symlink():
+        return f"skipped:symlink:{path.name}"
     if not path.is_file():
         return f"skipped:not_a_file:{path}"
     if path.suffix.lower() not in exts_to_scan:
@@ -84,8 +86,6 @@ def collect_source_files_with_skips(
         if skip_reason:
             skipped.append(skip_reason)
             continue
-        if source_path.is_symlink():
-            log.warning("Ingesting symlink (resolved target): %s -> %s", source_path, source_path.resolve())
         accepted.append(source_path)
     return accepted, skipped
 

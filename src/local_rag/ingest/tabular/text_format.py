@@ -109,22 +109,28 @@ def find_answer_col(
     return None
 
 
-def find_question_col(
+def _best_scored_question_col(
+    headers: list[str],
+    df: pd.DataFrame,
+    anchor_header: str | None,
+    answer_col: str | None,
+) -> str | None:
+    scored = [
+        (header, _score_question_column(header, df, anchor_header, answer_col))
+        for header in headers
+    ]
+    scored = [(h, s) for h, s in scored if s >= 0]
+    if not scored:
+        return None
+    best = max(scored, key=lambda item: item[1])
+    return best[0] if best[1] >= 3.0 else None
+
+
+def _first_non_anchor_header(
     headers: list[str],
     anchor_header: str | None,
     answer_col: str | None,
-    df: pd.DataFrame | None = None,
 ) -> str | None:
-    if df is not None and not df.empty:
-        scored = [
-            (header, _score_question_column(header, df, anchor_header, answer_col))
-            for header in headers
-        ]
-        scored = [(h, s) for h, s in scored if s >= 0]
-        if scored:
-            best = max(scored, key=lambda item: item[1])
-            if best[1] >= 3.0:
-                return best[0]
     for h in headers:
         if anchor_header and h == anchor_header:
             continue
@@ -133,6 +139,19 @@ def find_question_col(
         if h.strip():
             return h
     return None
+
+
+def find_question_col(
+    headers: list[str],
+    anchor_header: str | None,
+    answer_col: str | None,
+    df: pd.DataFrame | None = None,
+) -> str | None:
+    if df is not None and not df.empty:
+        scored = _best_scored_question_col(headers, df, anchor_header, answer_col)
+        if scored is not None:
+            return scored
+    return _first_non_anchor_header(headers, anchor_header, answer_col)
 
 
 def _looks_sequential_int_column(df: pd.DataFrame, header: str) -> bool:
@@ -241,6 +260,30 @@ def build_qa_lines(
     return lines, found_qa
 
 
+def _append_fallback_row_lines(
+    lines: list[str],
+    headers: list[str],
+    row: pd.Series,
+    anchor_header: str | None,
+) -> tuple[list[str], int]:
+    truncated_fields: list[str] = []
+    truncated_chars = 0
+    for h, v in zip(headers, row):
+        if anchor_header and h == anchor_header:
+            continue
+        v_str = str(v).strip()
+        if cell_is_empty(v_str) or not h.strip():
+            continue
+        v_str, cell_truncated, fields, removed = truncate_chars(
+            v_str, _RERANK_FALLBACK_CELL_MAX_CHARS, field=f"cell:{h}",
+        )
+        if cell_truncated:
+            truncated_fields.extend(fields)
+            truncated_chars += removed
+        lines.append(f"{h}: {v_str}")
+    return truncated_fields, truncated_chars
+
+
 def row_to_rerank_text(
     sheet_name: str,
     headers: list[str],
@@ -256,19 +299,9 @@ def row_to_rerank_text(
     if found_qa:
         lines.extend(qa_lines)
     else:
-        for h, v in zip(headers, row):
-            if anchor_header and h == anchor_header:
-                continue
-            v_str = str(v).strip()
-            if cell_is_empty(v_str) or not h.strip():
-                continue
-            v_str, cell_truncated, fields, removed = truncate_chars(
-                v_str, _RERANK_FALLBACK_CELL_MAX_CHARS, field=f"cell:{h}",
-            )
-            if cell_truncated:
-                truncated_fields.extend(fields)
-                truncated_chars += removed
-            lines.append(f"{h}: {v_str}")
+        extra_fields, extra_chars = _append_fallback_row_lines(lines, headers, row, anchor_header)
+        truncated_fields.extend(extra_fields)
+        truncated_chars += extra_chars
     text = "\n".join(lines)
     text, row_truncated, fields, removed = truncate_chars(
         text, _RERANK_TEXT_MAX_CHARS, field="rerank_text",

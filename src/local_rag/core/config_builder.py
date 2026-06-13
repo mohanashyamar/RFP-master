@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from local_rag.ingest.corpus_tags import parse_corpus_tags_json
+from local_rag.logger import log
 
 from local_rag.core.rag_config import (
     IngestConfig,
@@ -18,6 +19,7 @@ from local_rag.core.rag_config import (
     StorageConfig,
 )
 from local_rag.core.config_registry import RUNTIME_CONFIG_KEYS
+from local_rag.inference.providers import normalize_inference_provider
 from local_rag.runtime_config.parse import (
     parse_bool_env,
     parse_positive_float_env,
@@ -71,14 +73,15 @@ def _parse_json_object_env(values: Mapping[str, str], key: str) -> dict[str, obj
         return {}
     try:
         parsed = json.loads(raw)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
+        log.warning("Config env var JSON parse failed key=%s: %s", key, exc)
         return {}
     return parsed if isinstance(parsed, dict) else {}
 
 
 def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
     """Parse merged env/manifest strings into ``RAGConfig``."""
-    from local_rag.inference.presets import apply_preset_to_updates
+    from local_rag.inference.retrieval_tuning import apply_preset_to_updates
 
     preset_id = _s(values, "RETRIEVAL_PRESET", "recommended").lower()
     values = {**apply_preset_to_updates(preset_id), **dict(values)}
@@ -132,9 +135,17 @@ def from_values(values: Mapping[str, str], project_root: Path) -> RAGConfig:
     )
     family_raw = _s(values, "EMBEDDING_QUERY_FAMILY") or _s(values, "LOCAL_EMBEDDING_FAMILY", "bge")
     models = ModelConfig(
-        embedding_model=_s(values, "EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"),
-        reranker_model=_s(values, "RERANKER_MODEL", "BAAI/bge-reranker-base"),
+        embedding_model=_s(values, "EMBEDDING_MODEL"),
+        reranker_model=_s(values, "RERANKER_MODEL"),
         embedding_query_family=family_raw.lower(),
+        embedding_inference_provider=normalize_inference_provider(
+            _s(values, "EMBEDDING_INFERENCE_PROVIDER", "model_server")
+        ),
+        reranker_inference_provider=normalize_inference_provider(
+            _s(values, "RERANKER_INFERENCE_PROVIDER", "model_server")
+        ),
+        jina_api_key=_s(values, "JINA_API_KEY"),
+        cohere_api_key=_s(values, "COHERE_API_KEY"),
         llm_provider=_s(values, "LLM_PROVIDER"),
         llm_api_key=_s(values, "LLM_API_KEY"),
         llm_model=_s(values, "LLM_MODEL"),
@@ -388,6 +399,12 @@ def from_manifest(manifest: dict[str, Any]) -> RAGConfig:
 def set_active_rag_config(cfg: RAGConfig | None) -> None:
     global _active
     _active = cfg
+    try:
+        from local_rag.ingest.source_key import reset_source_lookup_config_cache
+
+        reset_source_lookup_config_cache()
+    except Exception:
+        pass
 
 
 def clear_active_rag_config() -> None:
@@ -466,6 +483,10 @@ def _config_attr_lookup(cfg: RAGConfig) -> dict[str, Any]:
         "INGEST_QUEUE_MODE": cfg.ingest.ingest_queue_mode,
         "INGEST_QUARANTINE_SUSPICIOUS": cfg.ingest.quarantine_suspicious,
         "MCP_LOG_REDACT": cfg.security.mcp_log_redact,
+        "EMBEDDING_INFERENCE_PROVIDER": cfg.models.embedding_inference_provider,
+        "RERANKER_INFERENCE_PROVIDER": cfg.models.reranker_inference_provider,
+        "JINA_API_KEY": cfg.models.jina_api_key,
+        "COHERE_API_KEY": cfg.models.cohere_api_key,
         "LLM_PROVIDER": cfg.models.llm_provider,
         "LLM_API_KEY": cfg.models.llm_api_key,
         "LLM_MODEL": cfg.models.llm_model,

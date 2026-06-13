@@ -1,11 +1,15 @@
 import { requestJson } from '../lib/api-client'
+import { buildOrgRequestHeaders } from './query-contract'
 import { consumeGenerateStream } from './stream-generate'
 
 export { deleteProject } from './api'
 
 export const getStructure = (orgId) => {
-  const suffix = orgId ? `?org_id=${encodeURIComponent(orgId)}` : ''
-  return requestJson(`/api/workspace/structure${suffix}`)
+  const options = {}
+  if (orgId) {
+    options.headers = buildOrgRequestHeaders(orgId)
+  }
+  return requestJson('/api/workspace/structure', options)
 }
 
 export const createStructureNode = (body) =>
@@ -58,11 +62,9 @@ export const fetchExplorerDocuments = ({ params, orgId }) => {
     const text = String(value ?? '').trim()
     if (text) query.set(key, text)
   })
-  if (orgId) {
-    query.set('org_id', orgId)
-  }
-  const headers = orgId ? { 'X-Org-Id': orgId } : undefined
-  return requestJson(`/api/workspace/explorer?${query.toString()}`, { headers })
+  return requestJson(`/api/workspace/explorer?${query.toString()}`, {
+    headers: buildOrgRequestHeaders(orgId),
+  })
 }
 
 export const deleteExplorerDocument = ({ projectId, source, orgId, removeUpload = false }) => {
@@ -71,13 +73,9 @@ export const deleteExplorerDocument = ({ projectId, source, orgId, removeUpload 
     source,
     remove_upload: removeUpload ? 'true' : 'false',
   })
-  if (orgId) {
-    query.set('org_id', orgId)
-  }
-  const headers = orgId ? { 'X-Org-Id': orgId } : undefined
   return requestJson(`/api/workspace/explorer/documents?${query.toString()}`, {
     method: 'DELETE',
-    headers,
+    headers: buildOrgRequestHeaders(orgId),
   })
 }
 
@@ -87,9 +85,7 @@ export const fetchExplorerFacets = ({ params, orgId }) => {
     const text = String(value ?? '').trim()
     if (text) query.set(key, text)
   })
-  if (orgId) {
-    query.set('org_id', orgId)
-  }
-  const headers = orgId ? { 'X-Org-Id': orgId } : undefined
-  return requestJson(`/api/workspace/explorer/facets?${query.toString()}`, { headers })
+  return requestJson(`/api/workspace/explorer/facets?${query.toString()}`, {
+    headers: buildOrgRequestHeaders(orgId),
+  })
 }

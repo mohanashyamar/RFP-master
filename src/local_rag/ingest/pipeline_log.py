@@ -35,14 +35,36 @@ def _chroma_target_label(cfg) -> str:
 
 
 def _embedding_server_label(model_id: str) -> str:
+    from local_rag.providers.inference_backend import (
+        COHERE_EMBED_URL,
+        JINA_EMBEDDINGS_URL,
+        resolve_embedding_backend,
+    )
+
+    backend = resolve_embedding_backend()
+    if backend == "jina_cloud":
+        return f"jina-cloud ({JINA_EMBEDDINGS_URL})"
+    if backend == "cohere_cloud":
+        return f"cohere-cloud ({COHERE_EMBED_URL})"
     base = resolve_embedding_server_url(model_id)
     if not base:
-        return "(not configured — set EMBEDDING_SERVER_URL or catalog server env)"
+        return "(not configured — set EMBEDDING_SERVER_URL or cloud BYOK API key)"
     endpoint = os.getenv("EMBEDDING_SERVER_ENDPOINT", "/embed").strip() or "/embed"
     return f"{base.rstrip('/')}{endpoint}"
 
 
 def _reranker_server_label(model_id: str) -> str:
+    from local_rag.providers.inference_backend import (
+        COHERE_RERANK_URL,
+        JINA_RERANK_URL,
+        resolve_reranker_backend,
+    )
+
+    backend = resolve_reranker_backend()
+    if backend == "jina_cloud":
+        return f"jina-cloud ({JINA_RERANK_URL})"
+    if backend == "cohere_cloud":
+        return f"cohere-cloud ({COHERE_RERANK_URL})"
     base = resolve_reranker_server_url(model_id)
     if not base:
         return "(not configured)"
@@ -62,36 +84,36 @@ def log_ingest_pipeline_start(
     project_id = project_id or active_project
     log.info("=" * 60)
     log.info("  Knowledge base — document ingestion")
-    log.info(f"  Mode             : {'clean rebuild' if clean_first else 'incremental'}")
+    log.info("  Mode             : %s", "clean rebuild" if clean_first else "incremental")
     if org_id:
-        log.info(f"  Organization     : {org_id}")
+        log.info("  Organization     : %s", org_id)
     if project_id:
-        log.info(f"  Library / project  : {project_id}")
-    log.info(f"  Index              : {_chroma_target_label(cfg)}")
-    log.info(f"  Collection         : {cfg.active_collection_name()}")
-    log.info(f"  BM25 sidecar       : {cfg.active_bm25_path()}")
-    log.info(f"  Embedding model    : {cfg.models.embedding_model}")
-    log.info(f"  Embedding server   : {_embedding_server_label(cfg.models.embedding_model)}")
-    log.info(f"  Embedding query family: {cfg.models.embedding_query_family}")
-    log.info(f"  Reranker (search)  : {cfg.models.reranker_model}")
-    log.info(f"  Reranker server    : {_reranker_server_label(cfg.models.reranker_model)}")
-    log.info(f"  Retrieval preset   : {cfg.retrieval.preset}")
-    log.info(f"  Chunk size         : {cfg.ingest.chunk_size_tokens} tokens")
-    log.info(f"  Chunk overlap      : {cfg.ingest.chunk_overlap_tokens} tokens")
-    log.info(f"  Min chunk chars    : {cfg.ingest.min_chunk_chars}")
-    log.info(f"  Tabular min chars  : {cfg.ingest.tabular_min_chars}")
-    log.info(f"  Parent/child rollup: {cfg.ingest.parent_child_rollup}")
-    log.info(f"  PDF table mode     : {cfg.ingest.pdf_table_mode}")
-    log.info(f"  Excel mode         : {cfg.ingest.excel_markdown_mode}")
-    log.info(f"  Ingest batch size  : {cfg.ingest.batch_size}")
+        log.info("  Library / project  : %s", project_id)
+    log.info("  Index              : %s", _chroma_target_label(cfg))
+    log.info("  Collection         : %s", cfg.active_collection_name())
+    log.info("  BM25 sidecar       : %s", cfg.active_bm25_path())
+    log.info("  Embedding model    : %s", cfg.models.embedding_model)
+    log.info("  Embedding server   : %s", _embedding_server_label(cfg.models.embedding_model))
+    log.info("  Embedding query family: %s", cfg.models.embedding_query_family)
+    log.info("  Reranker (search)  : %s", cfg.models.reranker_model)
+    log.info("  Reranker server    : %s", _reranker_server_label(cfg.models.reranker_model))
+    log.info("  Retrieval preset   : %s", cfg.retrieval.preset)
+    log.info("  Chunk size         : %s tokens", cfg.ingest.chunk_size_tokens)
+    log.info("  Chunk overlap      : %s tokens", cfg.ingest.chunk_overlap_tokens)
+    log.info("  Min chunk chars    : %s", cfg.ingest.min_chunk_chars)
+    log.info("  Tabular min chars  : %s", cfg.ingest.tabular_min_chars)
+    log.info("  Parent/child rollup: %s", cfg.ingest.parent_child_rollup)
+    log.info("  PDF table mode     : %s", cfg.ingest.pdf_table_mode)
+    log.info("  Excel mode         : %s", cfg.ingest.excel_markdown_mode)
+    log.info("  Ingest batch size  : %s", cfg.ingest.batch_size)
     if allowed_exts:
-        log.info(f"  Format filter      : {', '.join(sorted(allowed_exts))}")
+        log.info("  Format filter      : %s", ", ".join(sorted(allowed_exts)))
     if is_enrich_metadata_enabled():
         enrich_model = (cfg.models.llm_model or "").strip() or "(LLM from env / manifest)"
-        log.info(f"  Doc enrich (LLM)   : enabled — model {enrich_model}")
+        log.info("  Doc enrich (LLM)   : enabled — model %s", enrich_model)
     corpus = cfg.ingest.corpus_tags
     if corpus:
-        log.info(f"  Corpus tags        : {', '.join(f'{k}={v}' for k, v in corpus.items())}")
+        log.info("  Corpus tags        : %s", ", ".join(f"{k}={v}" for k, v in corpus.items()))
     log.info("=" * 60)
 
 
@@ -99,17 +121,17 @@ def log_step1_embedding_provider(cfg, embedding_fn: Any) -> None:
     """Step 1/5: embedding provider used for document vectors."""
     model_id = cfg.models.embedding_model
     log.info("[1/5] Embedding provider for ingest")
-    log.info(f"      Model            : {model_id}")
+    log.info("      Model            : %s", model_id)
     log.info("      Provider         : HTTP inference (document vectors)")
-    log.info(f"      Endpoint         : {_embedding_server_label(model_id)}")
+    log.info("      Endpoint         : %s", _embedding_server_label(model_id))
     fn_name = type(embedding_fn).__name__
-    log.info(f"      Chroma embed fn  : {fn_name}")
+    log.info("      Chroma embed fn  : %s", fn_name)
     try:
         dim = embedding_fn.dimension() if hasattr(embedding_fn, "dimension") else None
         if dim is not None:
-            log.info(f"      Vector dimension : {dim}")
+            log.info("      Vector dimension : %s", dim)
     except Exception as exc:
-        log.info(f"      Vector dimension : (probe skipped: {exc})")
+        log.info("      Vector dimension : (probe skipped: %s)", exc)
 
 
 def log_step2_collection(
@@ -125,49 +147,49 @@ def log_step2_collection(
     if cleared:
         log.info("[2/5] Cleared existing collection (clean rebuild)")
     elif created:
-        log.info(f"[2/5] Created new collection — {count} chunks")
+        log.info("[2/5] Created new collection — %d chunks", count)
     else:
-        log.info(f"[2/5] Opened existing collection — {count} chunks")
-    log.info(f"      Collection name  : {cfg.active_collection_name()}")
-    log.info(f"      Index path/mode  : {_chroma_target_label(cfg)}")
-    log.info(f"      Active embed model: {cfg.models.embedding_model}")
+        log.info("[2/5] Opened existing collection — %d chunks", count)
+    log.info("      Collection name  : %s", cfg.active_collection_name())
+    log.info("      Index path/mode  : %s", _chroma_target_label(cfg))
+    log.info("      Active embed model: %s", cfg.models.embedding_model)
     if stored_model:
         match = "match" if stored_model == cfg.models.embedding_model else "MISMATCH"
-        log.info(f"      Stored embed model: {stored_model} ({match})")
+        log.info("      Stored embed model: %s (%s)", stored_model, match)
     else:
         log.info("      Stored embed model: (none — will backfill on write if enabled)")
     meta = getattr(collection, "metadata", None) or {}
     space = meta.get("hnsw:space") if isinstance(meta, dict) else None
     if space:
-        log.info(f"      Vector space     : {space}")
+        log.info("      Vector space     : %s", space)
 
 
 def log_step3_incremental(cfg, file_count: int, *, project_id: str | None = None) -> None:
     """Step 3/5: per-file hash diff and vector upsert."""
-    log.info(f"[3/5] Incremental ingest for {file_count} staged file(s)")
+    log.info("[3/5] Incremental ingest for %d staged file(s)", file_count)
     if project_id:
-        log.info(f"      Project scope    : {project_id}")
-    log.info(f"      Embed on write   : {cfg.models.embedding_model} via HTTP")
-    log.info(f"      Persist batch    : {cfg.ingest.batch_size} chunks/batch")
+        log.info("      Project scope    : %s", project_id)
+    log.info("      Embed on write   : %s via HTTP", cfg.models.embedding_model)
+    log.info("      Persist batch    : %s chunks/batch", cfg.ingest.batch_size)
 
 
 def log_step4_chunking(cfg) -> None:
     """Step 4/5: parse and chunk staged files."""
     log.info("[4/5] Parsing and chunking")
-    log.info(f"      Chunk size       : {cfg.ingest.chunk_size_tokens} tokens")
-    log.info(f"      Chunk overlap    : {cfg.ingest.chunk_overlap_tokens} tokens")
-    log.info(f"      Parse workers    : {cfg.ingest.parse_workers}")
-    log.info(f"      PDF tables       : {cfg.ingest.pdf_table_mode}")
-    log.info(f"      Excel layout     : {cfg.ingest.excel_markdown_mode}")
+    log.info("      Chunk size       : %s tokens", cfg.ingest.chunk_size_tokens)
+    log.info("      Chunk overlap    : %s tokens", cfg.ingest.chunk_overlap_tokens)
+    log.info("      Parse workers    : %s", cfg.ingest.parse_workers)
+    log.info("      PDF tables       : %s", cfg.ingest.pdf_table_mode)
+    log.info("      Excel layout     : %s", cfg.ingest.excel_markdown_mode)
     if cfg.ingest.max_chunk_embed_tokens:
-        log.info(f"      Max embed tokens : {cfg.ingest.max_chunk_embed_tokens}")
+        log.info("      Max embed tokens : %s", cfg.ingest.max_chunk_embed_tokens)
 
 
 def log_step5_summary(stats_added: int, stats_deleted: int, collection: Any, *, dry_run: bool) -> None:
     count = collection.count() if collection is not None and not dry_run else "n/a"
-    log.info(f"[5/5] Incremental summary: +{stats_added} chunks, -{stats_deleted} stale")
+    log.info("[5/5] Incremental summary: +%d chunks, -%d stale", stats_added, stats_deleted)
     if not dry_run:
-        log.info(f"      Collection total : {count} chunks")
+        log.info("      Collection total : %s chunks", count)
 
 
 def log_bm25_rebuild_phase(
@@ -180,11 +202,11 @@ def log_bm25_rebuild_phase(
 ) -> None:
     """BM25 index rebuild after vector persist (hybrid search sparse leg)."""
     log.info("      BM25 keyword index")
-    log.info(f"      Strategy         : {strategy}")
-    log.info(f"      Index path         : {cfg.active_bm25_path()}")
-    log.info(f"      Delta (+/- chunks) : +{added} / -{deleted}")
+    log.info("      Strategy         : %s", strategy)
+    log.info("      Index path         : %s", cfg.active_bm25_path())
+    log.info("      Delta (+/- chunks) : +%d / -%d", added, deleted)
     if elapsed_ms is not None:
-        log.info(f"      Elapsed            : {elapsed_ms:.0f} ms")
+        log.info("      Elapsed            : %.0f ms", elapsed_ms)
 
 
 def log_ingest_pipeline_complete(
@@ -198,11 +220,11 @@ def log_ingest_pipeline_complete(
 ) -> None:
     log.info("")
     log.info("=" * 60)
-    log.info(f"  [DONE]  +{stats.added} chunks  |  {collection.count()} total")
-    log.info(f"  Chroma target      : {_chroma_target_label(cfg)}")
-    log.info(f"  Collection         : {cfg.active_collection_name()}")
-    log.info(f"  Embedding model    : {cfg.models.embedding_model}")
-    log.info(f"  Reranker (search)  : {cfg.models.reranker_model}")
-    log.info(f"  BM25 ready         : {bm25_ready} ({bm25_ms:.0f} ms)")
-    log.info(f"  Ingested at        : {ingested_at}")
+    log.info("  [DONE]  +%d chunks  |  %d total", stats.added, collection.count())
+    log.info("  Chroma target      : %s", _chroma_target_label(cfg))
+    log.info("  Collection         : %s", cfg.active_collection_name())
+    log.info("  Embedding model    : %s", cfg.models.embedding_model)
+    log.info("  Reranker (search)  : %s", cfg.models.reranker_model)
+    log.info("  BM25 ready         : %s (%.0f ms)", bm25_ready, bm25_ms)
+    log.info("  Ingested at        : %s", ingested_at)
     log.info("=" * 60)

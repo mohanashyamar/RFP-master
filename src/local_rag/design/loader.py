@@ -110,7 +110,7 @@ def default_library_design(project_id: str) -> LibraryDesign:
                 "model": "",
                 "temperature": 0.2,
                 "max_output_tokens": 4096,
-                "context_profile": "rfp",
+                "context_profile": "default",
                 "prompts": {
                     "answer_system": "",
                     "user_template": "{{context}}\n\nQuestion: {{question}}",

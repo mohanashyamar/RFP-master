@@ -36,7 +36,6 @@ def test_projects_apply_blocking_detail_is_json_string() -> None:
     manifest = ProjectManifest(
         project_id="demo",
         display_name="Demo",
-        search_stack="balanced",
     )
     blocking = CompatibilityIssue(
         code="dim_mismatch",
@@ -67,7 +66,6 @@ def test_builder_apply_blocking_detail_is_json_string() -> None:
     manifest = ProjectManifest(
         project_id="demo",
         display_name="Demo",
-        search_stack="balanced",
     )
     blocking = CompatibilityIssue(
         code="dim_mismatch",
@@ -140,7 +138,6 @@ def test_projects_metadata_values_delegates_to_kernel() -> None:
     manifest = ProjectManifest(
         project_id="demo",
         display_name="Demo",
-        search_stack="balanced",
     )
     with (
         patch("api.routes.projects.load_manifest", return_value=manifest),
@@ -208,10 +205,18 @@ def test_generate_stream_emits_token_and_done_events() -> None:
             "api.routes.generate.sanitize_generation_answer",
             side_effect=lambda text: text,
         ),
+        patch("api.routes.generate.org_scoped_execution") as mock_scope,
+        patch("api.deps.org_request.assert_caller_may_access_org"),
+        patch("api.routes.generate.retrieval_metadata_payload", return_value={}),
     ):
+        mock_scope.return_value.__enter__.return_value = MagicMock(
+            org_id="default",
+            project_ids=[],
+        )
         response = client.post(
             "/api/generate/stream",
             json={"question": "What is RAG?"},
+            headers={"X-Org-Id": "default"},
         )
 
     assert response.status_code == 200

@@ -12,8 +12,6 @@ from local_rag.runtime_config.paths import active_project_root
 _BUILTIN_DIR = Path(__file__).resolve().parent / "templates"
 _USER_DIR_NAME = "templates"
 _REQUIRED_USER_PLACEHOLDERS = ("{{question}}",)
-
-
 @dataclass
 class PromptTemplate:
     id: str
@@ -96,7 +94,7 @@ class TemplateRegistry:
 
     def get(self, template_id: str) -> PromptTemplate | None:
         for item in self.list():
-            if item.id == template_id:
+            if item.id == template_id.strip():
                 return item
         return None
 

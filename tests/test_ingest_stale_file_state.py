@@ -14,7 +14,7 @@ def test_stale_ingest_state_forces_reparse(tmp_path: Path) -> None:
     staged.write_text("hello", encoding="utf-8")
     collection = MagicMock()
     stats = IngestRunStats()
-    tracker = FileHashTracker("demo-project")
+    tracker = FileHashTracker("demo-project", org_id="org-a")
     tracker.record("doc.txt", "deadbeef")
 
     with patch(

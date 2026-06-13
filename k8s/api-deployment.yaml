@@ -65,6 +65,8 @@ spec:
           envFrom:
             - configMapRef:
                 name: smartd-bm25-config
+            - configMapRef:
+                name: smartd-ingest-limits
           env:
             - name: CHROMA_HOST
               value: chroma
@@ -75,9 +77,9 @@ spec:
             - name: INGEST_QUEUE_ENABLED
               value: "1"
             - name: MODEL_SERVER_EMBED_URL
-              value: http://embed-server:8002
+              value: http://bge:8002
             - name: MODEL_SERVER_RERANK_URL
-              value: http://rerank-server:8003
+              value: http://bge:8002
             - name: HF_OFFLINE
               value: "true"
             - name: PROJECT_STORE

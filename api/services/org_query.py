@@ -25,6 +25,7 @@ __all__ = [
     "run_org_generate",
     "stream_org_generate_tokens",
 ]
+from local_rag.logger import log
 from local_rag.tool_output_sanitize import sanitize_generation_answer
 from local_rag.workspace.scoped_generate import (
     ScopedGenerateContext,
@@ -49,6 +50,7 @@ class OrgQueryFilters:
     filter_group_label: str | None = None
     filter_absent_in: str | None = None
     filter_period: str | None = None
+    filter_corpus_tags: dict[str, str] | None = None
 
 
 def build_chroma_where(
@@ -56,23 +58,9 @@ def build_chroma_where(
     org_id: str,
     project_ids: list[str],
 ) -> dict[str, Any] | None:
-    from local_rag.index.chroma_filters import build_chroma_where as _build
+    from api.services.index_filter_bridge import index_filter_from_request
 
-    return _build(
-        filter_source=filters.filter_source,
-        filter_doc_type=filters.filter_doc_type,
-        filter_team=filters.filter_team,
-        filter_doc_year=filters.filter_doc_year,
-        filter_corpus_type=filters.filter_corpus_type,
-        filter_business_unit=filters.filter_business_unit,
-        filter_sheet_name=filters.filter_sheet_name,
-        filter_chunk_kind=filters.filter_chunk_kind,
-        filter_group_label=filters.filter_group_label,
-        filter_absent_in=filters.filter_absent_in,
-        filter_period=filters.filter_period,
-        org_id=org_id,
-        project_ids=project_ids,
-    )
+    return index_filter_from_request(filters, org_id=org_id, project_scope=project_ids)
 
 
 def _bm25_stale_flag() -> bool:
@@ -124,6 +112,7 @@ def run_org_search(
     query_variants: list[str] | None = None,
 ) -> dict[str, Any]:
     if not scope.project_ids:
+        log.warning("Org search scope is empty org_id=%s scope_node_id=%s", scope.org_id, scope.scope_node_id)
         return _search_results_payload(
             query=query,
             org_id=scope.org_id,
@@ -136,14 +125,18 @@ def run_org_search(
                 summary=None,
             ),
         )
-    outcome = execute_scoped_search(
-        scope.project_ids,
-        query=query,
-        max_results=max_results,
-        where=where,
-        scope_node_id=scope.scope_node_id,
-        query_variants=query_variants,
-    )
+    try:
+        outcome = execute_scoped_search(
+            scope.project_ids,
+            query=query,
+            max_results=max_results,
+            where=where,
+            scope_node_id=scope.scope_node_id,
+            query_variants=query_variants,
+        )
+    except Exception as exc:
+        log.error("Org search failed org_id=%s scope_node_id=%s error=%s", scope.org_id, scope.scope_node_id, exc, exc_info=True)
+        raise
     return _search_results_payload(
         query=query,
         org_id=scope.org_id,
@@ -160,13 +153,18 @@ def prepare_org_generate(
     where: dict[str, Any] | None,
     query_variants: list[str] | None = None,
 ) -> ScopedGenerateContext:
-    return prepare_scoped_generate(
-        scope_node_id=scope.scope_node_id,
-        query=question,
-        max_results=max_results,
-        where=where,
-        query_variants=query_variants,
-    )
+    try:
+        return prepare_scoped_generate(
+            scope_node_id=scope.scope_node_id,
+            query=question,
+            max_results=max_results,
+            where=where,
+            query_variants=query_variants,
+            project_ids=scope.project_ids,
+        )
+    except Exception as exc:
+        log.error("Org generate prepare failed org_id=%s scope_node_id=%s error=%s", scope.org_id, scope.scope_node_id, exc, exc_info=True)
+        raise
 
 
 def org_generate_payload(
@@ -248,8 +246,12 @@ async def run_org_generate(
             scope_node_id=scope.scope_node_id,
         )
     parts: list[str] = []
-    async for token in stream_scoped_answer(ctx, question=question):
-        parts.append(token)
+    try:
+        async for token in stream_scoped_answer(ctx, question=question):
+            parts.append(token)
+    except Exception as exc:
+        log.error("Org generate stream failed org_id=%s scope_node_id=%s error=%s", scope.org_id, scope.scope_node_id, exc, exc_info=True)
+        raise
     answer = finalize_scoped_answer(parts)
     generation_ms = (time.perf_counter() - started) * 1000
     return org_generate_payload(
@@ -266,9 +268,15 @@ async def stream_org_generate_tokens(
     ctx: ScopedGenerateContext,
     *,
     question: str,
+    org_id: str = "",
+    scope_node_id: str = "",
 ):
     if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES:
         yield "Information not found in knowledge base."
         return
-    async for token in stream_scoped_answer(ctx, question=question):
-        yield token
+    try:
+        async for token in stream_scoped_answer(ctx, question=question):
+            yield token
+    except Exception as exc:
+        log.error("Org generate token stream failed org_id=%s scope_node_id=%s error=%s", org_id, scope_node_id, exc, exc_info=True)
+        raise

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import os
 from collections.abc import Iterator
 
@@ -64,12 +63,6 @@ def _local_dev_deploy_profile(monkeypatch):
 
     monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "dev-docker")
     reset_runtime_security_flags_for_tests()
-
-
-@pytest.fixture(autouse=True)
-def _register_rfp_synonyms() -> Iterator[None]:
-    importlib.import_module("apps.rfp")
-    yield
 
 
 @pytest.fixture(autouse=True)

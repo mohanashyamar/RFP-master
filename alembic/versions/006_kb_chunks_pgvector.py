@@ -17,8 +17,10 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    # No-op: kb_chunks vector DDL lives in alembic_vector/ (see module docstring).
     pass
 
 
 def downgrade() -> None:
+    # No-op: nothing to revert; this revision only preserves the migration chain.
     pass

@@ -175,18 +175,30 @@ def _apply_responses_to_route(lines: list[str], node: ast.AST) -> bool:
 
 
 def _resolve_target_path(root: Path, rel: str) -> Path:
-    root_resolved = root.resolve()
+    routes_dir = (root / "api" / "routes").resolve()
     rel_path = Path(rel)
-    if rel_path.is_absolute():
+    if rel_path.is_absolute() or rel_path.drive:
         raise SystemExit(f"absolute paths not allowed: {rel}")
     if ".." in rel_path.parts:
         raise SystemExit(f"path traversal not allowed: {rel}")
-    path = (root_resolved / rel_path).resolve()
-    if not path.is_file():
-        raise SystemExit(f"not a file under project root: {rel}")
-    if path != root_resolved and root_resolved not in path.parents:
-        raise SystemExit(f"path escapes project root: {rel}")
-    return path
+    candidate = routes_dir / rel_path.name
+    if not candidate.is_file():
+        raise SystemExit(f"not a route module under api/routes: {rel}")
+    try:
+        candidate.resolve().relative_to(routes_dir)
+    except ValueError as exc:
+        raise SystemExit(f"path escapes api/routes: {rel}") from exc
+    return candidate
+
+
+def _collect_route_targets(root: Path, argv: list[str]) -> list[Path]:
+    routes_dir = root / "api" / "routes"
+    if not argv[1:]:
+        return sorted(routes_dir.glob("*.py"))
+    targets: list[Path] = []
+    for rel in argv[1:]:
+        targets.append(_resolve_target_path(root, rel))
+    return targets
 
 
 def patch_file(path: Path) -> bool:
@@ -201,10 +213,9 @@ def patch_file(path: Path) -> bool:
 
 def main(argv: list[str]) -> int:
     root = Path(__file__).resolve().parents[1]
-    targets = argv[1:] or [str(p) for p in (root / "api" / "routes").glob("*.py")]
+    targets = _collect_route_targets(root, argv)
     any_changed = False
-    for rel in targets:
-        path = _resolve_target_path(root, rel)
+    for path in targets:
         if patch_file(path):
             print(f"patched {path}")
             any_changed = True

@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from local_rag.ingest.build_db_flow import prepare_ingest_org_context
+from local_rag.ingest.org_context import prepare_ingest_org_context
 from local_rag.index.operations import list_metadata_values, reset_store_binding_for_path
 from local_rag.vectorstore import cache as cache_mod
 from local_rag.vectorstore.chroma_binding import VectorStoreManager
@@ -17,17 +17,37 @@ def test_prepare_ingest_org_context_sets_org_for_project(
 ) -> None:
     monkeypatch.setenv("SMARTD_BENCH_INGEST", "1")
     with patch(
-        "local_rag.ingest.build_db_flow.resolve_ingest_project_id",
+        "local_rag.ingest.org_context.resolve_ingest_project_id",
         return_value="proj-a",
     ), patch(
-        "local_rag.org.isolation.require_org_for_ingest",
+        "local_rag.ingest.org_context.require_project_org_id",
         return_value="org-a",
-    ) as require_org_mock, patch(
-        "local_rag.org.context.get_active_org_id",
-        return_value=None,
-    ), patch("local_rag.org.context.set_active_org_id") as set_org_mock:
+    ), patch(
+        "local_rag.ingest.org_context.get_active_org_id",
+        return_value="org-stale",
+    ), patch("local_rag.ingest.org_context.set_active_org_id") as set_org_mock:
+        from local_rag.org.isolation import OrgIsolationError
+
+        with pytest.raises(OrgIsolationError):
+            prepare_ingest_org_context(ctx=object())
+        set_org_mock.assert_not_called()
+
+
+def test_prepare_ingest_org_context_sets_org_when_active_matches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SMARTD_BENCH_INGEST", "1")
+    with patch(
+        "local_rag.ingest.org_context.resolve_ingest_project_id",
+        return_value="proj-a",
+    ), patch(
+        "local_rag.ingest.org_context.require_project_org_id",
+        return_value="org-a",
+    ), patch(
+        "local_rag.ingest.org_context.get_active_org_id",
+        return_value="org-a",
+    ), patch("local_rag.ingest.org_context.set_active_org_id") as set_org_mock:
         prepare_ingest_org_context(ctx=object())
-    require_org_mock.assert_called_once_with("proj-a")
     set_org_mock.assert_called_once_with("org-a")
 
 

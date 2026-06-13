@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 
 from local_rag.index.types import SearchResult
+from local_rag.logger import log
 
 
 def _translate_where(filters: dict | None) -> list[dict]:
@@ -26,12 +27,17 @@ def _translate_where(filters: dict | None) -> list[dict]:
 
 class ElasticSparseProvider:
     name = "elastic-sparse"
+    _warned_missing_url = False
 
     def __init__(self) -> None:
         self._index = os.getenv("ELASTICSEARCH_INDEX", "smartd_kb").strip()
 
     def is_ready(self) -> bool:
-        return bool(os.getenv("ELASTICSEARCH_URL", "").strip())
+        ready = bool(os.getenv("ELASTICSEARCH_URL", "").strip())
+        if not ready and not ElasticSparseProvider._warned_missing_url:
+            log.warning("[retrieval] Elasticsearch provider skipped — ELASTICSEARCH_URL not set")
+            ElasticSparseProvider._warned_missing_url = True
+        return ready
 
     def reload(self) -> None:
         return None

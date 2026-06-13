@@ -1,5 +1,7 @@
 /** Builds org connection details client-side: MCP snippets, API paths, curl examples, and project IDs. */
 
+import { ApiHttpError } from './api-http-error'
+
 const SMARTD_PREFIX = 'SmartD — '
 
 const orgCollectionName = (orgId) => `${String(orgId).replaceAll('-', '_')}_kb`
@@ -180,6 +182,7 @@ export const buildOrgConnectionDetailsClient = ({
 }
 
 export const isConnectionDetailsNotFound = (error) => {
+  if (error instanceof ApiHttpError) return error.isNotFound
   const status = error?.status ?? error?.response?.status
   return status === 404
 }

@@ -38,14 +38,14 @@ def test_api_deployment_has_hpa_friendly_requests() -> None:
     assert 'memory: "2Gi"' in text
 
 
-def test_build_scripts_reference_embed_and_rerank() -> None:
+def test_build_scripts_reference_bge() -> None:
     build_sh = (ROOT / "scripts" / "docker" / "build-all.sh").read_text(encoding="utf-8")
     build_ps1 = (ROOT / "scripts" / "docker" / "build-all.ps1").read_text(encoding="utf-8")
-    assert "embed-server" in build_sh
-    assert "rerank-server" in build_sh
-    assert "smartd-embed-server" in build_sh
-    assert "embed-server" in build_ps1
-    assert "rerank-server" in build_ps1
+    assert "bge" in build_sh
+    assert "smartd-bge" in build_sh
+    assert "embed-server" not in build_sh
+    assert "bge" in build_ps1
+    assert "embed-server" not in build_ps1
 
 
 def test_kustomization_includes_keda_scaledobject() -> None:

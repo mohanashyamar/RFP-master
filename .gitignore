@@ -15,6 +15,7 @@ pip-delete-this-directory.txt
 # Environment / Secrets
 .env
 .env.local
+projects/_workspace/orgs/**/.env
 k8s/identity.secret.env
 .admin-bootstrap-password.txt
 .env.sonar

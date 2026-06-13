@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from local_rag.index.filters import IndexFilter
+from local_rag.index.filters_qdrant_clause import build_field_conditions, build_logical_filter
 
 
 def translate_index_filter_to_qdrant(filters: IndexFilter) -> Any:
@@ -19,39 +20,14 @@ def translate_index_filter_to_qdrant(filters: IndexFilter) -> Any:
 
 def _build_filter(clause: dict[str, Any], models: Any) -> Any:
     if "$and" in clause:
-        parts = [_build_filter(item, models) for item in clause.get("$and") or [] if isinstance(item, dict)]
-        parts = [part for part in parts if part is not None]
-        if not parts:
-            return None
-        return models.Filter(must=parts)
+        return build_logical_filter(
+            clause, op_key="$and", attr="must", models=models, build_filter=_build_filter,
+        )
     if "$or" in clause:
-        parts = [_build_filter(item, models) for item in clause.get("$or") or [] if isinstance(item, dict)]
-        parts = [part for part in parts if part is not None]
-        if not parts:
-            return None
-        return models.Filter(should=parts)
-    conditions = []
-    for key, predicate in clause.items():
-        if key in {"$and", "$or"} or not isinstance(predicate, dict):
-            continue
-        if "$eq" in predicate:
-            conditions.append(
-                models.FieldCondition(key=key, match=models.MatchValue(value=predicate["$eq"]))
-            )
-        elif "$contains" in predicate:
-            conditions.append(
-                models.FieldCondition(
-                    key=key,
-                    match=models.MatchText(text=str(predicate["$contains"])),
-                )
-            )
-        elif "$in" in predicate:
-            values = predicate.get("$in") or []
-            conditions.append(
-                models.FieldCondition(key=key, match=models.MatchAny(any=values))
-            )
+        return build_logical_filter(
+            clause, op_key="$or", attr="should", models=models, build_filter=_build_filter,
+        )
+    conditions = build_field_conditions(clause, models)
     if not conditions:
         return None
-    if len(conditions) == 1:
-        return models.Filter(must=conditions)
     return models.Filter(must=conditions)

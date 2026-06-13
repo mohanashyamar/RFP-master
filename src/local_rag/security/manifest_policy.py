@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from local_rag.db_crypto import DbEncryptionError, is_db_encryption_enabled
+from local_rag.logger import log
 
 
 def manifest_requires_db_encryption(manifest: Any) -> bool:
@@ -32,6 +33,11 @@ def enforce_manifest_db_encryption(manifest: Any = None) -> None:
     if not manifest_requires_db_encryption(manifest):
         return
     if not is_db_encryption_enabled():
+        manifest_name = getattr(manifest, "project_id", None) or "unknown"
+        log.error(
+            "[security] DB encryption required but key missing manifest=%s",
+            manifest_name,
+        )
         raise DbEncryptionError(
             "Project security.db_encryption is enabled but SMARTD_DB_ENCRYPTION_KEY is not set."
         )

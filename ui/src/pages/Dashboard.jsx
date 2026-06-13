@@ -41,7 +41,9 @@ function Dashboard({ vendorMode = false }) {
   const health = data?.health ?? null
   const status = data?.status ?? null
   const loading = isLoading
-  const loadError = resolveDashboardLoadError(error)
+  const loadError =
+    resolveDashboardLoadError(error)
+    || resolveDashboardLoadError(data?.statusError)
 
   const apiOk = isApiReachable(health)
   const dbOk = Boolean(health?.db_ready)

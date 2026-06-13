@@ -13,6 +13,7 @@ from local_rag.project import load_manifest
 from local_rag.project_scope import project_runtime_scope
 from local_rag.retrieval import execute_retrieval
 from local_rag.runtime_config.snapshot import RuntimeSnapshot
+from local_rag.logger import log
 from local_rag.workspace.access import AccessDeniedError, assert_project_read_access
 
 
@@ -22,29 +23,14 @@ def _search_under_scope(
     *,
     rag_ctx: object | None = None,
 ) -> dict:
-    from local_rag.index.chroma_filters import build_chroma_where
-    from local_rag.org.storage import resolve_vector_index_for_project
+    from api.services.index_filter_bridge import index_filter_from_request
+    from local_rag.org.storage import require_project_org_id, resolve_vector_index_for_project
 
     project_id = str(getattr(manifest, "project_id", "") or "")
-    index = resolve_vector_index_for_project(
-        project_id,
-        getattr(manifest, "index", None) if hasattr(manifest, "index") else None,
-    )
-    uses_org_store = "_workspace/orgs/" in str(index.get("path", ""))
-    where = build_chroma_where(
-        filter_source=req.filter_source,
-        filter_doc_type=req.filter_doc_type,
-        filter_team=req.filter_team,
-        filter_doc_year=req.filter_doc_year,
-        filter_corpus_type=req.filter_corpus_type,
-        filter_business_unit=req.filter_business_unit,
-        filter_sheet_name=req.filter_sheet_name,
-        filter_chunk_kind=req.filter_chunk_kind,
-        filter_group_label=req.filter_group_label,
-        filter_absent_in=req.filter_absent_in,
-        filter_period=req.filter_period,
-        project_id=project_id if uses_org_store and project_id else None,
-    )
+    manifest_index = getattr(manifest, "index", None) if hasattr(manifest, "index") else None
+    resolve_vector_index_for_project(project_id, manifest_index)
+    org_id = require_project_org_id(project_id)
+    where = index_filter_from_request(req, org_id=org_id, project_scope=project_id)
     outcome = execute_retrieval(
         query=req.query,
         max_results=req.max_results,
@@ -79,7 +65,10 @@ def run_project_search(project_id: str, req: SearchRequest) -> dict:
     try:
         assert_project_read_access(project_id)
     except AccessDeniedError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        log.warning("[security] Project read access denied project_id=%s reason=%s", project_id, exc)
+        from api.safe_errors import ACCESS_DENIED_DETAIL
+
+        raise HTTPException(status_code=403, detail=ACCESS_DENIED_DETAIL) from exc
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail="Project not found.")
@@ -88,17 +77,26 @@ def run_project_search(project_id: str, req: SearchRequest) -> dict:
         entry = registry.get_running(project_id)
         with project_runtime_scope(entry.manifest, entry.snapshot):
             if not vectorstore.is_ready():
+                log.warning("Project vectorstore not ready project_id=%s", project_id)
                 raise HTTPException(
                     status_code=503,
                     detail="Knowledge base is not ready. Add files and run indexing first.",
                 )
             if vectorstore.status().chunk_count == 0:
+                log.warning("Project knowledge base is empty project_id=%s", project_id)
                 return {"query": req.query, "results": [], "total_found": 0, "status": "empty_kb"}
             return _search_under_scope(entry.manifest, req, rag_ctx=entry.rag_ctx)
     return run_test_search(project_id, req)
 
 
 def run_test_search(project_id: str, req: SearchRequest) -> dict:
+    try:
+        assert_project_read_access(project_id)
+    except AccessDeniedError as exc:
+        log.warning("[security] Project read access denied project_id=%s reason=%s", project_id, exc)
+        from api.safe_errors import ACCESS_DENIED_DETAIL
+
+        raise HTTPException(status_code=403, detail=ACCESS_DENIED_DETAIL) from exc
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail="Project not found.")
@@ -107,10 +105,12 @@ def run_test_search(project_id: str, req: SearchRequest) -> dict:
         core_config.reload_runtime_config()
         vectorstore.load()
         if not vectorstore.is_ready():
+            log.warning("Project vectorstore not ready project_id=%s", project_id)
             raise HTTPException(
                 status_code=503,
                 detail="Knowledge base is not ready. Add files and run indexing first.",
             )
         if vectorstore.status().chunk_count == 0:
+            log.warning("Project knowledge base is empty project_id=%s", project_id)
             return {"query": req.query, "results": [], "total_found": 0}
         return _search_under_scope(manifest, req)

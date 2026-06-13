@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 import shutil
 import threading
@@ -12,7 +11,8 @@ from typing import Any
 
 from dotenv import set_key
 
-from local_rag.compatibility import apply_stack_to_manifest_slice, validate_project
+from local_rag.compatibility import validate_project
+from local_rag.logger import log
 from local_rag.runtime_config.access import active_rag_config
 from local_rag.runtime_config.paths import active_project_root
 from local_rag.compatibility.types import CompatibilityIssue
@@ -30,8 +30,6 @@ def projects_root() -> Path:
 
 MANIFEST_FILENAME = "kb.project.yaml"
 ENV_FILENAME = ".env"
-
-log = logging.getLogger(__name__)
 
 _BUSY_ERRNOS = frozenset({16, 26})  # EBUSY, ETXTBSY — common on bind-mounted .env in Docker
 
@@ -252,7 +250,9 @@ def _core_manifest_env_updates(manifest: ProjectManifest) -> dict[str, str]:
         ),
         "EMBEDDING_MODEL": str(embedding.get("model", BUILTIN_DEFAULTS["EMBEDDING_MODEL"])),
         "EMBEDDING_QUERY_FAMILY": str(embedding.get("family", "bge")),
+        "EMBEDDING_INFERENCE_PROVIDER": str(embedding.get("provider", "model_server")),
         "RERANKER_MODEL": str(rerank.get("model", BUILTIN_DEFAULTS["RERANKER_MODEL"])),
+        "RERANKER_INFERENCE_PROVIDER": str(rerank.get("provider", "model_server")),
         "INGEST_CHUNK_SIZE_TOKENS": str(prose.get("chunk_tokens", 512)),
         "INGEST_CHUNK_OVERLAP_TOKENS": str(prose.get("overlap_tokens", 64)),
         "INGEST_MIN_CHUNK_CHARS": str(prose.get("min_chars", 40)),
@@ -301,40 +301,9 @@ def _warn_retrieval_preset_env_deprecated(profile: str) -> None:
 
 
 def _retrieval_env_updates(retrieval: dict[str, Any]) -> dict[str, str]:
-    updates: dict[str, str] = {}
-    profile = str(retrieval.get("profile", "") or "").strip()
-    if profile:
-        from local_rag.core.config_registry.model_fields import retrieval_preset_for_profile
-        from local_rag.retrieval.profile_tuning import retrieval_profile_env_updates
+    from local_rag.project.loader_retrieval_env import retrieval_env_updates
 
-        preset = retrieval_preset_for_profile(profile)
-        if preset:
-            updates["RETRIEVAL_PRESET"] = preset
-        updates.update(retrieval_profile_env_updates(profile))
-    if retrieval.get("confidence_threshold") is not None:
-        updates["RETRIEVAL_CONFIDENCE_THRESHOLD"] = str(float(retrieval["confidence_threshold"]))
-    if retrieval.get("top_k") is not None:
-        updates["RETRIEVAL_LOG_NO_MATCH_TOP_K"] = str(int(retrieval["top_k"]))
-    if retrieval.get("multi_hop_max_subqueries") is not None:
-        updates["MULTI_HOP_MAX_SUBQUERIES"] = str(int(retrieval["multi_hop_max_subqueries"]))
-    adaptive = retrieval.get("adaptive")
-    if isinstance(adaptive, dict):
-        routing = str(adaptive.get("query_routing", "") or "").strip().lower()
-        if routing:
-            updates["QUERY_ROUTING_MODE"] = routing
-        multi_hop = str(adaptive.get("multi_hop", "") or "").strip().lower()
-        if multi_hop:
-            updates["MULTI_HOP_MODE"] = multi_hop
-        query_cache = str(adaptive.get("query_cache", "") or "").strip().lower()
-        if query_cache:
-            updates["QUERY_CACHE_MODE"] = query_cache
-        rescue = str(adaptive.get("rescue", "") or "").strip().lower()
-        if rescue:
-            updates["RESCUE_MODE"] = rescue
-        no_match_forensics = str(adaptive.get("no_match_forensics", "") or "").strip().lower()
-        if no_match_forensics:
-            updates["NO_MATCH_FORENSICS_MODE"] = no_match_forensics
-    return updates
+    return retrieval_env_updates(retrieval)
 
 
 def _security_env_updates(security: dict[str, Any]) -> dict[str, str]:
@@ -383,7 +352,7 @@ def write_project_env(manifest: ProjectManifest) -> Path:
     return env_path
 
 
-_INDEX_CONFLICT_CODES = frozenset({"DIMENSION_MISMATCH", "REINGEST_REQUIRED", "STACK_SWITCH"})
+_INDEX_CONFLICT_CODES = frozenset({"DIMENSION_MISMATCH", "REINGEST_REQUIRED"})
 
 
 def apply_project(
@@ -444,9 +413,23 @@ def apply_project(
     return list(issues)
 
 
-def set_search_stack(manifest: ProjectManifest, stack_id: str) -> ProjectManifest:
-    manifest.merge_stack_slice(apply_stack_to_manifest_slice(stack_id))
-    return manifest
+def set_project_models(
+    manifest: ProjectManifest,
+    *,
+    embedding_model: str | None = None,
+    reranker_model: str | None = None,
+    chunk_tokens: int | None = None,
+    overlap_tokens: int | None = None,
+) -> ProjectManifest:
+    from local_rag.project.model_assignment import set_project_models as _assign
+
+    return _assign(
+        manifest,
+        embedding_model=embedding_model,
+        reranker_model=reranker_model,
+        chunk_tokens=chunk_tokens,
+        overlap_tokens=overlap_tokens,
+    )
 
 
 def export_to_app(manifest: ProjectManifest, app_name: str | None = None) -> Path:

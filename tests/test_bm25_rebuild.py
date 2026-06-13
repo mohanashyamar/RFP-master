@@ -110,3 +110,33 @@ def test_search_bm25_payload_applies_where_filters() -> None:
     )
     assert results
     assert all(item.project_id == "proj-sales" for item in results)
+
+
+def test_search_bm25_payload_excludes_cross_org_chunks() -> None:
+    docs = ["sales contract", "legal policy", "sales pipeline"]
+    payload = {
+        "index": BM25Okapi([["sales", "contract"], ["legal", "policy"], ["sales", "pipeline"]]),
+        "documents": docs,
+        "metadatas": [
+            {"project_id": "proj-a", "org_id": "org-a"},
+            {"project_id": "proj-legal", "org_id": "org-b"},
+            {"project_id": "proj-a", "org_id": "org-a"},
+        ],
+        "ids": ["a", "b", "c"],
+    }
+    org_a_results = search_bm25_payload(
+        payload,
+        query="sales",
+        n_results=5,
+        where={"org_id": {"$eq": "org-a"}},
+    )
+    assert org_a_results
+    assert all(item.project_id == "proj-a" for item in org_a_results)
+    org_b_results = search_bm25_payload(
+        payload,
+        query="legal",
+        n_results=5,
+        where={"org_id": {"$eq": "org-b"}},
+    )
+    assert len(org_b_results) == 1
+    assert org_b_results[0].project_id == "proj-legal"

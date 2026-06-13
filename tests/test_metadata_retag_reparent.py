@@ -36,14 +36,14 @@ def isolated_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 def test_build_retagged_metadatas_strips_old_corpus_tags() -> None:
     old_meta = {
-        "project_id": "rfp",
+        "project_id": "proposals",
         "team": "OldTeam",
         "business_unit": "LegacyBU",
         "source": "doc.pdf",
     }
     new_metas = build_retagged_metadatas(
         metas=[old_meta],
-        project_id="rfp",
+        project_id="proposals",
         org_id="default",
         node_id="node-coll",
         tags={"team": "NewTeam"},

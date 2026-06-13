@@ -1,5 +1,5 @@
 """
-Centralized logging for the RFP Knowledge Base.
+Centralized logging for SmartD / RAG Studio.
 
 Provides:
   1. Rich terminal output (stderr).
@@ -16,13 +16,14 @@ import collections
 import contextvars
 import logging
 import os
+import re
 import queue as _queue
 import threading
 from pathlib import Path
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
-from typing import Iterator
+from typing import Any, Iterator
 
 from rich.console import Console
 from rich.logging import RichHandler
@@ -70,10 +71,24 @@ log_project_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("log
 log_phase: contextvars.ContextVar[str | None] = contextvars.ContextVar("log_phase", default=None)
 log_component: contextvars.ContextVar[str | None] = contextvars.ContextVar("log_component", default=None)
 log_request_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("log_request_id", default=None)
+log_org_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("log_org_id", default=None)
 
 log_buffer: collections.deque = collections.deque(maxlen=500)
 _subscribers: list[_queue.Queue] = []
 _subscribers_lock = threading.Lock()
+
+
+def _resolve_org_id() -> str:
+    """Explicit log org context, else active org runtime context."""
+    oid = log_org_id.get()
+    if oid:
+        return oid
+    try:
+        from local_rag.org.context import get_active_org_id
+
+        return get_active_org_id() or ""
+    except ImportError:
+        return ""
 
 
 def get_log_context() -> dict[str, str | None]:
@@ -82,6 +97,7 @@ def get_log_context() -> dict[str, str | None]:
         "phase": log_phase.get(),
         "component": log_component.get(),
         "request_id": log_request_id.get(),
+        "org_id": _resolve_org_id() or None,
     }
 
 
@@ -98,15 +114,18 @@ def log_context(
     project_id: str | None = None,
     phase: str | None = None,
     component: str | None = None,
+    org_id: str | None = None,
 ) -> Iterator[None]:
     """Set optional structured fields for downstream handlers."""
-    tokens: list[contextvars.Token] = []
+    tokens: list[tuple[contextvars.ContextVar[Any], contextvars.Token[Any]]] = []
     if project_id is not None:
         tokens.append((log_project_id, log_project_id.set(project_id)))
     if phase is not None:
         tokens.append((log_phase, log_phase.set(phase)))
     if component is not None:
         tokens.append((log_component, log_component.set(component)))
+    if org_id is not None:
+        tokens.append((log_org_id, log_org_id.set(org_id)))
     try:
         yield
     finally:
@@ -135,7 +154,75 @@ class ContextInjectingFilter(logging.Filter):
         record.phase = log_phase.get() or ""
         record.component = log_component.get() or ""
         record.request_id = log_request_id.get() or ""
+        record.org_id = _resolve_org_id()
         return True
+
+
+_EMAIL_RE = re.compile(
+    r"[a-zA-Z0-9._%+\-]{3}[a-zA-Z0-9._%+\-]*@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}",
+)
+_BEARER_RE = re.compile(r"Bearer\s+[A-Za-z0-9\-_.~+/]+=*", re.IGNORECASE)
+_API_KEY_RE = re.compile(
+    r"(api[_\-]?key|secret|token|password)\s*[=:]\s*\S+",
+    re.IGNORECASE,
+)
+
+
+def redact_sensitive_log_message(message: str) -> str:
+    """Mask emails, bearer tokens, and credential key/value pairs in log text."""
+    redacted = _EMAIL_RE.sub(lambda match: match.group(0)[:3] + "***@***", message)
+    redacted = _BEARER_RE.sub("Bearer [REDACTED]", redacted)
+    redacted = _API_KEY_RE.sub(r"\1=[REDACTED]", redacted)
+    return redacted
+
+
+class SensitiveDataFilter(logging.Filter):
+    """Redact PII/secrets before persistent or streamed log handlers emit."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = redact_sensitive_log_message(record.getMessage())
+        record.args = ()
+        return True
+
+
+def _utc_timestamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def build_json_log_payload(record: logging.LogRecord) -> dict[str, Any]:
+    """Enterprise JSON log line for stdout shippers (ELK/Datadog)."""
+    payload: dict[str, Any] = {
+        "ts": _utc_timestamp(),
+        "level": record.levelname,
+        "logger": record.name,
+        "component": getattr(record, "component", "") or log_component.get() or "",
+        "message": record.getMessage(),
+        "request_id": getattr(record, "request_id", "") or log_request_id.get() or "",
+        "org_id": getattr(record, "org_id", "") or _resolve_org_id(),
+        "project_id": getattr(record, "project_id", "") or log_project_id.get() or "",
+        "phase": getattr(record, "phase", "") or log_phase.get() or "",
+        "module": record.module,
+        "func": record.funcName,
+        "lineno": record.lineno,
+    }
+    if record.exc_info:
+        payload["exc"] = logging.Formatter().formatException(record.exc_info)
+    return payload
+
+
+class JsonStdoutHandler(logging.Handler):
+    """JSON lines to stdout when LOG_FORMAT=json (k8s / observability stacks)."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        import json
+        import sys
+
+        try:
+            payload = build_json_log_payload(record)
+            sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+        except Exception:
+            self.handleError(record)
 
 
 class InMemoryLogHandler(logging.Handler):
@@ -154,12 +241,18 @@ class InMemoryLogHandler(logging.Handler):
             pid = getattr(record, "project_id", None) or log_project_id.get()
             phase = getattr(record, "phase", None) or log_phase.get()
             req_id = getattr(record, "request_id", None) or log_request_id.get()
+            org_id = getattr(record, "org_id", None) or _resolve_org_id()
+            component = getattr(record, "component", None) or log_component.get()
             if pid:
                 entry["project_id"] = pid
             if phase:
                 entry["phase"] = phase
             if req_id:
                 entry["request_id"] = req_id
+            if org_id:
+                entry["org_id"] = org_id
+            if component:
+                entry["component"] = component
             log_buffer.append(entry)
             with _subscribers_lock:
                 dead: list[_queue.Queue] = []
@@ -191,17 +284,24 @@ class ProjectPhaseFormatter(logging.Formatter):
         pid = getattr(record, "project_id", "") or ""
         phase = getattr(record, "phase", "") or ""
         req = getattr(record, "request_id", "") or ""
+        org = getattr(record, "org_id", "") or ""
+        component = getattr(record, "component", "") or ""
         record.project_id_fmt = f" project={pid}" if pid else ""
         record.phase_fmt = f" phase={phase}" if phase else ""
         record.request_id_fmt = f" req={req}" if req else ""
+        record.org_id_fmt = f" org={org}" if org else ""
+        record.component_fmt = f" component={component}" if component else ""
         return super().format(record)
 
 
-log = logging.getLogger("rfp_system")
+LOGGER_NAME = "smartd"
+
+log = logging.getLogger(LOGGER_NAME)
 log.setLevel(logging.DEBUG)
 
 if not log.handlers:
     _ctx_filter = ContextInjectingFilter()
+    _pii_filter = SensitiveDataFilter()
     _console = Console(stderr=True)
     _rich_handler = RichHandler(
         console=_console,
@@ -221,39 +321,29 @@ if not log.handlers:
     _file_handler.setFormatter(ProjectPhaseFormatter(
         fmt=(
             "%(asctime)s [%(levelname)-8s] %(name)s:%(lineno)d"
-            "%(project_id_fmt)s%(phase_fmt)s%(request_id_fmt)s - %(message)s"
+            "%(project_id_fmt)s%(phase_fmt)s%(request_id_fmt)s"
+            "%(org_id_fmt)s%(component_fmt)s - %(message)s"
         ),
         datefmt="%Y-%m-%d %H:%M:%S",
     ))
     _file_handler.setLevel(logging.DEBUG)
     _file_handler.addFilter(_ctx_filter)
+    _file_handler.addFilter(_pii_filter)
     _mem_handler = InMemoryLogHandler()
     _mem_handler.setLevel(logging.DEBUG)
     _mem_handler.addFilter(_ctx_filter)
+    _mem_handler.addFilter(_pii_filter)
     log.addHandler(_rich_handler)
     log.addHandler(_file_handler)
     log.addHandler(_mem_handler)
     if os.getenv("LOG_FORMAT", "").strip().lower() == "json":
-        import json
-        import sys
-
-        class JsonStdoutHandler(logging.Handler):
-            def emit(self, record: logging.LogRecord) -> None:
-                payload = {
-                    "time": datetime.now().isoformat(),
-                    "level": record.levelname,
-                    "logger": record.name,
-                    "message": record.getMessage(),
-                    "project_id": getattr(record, "project_id", "") or log_project_id.get() or "",
-                    "phase": getattr(record, "phase", "") or log_phase.get() or "",
-                }
-                sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
-
         _json_handler = JsonStdoutHandler()
         _json_handler.setLevel(_console_level)
         _json_handler.addFilter(_ctx_filter)
+        _json_handler.addFilter(_pii_filter)
         log.addHandler(_json_handler)
     log.propagate = False
+
 
 def _handlers_for_app_log() -> list[RotatingFileHandler]:
     """All rotating handlers writing to ``LOG_FILE``."""

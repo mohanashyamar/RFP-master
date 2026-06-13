@@ -22,33 +22,48 @@ _TABULAR_EXTENSIONS = {".csv", ".tsv", EXT_XLSX, EXT_XLSM, EXT_XLSB, EXT_ODS, ".
 _OPENPYXL_EXTENSIONS = {EXT_XLSX, EXT_XLSM}
 
 
+def _resolve_excel_flatten_merges(sheet_cfg, ingest_cfg) -> bool:
+    if sheet_cfg.excel_flatten_merges is not None:
+        return sheet_cfg.excel_flatten_merges
+    return ingest_cfg.excel_flatten_merges
+
+
+def _read_sheet_frame(
+    xl: pd.ExcelFile,
+    *,
+    filepath: str,
+    ext: str,
+    sheet_name: str,
+    flatten: bool,
+) -> pd.DataFrame:
+    frame = pd.read_excel(
+        xl, sheet_name=sheet_name, dtype=str, keep_default_na=False,
+    )
+    if flatten and ext == ".xls":
+        return _apply_xls_merged_cells(filepath, sheet_name, frame)
+    return frame
+
+
 def read_xlsx_frames_flatten_merges(filepath: str) -> tuple[dict[str, pd.DataFrame], dict[str, dict[str, Any]]]:
     from openpyxl import load_workbook
+
+    from local_rag.ingest.tabular.loaders_xlsx_merge import (
+        excel_table_meta_for_sheet,
+        read_frames_from_workbook,
+        unmerge_worksheet_cells,
+    )
 
     wb = load_workbook(filepath, data_only=True)
     sheet_meta: dict[str, dict[str, Any]] = {}
     for ws in wb.worksheets:
-        for mr in tuple(ws.merged_cells.ranges):
-            val = ws.cell(row=mr.min_row, column=mr.min_col).value
-            rng = str(mr)
-            ws.unmerge_cells(rng)
-            for row in range(mr.min_row, mr.max_row + 1):
-                for col in range(mr.min_col, mr.max_col + 1):
-                    ws.cell(row=row, column=col).value = val
-        for table in ws.tables.values():
-            display = str(getattr(table, "displayName", "") or getattr(table, "name", "")).strip()
-            if display:
-                sheet_meta[ws.title] = {"excel_table_name": display}
+        unmerge_worksheet_cells(ws)
+        table_meta = excel_table_meta_for_sheet(ws)
+        if table_meta is not None:
+            sheet_meta[ws.title] = table_meta
     buf = BytesIO()
     wb.save(buf)
     buf.seek(0)
-    xl = pd.ExcelFile(buf)
-    out: dict[str, pd.DataFrame] = {}
-    for sname in xl.sheet_names:
-        out[sname] = pd.read_excel(
-            xl, sheet_name=sname, dtype=str, keep_default_na=False,
-        )
-    return out, sheet_meta
+    return read_frames_from_workbook(pd.ExcelFile(buf)), sheet_meta
 
 
 def _forward_fill_merged_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -100,7 +115,7 @@ def _read_excel_with_engine(filepath: str, ext: str) -> pd.ExcelFile | None:
         )
         return None
     except Exception as exc:
-        log.error(f"  [ERROR] Could not read Excel {name}: {exc}")
+        log.error("  [ERROR] Could not read Excel %s: %s", name, exc)
         return None
 
 
@@ -124,12 +139,7 @@ def load_excel_sheet_frames(
             except Exception:
                 first_sheet = None
             sheet_cfg = resolve_sheet_config(source_name, first_sheet or "")
-            flatten = (
-                sheet_cfg.excel_flatten_merges
-                if sheet_cfg.excel_flatten_merges is not None
-                else ingest_cfg.excel_flatten_merges
-            )
-            if flatten:
+            if _resolve_excel_flatten_merges(sheet_cfg, ingest_cfg):
                 frames, sheet_meta = read_xlsx_frames_flatten_merges(filepath)
                 return frames, sheet_meta
         xl = _read_excel_with_engine(filepath, ext)
@@ -138,20 +148,13 @@ def load_excel_sheet_frames(
         out: dict[str, pd.DataFrame] = {}
         for sname in xl.sheet_names:
             sheet_cfg = resolve_sheet_config(source_name, sname)
-            flatten = (
-                sheet_cfg.excel_flatten_merges
-                if sheet_cfg.excel_flatten_merges is not None
-                else ingest_cfg.excel_flatten_merges
+            flatten = _resolve_excel_flatten_merges(sheet_cfg, ingest_cfg)
+            out[sname] = _read_sheet_frame(
+                xl, filepath=filepath, ext=ext, sheet_name=sname, flatten=flatten,
             )
-            frame = pd.read_excel(
-                xl, sheet_name=sname, dtype=str, keep_default_na=False,
-            )
-            if flatten and ext == ".xls":
-                frame = _apply_xls_merged_cells(filepath, sname, frame)
-            out[sname] = frame
         return out, sheet_meta
     except Exception as e:
-        log.error(f"  [ERROR] Could not read Excel {os.path.basename(filepath)}: {e}")
+        log.error("  [ERROR] Could not read Excel %s: %s", os.path.basename(filepath), e)
         return None
 
 
@@ -173,13 +176,15 @@ def read_delimited_file(filepath: str, ext: str) -> tuple[pd.DataFrame, str] | N
             last_error = exc
             continue
         except Exception as exc:
-            log.error(f"  [ERROR] Could not read {ext} {name}: {exc}")
+            log.error("  [ERROR] Could not read %s %s: %s", ext, name, exc)
             return None
     if last_error is not None:
-        log.error(f"  [ERROR] Could not decode {ext} {name}: {last_error}")
+        log.error("  [ERROR] Could not decode %s %s: %s", ext, name, last_error)
     return None
 
 
 def sheet_label_for_delimited(filepath: str, ext: str) -> str:
     stem = Path(filepath).stem
-    return stem if stem else ("TSV" if ext == ".tsv" else "CSV")
+    if stem:
+        return stem
+    return "TSV" if ext == ".tsv" else "CSV"

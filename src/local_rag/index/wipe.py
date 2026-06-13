@@ -41,6 +41,9 @@ def wipe_vector_index(
     bm25_path = _db_path / "bm25_index.pkl"
     if bm25_path.exists():
         bm25_path.unlink()
+    from local_rag.index.bm25_object_storage import delete_bm25_sidecar
+
+    delete_bm25_sidecar(_db_path)
     if uploads_dir is not None and uploads_dir.exists():
         import shutil
 

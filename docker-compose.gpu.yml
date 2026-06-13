@@ -13,22 +13,11 @@ services:
     deploy:
       resources: {}
 
-  embed-server:
+  bge:
     deploy:
       resources:
         limits:
-          memory: ${EMBED_SERVER_MEMORY:-8G}
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-
-  rerank-server:
-    deploy:
-      resources:
-        limits:
-          memory: ${RERANK_SERVER_MEMORY:-6G}
+          memory: ${BGE_SERVER_MEMORY:-14G}
         reservations:
           devices:
             - driver: nvidia

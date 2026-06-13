@@ -28,10 +28,12 @@ def _find_staged_file(uploads_dir: Path, safe_name: str) -> Path | None:
     matches = [p for p in uploads_dir.rglob(safe_name) if p.is_file() and p.name == safe_name]
     if not matches:
         return None
+    if len(matches) > 1:
+        log.warning("Staged file ambiguous match count=%d name=%s — selecting shallowest path", len(matches), safe_name)
     return min(matches, key=lambda p: len(p.parts))
 
 
-def delete_ingest_file(*, project_id: str, filename: str) -> dict:
+def delete_ingest_file(*, project_id: str, filename: str, org_id: str | None = None) -> dict:
     """
     Remove a staged upload before ingest, or delete indexed chunks for the collection.
 
@@ -50,32 +52,47 @@ def delete_ingest_file(*, project_id: str, filename: str) -> dict:
     staged = _find_staged_file(uploads, safe_name)
     if staged is not None:
         staged.unlink()
-        log.info("INGEST delete staged: project=%s file=%s path=%s", project_id, safe_name, staged)
+        log.info("Ingest delete staged project_id=%s file=%s path=%s", project_id, safe_name, staged)
+        if org_id:
+            from local_rag.db.audit import audit_log
+
+            audit_log(
+                action="ingest_delete_staged",
+                org_id=org_id,
+                resource_type="document",
+                resource_id=safe_name,
+                metadata={"project_id": project_id, "from": "staging"},
+            )
         return {
             "status": "deleted",
             "from": "staging",
             "project_id": project_id,
             "source": safe_name,
         }
-    org_id, _node_id = resolve_project_org_context(project_id)
-    if org_id:
+    resolved_org = org_id
+    if not resolved_org:
+        resolved_org, _node_id = resolve_project_org_context(project_id)
+    else:
+        _node_id = None
+    if resolved_org:
         from local_rag.workspace.explorer import delete_scope_document
 
         try:
             payload = delete_scope_document(
-                org_id=org_id,
+                org_id=resolved_org,
                 project_id=project_id,
                 source=safe_name,
                 remove_upload=False,
             )
         except ValueError as exc:
+            log.warning("Ingest delete indexed failed project_id=%s file=%s org=%s error=%s", project_id, safe_name, resolved_org, exc)
             raise_from_exception(exc, status_code=400)
-        log.info("INGEST delete indexed: project=%s file=%s", project_id, safe_name)
+        log.info("Ingest delete indexed project_id=%s file=%s org=%s", project_id, safe_name, resolved_org)
         from local_rag.db.audit import audit_log
 
         audit_log(
             action="delete",
-            org_id=org_id,
+            org_id=resolved_org,
             resource_type="document",
             resource_id=safe_name,
             metadata={"project_id": project_id, "from": "index"},
@@ -96,14 +113,15 @@ def delete_ingest_file(*, project_id: str, filename: str) -> dict:
         with project_runtime_scope(manifest, snapshot):
             deleted = index_ops.delete_chunks_by_source(
                 safe_name,
-                org_id=org_id,
+                org_id=resolved_org,
                 project_id=project_id,
             )
     except Exception as exc:
+        log.error("Ingest delete index chunks failed project_id=%s file=%s error=%s", project_id, safe_name, exc, exc_info=True)
         raise HTTPException(status_code=500, detail=f"Index delete failed: {exc}") from exc
     if deleted <= 0:
         raise HTTPException(status_code=400, detail=f"Document not found: {safe_name}")
-    log.info("INGEST delete indexed (legacy): project=%s file=%s", project_id, safe_name)
+    log.info("Ingest delete indexed (legacy) project_id=%s file=%s deleted_chunks=%d", project_id, safe_name, deleted)
     return {
         "status": "deleted",
         "from": "index",

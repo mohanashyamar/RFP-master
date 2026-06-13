@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from local_rag import config
+from local_rag.logger import log
 
 _rotation_lock = threading.Lock()
 _last_rotation_check: float = 0.0
@@ -62,6 +63,7 @@ def rotate_erasure_audit_log(*, max_bytes: int = _DEFAULT_MAX_BYTES) -> bool:
     if rotated.is_file():
         rotated.unlink()
     path.rename(rotated)
+    log.info("[erasure] audit log rotated path=%s", path)
     return True
 
 
@@ -107,7 +109,18 @@ def log_erasure_event(
     entry["entry_hash"] = digest
     line = json.dumps(entry, sort_keys=True)
     path = _audit_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(line + "\n")
-    _write_chain_head(digest)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+        _write_chain_head(digest)
+    except OSError as exc:
+        log.error("[erasure] audit write failed: %s", exc)
+        return
+    log.info(
+        "[erasure] org=%s project=%s source=%s chunks=%d",
+        org_id or "",
+        project_id or "",
+        source,
+        int(deleted_chunks),
+    )

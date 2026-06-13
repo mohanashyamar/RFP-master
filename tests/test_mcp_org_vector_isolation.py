@@ -53,7 +53,7 @@ def dual_org_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def test_build_chroma_where_includes_org_id() -> None:
-    clause = build_chroma_where(org_id="org-a", project_ids=["lib-a"])
+    clause = build_chroma_where(org_id="org-a", project_scope=["lib-a"])
     assert clause is not None
     assert "org_id" in str(clause)
 
@@ -165,9 +165,27 @@ def test_execute_scoped_search_runs_per_project_collection(
         "local_rag.workspace.scoped_search.RAGContext.for_snapshot",
         lambda *_a, **_k: MagicMock(manifest={"project_id": "lib-a"}),
     )
-    execute_scoped_search(
+    monkeypatch.setattr(
+        "local_rag.retrieval.http_audit.audit_retrieval_outcome",
+        lambda **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        "local_rag.workspace.access.filter_projects_with_read_access",
+        lambda project_ids, **_: list(project_ids),
+    )
+
+    def _stub_search_one(project_id: str, **_kwargs):
+        retrieval_calls.append(_kwargs.get("query", ""))
+        return project_id, [], "no_match"
+
+    monkeypatch.setattr(
+        "local_rag.workspace.scoped_search._search_one_project",
+        _stub_search_one,
+    )
+    outcome = execute_scoped_search(
         ["lib-a"],
         query="test",
         max_results=3,
     )
+    assert outcome.status == "no_match"
     assert retrieval_calls == ["test"]

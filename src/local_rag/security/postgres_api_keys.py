@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from local_rag.db.postgres import ensure_schema, get_postgres_connection, is_postgres_store_enabled
+from local_rag.logger import log
 from local_rag.runtime.security_flags import get_runtime_security_flags
 from local_rag.security.api_key_hash import hash_api_key_secret
 
@@ -58,15 +59,43 @@ def _load_registry_rows(conn: Any) -> dict[str, frozenset[str]]:
     return registry
 
 
-def load_postgres_api_keys() -> dict[str, frozenset[str]]:
+def _load_role_maps_rows(conn: Any) -> dict[str, dict[str, str]]:
+    from local_rag.security.org_roles import normalize_api_key_role
+
+    rows = conn.execute(
+        f"""
+        SELECT k.key_hash, ako.org_id, ako.role
+        FROM api_keys k
+        INNER JOIN api_key_orgs ako ON ako.key_id = k.id
+        WHERE {_active_key_predicate()}
+        ORDER BY k.key_hash, ako.org_id
+        """
+    ).fetchall()
+    role_maps: dict[str, dict[str, str]] = {}
+    for key_hash, org_id, role in rows:
+        key = str(key_hash)
+        oid = str(org_id).strip()
+        if not oid:
+            continue
+        role_maps.setdefault(key, {})[oid] = normalize_api_key_role(str(role))
+    return role_maps
+
+
+def load_postgres_api_key_registries() -> tuple[dict[str, frozenset[str]], dict[str, dict[str, str]]]:
     if not is_postgres_store_enabled():
-        return {}
+        return {}, {}
     try:
         with get_postgres_connection(bypass_rls=True) as conn:
             ensure_schema(conn)
-            return _load_registry_rows(conn)
-    except Exception:
-        return {}
+            return _load_registry_rows(conn), _load_role_maps_rows(conn)
+    except Exception as exc:
+        log.error("[security] Postgres API key load failed — all API keys unavailable: %s", exc)
+        return {}, {}
+
+
+def load_postgres_api_keys() -> dict[str, frozenset[str]]:
+    registry, _roles = load_postgres_api_key_registries()
+    return registry
 
 
 def _require_expiry_in_production(expires_at: datetime | None) -> None:
@@ -124,6 +153,12 @@ def insert_api_key(
                 org_id=org_id,
             )
         conn.commit()
+    log.info(
+        "[security] API key lifecycle action=created key_id=%d org_count=%d actor=%s",
+        key_id,
+        len(org_ids),
+        actor_user_id or "system",
+    )
     return key_id, key_hash
 
 
@@ -154,6 +189,11 @@ def revoke_api_key_by_id(
             actor_ip=actor_ip,
         )
         conn.commit()
+        log.info(
+            "[security] API key lifecycle action=revoked key_id=%d actor=%s",
+            key_id,
+            actor_user_id or "system",
+        )
         return True
 
 
@@ -229,6 +269,12 @@ def rotate_api_key_by_id(
                 org_id=org_id,
             )
         conn.commit()
+    log.info(
+        "[security] API key lifecycle action=rotated old_key_id=%d new_key_id=%d actor=%s",
+        key_id,
+        new_id,
+        actor_user_id or "system",
+    )
     return new_id, new_secret, new_hash
 
 
@@ -243,7 +289,8 @@ def touch_api_key_last_used(key_hash: str) -> None:
                 (key_hash,),
             )
             conn.commit()
-    except Exception:
+    except Exception as exc:
+        log.warning("[security] Failed to update api_key last_used: %s", exc)
         return
 
 
@@ -286,6 +333,13 @@ def revoke_api_keys_for_org(
                     org_id=org_id,
                 )
         conn.commit()
+        if revoked:
+            log.info(
+                "[security] API key lifecycle action=revoked_for_org org=%s count=%d actor=%s",
+                org_id,
+                revoked,
+                actor_user_id or "system",
+            )
         return revoked
 
 

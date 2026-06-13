@@ -60,7 +60,6 @@ def test_apply_project_warns_when_env_retrieval_preset_set(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.setenv("RETRIEVAL_PRESET", "higher_accuracy")
-    manifest = ProjectManifest(project_id="demo", retrieval={"profile": "balanced"})
     with caplog.at_level("WARNING"):
         from local_rag.project.loader import _warn_retrieval_preset_env_deprecated
 

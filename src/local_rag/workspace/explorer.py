@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-import logging
 from typing import Any
 
 import chromadb
@@ -19,6 +18,7 @@ from local_rag.org.storage import (
     resolve_project_org_context,
     resolve_vector_index_for_project,
 )
+from local_rag.logger import log
 from local_rag.project.loader import load_manifest
 from local_rag.workspace import collection_project_ids_for_scope, load_workspace
 from local_rag.workspace.org import node_org_id
@@ -35,8 +35,6 @@ _FACET_FIELDS = (
     "corpus_type",
     "business_unit",
 )
-_log = logging.getLogger(__name__)
-
 
 @dataclass(frozen=True)
 class ExplorerFilters:
@@ -189,7 +187,7 @@ def _scan_grouped_rows(
             break
         offset += len(ids)
     if skipped_missing_scope_meta:
-        _log.warning(
+        log.warning(
             "Explorer skipped %s chunk metadata rows missing project_id/source.",
             skipped_missing_scope_meta,
         )
@@ -279,7 +277,7 @@ def _chroma_where_for_scope(filters: ExplorerFilters) -> dict[str, Any] | None:
         filter_business_unit=_clean(filters.filter_business_unit) or None,
         # Explorer scans one collection per project; do not require project_id
         # metadata because legacy ingests may not include it.
-        project_ids=None,
+        project_scope=None,
     )
 
 

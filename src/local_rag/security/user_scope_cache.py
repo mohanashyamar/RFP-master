@@ -8,13 +8,20 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
+from local_rag.security.org_roles import USER_ORG_ROLE_MEMBER
+
+
 @dataclass(frozen=True)
 class UserScopeSnapshot:
     is_active: bool
     is_platform_admin: bool
-    org_grants: frozenset[str]
+    org_roles: dict[str, str]
     token_version: int
     must_change_password: bool = False
+
+    @property
+    def org_grants(self) -> frozenset[str]:
+        return frozenset(self.org_roles.keys())
 
 
 _cache_lock = threading.Lock()
@@ -30,11 +37,11 @@ def _ttl_seconds() -> float:
         return 30.0
 
 
-def _snapshot_from_user(user: object, org_grants: list[str]) -> UserScopeSnapshot:
+def _snapshot_from_user(user: object, org_roles: dict[str, str]) -> UserScopeSnapshot:
     return UserScopeSnapshot(
         is_active=user.is_active,
         is_platform_admin=user.is_platform_admin,
-        org_grants=frozenset(org_grants),
+        org_roles=dict(org_roles),
         token_version=user.token_version,
         must_change_password=bool(getattr(user, "must_change_password", False)),
     )
@@ -70,7 +77,13 @@ def load_user_scope_snapshot(
         if user is None:
             return None
         grants = get_user_org_grants(uid)
-        return _snapshot_from_user(user, grants)
+        org_roles = {
+            grant.org_id: grant.role
+            for grant in grants
+        }
+        if not org_roles and not user.is_platform_admin:
+            org_roles = {}
+        return _snapshot_from_user(user, org_roles)
 
     resolve = loader or _default_loader
     fresh = resolve(user_id)
@@ -82,3 +95,7 @@ def load_user_scope_snapshot(
             _cached_snapshots.pop(user_id, None)
             _cached_at.pop(user_id, None)
     return fresh
+
+
+def default_org_role_for_user(org_roles: dict[str, str], org_id: str) -> str:
+    return org_roles.get(org_id, USER_ORG_ROLE_MEMBER)

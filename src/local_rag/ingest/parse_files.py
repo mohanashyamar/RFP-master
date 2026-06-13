@@ -1,7 +1,7 @@
 """
 parse_files.py
 --------------
-Document parsing for the RFP Knowledge Base ingestor.
+Document parsing for the SmartD ingest pipeline.
 
 Parsing paths:
 
@@ -94,16 +94,16 @@ def _parse_excel_pandas_gfm(filepath: str) -> Generator[tuple[str, dict], None, 
     for sheet_name, df in frames.items():
         df = _normalize_tabular_dataframe_for_md(df)
         if df.empty:
-            log.info(f"    Sheet '{sheet_name}': empty after normalize, skipped.")
+            log.info("    Sheet '%s': empty after normalize, skipped.", sheet_name)
             continue
         try:
             table_md = df.to_markdown(index=False, tablefmt="github")
         except ImportError as err:
-            log.error(f"  [ERROR] Excel GFM tables require tabulate: {err}")
+            log.error("  [ERROR] Excel GFM tables require tabulate: %s", err)
             return
         parts.append(f"## {sheet_name}\n{table_md}")
     if not parts:
-        log.warning(f"  [WARN] No sheet content in {name}")
+        log.warning("  [WARN] No sheet content in %s", name)
         return
     full_md = "\n\n".join(parts)
     sections = [s.strip() for s in full_md.split("\n---\n") if s.strip()]
@@ -224,11 +224,11 @@ def _parse_pdf(filepath: str) -> Generator[tuple[str, dict], None, None]:
                 if page_text and len(page_text) >= 40:
                     prose_parts.append(page_text)
     except Exception as exc:
-        log.error(f"  [ERROR] pdfplumber failed on {name}: {exc}")
+        log.error("  [ERROR] pdfplumber failed on %s: %s", name, exc)
         yield from _parse_prose(filepath)
         return
     if table_count:
-        log.info(f"    PDF {name}: {table_count} table(s) via pdfplumber")
+        log.info("    PDF %s: %d table(s) via pdfplumber", name, table_count)
     if prose_parts:
         yield from _yield_pdf_prose_sections(name, prose_parts)
     elif table_count == 0:
@@ -245,16 +245,23 @@ def _parse_prose(filepath: str) -> Generator[tuple[str, dict], None, None]:
         result = _md_converter.convert(filepath)
         text = (result.text_content or "").strip()
     except Exception as e:
-        log.error(f"  [ERROR] MarkItDown failed on {name}: {e}")
+        log.error("  [ERROR] MarkItDown failed on %s: %s", name, e)
         return
     if not text:
-        log.warning(f"  [WARN] No text extracted from: {name}")
+        log.warning("  [WARN] No text extracted from: %s", name)
         return
     sections = [s.strip() for s in text.split("\n---\n") if s.strip()]
     if ext == ".pdf" and len(sections) <= 1:
         page_splits = [s.strip() for s in text.split("\f") if s.strip()]
         if len(page_splits) > 1:
             sections = page_splits
+        else:
+            log.warning(
+                "  [PDF] %s: no page boundaries detected via MarkItDown — "
+                "entire document treated as one section (page=1). "
+                "Install pdfplumber for accurate per-page extraction.",
+                name,
+            )
     if not sections:
         sections = [text]
     for idx, section in enumerate(sections, start=1):
@@ -304,13 +311,13 @@ def iter_knowledge_base(kb_dir: str) -> Generator[tuple[str, dict], None, None]:
             )
             continue
         if f.suffix.lower() not in {".tmp", ".bak", ".lock"}:
-            log.warning(f"  [WARN] Skipping unsupported extension: {f.name}")
-    log.info(f"Found {len(all_files)} supported file(s) in {kb_dir}")
+            log.warning("  [WARN] Skipping unsupported extension: %s", f.name)
+    log.info("Found %d supported file(s) in %s", len(all_files), kb_dir)
     if len(skipped) > 5:
-        log.warning(f"  [WARN] ... and {len(skipped) - 5} more unsupported file(s)")
+        log.warning("  [WARN] ... and %d more unsupported file(s)", len(skipped) - 5)
     for f in all_files:
-        log.info(f"  Parsing: {f.name}")
+        log.info("  Parsing: %s", f.name)
         try:
             yield from parse_file(str(f))
         except Exception as e:
-            log.error(f"  [ERROR] Failed on {f.name}: {e}")
+            log.error("  [ERROR] Failed on %s: %s", f.name, e)

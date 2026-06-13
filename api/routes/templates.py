@@ -16,9 +16,12 @@ from api.openapi_responses import (
 )
 
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+
+from api.deps.admin import require_platform_admin
+from api.deps.org_role import require_api_authenticated
 from pydantic import BaseModel, Field
 
 from local_rag.generation.template_registry import PromptTemplate, get_template_registry
@@ -35,7 +38,9 @@ class SaveTemplateRequest(BaseModel):
 
 
 @router.get("")
-async def list_prompt_templates() -> dict[str, Any]:
+async def list_prompt_templates(
+    _: Annotated[None, Depends(require_api_authenticated)],
+) -> dict[str, Any]:
     items = get_template_registry().list()
     return {
         "templates": [
@@ -65,8 +70,11 @@ async def get_prompt_template(template_id: str) -> dict[str, Any]:
     }
 
 
-@router.post("")
-async def save_prompt_template(req: SaveTemplateRequest) -> dict[str, Any]:
+@router.post("", responses=RESPONSE_403)
+async def save_prompt_template(
+    req: SaveTemplateRequest,
+    _: Annotated[None, Depends(require_platform_admin)],
+) -> dict[str, Any]:
     registry = get_template_registry()
     template = PromptTemplate(
         id=req.id,
@@ -80,8 +88,11 @@ async def save_prompt_template(req: SaveTemplateRequest) -> dict[str, Any]:
     return {"id": template.id, "path": str(path)}
 
 
-@router.delete("/{template_id}", responses=RESPONSE_404)
-async def delete_prompt_template(template_id: str) -> dict[str, Any]:
+@router.delete("/{template_id}", responses=merge_responses(RESPONSE_403, RESPONSE_404))
+async def delete_prompt_template(
+    template_id: str,
+    _: Annotated[None, Depends(require_platform_admin)],
+) -> dict[str, Any]:
     if not get_template_registry().delete(template_id):
         raise HTTPException(status_code=404, detail="Template not found")
     return {"deleted": template_id}

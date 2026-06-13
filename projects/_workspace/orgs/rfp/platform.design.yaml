@@ -20,7 +20,7 @@ blocks:
     nodes:
     - id: org-root
       type: organization
-      display_name: RFP
+      display_name: Proposals (example org)
       parent_id: null
       sort_order: 0
   embedding_default:

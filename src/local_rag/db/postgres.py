@@ -7,6 +7,8 @@ import threading
 from contextlib import contextmanager
 from typing import Any, Generator
 
+from local_rag.logger import log
+
 _pool: Any = None
 _pool_lock = threading.Lock()
 _schema_ready = False
@@ -101,8 +103,15 @@ def init_postgres_at_startup() -> None:
     """Open pool and ensure schema when postgres store is enabled."""
     if not is_postgres_store_enabled():
         return
-    with get_postgres_connection(bypass_rls=True) as conn:
-        ensure_schema(conn)
+    min_size = _pool_min_size()
+    max_size = _pool_max_size()
+    log.info("[db] Initializing Postgres pool  pool_min=%d pool_max=%d", min_size, max_size)
+    try:
+        with get_postgres_connection(bypass_rls=True) as conn:
+            ensure_schema(conn)
+    except Exception as exc:
+        log.error("[db] Postgres pool init failed: %s", exc)
+        raise
 
 
 def close_postgres_pool() -> None:
@@ -110,6 +119,7 @@ def close_postgres_pool() -> None:
     global _pool, _schema_ready
     with _pool_lock:
         if _pool is not None:
+            log.info("[db] Closing Postgres pool")
             _pool.close()
             _pool = None
     with _schema_lock:

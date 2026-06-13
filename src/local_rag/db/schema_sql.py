@@ -102,7 +102,9 @@ USER_ORG_GRANTS_TABLE = """
 CREATE TABLE IF NOT EXISTS user_org_grants (
     user_id UUID REFERENCES users(id) ON DELETE CASCADE,
     org_id TEXT NOT NULL,
-    PRIMARY KEY (user_id, org_id)
+    role TEXT NOT NULL DEFAULT 'member',
+    PRIMARY KEY (user_id, org_id),
+    CONSTRAINT chk_user_org_grants_role CHECK (role IN ('member', 'org_admin'))
 )
 """
 
@@ -138,7 +140,9 @@ API_KEY_ORGS_TABLE = """
 CREATE TABLE IF NOT EXISTS api_key_orgs (
     key_id BIGINT NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
     org_id TEXT NOT NULL REFERENCES organizations(org_id) ON DELETE CASCADE,
-    PRIMARY KEY (key_id, org_id)
+    role TEXT NOT NULL DEFAULT 'member',
+    PRIMARY KEY (key_id, org_id),
+    CONSTRAINT chk_api_key_orgs_role CHECK (role IN ('member', 'readonly'))
 )
 """
 
@@ -167,6 +171,119 @@ CREATE INDEX IF NOT EXISTS data_audit_log_user_time_idx
 ON data_audit_log (user_id, event_time DESC)
 """
 
+INGEST_DOCUMENTS_TABLE = """
+CREATE TABLE IF NOT EXISTS ingest_documents (
+    document_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    source_key TEXT NOT NULL,
+    doc_hash TEXT NOT NULL,
+    ingested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMPTZ
+)
+"""
+
+INGEST_DOCUMENTS_ACTIVE_SOURCE_INDEX = """
+CREATE UNIQUE INDEX IF NOT EXISTS ingest_documents_active_source_idx
+ON ingest_documents (org_id, project_id, source_key)
+WHERE deleted_at IS NULL
+"""
+
+INGEST_DOCUMENTS_ACTIVE_DOC_HASH_INDEX = """
+CREATE UNIQUE INDEX IF NOT EXISTS ingest_documents_active_doc_hash_idx
+ON ingest_documents (org_id, project_id, doc_hash)
+WHERE deleted_at IS NULL
+"""
+
+INGEST_DOCUMENTS_ORG_PROJECT_INDEX = """
+CREATE INDEX IF NOT EXISTS ingest_documents_org_project_idx
+ON ingest_documents (org_id, project_id)
+WHERE deleted_at IS NULL
+"""
+
+MODEL_CATALOG_TYPES = """
+DO $$
+BEGIN
+    CREATE TYPE model_class AS ENUM (
+        'offline_embedding',
+        'offline_reranking',
+        'offline_llm',
+        'online_llm'
+    );
+EXCEPTION
+    WHEN duplicate_object THEN NULL;
+END $$
+"""
+
+MODEL_STATUS_TYPE = """
+DO $$
+BEGIN
+    CREATE TYPE model_status AS ENUM (
+        'pending',
+        'downloading',
+        'active',
+        'failed',
+        'deactivated'
+    );
+EXCEPTION
+    WHEN duplicate_object THEN NULL;
+END $$
+"""
+
+MODEL_CATALOG_TABLE = """
+CREATE TABLE IF NOT EXISTS model_catalog (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id TEXT REFERENCES organizations(org_id) ON DELETE CASCADE,
+    repo_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    model_class model_class NOT NULL,
+    status model_status NOT NULL DEFAULT 'pending',
+    download_pct SMALLINT NOT NULL DEFAULT 0,
+    error_message TEXT,
+    local_dir TEXT,
+    base_url TEXT,
+    api_key_enc TEXT,
+    provider_tag TEXT,
+    embedding_dim INT,
+    max_tokens INT,
+    query_style TEXT DEFAULT 'plain',
+    embedding_family TEXT,
+    tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+    hf_downloads INT,
+    hf_likes INT,
+    cloud_inference_provider TEXT,
+    cloud_model_id TEXT,
+    compatible_rerankers JSONB NOT NULL DEFAULT '[]'::jsonb,
+    endpoint TEXT,
+    recommended_chunk_tokens INT,
+    recommended_overlap_tokens INT,
+    rerank_passage_tokens INT,
+    min_recommended_ram_gb DOUBLE PRECISION,
+    block_on_insufficient_hardware BOOLEAN NOT NULL DEFAULT false,
+    tier TEXT NOT NULL DEFAULT 'curated',
+    provider TEXT NOT NULL DEFAULT 'local',
+    role TEXT NOT NULL DEFAULT 'embedding',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    activated_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+"""
+
+MODEL_CATALOG_ORG_REPO_CLASS_INDEX = """
+CREATE UNIQUE INDEX IF NOT EXISTS uq_model_catalog_org_repo_class
+ON model_catalog (COALESCE(org_id, ''), repo_id, model_class)
+"""
+
+MODEL_CATALOG_STATUS_CLASS_INDEX = """
+CREATE INDEX IF NOT EXISTS ix_model_catalog_status_class
+ON model_catalog (status, model_class)
+"""
+
+MODEL_CATALOG_ORG_STATUS_CLASS_INDEX = """
+CREATE INDEX IF NOT EXISTS ix_model_catalog_org_status_class
+ON model_catalog (org_id, status, model_class)
+"""
+
 ALL_DDL_STATEMENTS: tuple[str, ...] = (
     WORKSPACE_MANIFEST_TABLE,
     WORKSPACE_NODES_TABLE,
@@ -188,4 +305,14 @@ ALL_DDL_STATEMENTS: tuple[str, ...] = (
     DATA_AUDIT_LOG_ORG_TIME_INDEX,
     DATA_AUDIT_LOG_USER_TIME_INDEX,
     API_KEY_AUDIT_ORG_COLUMN,
+    INGEST_DOCUMENTS_TABLE,
+    INGEST_DOCUMENTS_ACTIVE_SOURCE_INDEX,
+    INGEST_DOCUMENTS_ACTIVE_DOC_HASH_INDEX,
+    INGEST_DOCUMENTS_ORG_PROJECT_INDEX,
+    MODEL_CATALOG_TYPES,
+    MODEL_STATUS_TYPE,
+    MODEL_CATALOG_TABLE,
+    MODEL_CATALOG_ORG_REPO_CLASS_INDEX,
+    MODEL_CATALOG_STATUS_CLASS_INDEX,
+    MODEL_CATALOG_ORG_STATUS_CLASS_INDEX,
 )

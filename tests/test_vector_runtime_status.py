@@ -29,6 +29,23 @@ def test_requires_chroma_connectivity_true_for_chroma_with_host(monkeypatch) -> 
         assert requires_chroma_connectivity() is True
 
 
+def test_pgvector_status_without_org_id_returns_zero_chunks() -> None:
+    from local_rag.index.backends_extra import PgVectorBm25Backend
+
+    store = MagicMock()
+    store.is_ready.return_value = True
+    store._collection = "demo_kb"
+    with patch(
+        "local_rag.index.dense.pgvector_store.PgVectorDenseStore.from_runtime_config",
+        return_value=store,
+    ), patch("local_rag.org.context.get_active_org_id", return_value=None):
+        status = PgVectorBm25Backend().status()
+
+    assert status.ready is True
+    assert status.chunk_count == 0
+    store.count.assert_not_called()
+
+
 def test_health_ready_skips_chroma_when_pgvector_backend(monkeypatch) -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient

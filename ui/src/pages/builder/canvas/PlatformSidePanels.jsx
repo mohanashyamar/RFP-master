@@ -1,7 +1,13 @@
 import PropTypes from 'prop-types'
 import { useEffect, useMemo, useState } from 'react'
+import { OrgCloudInferencePanel } from '../../../components/models/OrgCloudInferencePanel'
+import { isModelReadyForUse } from '../../../studio/model-catalog-api'
 import { collectInheritedTags } from '../../studio/structure-utils'
-import { StructureNodePanel } from '../../studio/StructureNodePanel'
+import {
+  formatReadPrincipals,
+  parseReadPrincipals,
+  StructureNodePanel,
+} from '../../studio/StructureNodePanel'
 import { BlockInspector } from '../BlockInspector'
 import { CredentialForm } from '../../../components/CredentialForm'
 
@@ -10,23 +16,41 @@ export function NodeDetailPanel({
   nodesById,
   organization,
   mutations,
+  readOnly = false,
+  canEditPermissions = false,
   onClose,
   onDeleteNode,
 }) {
   const node = nodesById[selectedNodeId]
   const [renameValue, setRenameValue] = useState('')
+  const [permissionsValue, setPermissionsValue] = useState('')
   useEffect(() => {
-    if (node) setRenameValue(node.display_name || '')
-  }, [node?.id, node?.display_name])
+    if (node) {
+      setRenameValue(node.display_name || '')
+      setPermissionsValue(formatReadPrincipals(node.permissions))
+    }
+  }, [node?.id, node?.display_name, node?.permissions])
   const inheritedTags = useMemo(
     () => (node ? collectInheritedTags(node, nodesById) : []),
     [node, nodesById],
   )
   const handleRenameCommit = () => {
+    if (readOnly) return
     if (!node || renameValue.trim() === node.display_name) return
     mutations.updateNode.mutate({
       nodeId: node.id,
       body: { display_name: renameValue.trim() },
+    })
+  }
+  const handlePermissionsCommit = () => {
+    if (!canEditPermissions || readOnly || node?.type !== 'collection') return
+    const nextPermissions = parseReadPrincipals(permissionsValue)
+    const same =
+      formatReadPrincipals(nextPermissions) === formatReadPrincipals(node.permissions)
+    if (same) return
+    mutations.updateNode.mutate({
+      nodeId: node.id,
+      body: { permissions: nextPermissions },
     })
   }
   if (!node) return null
@@ -49,6 +73,11 @@ export function NodeDetailPanel({
           renameValue={renameValue}
           onRenameChange={setRenameValue}
           onRenameCommit={handleRenameCommit}
+          permissionsValue={permissionsValue}
+          onPermissionsChange={setPermissionsValue}
+          onPermissionsCommit={handlePermissionsCommit}
+          canEditPermissions={canEditPermissions}
+          readOnly={readOnly}
           busy={mutations.updateNode.isPending}
           inheritedTags={inheritedTags}
         />
@@ -68,7 +97,7 @@ export function NodeDetailPanel({
             </a>
           </div>
         )}
-        {node.type !== 'organization' && onDeleteNode && (
+        {node.type !== 'organization' && onDeleteNode && !readOnly && (
           <button
             type="button"
             disabled={mutations.deleteNode.isPending}
@@ -83,11 +112,26 @@ export function NodeDetailPanel({
   )
 }
 
+const modelsReadyForSave = (offlineModels, blocks) => {
+  const embedList = offlineModels?.embedding || []
+  const rerankList = offlineModels?.rerank || []
+  if (!embedList.length || !rerankList.length) return false
+  const embedId = blocks?.embedding_default?.model_id || ''
+  const rerankId = blocks?.rerank_default?.model_id || ''
+  if (!embedId || !rerankId) return false
+  const embed = embedList.find((m) => m.id === embedId)
+  const rerank = rerankList.find((m) => m.id === rerankId)
+  if (!embed || !rerank) return false
+  return isModelReadyForUse(embed) && isModelReadyForUse(rerank)
+}
+
 export function InfraAccordion({
   design,
   offlineModels,
   busy,
+  readOnly = false,
   defaultOpen = false,
+  orgId,
   onBlockChange,
   onSave,
   onReset,
@@ -97,10 +141,12 @@ export function InfraAccordion({
   onSaveCredential,
   onTestCredential,
   onDeleteCredential,
+  onModelsChanged,
 }) {
   const [open, setOpen] = useState(defaultOpen)
   const [selectedBlock, setSelectedBlock] = useState(null)
   const blocks = design?.blocks || {}
+  const modelsReady = modelsReadyForSave(offlineModels, blocks)
   const INFRA_BLOCKS = [
     { id: 'vector_store', label: '🗄 Vector DB' },
     { id: 'embedding_default', label: '🧮 Embedding' },
@@ -118,6 +164,17 @@ export function InfraAccordion({
       </button>
       {open && (
         <div className="px-4 pb-4 space-y-4">
+          {readOnly && (
+            <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+              Organization defaults are read-only for your role. Contact an org admin to change storage, models, or credentials.
+            </p>
+          )}
+          {!readOnly && !modelsReady && (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" role="alert">
+              No embedding and reranker models are ready yet. Ask your vendor to register models in the catalog,
+              download weights to the model server, and activate them before saving organization defaults.
+            </p>
+          )}
           <div className="grid gap-4 lg:grid-cols-3">
             <div className="space-y-2">
               <p className="text-xs text-slate-500 font-medium">Defaults (fixed platform capabilities)</p>
@@ -144,10 +201,16 @@ export function InfraAccordion({
                 blockData={selectedBlock ? blocks[selectedBlock] : null}
                 onChange={(data) => onBlockChange(selectedBlock, data)}
                 offlineModels={offlineModels}
-                disabled={busy}
+                disabled={busy || readOnly}
               />
             </div>
           </div>
+          <OrgCloudInferencePanel
+            orgId={orgId}
+            readOnly={readOnly}
+            busy={busy}
+            onChanged={onModelsChanged}
+          />
           <div className="border border-slate-200 rounded-xl p-4 space-y-3">
             <h3 className="text-sm font-semibold text-slate-900">🔑 API credentials</h3>
             <p className="text-xs text-slate-500">Keys are stored server-side; designs reference credentials by ID only.</p>
@@ -156,10 +219,10 @@ export function InfraAccordion({
                 <li key={c.id} className="flex justify-between items-center gap-2 py-0.5">
                   <span>{c.label} ({c.provider})</span>
                   <span className="flex items-center gap-2">
-                    <button type="button" className="text-indigo-600 text-xs hover:underline" onClick={() => onTestCredential(c.id)}>
+                    <button type="button" disabled={readOnly} className="text-indigo-600 text-xs hover:underline disabled:opacity-50" onClick={() => onTestCredential(c.id)}>
                       Test
                     </button>
-                    <button type="button" className="text-red-600 text-xs hover:underline" onClick={() => onDeleteCredential(c.id)}>
+                    <button type="button" disabled={readOnly} className="text-red-600 text-xs hover:underline disabled:opacity-50" onClick={() => onDeleteCredential(c.id)}>
                       Delete
                     </button>
                   </span>
@@ -169,15 +232,25 @@ export function InfraAccordion({
             <CredentialForm
               credForm={credForm}
               setCredForm={setCredForm}
-              disabled={busy}
+              disabled={busy || readOnly}
               onSubmit={onSaveCredential}
             />
           </div>
           <div className="flex gap-2 flex-wrap">
-            <button type="button" disabled={busy} onClick={() => onSave()} className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50">
+            <button
+              type="button"
+              disabled={busy || readOnly || !modelsReady}
+              onClick={() => onSave()}
+              className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+              title={
+                !modelsReady
+                  ? 'Select active embedding and reranker models and connect cloud API keys if required'
+                  : undefined
+              }
+            >
               Save
             </button>
-            <button type="button" disabled={busy} onClick={onReset} className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50">
+            <button type="button" disabled={busy || readOnly} onClick={onReset} className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50">
               Reset to default
             </button>
           </div>
@@ -199,6 +272,7 @@ const structureNodePropType = PropTypes.shape({
   type: PropTypes.string,
   project_id: PropTypes.string,
   parent_id: PropTypes.string,
+  permissions: PropTypes.object,
 })
 
 const structureMutationsPropType = PropTypes.shape({
@@ -219,6 +293,8 @@ NodeDetailPanel.propTypes = {
   nodesById: PropTypes.objectOf(structureNodePropType).isRequired,
   organization: PropTypes.object,
   mutations: structureMutationsPropType.isRequired,
+  readOnly: PropTypes.bool,
+  canEditPermissions: PropTypes.bool,
   onClose: PropTypes.func.isRequired,
   onDeleteNode: PropTypes.func,
 }
@@ -229,7 +305,9 @@ InfraAccordion.propTypes = {
   }),
   offlineModels: PropTypes.object,
   busy: PropTypes.bool,
+  readOnly: PropTypes.bool,
   defaultOpen: PropTypes.bool,
+  orgId: PropTypes.string,
   onBlockChange: PropTypes.func,
   onSave: PropTypes.func,
   onReset: PropTypes.func,
@@ -239,4 +317,5 @@ InfraAccordion.propTypes = {
   onSaveCredential: PropTypes.func,
   onTestCredential: PropTypes.func,
   onDeleteCredential: PropTypes.func,
+  onModelsChanged: PropTypes.func,
 }

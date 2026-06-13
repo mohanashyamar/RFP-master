@@ -71,9 +71,13 @@ class IngestConfig:
 
 @dataclasses.dataclass(frozen=True)
 class ModelConfig:
-    embedding_model: str = "BAAI/bge-small-en-v1.5"
-    reranker_model: str = "BAAI/bge-reranker-base"
+    embedding_model: str = ""
+    reranker_model: str = ""
     embedding_query_family: str = "bge"
+    embedding_inference_provider: str = "model_server"
+    reranker_inference_provider: str = "model_server"
+    jina_api_key: str = ""
+    cohere_api_key: str = ""
     llm_provider: str = ""
     llm_api_key: str = ""
     llm_model: str = ""

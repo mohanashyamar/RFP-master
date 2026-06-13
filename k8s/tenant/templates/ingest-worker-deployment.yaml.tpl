@@ -55,6 +55,8 @@ spec:
           envFrom:
             - configMapRef:
                 name: smartd-bm25-config
+            - configMapRef:
+                name: smartd-ingest-limits
           env:
             - name: TENANT_NAMESPACE
               value: "${ORG_ID}"
@@ -67,9 +69,9 @@ spec:
             - name: CHROMA_PORT
               value: "8000"
             - name: MODEL_SERVER_EMBED_URL
-              value: http://embed-server.${PLATFORM_NS}.svc.cluster.local:8002
+              value: http://bge.${PLATFORM_NS}.svc.cluster.local:8002
             - name: MODEL_SERVER_RERANK_URL
-              value: http://rerank-server.${PLATFORM_NS}.svc.cluster.local:8003
+              value: http://bge.${PLATFORM_NS}.svc.cluster.local:8002
             - name: HF_OFFLINE
               value: "true"
             - name: PROJECT_STORE

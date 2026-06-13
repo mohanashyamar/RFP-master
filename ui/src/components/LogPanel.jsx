@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import PropTypes from 'prop-types'
+import { hasActiveTextSelection, useBatchedLogAppend } from './log-panel-batch'
+import { copyTextToClipboard, downloadLogText, formatLogLines, normalizeLogEntries } from './log-panel-utils'
+import { subscribeAuthenticatedSse } from '../lib/api-client'
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const MAX_ENTRIES  = 500
@@ -22,6 +25,12 @@ const SOURCE_BADGE = {
   UI:  'text-emerald-400 bg-emerald-900/50',
 }
 
+const copyButtonLabel = (copyState) => {
+  if (copyState === 'copied') return '✓ copied'
+  if (copyState === 'failed') return 'copy failed'
+  return '⎘ copy'
+}
+
 // ── Single log line ────────────────────────────────────────────────────────────
 function LogLine({ entry }) {
   const levelColor = LEVEL_TEXT[entry.level]  ?? 'text-slate-300'
@@ -31,7 +40,7 @@ function LogLine({ entry }) {
 
   return (
     <div className={`flex items-start gap-1.5 px-2 py-0.5 rounded text-xs font-mono leading-relaxed ${rowBg}`}>
-      <span className="text-slate-600 flex-shrink-0 select-none">{entry.time}</span>
+      <span className="text-slate-600 flex-shrink-0">{entry.time}</span>
       <span className={`flex-shrink-0 px-1 rounded text-[10px] font-medium ${badge}`}>
         {entry.source}
       </span>
@@ -62,16 +71,6 @@ function LogLine({ entry }) {
   )
 }
 
-function formatConsoleArg(value) {
-  if (value instanceof Error) return value.message
-  if (typeof value === 'object') return JSON.stringify(value)
-  return String(value)
-}
-
-function formatConsoleMessage(args) {
-  return args.map(formatConsoleArg).join(' ')
-}
-
 function collectLevelCounts(logs) {
   return logs.reduce((acc, entry) => {
     const key = entry.level === 'WARNING' ? 'WARN' : entry.level
@@ -82,86 +81,53 @@ function collectLevelCounts(logs) {
 
 function useBackendLogStream(addEntry, setConnected) {
   useEffect(() => {
-    let es
+    const controller = new AbortController()
     let retryTimer
 
-    const connect = () => {
-      es = new EventSource('/api/logs/stream')
-
-      es.onopen = () => setConnected(true)
-
-      es.onmessage = (event) => {
-        try {
-          addEntry({ ...JSON.parse(event.data), source: 'API' })
-        } catch {
-          /* malformed event — ignore */
-        }
-      }
-
-      es.onerror = () => {
+    const connect = async () => {
+      try {
+        setConnected(true)
+        await subscribeAuthenticatedSse('/api/logs/stream', {
+          signal: controller.signal,
+          onEvent: (raw) => {
+            try {
+              addEntry({ ...JSON.parse(raw), source: 'API' })
+            } catch {
+              /* malformed event — ignore */
+            }
+          },
+          onError: () => {
+            setConnected(false)
+            if (!controller.signal.aborted) {
+              retryTimer = window.setTimeout(connect, 3000)
+            }
+          },
+        })
+      } catch {
         setConnected(false)
-        es.close()
-        retryTimer = setTimeout(connect, 3000)
+        if (!controller.signal.aborted) {
+          retryTimer = window.setTimeout(connect, 3000)
+        }
       }
     }
 
     connect()
     return () => {
-      clearTimeout(retryTimer)
-      es?.close()
+      controller.abort()
+      if (retryTimer) window.clearTimeout(retryTimer)
     }
   }, [addEntry, setConnected])
-}
-
-function useConsoleLogCapture(addEntry) {
-  useEffect(() => {
-    const orig = { error: console.error, warn: console.warn }
-    const ts = () => new Date().toTimeString().slice(0, 8)
-
-    const pushUiLog = (level, args) => {
-      const entry = { time: ts(), level, module: '', message: formatConsoleMessage(args), source: 'UI' }
-      queueMicrotask(() => addEntry(entry))
-    }
-    console.error = (...args) => {
-      orig.error(...args)
-      pushUiLog('ERROR', args)
-    }
-    console.warn = (...args) => {
-      orig.warn(...args)
-      pushUiLog('WARNING', args)
-    }
-
-    return () => {
-      console.error = orig.error
-      console.warn = orig.warn
-    }
-  }, [addEntry])
 }
 
 function useLogPanelView(logs, filterState) {
   return useMemo(() => {
     const projectIds = [...new Set(logs.map((entry) => entry.project_id).filter(Boolean))]
     const phaseIds = [...new Set(logs.map((entry) => entry.phase).filter(Boolean))]
-    const filtered = logs.filter((entry) => matchesLogEntry(entry, filterState))
-    const counts = collectLevelCounts(logs)
+    const normalized = normalizeLogEntries(logs)
+    const filtered = normalized.filter((entry) => matchesLogEntry(entry, filterState))
+    const counts = collectLevelCounts(normalized)
     return { projectIds, phaseIds, filtered, counts }
   }, [logs, filterState])
-}
-
-function downloadFilteredLogs(filtered) {
-  const lines = filtered.map((entry) => {
-    const parts = [entry.time, entry.source, entry.level, entry.project_id, entry.phase, entry.message].filter(Boolean)
-    return parts.join('\t')
-  })
-  const blob = new Blob([lines.join('\n')], { type: 'text/plain' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `rag-studio-logs-${Date.now()}.txt`
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  URL.revokeObjectURL(url)
 }
 
 function matchesLogEntry(entry, filters) {
@@ -188,8 +154,10 @@ export default function LogPanel() {
   const [textFilter, setTextFilter] = useState('')
   const [requestFilter, setRequestFilter] = useState('')
 
-  const listRef   = useRef(null)
-  const pausedRef = useRef(false)
+  const listRef       = useRef(null)
+  const pausedRef     = useRef(false)
+  const selectingRef  = useRef(false)
+  const [copyState, setCopyState] = useState('idle')
 
   // ── Sync paused ref ──────────────────────────────────────────────────────────
   useEffect(() => { pausedRef.current = paused }, [paused])
@@ -199,21 +167,13 @@ export default function LogPanel() {
     localStorage.setItem('logpanel', open ? 'open' : 'closed')
   }, [open])
 
-  // ── Add entry ────────────────────────────────────────────────────────────────
-  const addEntry = useCallback((entry) => {
-    if (pausedRef.current) return
-    setLogs(prev => {
-      const next = [...prev, entry]
-      return next.length > MAX_ENTRIES ? next.slice(-MAX_ENTRIES) : next
-    })
-  }, [])
+  const addEntry = useBatchedLogAppend(setLogs, pausedRef, MAX_ENTRIES)
 
   useBackendLogStream(addEntry, setConnected)
-  useConsoleLogCapture(addEntry)
 
-  // ── Auto-scroll ──────────────────────────────────────────────────────────────
+  // ── Auto-scroll (skip while user is selecting text to copy) ─────────────────
   useEffect(() => {
-    if (!autoScroll || !listRef.current) return
+    if (!autoScroll || !listRef.current || selectingRef.current || hasActiveTextSelection()) return
     listRef.current.scrollTop = listRef.current.scrollHeight
   }, [logs, autoScroll])
 
@@ -228,7 +188,16 @@ export default function LogPanel() {
     [filter, projectFilter, phaseFilter, textFilter, requestFilter],
   )
   const { projectIds, phaseIds, filtered, counts } = useLogPanelView(logs, filterState)
-  const handleDownload = useCallback(() => downloadFilteredLogs(filtered), [filtered])
+  const handleDownload = useCallback(() => {
+    downloadLogText(formatLogLines(filtered))
+  }, [filtered])
+  const handleCopy = useCallback(async () => {
+    const text = formatLogLines(filtered)
+    if (!text) return
+    const ok = await copyTextToClipboard(text)
+    setCopyState(ok ? 'copied' : 'failed')
+    setTimeout(() => setCopyState('idle'), 2000)
+  }, [filtered])
 
   return (
     <LogPanelShell
@@ -255,7 +224,10 @@ export default function LogPanel() {
       projectIds={projectIds}
       phaseIds={phaseIds}
       listRef={listRef}
+      selectingRef={selectingRef}
       handleDownload={handleDownload}
+      handleCopy={handleCopy}
+      copyState={copyState}
       setLogs={setLogs}
     />
   )
@@ -370,7 +342,10 @@ function LogPanelShell({
   projectIds,
   phaseIds,
   listRef,
+  selectingRef,
   handleDownload,
+  handleCopy,
+  copyState,
   setLogs,
 }) {
   return (
@@ -445,9 +420,20 @@ function LogPanelShell({
               {paused ? '▶ resume' : '⏸ pause'}
             </button>
             <button
+              type="button"
+              onClick={handleCopy}
+              disabled={filtered.length === 0}
+              title="Copy filtered logs to clipboard"
+              className="text-[11px] text-slate-500 hover:text-slate-300 px-1.5 transition-colors disabled:opacity-40"
+            >
+              {copyButtonLabel(copyState)}
+            </button>
+            <button
+              type="button"
               onClick={handleDownload}
+              disabled={filtered.length === 0}
               title="Download filtered logs"
-              className="text-[11px] text-slate-500 hover:text-slate-300 px-1.5 transition-colors"
+              className="text-[11px] text-slate-500 hover:text-slate-300 px-1.5 transition-colors disabled:opacity-40"
             >
               ↓ save
             </button>
@@ -494,15 +480,27 @@ function LogPanelShell({
         />
 
         {/* Log entries */}
-        <div
+        <section
           ref={listRef}
+          role="log"
+          aria-label="Log entries"
+          tabIndex={0}
+          onMouseDown={() => { selectingRef.current = true }}
+          onMouseUp={() => { selectingRef.current = false }}
+          onMouseLeave={() => { selectingRef.current = false }}
+          onKeyDown={(e) => {
+            if (e.key === 'Shift') selectingRef.current = true
+          }}
+          onKeyUp={(e) => {
+            if (e.key === 'Shift') selectingRef.current = false
+          }}
           onScroll={(e) => {
             const el   = e.currentTarget
             const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 30
             if (!atBottom && autoScroll) setAutoScroll(false)
-            if (atBottom  && !autoScroll) setAutoScroll(true)
+            if (atBottom  && !autoScroll && !hasActiveTextSelection()) setAutoScroll(true)
           }}
-          className="flex-1 overflow-y-auto py-1 space-y-px"
+          className="flex-1 overflow-y-auto py-1 space-y-px select-text cursor-text"
         >
           {filtered.length === 0 ? (
             <div className="text-slate-600 text-xs text-center pt-12 select-none">
@@ -511,17 +509,17 @@ function LogPanelShell({
           ) : (
             filtered.map((entry) => (
               <LogLine
-                key={`${entry.time}-${entry.source}-${entry.level}-${entry.request_id || entry.message}`}
+                key={entry.id}
                 entry={entry}
               />
             ))
           )}
-        </div>
+        </section>
 
         {/* Footer */}
         <div className="px-3 py-1.5 border-t border-slate-800 flex-shrink-0 bg-slate-900/50">
           <p className="text-[10px] text-slate-600 text-center select-none">
-            Showing last {MAX_ENTRIES} entries · <span className="text-blue-500">API</span> = backend · <span className="text-emerald-500">UI</span> = browser console
+            Showing last {MAX_ENTRIES} entries · <span className="text-blue-500">API</span> = backend stream
           </p>
         </div>
       </div>
@@ -553,12 +551,16 @@ LogPanelShell.propTypes = {
   projectIds: PropTypes.array.isRequired,
   phaseIds: PropTypes.array.isRequired,
   listRef: PropTypes.shape({ current: PropTypes.instanceOf(Element) }),
+  selectingRef: PropTypes.shape({ current: PropTypes.bool }),
   handleDownload: PropTypes.func.isRequired,
+  handleCopy: PropTypes.func.isRequired,
+  copyState: PropTypes.oneOf(['idle', 'copied', 'failed']).isRequired,
   setLogs: PropTypes.func.isRequired,
 }
 
 LogLine.propTypes = {
   entry: PropTypes.shape({
+    id: PropTypes.string,
     level: PropTypes.string,
     message: PropTypes.string,
     module: PropTypes.string,

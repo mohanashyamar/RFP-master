@@ -22,7 +22,7 @@ Filename: {filename}
 Extract JSON with exactly these string keys (use "" when unknown):
   team, doc_year, corpus_type, business_unit
 
-corpus_type examples: policy, pricing, compliance, rfp_response, technical, legal.
+corpus_type examples: policy, pricing, compliance, questionnaire, technical, legal.
 
 Document excerpt:
 ---
@@ -61,7 +61,7 @@ def read_document_preview(filepath: Path, max_chars: int = _PREVIEW_MAX_CHARS) -
         text = (result.text_content or "").strip()
         return text[:max_chars]
     except Exception as exc:
-        log.warning(f"  [enrich] Preview failed for {filepath.name}: {exc}")
+        log.warning("  [enrich] Preview failed for %s: %s", filepath.name, exc)
         return ""
 
 
@@ -117,11 +117,11 @@ def extract_document_tags(filename: str, preview: str) -> dict[str, str]:
         )
         return {}
     except Exception as exc:
-        log.warning(f"  [enrich] LLM skipped for {filename}: {exc}")
+        log.warning("  [enrich] LLM skipped for %s: %s", filename, exc)
         return {}
     tags = _parse_enrichment_json(raw)
     if tags:
-        log.info(f"  [enrich] {filename}: {tags}")
+        log.info("  [enrich] %s: %s", filename, tags)
     return tags
 
 

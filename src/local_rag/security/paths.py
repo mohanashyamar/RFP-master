@@ -6,6 +6,8 @@ import os
 import re
 from pathlib import Path, PurePosixPath
 
+from local_rag.logger import log
+
 _FILENAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,254}$")
 
 # Explicit allowlist for kernel writes under a confined root (extend when adding new artifacts).
@@ -27,11 +29,14 @@ def _validated_filename_segment(name: str) -> str:
     normalized = name.replace("\\", "/")
     parts = PurePosixPath(normalized).parts
     if len(parts) != 1:
+        log.warning("[security] Path confinement violation path=%s", name)
         raise ValueError(f"Invalid relative path: {name}")
     segment = parts[0]
     if segment in (".", "..") or not _FILENAME_PATTERN.fullmatch(segment):
+        log.warning("[security] Path confinement violation path=%s", name)
         raise ValueError(f"Invalid relative path: {name}")
     if segment not in _KNOWN_WRITABLE_NAMES:
+        log.warning("[security] Path confinement violation path=%s", name)
         raise ValueError(f"Relative path not allowlisted: {name}")
     return segment
 
@@ -44,6 +49,7 @@ def _resolve_child_path(root: Path, relative_path: str) -> Path:
     try:
         safe.relative_to(root_resolved)
     except ValueError as exc:
+        log.warning("[security] Path confinement violation path=%s", relative_path)
         raise ValueError(f"Path escapes allowed root: {relative_path}") from exc
     return safe
 
@@ -59,6 +65,7 @@ def resolve_path_under_root(path: Path, root: Path) -> Path:
     try:
         resolved.relative_to(root_resolved)
     except ValueError as exc:
+        log.warning("[security] Path confinement violation path=%s", path)
         raise ValueError(f"Path escapes allowed root: {path}") from exc
     return resolved
 

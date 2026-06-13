@@ -8,8 +8,7 @@ from local_rag.core.context import RAGContext
 from local_rag.core.rag_config import RAGConfig
 from local_rag.core.config_builder import from_snapshot as config_from_snapshot
 from local_rag.index.registry import get_index_backend
-from local_rag.providers.factory import build_reranker
-from local_rag.providers.llm.factory import build_llm_provider
+from local_rag.providers.lazy_providers import LazyLLM, LazyReranker
 from local_rag.runtime_config.state import get_active_manifest
 
 
@@ -33,8 +32,8 @@ class RAGContextBuilder:
         ctx = RAGContext(
             config=config,
             index_backend=get_index_backend(index_cfg),
-            reranker=build_reranker(man, config),
-            llm=build_llm_provider(config.models.llm_provider or None),
+            reranker=LazyReranker(man, config),
+            llm=LazyLLM(config.models.llm_provider or None),
             manifest=man,
         )
         from local_rag.core.config_builder import activate_context_config

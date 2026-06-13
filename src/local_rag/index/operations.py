@@ -32,10 +32,20 @@ def delete_chunks_by_source(source: str, *, org_id: str | None = None, project_i
         store = resolve_runtime_dense_store()
         if not store.is_ready():
             raise RuntimeError("Vector store not ready.")
-        deleted = store.delete_by_source(source)
+        resolved_org = org_id
+        if not resolved_org:
+            from local_rag.org.context import get_active_org_id
+
+            resolved_org = get_active_org_id()
+        deleted = store.delete_by_source(source, org_id=resolved_org)
+        from local_rag import config
         from local_rag.index.bm25_store import rebuild_bm25_from_dense_store
 
-        rebuild_bm25_from_dense_store(store, db_path=None)
+        rebuild_bm25_from_dense_store(
+            store,
+            db_path=config.active_bm25_path(),
+            org_id=resolved_org,
+        )
     bump_kb_revision_marker()
     invalidate_kb_caches(project_id=project_id)
     actor = get_request_principal()

@@ -9,8 +9,8 @@ from local_rag.project.loader import load_manifest
 from local_rag.project_scope import project_runtime_scope
 from local_rag.runtime_config.snapshot import RuntimeSnapshot
 
-project_id = "rfp"
-gold = Path("projects/rfp/retrieval_gold.jsonl")
+project_id = "proposals"
+gold = Path("projects/proposals/retrieval_gold.jsonl")
 manifest = load_manifest(project_id)
 org_id, _ = resolve_project_org_context(project_id)
 token = set_active_org_id(org_id) if org_id else None

@@ -1,5 +1,6 @@
 /** Navigate to Settings tab and optionally expand sections. */
-export const SETTINGS_NAV_EVENT = 'rfp-open-settings'
+
+export const SETTINGS_NAV_EVENT = 'rag-studio-open-settings'
 
 let pendingSwitchToLocal = false
 

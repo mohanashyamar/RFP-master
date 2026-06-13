@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types'
 import { useState } from 'react'
+import { formatModelDropdownLabel } from '../../studio/model-catalog-api'
 import { StructureEditorPanel } from './StructureEditorPanel'
 import { VectorStoreInspector } from './VectorStoreInspector'
 
@@ -42,8 +43,20 @@ export const BlockInspector = ({
   const fields = BLOCK_FIELDS[blockId] || []
   const values = blockData || {}
   const handleField = (key, value) => onChange({ ...values, [key]: value })
+  const modelField = fields.find((field) => field.type === 'model')
+  const selectedModel = modelField
+    ? (offlineModels[modelField.role] || []).find((m) => m.id === values[modelField.key])
+    : null
+  const needsCloudKey = Boolean(selectedModel?.needs_connection)
+  const cloudProviderLabel =
+    selectedModel?.provider === 'cohere_cloud' ? 'Cohere Cloud' : selectedModel?.provider === 'jina_cloud' ? 'Jina Cloud' : 'Cloud / online'
   return (
     <div className="p-4 space-y-3">
+      {needsCloudKey && (
+        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          {cloudProviderLabel} — organization API key required. Connect the model under Cloud inference models below.
+        </p>
+      )}
       {fields.map((field) => (
         <label key={field.key} className="block text-sm">
           <span className="font-medium text-slate-700">{field.label}</span>
@@ -76,17 +89,24 @@ export const BlockInspector = ({
             />
           )}
           {field.type === 'model' && (
-            <select
-              className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
-              value={values[field.key] || ''}
-              disabled={disabled}
-              onChange={(e) => handleField(field.key, e.target.value)}
-            >
-              <option value="">— Select —</option>
-              {(offlineModels[field.role] || []).map((m) => (
-                <option key={m.id} value={m.id}>{m.label || m.id}</option>
-              ))}
-            </select>
+            <>
+              {!(offlineModels[field.role] || []).length && (
+                <p className="mt-1 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">
+                  No active models are available for this role. Ask your vendor to register and activate models in the catalog.
+                </p>
+              )}
+              <select
+                className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
+                value={values[field.key] || ''}
+                disabled={disabled || !(offlineModels[field.role] || []).length}
+                onChange={(e) => handleField(field.key, e.target.value)}
+              >
+                <option value="">— Select —</option>
+                {(offlineModels[field.role] || []).map((m) => (
+                  <option key={m.id} value={m.id}>{formatModelDropdownLabel(m)}</option>
+                ))}
+              </select>
+            </>
           )}
         </label>
       ))}

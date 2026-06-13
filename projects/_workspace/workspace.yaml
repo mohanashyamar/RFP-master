@@ -9,11 +9,11 @@ structure:
     org_id: default
   - id: node-40664e32028e
     type: collection
-    display_name: RFP
+    display_name: Proposals (example)
     parent_id: node-6e2bfe96379c
     sort_order: 0
     org_id: default
-    project_id: rfp
+    project_id: proposals
   - id: node-d56d755dfada
     type: organization
     display_name: Org A

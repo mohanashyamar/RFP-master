@@ -1,4 +1,3 @@
-import PropTypes from 'prop-types'
 import { useLayoutEffect } from 'react'
 import { Navigate, Outlet, useLocation, useParams } from 'react-router-dom'
 import { buildTenantRoutes } from '../components/navigation/nav-routes'
@@ -9,7 +8,7 @@ import { setActiveOrgIdCache } from '../lib/active-org-id'
 export const TenantOrgRoute = () => {
   const { orgId } = useParams()
   const location = useLocation()
-  const { organizations, isLoading } = useOrg()
+  const { organizations, isLoading, orgLoadError } = useOrg()
 
   useLayoutEffect(() => {
     if (orgId) {
@@ -22,6 +21,15 @@ export const TenantOrgRoute = () => {
       <p className="text-sm text-slate-500">
         Loading organization…
       </p>
+    )
+  }
+
+  if (orgLoadError) {
+    return (
+      <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-sm text-red-900">
+        <p className="font-semibold">Could not load organizations</p>
+        <p className="mt-1 text-red-800">{orgLoadError}</p>
+      </div>
     )
   }
 
@@ -44,8 +52,4 @@ export const TenantOrgRoute = () => {
   }
 
   return <Outlet />
-}
-
-TenantOrgRoute.propTypes = {
-  children: PropTypes.node,
 }

@@ -11,7 +11,7 @@ class TestGenerationConfig(unittest.TestCase):
     def test_defaults_when_missing(self) -> None:
         cfg = generation_from_manifest({})
         self.assertFalse(cfg.enabled)
-        self.assertEqual(cfg.context_profile, "rfp")
+        self.assertEqual(cfg.context_profile, "default")
 
     def test_parses_manifest_slice(self) -> None:
         cfg = generation_from_manifest({
@@ -43,7 +43,7 @@ class TestGenerationConfig(unittest.TestCase):
     def test_generation_from_manifest_logs_validation_warnings(self) -> None:
         import logging
 
-        with self.assertLogs("rfp_system", level=logging.WARNING) as captured:
+        with self.assertLogs("smartd", level=logging.WARNING) as captured:
             generation_from_manifest({
                 "generation": {
                     "enabled": True,

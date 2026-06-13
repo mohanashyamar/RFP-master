@@ -6,7 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MODEL_SERVER_PORT=8002 \
     SERVER_ID=embed-server \
-    SEARCH_STACKS_PATH=/app/models/search_stacks.json
+    EMBEDDING_MODEL=BAAI/bge-m3 \
+    RERANKER_MODEL=BAAI/bge-reranker-v2-m3
 
 WORKDIR /app
 
@@ -23,7 +24,5 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 
 COPY docker/model-server/common.py ./common.py
 COPY docker/model-server/embed_app.py ./embed_app.py
-COPY models/search_stacks.json ./models/search_stacks.json
-COPY models/servers.json ./models/servers.json
 EXPOSE 8002
 CMD ["python", "embed_app.py"]

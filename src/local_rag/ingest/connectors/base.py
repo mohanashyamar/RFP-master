@@ -44,12 +44,14 @@ class IngestConnector(ABC):
         if not staged:
             return None
         runner = pipeline or IngestPipeline.from_env()
-        result = runner.run(
-            staged,
-            clean_first=clean_first,
-            staging_roots=roots,
-            sweep_removed_sources=sweep_removed_sources,
-        )
-        if cleanup_staging and result.errors == [] and staging_dir.is_dir():
-            shutil.rmtree(staging_dir, ignore_errors=True)
-        return result
+        try:
+            result = runner.run(
+                staged,
+                clean_first=clean_first,
+                staging_roots=roots,
+                sweep_removed_sources=sweep_removed_sources,
+            )
+            return result
+        finally:
+            if cleanup_staging and staging_dir.is_dir():
+                shutil.rmtree(staging_dir, ignore_errors=True)

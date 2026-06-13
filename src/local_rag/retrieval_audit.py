@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from local_rag import config
+from local_rag.logger import log
 
 _rotation_lock = threading.Lock()
 _last_rotation_check: float = 0.0
@@ -122,6 +123,9 @@ def log_retrieval_event(
     if extra:
         entry.update(extra)
     path = _audit_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError as exc:
+        log.error("[audit] Retrieval audit write failed: %s", exc)

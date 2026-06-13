@@ -6,13 +6,13 @@ import warnings
 
 from chromadb import Documents, EmbeddingFunction, Embeddings
 
-from local_rag import config
-
 _DIMENSION_PROBE_TEXT = "__dimension_probe__"
 BGE_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
 
 def _embedding_query_family_from_config() -> str:
+    from local_rag import config
+
     explicit = (
         getattr(config, "EMBEDDING_QUERY_FAMILY", None)
         or getattr(config, "LOCAL_EMBEDDING_FAMILY", "auto")
@@ -69,6 +69,7 @@ def resolve_local_embedding_family(model_name: str | None = None) -> str:
 
 
 def get_selected_embedding_model() -> str:
+    from local_rag import config
     from local_rag.runtime_config.access import runtime_str
 
     scoped = runtime_str("EMBEDDING_MODEL", "").strip()

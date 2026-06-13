@@ -32,8 +32,7 @@ fi
 
 IMAGES=(
   "smartd-api-cpu:${TAG}"
-  "smartd-embed-server:${TAG}"
-  "smartd-rerank-server:${TAG}"
+  "smartd-bge:${TAG}"
   "smartd-ui:${TAG}"
 )
 
@@ -41,7 +40,7 @@ FAILED=0
 for image in "${IMAGES[@]}"; do
   echo ""
   echo "=== $image ==="
-  if [[ "$image" == *embed-server* || "$image" == *rerank-server* ]]; then
+  if [[ "$image" == *bge* ]]; then
     TIMEOUT="45m"
   else
     TIMEOUT="15m"

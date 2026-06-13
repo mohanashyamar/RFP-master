@@ -29,12 +29,18 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.errors import raise_from_exception
 from api.deps.api_key_scope import assert_caller_may_access_org
-from api.deps.org_scope import resolve_authorized_org_id
+from api.deps.org_scope import (
+    resolve_authorized_org_admin_id,
+    resolve_authorized_org_id,
+    resolve_authorized_org_member_id,
+    resolve_authorized_org_reader_id,
+)
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from api.models import ChunkResult
 from local_rag.logger import log, log_context
+from local_rag.security.request_principal import get_request_principal
 from local_rag.tool_output_sanitize import sanitize_generation_answer
 from local_rag.workspace import (
     add_node,
@@ -80,6 +86,9 @@ def _assert_org_access_for_node(node_id: str) -> str:
     if not org_id:
         raise HTTPException(status_code=400, detail="Cannot resolve organization for structure node.")
     assert_caller_may_access_org(org_id)
+    from api.deps.org_role import require_org_admin
+
+    require_org_admin(org_id)
     return org_id
 
 
@@ -88,13 +97,15 @@ class CreateNodeRequest(BaseModel):
     display_name: str = Field(..., min_length=1, max_length=128)
     parent_id: str
     project_id: str | None = None
-    search_stack: str | None = None
+    embedding_model: str | None = None
+    reranker_model: str | None = None
 
 
 class UpdateNodeRequest(BaseModel):
     display_name: str | None = None
     default_tags: dict[str, str] | None = None
     sort_order: int | None = None
+    permissions: dict[str, Any] | None = None
 
 
 class MoveNodeRequest(BaseModel):
@@ -183,7 +194,7 @@ def _scoped_generate_payload(
 
 @router.post("/structure/sync")
 async def sync_structure_projects(
-    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+    org_id: Annotated[str, Depends(resolve_authorized_org_admin_id)],
 ) -> dict[str, Any]:
     """Add workspace collection nodes for disk projects not yet linked."""
     from local_rag.workspace.sync_projects import sync_projects_into_workspace
@@ -199,7 +210,7 @@ async def sync_structure_projects(
 
 @router.get("/structure")
 async def get_structure(
-    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+    org_id: Annotated[str, Depends(resolve_authorized_org_reader_id)],
 ) -> dict[str, Any]:
     with log_context(phase="studio"):
         from local_rag.workspace.structure_floating import list_unplaced_nodes
@@ -232,15 +243,16 @@ async def create_structure_node(req: CreateNodeRequest) -> dict[str, Any]:
                 display_name=req.display_name,
                 parent_id=req.parent_id,
                 project_id=req.project_id,
-                search_stack=req.search_stack,
+                embedding_model=req.embedding_model,
+                reranker_model=req.reranker_model,
             )
         except FileExistsError as exc:
-            log.warning(f"Structure node conflict type={req.type} parent={req.parent_id}: {exc}")
+            log.warning("Structure node conflict type=%s parent=%s error=%s", req.type, req.parent_id, exc)
             raise_from_exception(exc, status_code=409)
         except ValueError as exc:
-            log.warning(f"Structure node create failed type={req.type} parent={req.parent_id}: {exc}")
+            log.warning("Structure node create failed type=%s parent=%s error=%s", req.type, req.parent_id, exc)
             raise_from_exception(exc, status_code=400)
-        log.info(f"Structure node created type={req.type} id={node.id}")
+        log.info("Structure node created type=%s node_id=%s parent=%s", req.type, node.id, req.parent_id)
         org_id = _assert_org_access_for_node(req.parent_id)
         manifest = load_workspace()
         return {"node": node.to_dict(), "structure": build_structure_response(manifest, org_id=org_id)}
@@ -256,10 +268,12 @@ async def patch_structure_node(node_id: str, req: UpdateNodeRequest) -> dict[str
                 display_name=req.display_name,
                 default_tags=req.default_tags,
                 sort_order=req.sort_order,
+                permissions=req.permissions,
             )
         except ValueError as exc:
-            log.warning(f"Structure node patch failed node={node_id}: {exc}")
+            log.warning("Structure node patch failed node_id=%s error=%s", node_id, exc)
             raise_from_exception(exc, status_code=400)
+        log.info("Structure node updated node_id=%s", node_id)
         org_id = _assert_org_access_for_node(node_id)
         manifest = load_workspace()
         return {"node": node.to_dict(), "structure": build_structure_response(manifest, org_id=org_id)}
@@ -272,7 +286,7 @@ async def detach_structure_node(node_id: str) -> dict[str, Any]:
         try:
             node = detach_node(node_id)
         except ValueError as exc:
-            log.warning(f"Structure node detach failed node={node_id}: {exc}")
+            log.warning("Structure node detach failed node_id=%s error=%s", node_id, exc)
             detail = str(exc)
             if "Ingest is running" in detail:
                 raise HTTPException(status_code=409, detail=detail) from exc
@@ -284,6 +298,7 @@ async def detach_structure_node(node_id: str) -> dict[str, Any]:
                 status_code=500,
                 fallback_detail="Structure detach failed.",
             )
+        log.info("Structure node detached node_id=%s", node_id)
         org_id = _assert_org_access_for_node(node_id)
         manifest = load_workspace()
         return {"node": node.to_dict(), "structure": build_structure_response(manifest, org_id=org_id)}
@@ -298,7 +313,7 @@ async def move_structure_node(node_id: str, req: MoveNodeRequest) -> dict[str, A
         try:
             node = move_node(node_id, parent_id=req.parent_id, sort_order=req.sort_order)
         except ValueError as exc:
-            log.warning(f"Structure node move failed node={node_id}: {exc}")
+            log.warning("Structure node move failed node_id=%s parent=%s error=%s", node_id, req.parent_id, exc)
             detail = str(exc)
             if "Ingest is running" in detail:
                 raise HTTPException(status_code=409, detail=detail) from exc
@@ -310,6 +325,7 @@ async def move_structure_node(node_id: str, req: MoveNodeRequest) -> dict[str, A
                 status_code=500,
                 fallback_detail="Structure move failed.",
             )
+        log.info("Structure node moved node_id=%s parent=%s", node_id, req.parent_id)
         try:
             org_id = _assert_org_access_for_node(node_id)
             manifest = load_workspace()
@@ -336,11 +352,12 @@ async def remove_structure_node(
         try:
             removed = delete_node(node_id, cascade=cascade, hard_project=hard_project)
         except ValueError as exc:
-            log.warning(f"Structure node delete failed node={node_id}: {exc}")
+            log.warning("Structure node delete failed node_id=%s error=%s", node_id, exc)
             detail = str(exc)
             if "not found" in detail.lower():
                 raise HTTPException(status_code=404, detail=detail) from exc
             raise HTTPException(status_code=400, detail=detail) from exc
+        log.info("Structure node deleted node_id=%s cascade=%s hard_project=%s removed_projects=%d", node_id, cascade, hard_project, len(removed))
         manifest = load_workspace()
         return {
             "removed_project_ids": removed,
@@ -356,7 +373,7 @@ async def get_storage_profiles() -> dict[str, Any]:
 @router.patch("/organization", responses=RESPONSE_400)
 async def patch_organization(
     req: UpdateOrganizationRequest,
-    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+    org_id: Annotated[str, Depends(resolve_authorized_org_admin_id)],
 ) -> dict[str, Any]:
     with log_context(phase="studio"):
         if req.storage_profile is not None and req.storage_profile not in STORAGE_PROFILES:
@@ -373,7 +390,7 @@ async def patch_organization(
 @router.post("/search", responses=RESPONSE_400)
 async def scoped_search(
     req: ScopedSearchRequest,
-    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+    org_id: Annotated[str, Depends(resolve_authorized_org_reader_id)],
 ) -> dict[str, Any]:
     """Search across all collection projects under a structure node."""
     from local_rag.index.chroma_filters import build_chroma_where
@@ -397,7 +414,8 @@ async def scoped_search(
                 filter_corpus_type=req.filter_corpus_type,
                 filter_business_unit=req.filter_business_unit,
                 org_id=org_id,
-                project_ids=project_ids,
+                project_scope=project_ids,
+                require_org_id=True,
             )
             outcome = execute_scoped_search(
                 project_ids,
@@ -446,7 +464,7 @@ async def scoped_search(
 
 @router.get("/explorer", responses=RESPONSE_400)
 async def workspace_document_explorer(
-    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+    org_id: Annotated[str, Depends(resolve_authorized_org_reader_id)],
     query: Annotated[ExplorerListQuery, Depends(explorer_list_query)],
 ) -> dict[str, Any]:
     from local_rag.org.context import reset_active_org_id, set_active_org_id
@@ -472,7 +490,7 @@ async def workspace_document_explorer(
 
 @router.delete("/explorer/documents", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_409))
 async def workspace_delete_explorer_document(
-    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+    org_id: Annotated[str, Depends(resolve_authorized_org_member_id)],
     project_id: Annotated[str, Query(..., description="Collection project id")],
     source: Annotated[str, Query(..., description="Indexed source filename")],
     remove_upload: Annotated[bool, Query(description="Also delete staged upload file")] = False,
@@ -513,6 +531,7 @@ async def workspace_delete_explorer_document(
         )
         return payload
     except OrgIsolationError as exc:
+        log.warning("[security] Document delete isolation violation org_id=%s project_id=%s source=%s", org_id, project_id, safe_source)
         raise_from_exception(exc, status_code=403)
     finally:
         reset_active_org_id(token)
@@ -520,7 +539,7 @@ async def workspace_delete_explorer_document(
 
 @router.get("/explorer/facets", responses=RESPONSE_400)
 async def workspace_document_explorer_facets(
-    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+    org_id: Annotated[str, Depends(resolve_authorized_org_reader_id)],
     query: Annotated[ExplorerFacetsQuery, Depends(explorer_facets_query)],
 ) -> dict[str, Any]:
     from local_rag.org.context import reset_active_org_id, set_active_org_id
@@ -542,7 +561,7 @@ async def workspace_document_explorer_facets(
 @router.post("/generate/stream", responses=RESPONSE_400)
 async def scoped_generate_stream(
     req: ScopedGenerateRequest,
-    org_id: Annotated[str, Depends(resolve_authorized_org_id)],
+    org_id: Annotated[str, Depends(resolve_authorized_org_reader_id)],
 ):
     """Stream generated answer for a structure scope using scoped retrieval."""
     from local_rag.index.chroma_filters import build_chroma_where
@@ -562,7 +581,8 @@ async def scoped_generate_stream(
                 filter_corpus_type=req.filter_corpus_type,
                 filter_business_unit=req.filter_business_unit,
                 org_id=org_id,
-                project_ids=project_ids,
+                project_scope=project_ids,
+                require_org_id=True,
             )
             ctx = prepare_scoped_generate(
                 scope_node_id=req.scope_node_id,
@@ -600,6 +620,7 @@ async def scoped_generate_stream(
                 metadata={"route": "workspace_stream", "scope_node_id": req.scope_node_id},
             )
         except HTTPException as exc:
+            log.warning("Scoped generate HTTP error scope=%s status=%d detail=%s", req.scope_node_id, exc.status_code, exc.detail)
             yield f"data: {json.dumps({'type': 'error', 'error': str(exc.detail)})}\n\n"
         except Exception as exc:
             log.exception("Scoped generate error scope=%s", req.scope_node_id)

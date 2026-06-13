@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import re
 
+from local_rag.logger import log
+
 _WORD_RE = re.compile(r"[a-z0-9]{4,}", re.IGNORECASE)
 
 
@@ -43,7 +45,8 @@ def _grounding_check_enabled() -> bool:
             default=cfg.models.grounding_check_mode,
         )
         return grounding_check_active(mode, llm_configured=llm_configured)
-    except Exception:
+    except Exception as exc:
+        log.warning("[generation] Grounding check error: %s", exc)
         mode = parse_adaptive_mode_env(explicit_mode, legacy, default="auto")
         llm_configured = bool(
             os.getenv("LLM_PROVIDER", "").strip() or os.getenv("LLM_MODEL", "").strip()

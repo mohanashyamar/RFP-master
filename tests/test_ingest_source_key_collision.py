@@ -41,9 +41,25 @@ def test_basename_collision_does_not_delete_other_path_chunks(tmp_path: Path) ->
     cfg.ingest.max_chunk_embed_tokens = 512
     cfg.ingest.chunk_size_tokens = 512
 
+    def _source_eq(clause: dict | None) -> str | None:
+        if not clause:
+            return None
+        if "source" in clause:
+            return clause["source"]["$eq"]
+        for part in clause.get("$and") or []:
+            if "source" in part:
+                return part["source"]["$eq"]
+        return None
+
     with patch("local_rag.ingest.incremental.active_rag_config", return_value=cfg), patch(
         "local_rag.ingest.incremental._enforce_chunk_token_cap",
         side_effect=lambda items, _name: items,
+    ), patch(
+        "local_rag.ingest.chunk_meta.scope_fields_for_active_project",
+        return_value={"org_id": "org-test", "project_id": "proj-test"},
+    ), patch(
+        "local_rag.security.document_acl.acl_fields_for_ingest",
+        return_value={"access_mode": "open"},
     ):
         added, deleted, _unchanged, _new_ids, _removed_ids, _errors = apply_incremental_ingest(
             collection,
@@ -72,4 +88,4 @@ def test_basename_collision_does_not_delete_other_path_chunks(tmp_path: Path) ->
     ]
     for clause in where_calls:
         if clause:
-            assert clause == {"source": {"$eq": "team-b/report.pdf"}}
+            assert _source_eq(clause) == "team-b/report.pdf"

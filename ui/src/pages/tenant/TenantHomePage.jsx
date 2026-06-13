@@ -10,11 +10,14 @@ import { deriveWarmState } from '../../lib/org-status'
 import { runOrgRetag, runOrgSyncProjects } from '../../lib/org-maintenance'
 import { listProjects } from '../../studio/api'
 import { OrgConnectionDetails } from '../dashboard/OrgConnectionDetails'
+import { useOrgRole } from '../../hooks/useOrgRole'
+import { OrgMembersPanel } from './OrgMembersPanel'
 
 export const TenantHomePage = () => {
   const routes = useTenantRoutes()
   const queryClient = useQueryClient()
   const { organizations, activeOrgId } = useOrg()
+  const { canManageStructure, canManageMembers } = useOrgRole(activeOrgId)
   const activeOrg = organizations.find((o) => o.id === activeOrgId)
   const [busy, setBusy] = useState('')
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
@@ -104,12 +107,14 @@ export const TenantHomePage = () => {
               </div>
             )
           })}
-          <Link
-            to={routes.libraries}
-            className="border border-dashed border-slate-300 rounded-lg p-3 flex items-center justify-center text-sm text-indigo-600 hover:bg-slate-50 min-h-[6rem]"
-          >
-            + New library
-          </Link>
+          {canManageStructure && (
+            <Link
+              to={routes.libraries}
+              className="border border-dashed border-slate-300 rounded-lg p-3 flex items-center justify-center text-sm text-indigo-600 hover:bg-slate-50 min-h-[6rem]"
+            >
+              + New library
+            </Link>
+          )}
         </div>
       </section>
 
@@ -125,27 +130,36 @@ export const TenantHomePage = () => {
         />
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
-        <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Maintenance</p>
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            disabled={busy === 'sync'}
-            onClick={handleSync}
-            className="text-xs px-3 py-1.5 border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50"
-          >
-            Link disk libraries
-          </button>
-          <button
-            type="button"
-            disabled={busy === 'retag'}
-            onClick={handleRetag}
-            className="text-xs px-3 py-1.5 border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50"
-          >
-            Re-tag chunks
-          </button>
-        </div>
-      </section>
+      {canManageMembers && (
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+          <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Access</p>
+          <OrgMembersPanel orgId={activeOrgId} />
+        </section>
+      )}
+
+      {canManageStructure && (
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
+          <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Maintenance</p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={busy === 'sync'}
+              onClick={handleSync}
+              className="text-xs px-3 py-1.5 border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50"
+            >
+              Link disk libraries
+            </button>
+            <button
+              type="button"
+              disabled={busy === 'retag'}
+              onClick={handleRetag}
+              className="text-xs px-3 py-1.5 border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50"
+            >
+              Re-tag chunks
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   )
 }

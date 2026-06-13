@@ -37,7 +37,7 @@ PostSaveHint = Literal[
     "model_server_reload",
 ]
 
-_INDEX_REINDEX_REQUIRED = frozenset({"DIMENSION_MISMATCH", "STACK_SWITCH"})
+_INDEX_REINDEX_REQUIRED = frozenset({"DIMENSION_MISMATCH"})
 _INDEX_REINDEX_RECOMMENDED = frozenset({"REINGEST_REQUIRED"})
 
 
@@ -157,6 +157,9 @@ def save_library_settings(
             "status": block_status,
         }
     warm_refreshed = refresh_warm_project(project_id) if warm_was_running else False
+    from api.services.ingest_reindex_flag import evaluate_reindex_after_design_save
+
+    evaluate_reindex_after_design_save(project_id)
     active = resolved_models_payload(design, platform)
     hint = compute_post_save_hint(
         apply_issues,

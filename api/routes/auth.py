@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from api.deps.admin import require_admin
 from api.deps.auth import AuthenticatedUser, require_authenticated_user
+from local_rag.logger import log
 from api.errors import ErrorCode, problem_detail
 from local_rag.security.messages import INVALID_CREDENTIALS_DETAIL
 from api.middleware.auth_rate_limit import login_rate_limit_status
@@ -29,13 +30,16 @@ from local_rag.security.jwt_auth import (
     access_expire_minutes,
     create_access_token,
     decode_access_token,
+    decode_access_token_allow_expired,
     is_jwt_configured,
     resolve_bearer_token,
 )
 from local_rag.security.jwt_denylist import deny_access_token_jti
 from local_rag.security.bootstrap_credentials import resolve_portal_login_email
 from local_rag.security.password import verify_password_or_dummy
+from local_rag.security.org_roles import USER_ORG_ROLE_MEMBER, normalize_user_org_role
 from local_rag.security.user_store import (
+    OrgGrant,
     User,
     change_user_password,
     create_user,
@@ -100,22 +104,30 @@ class RegisterResponse(BaseModel):
     email: str
 
 
+class OrgGrantResponse(BaseModel):
+    org_id: str
+    role: str
+
+
 class MeResponse(BaseModel):
     user_id: str
     email: str
     display_name: str | None
     is_platform_admin: bool
     org_grants: list[str]
+    org_memberships: list[OrgGrantResponse] = Field(default_factory=list)
     must_change_password: bool = False
 
 
 def _ensure_identity_ready() -> None:
     if not is_postgres_store_enabled():
+        log.error("[security] Auth unavailable: PROJECT_STORE=postgres and DATABASE_URL required")
         raise HTTPException(
             status_code=503,
             detail="User authentication requires PROJECT_STORE=postgres and DATABASE_URL.",
         )
     if not is_jwt_configured():
+        log.error("[security] Auth unavailable: JWT_SECRET_KEY not configured")
         raise HTTPException(
             status_code=503,
             detail="JWT_SECRET_KEY must be set (minimum 32 characters).",
@@ -136,7 +148,7 @@ def _login_audit_org_id(user: User, explicit_org_id: str | None = None) -> str:
     if user.is_platform_admin:
         return platform_org_id()
     grants = get_user_org_grants(user.id)
-    return grants[0] if grants else platform_org_id()
+    return grants[0].org_id if grants else platform_org_id()
 
 
 def _issue_token_pair(user: User) -> TokenResponse:
@@ -225,6 +237,7 @@ def login(request: Request, body: LoginRequest) -> TokenResponse:
         org_id=_login_audit_org_id(user),
         actor_ip=_client_ip(request),
     )
+    log.info("Login success user_id=%s ip=%s", user.id, _client_ip(request))
     return _issue_token_pair(user)
 
 
@@ -234,9 +247,11 @@ def login_vendor(request: Request, body: PortalLoginRequest) -> TokenResponse:
     try:
         email = resolve_portal_login_email(portal="vendor", username=body.username)
     except ValueError as exc:
+        log.warning("[security] Vendor portal login failed: unknown username ip=%s reason=%s", _client_ip(request), exc)
         raise _invalid_credentials_response() from exc
     user = _authenticate_password_login(request, email=email, password=body.password)
     if not user.is_platform_admin:
+        log.warning("Vendor login rejected: not platform admin user_id=%s ip=%s", user.id, _client_ip(request))
         raise _invalid_credentials_response()
     from local_rag.db.audit import audit_login
 
@@ -245,22 +260,28 @@ def login_vendor(request: Request, body: PortalLoginRequest) -> TokenResponse:
         org_id=_login_audit_org_id(user),
         actor_ip=_client_ip(request),
     )
+    log.info("Vendor login success user_id=%s ip=%s", user.id, _client_ip(request))
     return _issue_token_pair(user)
 
 
 @router.post("/login/org", responses=_LOGIN_RESPONSES)
 def login_org(request: Request, body: OrgLoginRequest) -> TokenResponse:
     _ensure_identity_ready()
-    org_id = str(body.org_id).strip()
+    org_id = str(body.org_id).strip().lower()
+    if not org_id:
+        raise _invalid_credentials_response()
     try:
         email = resolve_portal_login_email(portal="org", username=body.username, org_id=org_id)
     except ValueError as exc:
+        log.warning("[security] Org portal login failed: unknown username org=%s ip=%s reason=%s", org_id, _client_ip(request), exc)
         raise _invalid_credentials_response() from exc
     user = _authenticate_password_login(request, email=email, password=body.password)
     if user.is_platform_admin:
+        log.warning("Org login rejected: platform admin cannot use org portal user_id=%s org=%s ip=%s", user.id, org_id, _client_ip(request))
         raise _invalid_credentials_response()
     grants = get_user_org_grants(user.id)
-    if org_id not in grants:
+    if not any(grant.org_id == org_id for grant in grants):
+        log.warning("Org login rejected: no grant user_id=%s org=%s ip=%s", user.id, org_id, _client_ip(request))
         raise _invalid_credentials_response()
     from local_rag.db.audit import audit_login
 
@@ -269,6 +290,7 @@ def login_org(request: Request, body: OrgLoginRequest) -> TokenResponse:
         org_id=_login_audit_org_id(user, explicit_org_id=org_id),
         actor_ip=_client_ip(request),
     )
+    log.info("Org login success user_id=%s org=%s ip=%s", user.id, org_id, _client_ip(request))
     return _issue_token_pair(user)
 
 
@@ -283,12 +305,15 @@ def change_password(
     _ensure_identity_ready()
     user = get_user_by_id(current.user_id)
     if user is None or not user.is_active:
+        log.warning("[security] Password change rejected: account inactive user_id=%s", current.user_id)
         raise HTTPException(status_code=403, detail="Account is inactive.")
     if not verify_password_or_dummy(body.current_password, user.password_hash):
+        log.warning("Password change rejected: wrong current password user_id=%s", current.user_id)
         raise HTTPException(status_code=401, detail="Current password is incorrect.")
     if verify_password_or_dummy(body.new_password, user.password_hash):
         raise HTTPException(status_code=400, detail="New password must differ from the current password.")
     updated = change_user_password(user.id, body.new_password)
+    log.info("Password changed user_id=%s", user.id)
     return _issue_token_pair(updated)
 
 
@@ -300,11 +325,14 @@ def refresh_tokens(body: RefreshRequest) -> TokenResponse:
     _ensure_identity_ready()
     record = get_refresh_token_by_plaintext(body.refresh_token)
     if record is None or not _refresh_token_valid(record):
+        log.warning("Refresh rejected: invalid or expired token")
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
     user = get_user_by_id(record.user_id)
     if user is None or not user.is_active:
+        log.warning("Refresh rejected: account inactive user_id=%s", record.user_id)
         raise HTTPException(status_code=403, detail="Account is inactive.")
     revoke_refresh_token(body.refresh_token)
+    log.debug("Tokens refreshed user_id=%s", user.id)
     return _issue_token_pair(user)
 
 
@@ -320,7 +348,7 @@ def logout(
     logout_user_id: str | None = None
     logout_org_id: str | None = None
     if access_token:
-        claims = decode_access_token(access_token)
+        claims = decode_access_token_allow_expired(access_token)
         if claims is not None:
             deny_access_token_jti(claims.jti, expires_at_unix=claims.exp)
             logout_user_id = claims.user_id
@@ -335,6 +363,7 @@ def logout(
             org_id=logout_org_id,
             actor_ip=_client_ip(request),
         )
+    log.info("Logout user_id=%s ip=%s", logout_user_id or "anonymous", _client_ip(request))
     return {"status": "logged_out"}
 
 
@@ -345,14 +374,19 @@ def register_user(
 ) -> RegisterResponse:
     _ensure_identity_ready()
     if get_user_by_email(str(body.email)) is not None:
+        log.warning("Register rejected: email already exists email=%.3s***", body.email)
         raise HTTPException(status_code=409, detail="Email is already registered.")
     user = create_user(
         str(body.email),
         body.password,
         display_name=body.display_name,
         is_platform_admin=body.is_platform_admin,
-        org_ids=body.org_grants,
+        org_ids=[
+            OrgGrant(org_id=org_id, role=USER_ORG_ROLE_MEMBER)
+            for org_id in body.org_grants
+        ],
     )
+    log.info("User registered user_id=%s is_admin=%s org_grants=%s", user.id, body.is_platform_admin, body.org_grants)
     return RegisterResponse(user_id=user.id, email=user.email)
 
 
@@ -365,6 +399,10 @@ def get_me(current: Annotated[AuthenticatedUser, Depends(require_authenticated_u
         email=current.email,
         display_name=current.display_name,
         is_platform_admin=current.is_platform_admin,
-        org_grants=grants,
+        org_grants=[grant.org_id for grant in grants],
+        org_memberships=[
+            OrgGrantResponse(org_id=grant.org_id, role=grant.role)
+            for grant in grants
+        ],
         must_change_password=current.must_change_password,
     )

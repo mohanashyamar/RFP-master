@@ -7,6 +7,7 @@ from copy import deepcopy
 import httpx
 
 from local_rag.index.types import SearchResult
+from local_rag.logger import log
 from local_rag.models.routing import resolve_model_endpoint, resolve_reranker_server_url
 
 _PASSAGE_MAX_CHARS = 1800
@@ -56,8 +57,9 @@ def _hits_from_scored(
 class HttpCrossEncoderReranker:
     """Score query-document pairs via remote reranker service (model-server only)."""
 
-    def __init__(self, model_id: str) -> None:
+    def __init__(self, model_id: str, *, model_path: str | None = None) -> None:
         self._model_id = model_id
+        self._model_path = (model_path or "").strip() or model_id
         self._base_url = resolve_reranker_server_url(model_id)
 
     def rerank(
@@ -81,13 +83,17 @@ class HttpCrossEncoderReranker:
         payload = {
             "query": scored_query,
             "documents": documents,
-            "model": self._model_id,
+            "model": self._model_path,
             "top_n": max(1, top_n),
         }
-        with httpx.Client(timeout=120.0) as client:
-            response = client.post(url, json=payload)
-            response.raise_for_status()
-            data = response.json()
+        try:
+            with httpx.Client(timeout=120.0) as client:
+                response = client.post(url, json=payload)
+                response.raise_for_status()
+                data = response.json()
+        except Exception as exc:
+            log.warning("[reranker] Cross-encoder rerank failed — returning unranked: %s", exc)
+            return candidates[: max(1, top_n)]
         from local_rag.telemetry.usage import get_usage_accumulator
 
         accumulator = get_usage_accumulator(create=True)

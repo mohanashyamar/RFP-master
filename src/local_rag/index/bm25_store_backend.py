@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from local_rag.index.bm25_store import _load_from_json_corpus, _bm25_paths
+from local_rag.logger import log
 
 
 class Bm25Store(ABC):
@@ -67,16 +68,16 @@ class RedisBm25Store(Bm25Store):
         FilesystemBm25Store().publish_epoch(db_path, epoch)
         try:
             self._client().set(self._key(db_path), epoch)
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("[bm25] Redis epoch publish failed: %s", exc)
 
     def read_epoch(self, db_path: Path) -> str:
         try:
             value = self._client().get(self._key(db_path))
             if value:
                 return str(value).strip()
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("[bm25] Redis epoch read failed: %s", exc)
         return FilesystemBm25Store().read_epoch(db_path)
 
 

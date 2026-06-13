@@ -133,6 +133,18 @@ class LibraryDesign:
 
 def default_platform_design(org_name: str = "My Organization") -> PlatformDesign:
     """Starter platform design with Chroma + flexible structure schema."""
+    from local_rag.db.model_catalog_defaults import default_embedding_repo_id, default_reranker_repo_id
+    from local_rag.db.model_catalog_store import is_model_catalog_enabled, list_active_models
+    from local_rag.db.model_catalog_types import ModelClass
+
+    if is_model_catalog_enabled():
+        embed_rows = list_active_models(model_class=ModelClass.OFFLINE_EMBEDDING)
+        rerank_rows = list_active_models(model_class=ModelClass.OFFLINE_RERANKING)
+        embed_id = embed_rows[0].repo_id if embed_rows else ""
+        rerank_id = rerank_rows[0].repo_id if rerank_rows else ""
+    else:
+        embed_id = default_embedding_repo_id() or ""
+        rerank_id = default_reranker_repo_id() or ""
     return PlatformDesign(
         blocks={
             "vector_store": {
@@ -154,11 +166,11 @@ def default_platform_design(org_name: str = "My Organization") -> PlatformDesign
                 ],
             },
             "embedding_default": {
-                "model_id": "BAAI/bge-small-en-v1.5",
+                "model_id": embed_id,
                 "source": "offline_catalog",
             },
             "rerank_default": {
-                "model_id": "BAAI/bge-reranker-base",
+                "model_id": rerank_id,
                 "source": "offline_catalog",
             },
         },

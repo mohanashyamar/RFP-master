@@ -33,8 +33,7 @@ def test_networkpolicy_api_backend_egress() -> None:
     assert "name: allow-smartd-api-egress" in text
     assert "app: postgres" in text
     assert "app: redis" in text
-    assert "app: embed-server" in text
-    assert "app: rerank-server" in text
+    assert "app: bge" in text
     assert "app: chroma" in text
     assert "port: 443" in text
 

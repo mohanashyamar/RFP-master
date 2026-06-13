@@ -33,6 +33,8 @@ def test_apply_ports_sets_cors_from_ui(monkeypatch: pytest.MonkeyPatch) -> None:
     assert env["CORS_ALLOWED_ORIGINS"] == "http://localhost:9090"
     assert env["SMARTD_PUBLIC_MCP_URL"] == "http://localhost:8081/mcp"
     assert env["CHROMA_HOST"] == "chroma"
+    assert "EMBEDDING_MODEL" not in env
+    assert "RERANKER_MODEL" not in env
 
 
 def test_public_stack_urls_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -64,9 +66,9 @@ def test_build_dev_stack_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
     assert payload["worker_backend"]["chroma_host"] == "chroma"
     assert "model_servers" in payload["worker_backend"]
     assert "model_server_bge_url" not in payload["worker_backend"]
-    from local_rag.models.servers import load_servers
+    from local_rag.models.routing import list_known_server_ids
 
-    for server_id in load_servers():
+    for server_id in list_known_server_ids():
         assert server_id in payload["worker_backend"]["model_servers"]
         assert server_id in payload["internal_urls"]
 

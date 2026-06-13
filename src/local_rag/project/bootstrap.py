@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import logging
-
-_log = logging.getLogger(__name__)
+from local_rag.logger import log
 
 
 def apply_active_project_to_runtime() -> str | None:
@@ -27,7 +25,7 @@ def apply_active_project_to_runtime() -> str | None:
     load_project_dotenv(project_id)
     manifest = load_manifest(project_id)
     if manifest is None:
-        _log.warning("Active project %r has no manifest; using root .env paths", project_id)
+        log.warning("Active project %r has no manifest; using root .env paths", project_id)
         return None
     from local_rag.compatibility.validator import validate_project
 
@@ -41,7 +39,7 @@ def apply_active_project_to_runtime() -> str | None:
         raise ValueError(f"Active project {project_id!r} manifest invalid: {summary}")
     if blocking:
         summary = "; ".join(i.message for i in blocking[:5])
-        _log.warning("Active project %r has stale index (%s) — re-ingest required", project_id, summary)
+        log.warning("Active project %r has stale index (%s) — re-ingest required", project_id, summary)
     from local_rag.ingest.tabular.schema_version import warn_if_tabular_index_stale
 
     warn_if_tabular_index_stale(project_id, manifest.to_dict())
@@ -56,7 +54,7 @@ def apply_active_project_to_runtime() -> str | None:
         ensure_org_vector_store(org_id)
         runtime_manifest = manifest_with_resolved_index(manifest, org_id)
         if project_id not in project_ids_for_org(org_id):
-            _log.warning(
+            log.warning(
                 "Active project %r is not linked under organization %r in workspace.yaml. "
                 "Org index path is active; link the project under the org in workspace. "
                 "POST /api/workspace/structure/sync?org_id=%s",
@@ -71,13 +69,16 @@ def apply_active_project_to_runtime() -> str | None:
 
         runtime_manifest = ProjectManifest.from_dict(data)
     with request_manifest_context(runtime_manifest):
-        reload_runtime_config()
+        merged_values = reload_runtime_config()
         from local_rag.runtime_config.validate import validate_runtime_config
 
         validate_runtime_config(log_summary=True)
+    from local_rag.runtime_config.resolver import adopt_global_runtime_cache
+
+    adopt_global_runtime_cache(merged_values)
     import local_rag.config as config_mod
 
-    _log.info(
+    log.info(
         "Active KB project %r → %s / collection %s",
         project_id,
         config_mod.active_vector_db_path(),

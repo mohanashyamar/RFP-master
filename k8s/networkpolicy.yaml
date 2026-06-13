@@ -115,17 +115,10 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: embed-server
+              app: bge
       ports:
         - protocol: TCP
           port: 8002
-    - to:
-        - podSelector:
-            matchLabels:
-              app: rerank-server
-      ports:
-        - protocol: TCP
-          port: 8003
     - to:
         - podSelector:
             matchLabels:
@@ -172,17 +165,10 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: embed-server
+              app: bge
       ports:
         - protocol: TCP
           port: 8002
-    - to:
-        - podSelector:
-            matchLabels:
-              app: rerank-server
-      ports:
-        - protocol: TCP
-          port: 8003
     - to:
         - podSelector:
             matchLabels:
@@ -245,17 +231,10 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: embed-server
+              app: bge
       ports:
         - protocol: TCP
           port: 8002
-    - to:
-        - podSelector:
-            matchLabels:
-              app: rerank-server
-      ports:
-        - protocol: TCP
-          port: 8003
     - to:
         - podSelector:
             matchLabels:
@@ -334,11 +313,11 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-embed-server-ingress
+  name: allow-bge-ingress
 spec:
   podSelector:
     matchLabels:
-      app: embed-server
+      app: bge
   policyTypes:
     - Ingress
   ingress:
@@ -362,38 +341,6 @@ spec:
       ports:
         - protocol: TCP
           port: 8002
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-rerank-server-ingress
-spec:
-  podSelector:
-    matchLabels:
-      app: rerank-server
-  policyTypes:
-    - Ingress
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app: smartd-api
-        - podSelector:
-            matchLabels:
-              app: smartd-mcp
-        - podSelector:
-            matchLabels:
-              app: smartd-ingest-worker
-        - namespaceSelector:
-            matchExpressions:
-              - key: smartd.io/tier
-                operator: Exists
-          podSelector:
-            matchLabels:
-              app: smartd-ingest-worker
-      ports:
-        - protocol: TCP
-          port: 8003
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

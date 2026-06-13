@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import PropTypes from 'prop-types'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOrg } from '../../context/OrgContext'
+import { useOrgRole } from '../../hooks/useOrgRole'
 import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { StudioFilesStep } from '../studio/StudioFilesStep'
@@ -26,6 +27,8 @@ export default function LibraryOperate({ projectId, displayName, includeConnect 
   const routes = useTenantRoutes()
   const queryClient = useQueryClient()
   const { activeOrgId } = useOrg()
+  const { canWrite } = useOrgRole(activeOrgId)
+  const ingestReadOnly = !canWrite
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
   const scopeNodeId = useMemo(() => {
     if (!projectId) return null
@@ -145,7 +148,7 @@ export default function LibraryOperate({ projectId, displayName, includeConnect 
         {runtimeRunning ? (
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || ingestReadOnly}
             onClick={handleStop}
             title="Unload this library from memory (warm cache)"
             className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg disabled:opacity-50"
@@ -155,7 +158,7 @@ export default function LibraryOperate({ projectId, displayName, includeConnect 
         ) : (
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || ingestReadOnly}
             onClick={handleStart}
             title="Preload this library in memory for faster per-library queries"
             className="px-3 py-1.5 text-sm border border-emerald-600 text-emerald-800 rounded-lg disabled:opacity-50"
@@ -165,8 +168,14 @@ export default function LibraryOperate({ projectId, displayName, includeConnect 
         )}
       </div>
       {error && <p className="text-sm text-red-700 bg-red-50 p-3 rounded-lg">{error}</p>}
+      {ingestReadOnly && (
+        <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+          Document upload and indexing are read-only for your role.
+        </p>
+      )}
       <StudioFilesStep
         projectId={projectId}
+        readOnly={ingestReadOnly}
         extensions={extensions}
         onToggleExtension={(ext) =>
           setExtensions((prev) =>

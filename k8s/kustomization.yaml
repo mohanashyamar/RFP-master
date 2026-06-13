@@ -30,8 +30,9 @@ resources:
   - ingest-worker-deployment.yaml
   - ingest-worker-scaledobject.yaml
   - bm25-configmap.yaml
-  - embed-server-deployment.yaml
-  - rerank-server-deployment.yaml
+  - ingest-limits-configmap.yaml
+  - bge-deployment.yaml
+  - jina-deployment.yaml
   - ui-deployment.yaml
   - api-hpa.yaml
   - mcp-hpa.yaml
@@ -71,12 +72,8 @@ images:
     newName: smartd-api-cpu
     newTag: "local"          # replace with your registry tag in production
 
-  - name: smartd-embed-server
-    newName: smartd-embed-server
-    newTag: "local"
-
-  - name: smartd-rerank-server
-    newName: smartd-rerank-server
+  - name: smartd-bge
+    newName: smartd-bge
     newTag: "local"
 
   - name: smartd-ui

@@ -157,6 +157,7 @@ def prepare_clean_rebuild(
     embedding_fn: Any,
     *,
     db_path: Path | None = None,
+    org_id: str | None = None,
 ) -> CleanFirstGuard:
     """Backup existing collection (if any), then delete and return a guard for rollback."""
     import os
@@ -175,7 +176,9 @@ def prepare_clean_rebuild(
                 )
         except Exception:
             pass
-    backup_name = f"{collection_name}{BACKUP_SUFFIX}"
+    oid = (org_id or "").strip()
+    scoped_prefix = f"{oid}__" if oid else ""
+    backup_name = f"{scoped_prefix}{collection_name}{BACKUP_SUFFIX}"
     had_prior = False
     if not skip_backup:
         had_prior = _copy_collection_to_backup(

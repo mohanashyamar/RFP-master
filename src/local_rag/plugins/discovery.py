@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import importlib.metadata
-import logging
 
-_log = logging.getLogger(__name__)
+from local_rag.logger import log
 
 _ENTRY_GROUPS = (
     "local_rag.parsers",
@@ -37,7 +36,7 @@ def load_plugins() -> None:
             try:
                 cls = ep.load()
             except Exception as exc:
-                _log.warning("Failed to load entry point %s: %s", ep.name, exc)
+                log.warning("Failed to load entry point %s: %s", ep.name, exc)
                 continue
             if group == "local_rag.parsers":
                 register_parser_class(f".{ep.name}", cls=cls)

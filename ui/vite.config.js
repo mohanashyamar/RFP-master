@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { resolve } from 'path'
+import { resolve } from 'node:path'
 
 const apiTarget = process.env.SMARTD_API_TARGET ?? `http://127.0.0.1:${process.env.SMARTD_API_PORT ?? '8000'}`
 const mcpTarget = process.env.SMARTD_MCP_TARGET ?? 'http://127.0.0.1:8081'

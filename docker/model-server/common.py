@@ -2,66 +2,16 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
 from pathlib import Path
-from typing import Any
 
 logger = logging.getLogger(__name__)
 
 
 def server_id() -> str:
     return (os.getenv("SERVER_ID") or "model-server").strip()
-
-
-def read_json(path: Path) -> dict:
-    if not path.is_file():
-        return {}
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return data if isinstance(data, dict) else {}
-
-
-def defaults_from_registry_files() -> tuple[str, str]:
-    servers_path = Path(os.getenv("SERVERS_JSON_PATH", "/app/models/servers.json"))
-    sid = server_id()
-    for row in read_json(servers_path).get("servers") or []:
-        if not isinstance(row, dict) or str(row.get("id", "")) != sid:
-            continue
-        embed = str(row.get("default_embedding", "") or "").strip()
-        rerank = str(row.get("default_reranker", "") or "").strip()
-        if embed or rerank:
-            return embed, rerank
-    stacks_path = Path(os.getenv("SEARCH_STACKS_PATH", "/app/models/search_stacks.json"))
-    data = read_json(stacks_path)
-    default_id = str(data.get("default_stack_id", "") or "").strip()
-    stacks = data.get("stacks") if isinstance(data.get("stacks"), list) else []
-    for row in stacks:
-        if isinstance(row, dict) and str(row.get("id", "")) == default_id:
-            return (
-                str(row.get("embedding_model", "") or "").strip(),
-                str(row.get("reranker_model", "") or "").strip(),
-            )
-    return "", ""
-
-
-def default_embed_id() -> str:
-    env_val = os.getenv("EMBEDDING_MODEL", "").strip()
-    stack_embed, _ = defaults_from_registry_files()
-    resolved = env_val or stack_embed
-    if not resolved:
-        raise RuntimeError("EMBEDDING_MODEL env or models/search_stacks.json default stack required")
-    return resolved
-
-
-def default_rerank_id() -> str:
-    env_val = os.getenv("RERANKER_MODEL", "").strip()
-    _, stack_rerank = defaults_from_registry_files()
-    resolved = env_val or stack_rerank
-    if not resolved:
-        raise RuntimeError("RERANKER_MODEL env or models/search_stacks.json default stack required")
-    return resolved
 
 
 def log_model_load_context(role: str) -> None:
@@ -73,6 +23,20 @@ def log_model_load_context(role: str) -> None:
         os.getenv("HF_HOME", "/app/.cache/huggingface"),
         os.getenv("HF_HUB_OFFLINE", ""),
     )
+
+
+def default_embed_id() -> str:
+    resolved = os.getenv("EMBEDDING_MODEL", "").strip()
+    if not resolved:
+        raise RuntimeError("EMBEDDING_MODEL env is required for model-server startup")
+    return resolved
+
+
+def default_rerank_id() -> str:
+    resolved = os.getenv("RERANKER_MODEL", "").strip()
+    if not resolved:
+        raise RuntimeError("RERANKER_MODEL env is required for model-server startup")
+    return resolved
 
 
 def local_dir_name(model_id: str) -> str:
@@ -89,12 +53,22 @@ def hub_id_from_local_dir(dir_name: str) -> str:
 
 
 def resolve_local_model_ref(model_id: str) -> str:
-    root = Path(os.getenv("LOCAL_MODELS_DIR", "/app/models/local"))
-    if root.is_dir():
-        candidate = root / local_dir_name(model_id)
+    mid = (model_id or "").strip()
+    if mid.startswith("/") or (len(mid) > 1 and mid[1] == ":"):
+        candidate = Path(mid)
         if candidate.is_dir():
             return str(candidate)
-    return model_id
+    root = Path(os.getenv("LOCAL_MODELS_DIR", "/app/models/local"))
+    if root.is_dir():
+        candidate = root / local_dir_name(mid)
+        if candidate.is_dir():
+            return str(candidate)
+    models_root = Path(os.getenv("MODELS_ROOT", "/models"))
+    for sub in ("embedding", "reranking", "llm"):
+        candidate = models_root / sub / local_dir_name(mid.replace("/", "__"))
+        if candidate.is_dir():
+            return str(candidate)
+    return mid
 
 
 def scan_local_model_ids() -> list[str]:

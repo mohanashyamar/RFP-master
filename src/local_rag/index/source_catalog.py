@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 from pathlib import Path
 from typing import Any
 
@@ -11,8 +10,7 @@ import chromadb
 from chromadb.errors import NotFoundError
 
 from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
-
-_log = logging.getLogger(__name__)
+from local_rag.logger import log
 
 
 def aggregate_indexed_sources(metadatas: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -54,7 +52,7 @@ def chroma_indexed_sources(
             database=database,
         )
     except ValueError as exc:
-        _log.warning("Indexed source lookup skipped: %s", exc)
+        log.warning("Indexed source lookup skipped: %s", exc)
         return {}, set()
     collection_names = [collection_name] if isinstance(collection_name, str) else list(collection_name)
     collection = None
@@ -106,7 +104,7 @@ def project_indexed_sources(project_id: str) -> tuple[dict[str, dict[str, Any]],
     try:
         index_block = resolve_vector_index_for_project(project_id, index_block)
     except OrgIsolationError as exc:
-        _log.warning(
+        log.warning(
             "Skipping indexed source lookup for unlinked collection %s: %s",
             project_id,
             exc,
@@ -132,7 +130,7 @@ def _load_indexed_sources_from_vectorstore() -> tuple[dict[str, dict[str, Any]],
     if not vectorstore.is_ready():
         return {}, set()
     if get_scoped_request_snapshot() is None:
-        _log.warning(
+        log.warning(
             "Skipping active vectorstore source catalog lookup without scoped runtime snapshot.",
         )
         return {}, set()
@@ -142,7 +140,7 @@ def _load_indexed_sources_from_vectorstore() -> tuple[dict[str, dict[str, Any]],
         hashes = {info["doc_hash"] for info in sources.values() if info.get("doc_hash")}
         return sources, hashes
     except Exception as exc:
-        _log.warning("Vectorstore source catalog fallback failed: %s", exc)
+        log.warning("Vectorstore source catalog fallback failed: %s", exc)
         return {}, set()
 
 
@@ -194,7 +192,7 @@ def _remove_staged_upload(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
     except OSError as exc:
-        _log.warning("Could not remove staged upload %s: %s", path, exc)
+        log.warning("Could not remove staged upload %s: %s", path, exc)
 
 
 def _staged_catalog_entries(

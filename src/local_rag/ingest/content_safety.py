@@ -51,6 +51,18 @@ def redact_suspicious_spans(text: str) -> str:
     return cleaned
 
 
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _strip_hidden_html(text: str) -> tuple[str, bool]:
+    """Remove HTML elements whose inline style hides them from readers."""
+    if not _HTML_HIDDEN_STYLE_RE.search(text):
+        return text, False
+    # Remove any tag that carries a hiding style attribute, then strip residual tags.
+    cleaned = _HTML_TAG_RE.sub("", text)
+    return cleaned, True
+
+
 def sanitize_chunk_text(text: str) -> tuple[str, ContentSafetyReport]:
     original = text or ""
     cleaned = _ZERO_WIDTH_RE.sub("", original)
@@ -61,12 +73,13 @@ def sanitize_chunk_text(text: str) -> tuple[str, ContentSafetyReport]:
         hits.append("instruction_pattern")
     if _HTML_HIDDEN_STYLE_RE.search(cleaned):
         hits.append("hidden_html_style")
+        cleaned, _ = _strip_hidden_html(cleaned)
     report = ContentSafetyReport(
         original_length=len(original),
         cleaned_length=len(cleaned),
         removed_zero_width=removed,
         suspicious_hits=tuple(hits),
-        was_modified=removed > 0,
+        was_modified=removed > 0 or bool(hits),
     )
     return cleaned, report
 
@@ -75,10 +88,17 @@ def content_hash(text: str) -> str:
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:16]
 
 
-def content_hash_for_chunk(*, embed_text: str, chunk_text: str) -> str:
+def content_hash_for_chunk(
+    *,
+    embed_text: str,
+    chunk_text: str,
+    excludes_source_prefix: bool | None = None,
+) -> str:
     """Hash input for incremental diff; optionally exclude source prefix from embed_text."""
-    from local_rag.runtime_config.access import active_rag_config
-    if active_rag_config().ingest.content_hash_excludes_source_prefix:
+    if excludes_source_prefix is None:
+        from local_rag.runtime_config.access import active_rag_config
+        excludes_source_prefix = active_rag_config().ingest.content_hash_excludes_source_prefix
+    if excludes_source_prefix:
         return content_hash(chunk_text or embed_text)
     return content_hash(embed_text)
 
@@ -90,12 +110,16 @@ def _safety_audit_path() -> Path:
     return Path(log_dir) / "content_safety_audit.jsonl"
 
 
+_DEFAULT_AUDIT_MAX_BYTES = 50 * 1024 * 1024  # 50 MB
+
+
 def _rotate_audit_if_needed(path: Path) -> None:
     import os
     max_mb_raw = os.environ.get("INGEST_SAFETY_AUDIT_MAX_MB", "").strip()
-    if not max_mb_raw.isdigit():
-        return
-    max_bytes = int(max_mb_raw) * 1024 * 1024
+    if max_mb_raw.isdigit():
+        max_bytes = int(max_mb_raw) * 1024 * 1024
+    else:
+        max_bytes = _DEFAULT_AUDIT_MAX_BYTES
     if not path.is_file() or path.stat().st_size <= max_bytes:
         return
     rotated = path.with_suffix(path.suffix + ".1")
@@ -128,5 +152,9 @@ def log_content_safety_event(
         "original_length": report.original_length,
         "cleaned_length": report.cleaned_length,
     }
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    try:
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError as exc:
+        from local_rag.logger import log
+        log.warning("content_safety_audit write failed (%s): %s", path, exc)

@@ -6,14 +6,15 @@ import json
 import time
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from typing import Annotated
 
-from api.errors import raise_from_exception
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from api.deps.api_key_scope import assert_caller_may_access_org
-from api.deps.structure_completeness import require_org_structure_complete
+from api.deps.org_request import org_scoped_execution, require_org_path_reader
+from api.errors import raise_from_exception
+from api.safe_errors import SCOPE_ERROR_DETAIL
 from api.openapi_responses import RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_502, RESPONSE_503, merge_responses
 
 _ORG_QUERY_RESPONSES = merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_502, RESPONSE_503)
@@ -24,7 +25,6 @@ from api.services.org_query import (
     finalize_scoped_answer,
     org_generate_payload,
     prepare_org_generate,
-    resolve_org_scope,
     run_org_generate,
     run_org_search,
     stream_org_generate_tokens,
@@ -62,6 +62,7 @@ class OrgQueryRequest(BaseModel):
     filter_group_label: str | None = None
     filter_absent_in: str | None = None
     filter_period: str | None = None
+    filter_corpus_tags: dict[str, str] | None = None
 
 
 class OrgGenerateRequest(OrgQueryRequest):
@@ -84,16 +85,8 @@ def _filters_from_request(req: OrgQueryRequest) -> OrgQueryFilters:
         filter_group_label=req.filter_group_label,
         filter_absent_in=req.filter_absent_in,
         filter_period=req.filter_period,
+        filter_corpus_tags=req.filter_corpus_tags,
     )
-
-
-def _resolve_scope_or_http(org_id: str, scope_node_id: str | None):
-    try:
-        return resolve_org_scope(org_id, scope_node_id)
-    except OrgIsolationError as exc:
-        raise_from_exception(exc, status_code=403)
-    except ValueError as exc:
-        raise_from_exception(exc, status_code=404)
 
 
 def _question_text(req: OrgQueryRequest) -> str:
@@ -120,101 +113,107 @@ def _record_query_audit(org_id: str, req: OrgQueryRequest, *, action: str) -> No
 
 
 @router.post("/{org_id}/query", responses=_ORG_QUERY_RESPONSES)
-async def query_organization(org_id: str, req: OrgQueryRequest) -> dict[str, Any]:
+async def query_organization(
+    org_id: Annotated[str, Depends(require_org_path_reader)],
+    req: OrgQueryRequest,
+) -> dict[str, Any]:
     """Primary org query: search by default; set generate=true for a full answer."""
-    assert_caller_may_access_org(org_id)
-    require_org_structure_complete(org_id)
-    scope = _resolve_scope_or_http(org_id, req.scope_node_id)
-    where = build_chroma_where(_filters_from_request(req), scope.org_id, scope.project_ids)
-    try:
-        if req.generate:
-            payload = await run_org_generate(
+    with org_scoped_execution(org_id, scope_node_id=req.scope_node_id) as scope:
+        where = build_chroma_where(_filters_from_request(req), scope.org_id, scope.project_ids)
+        try:
+            if req.generate:
+                payload = await run_org_generate(
+                    scope,
+                    question=_question_text(req),
+                    max_results=req.max_results,
+                    where=where,
+                    query_variants=req.query_variants or None,
+                )
+                from api.middleware.usage_metering import emit_usage_event
+
+                emit_usage_event(org_id=org_id, event_type="generate", metadata={"max_results": req.max_results})
+                _record_query_audit(org_id, req, action="generate")
+                return payload
+            payload = run_org_search(
                 scope,
-                question=_question_text(req),
+                query=req.query.strip(),
                 max_results=req.max_results,
                 where=where,
                 query_variants=req.query_variants or None,
             )
             from api.middleware.usage_metering import emit_usage_event
 
-            emit_usage_event(org_id=org_id, event_type="generate", metadata={"max_results": req.max_results})
-            _record_query_audit(org_id, req, action="generate")
+            emit_usage_event(org_id=org_id, event_type="search", metadata={"max_results": req.max_results})
+            _record_query_audit(org_id, req, action="search")
             return payload
-        payload = run_org_search(
-            scope,
-            query=req.query.strip(),
-            max_results=req.max_results,
-            where=where,
-            query_variants=req.query_variants or None,
-        )
-        from api.middleware.usage_metering import emit_usage_event
-
-        emit_usage_event(org_id=org_id, event_type="search", metadata={"max_results": req.max_results})
-        _record_query_audit(org_id, req, action="search")
-        return payload
-    except OrgIsolationError as exc:
-        raise_from_exception(exc, status_code=403)
+        except OrgIsolationError as exc:
+            raise_from_exception(exc, status_code=403)
 
 
 @router.post("/{org_id}/query/stream", responses=_ORG_STREAM_RESPONSES)
-async def query_organization_stream(org_id: str, req: OrgQueryRequest) -> StreamingResponse:
+async def query_organization_stream(
+    org_id: Annotated[str, Depends(require_org_path_reader)],
+    req: OrgQueryRequest,
+) -> StreamingResponse:
     """SSE stream for org-scoped answer generation (primary generate surface)."""
-    assert_caller_may_access_org(org_id)
-    require_org_structure_complete(org_id)
 
     async def event_stream():
         try:
-            scope = resolve_org_scope(org_id, req.scope_node_id)
-            where = build_chroma_where(_filters_from_request(req), scope.org_id, scope.project_ids)
-            question = _question_text(req)
-            ctx = prepare_org_generate(
-                scope,
-                question=question,
-                max_results=req.max_results,
-                where=where,
-                query_variants=req.query_variants or None,
-            )
-            from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES
+            with org_scoped_execution(org_id, scope_node_id=req.scope_node_id) as scope:
+                where = build_chroma_where(_filters_from_request(req), scope.org_id, scope.project_ids)
+                question = _question_text(req)
+                ctx = prepare_org_generate(
+                    scope,
+                    question=question,
+                    max_results=req.max_results,
+                    where=where,
+                    query_variants=req.query_variants or None,
+                )
+                from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES
 
-            if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES:
+                if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES:
+                    payload = org_generate_payload(
+                        question=question,
+                        ctx=ctx,
+                        answer="Information not found in knowledge base.",
+                        generation_ms=0.0,
+                        org_id=scope.org_id,
+                        scope_node_id=scope.scope_node_id,
+                    )
+                    yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+                    return
+                started = time.perf_counter()
+                answer_parts: list[str] = []
+                async for token in stream_org_generate_tokens(
+                    ctx, question=question, org_id=scope.org_id, scope_node_id=scope.scope_node_id
+                ):
+                    answer_parts.append(token)
+                    yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
+                answer = finalize_scoped_answer(answer_parts)
+                generation_ms = (time.perf_counter() - started) * 1000
                 payload = org_generate_payload(
                     question=question,
                     ctx=ctx,
-                    answer="Information not found in knowledge base.",
-                    generation_ms=0.0,
+                    answer=answer,
+                    generation_ms=generation_ms,
                     org_id=scope.org_id,
                     scope_node_id=scope.scope_node_id,
                 )
                 yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
-                return
-            started = time.perf_counter()
-            answer_parts: list[str] = []
-            async for token in stream_org_generate_tokens(ctx, question=question):
-                answer_parts.append(token)
-                yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
-            answer = finalize_scoped_answer(answer_parts)
-            generation_ms = (time.perf_counter() - started) * 1000
-            payload = org_generate_payload(
-                question=question,
-                ctx=ctx,
-                answer=answer,
-                generation_ms=generation_ms,
-                org_id=scope.org_id,
-                scope_node_id=scope.scope_node_id,
-            )
-            yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
-            from api.middleware.usage_metering import emit_usage_event
+                from api.middleware.usage_metering import emit_usage_event
 
-            emit_usage_event(
-                org_id=scope.org_id,
-                event_type="generate",
-                metadata={"route": "org_stream", "max_results": req.max_results},
-            )
-            _record_query_audit(scope.org_id, req, action="generate")
+                emit_usage_event(
+                    org_id=scope.org_id,
+                    event_type="generate",
+                    metadata={"route": "org_stream", "max_results": req.max_results},
+                )
+                _record_query_audit(scope.org_id, req, action="generate")
         except OrgIsolationError as exc:
-            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
+            log.warning("[org_query] Scope error org=%s: %s", org_id, exc)
+            yield f"data: {json.dumps({'type': 'error', 'error': SCOPE_ERROR_DETAIL})}\n\n"
         except ValueError as exc:
-            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
+            log.warning("[org_query] Scope error org=%s: %s", org_id, exc)
+            yield f"data: {json.dumps({'type': 'error', 'error': SCOPE_ERROR_DETAIL})}\n\n"
         except HTTPException as exc:
             yield f"data: {json.dumps({'type': 'error', 'error': str(exc.detail)})}\n\n"
         except Exception:
@@ -229,17 +228,26 @@ async def query_organization_stream(org_id: str, req: OrgQueryRequest) -> Stream
 
 
 @router.post("/{org_id}/search", responses=_ORG_QUERY_RESPONSES)
-async def search_organization(org_id: str, req: OrgQueryRequest) -> dict[str, Any]:
+async def search_organization(
+    org_id: Annotated[str, Depends(require_org_path_reader)],
+    req: OrgQueryRequest,
+) -> dict[str, Any]:
     req.generate = False
     return await query_organization(org_id, req)
 
 
 @router.post("/{org_id}/generate", responses=_ORG_QUERY_RESPONSES)
-async def generate_organization(org_id: str, req: OrgGenerateRequest) -> dict[str, Any]:
+async def generate_organization(
+    org_id: Annotated[str, Depends(require_org_path_reader)],
+    req: OrgGenerateRequest,
+) -> dict[str, Any]:
     return await query_organization(org_id, req)
 
 
 @router.post("/{org_id}/generate/stream", responses=_ORG_STREAM_RESPONSES)
-async def generate_organization_stream(org_id: str, req: OrgGenerateRequest) -> StreamingResponse:
+async def generate_organization_stream(
+    org_id: Annotated[str, Depends(require_org_path_reader)],
+    req: OrgGenerateRequest,
+) -> StreamingResponse:
     req.generate = True
     return await query_organization_stream(org_id, req)

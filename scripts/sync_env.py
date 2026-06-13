@@ -220,7 +220,7 @@ def check(profile: str, *, env_path: Path = _ENV_PATH) -> tuple[list[str], list[
     return missing, secret_errors
 
 
-def main() -> int:
+def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Sync compose defaults into .env")
     parser.add_argument(
         "--profile",
@@ -249,6 +249,37 @@ def main() -> int:
         default=_ENV_PATH,
         help="Target .env path (default: repo root .env)",
     )
+    return parser
+
+
+def _run_merge_phase(profile: str, env_path: Path, *, create: bool) -> None:
+    added, warnings = merge_missing(profile, env_path=env_path, create=create)
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    if added:
+        print(f"Added {len(added)} key(s) to {env_path}: {', '.join(added)}")
+    else:
+        print(f"No missing keys to add in {env_path}")
+
+
+def _run_check_phase(profile: str, env_path: Path) -> int:
+    missing, secret_errors = check(profile, env_path=env_path)
+    exit_code = 0
+    if missing:
+        print(
+            f"Missing required key(s) in {env_path}: {', '.join(missing)}\n"
+            f"Set secrets per docs/auth/SECRETS.md, then re-run --check.",
+            file=sys.stderr,
+        )
+        exit_code = 1
+    for error in secret_errors:
+        print(f"error: {error}", file=sys.stderr)
+        exit_code = 1
+    return exit_code
+
+
+def main() -> int:
+    parser = _build_arg_parser()
     args = parser.parse_args()
 
     do_merge = args.merge_missing or args.create
@@ -260,31 +291,13 @@ def main() -> int:
 
     exit_code = 0
     if do_merge:
-        added, warnings = merge_missing(
+        _run_merge_phase(
             args.profile,
-            env_path=args.env_file,
+            args.env_file,
             create=args.create or not args.env_file.is_file(),
         )
-        for w in warnings:
-            print(f"warning: {w}", file=sys.stderr)
-        if added:
-            print(f"Added {len(added)} key(s) to {args.env_file}: {', '.join(added)}")
-        else:
-            print(f"No missing keys to add in {args.env_file}")
-
     if args.check:
-        missing, secret_errors = check(args.profile, env_path=args.env_file)
-        if missing:
-            print(
-                f"Missing required key(s) in {args.env_file}: {', '.join(missing)}\n"
-                f"Set secrets per docs/auth/SECRETS.md, then re-run --check.",
-                file=sys.stderr,
-            )
-            exit_code = 1
-        for error in secret_errors:
-            print(f"error: {error}", file=sys.stderr)
-            exit_code = 1
-
+        exit_code = _run_check_phase(args.profile, args.env_file)
     return exit_code
 
 

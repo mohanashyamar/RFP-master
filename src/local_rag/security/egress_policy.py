@@ -8,6 +8,7 @@ import socket
 from dataclasses import dataclass
 from urllib.parse import ParseResult, urlparse
 
+from local_rag.logger import log
 from local_rag.runtime.dev_mode import is_dev_mode
 from local_rag.runtime.security_flags import get_runtime_security_flags
 
@@ -16,6 +17,8 @@ _KNOWN_PROVIDER_HOSTS = frozenset(
         "api.openai.com",
         "api.anthropic.com",
         "api.groq.com",
+        "api.jina.ai",
+        "api.cohere.com",
         "generativelanguage.googleapis.com",
     }
 )
@@ -124,22 +127,33 @@ def _validate_resolved_hostname(hostname: str) -> EgressValidationResult:
     return EgressValidationResult(allowed=True)
 
 
+def _blocked_result(hostname: str, reason: str) -> EgressValidationResult:
+    log.warning("[security] Egress blocked host=%s reason=%s", hostname, reason)
+    return EgressValidationResult(allowed=False, reason=reason)
+
+
 def validate_provider_base_url(base_url: str) -> EgressValidationResult:
     raw = (base_url or "").strip()
     if not raw:
-        return EgressValidationResult(allowed=False, reason="URL is required.")
+        return _blocked_result("", "URL is required.")
     parsed = urlparse(raw)
     scheme_result = _validate_url_scheme(parsed)
     if scheme_result is not None:
-        return scheme_result
+        hostname = (parsed.hostname or "").lower()
+        return _blocked_result(hostname, scheme_result.reason or "URL scheme rejected.")
     hostname = (parsed.hostname or "").lower()
     if not hostname:
-        return EgressValidationResult(allowed=False, reason="URL host is required.")
+        return _blocked_result("", "URL host is required.")
     if hostname in _KNOWN_PROVIDER_HOSTS:
         return EgressValidationResult(allowed=True)
     if _hostname_blocked(hostname):
-        return EgressValidationResult(allowed=False, reason="URL host is not allowed.")
+        return _blocked_result(hostname, "URL host is not allowed.")
     literal_result = _validate_literal_hostname(hostname)
     if literal_result is not None:
+        if not literal_result.allowed:
+            return _blocked_result(hostname, literal_result.reason or "URL resolves to a blocked address.")
         return literal_result
-    return _validate_resolved_hostname(hostname)
+    resolved_result = _validate_resolved_hostname(hostname)
+    if not resolved_result.allowed:
+        return _blocked_result(hostname, resolved_result.reason or "URL host could not be resolved.")
+    return resolved_result

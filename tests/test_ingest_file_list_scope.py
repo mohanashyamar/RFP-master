@@ -21,12 +21,12 @@ def test_list_ingest_files_uses_project_index(tmp_path: Path) -> None:
 
     with patch(
         "local_rag.index.source_catalog.project_indexed_sources",
-        side_effect=lambda pid: (project_sources, {"abc"}) if pid == "rfp" else (active_sources, {"def"}),
+        side_effect=lambda pid: (project_sources, {"abc"}) if pid == "proposals" else (active_sources, {"def"}),
     ), patch(
         "local_rag.index.source_catalog._load_indexed_sources_from_vectorstore",
         return_value=(active_sources, {"def"}),
     ):
-        result = list_ingest_files(uploads, project_id="rfp")
+        result = list_ingest_files(uploads, project_id="proposals")
 
     names = [entry["name"] for entry in result["files"]]
     assert rfp_xlsx in names

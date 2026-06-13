@@ -30,7 +30,7 @@ def test_log_request_id_in_context_and_filter() -> None:
     token = log_request_id.set("abc12345")
     try:
         assert get_log_context()["request_id"] == "abc12345"
-        record = logging.LogRecord("rfp_system", logging.INFO, "", 0, "msg", (), None)
+        record = logging.LogRecord("smartd", logging.INFO, "", 0, "msg", (), None)
         assert ContextInjectingFilter().filter(record) is True
         assert record.request_id == "abc12345"
     finally:
@@ -45,7 +45,7 @@ def test_in_memory_handler_includes_request_id_and_lineno() -> None:
     handler.setLevel(logging.INFO)
     token = log_request_id.set("req1234")
     try:
-        record = logging.LogRecord("rfp_system", logging.INFO, __file__, 42, "hello", (), None)
+        record = logging.LogRecord("smartd", logging.INFO, __file__, 42, "hello", (), None)
         handler.emit(record)
     finally:
         log_request_id.reset(token)

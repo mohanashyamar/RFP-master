@@ -8,10 +8,11 @@ from local_rag.runtime.project_store_policy import (
     is_cloud_runtime,
     validate_cloud_project_store,
 )
+from tests.test_network_constants import TEST_CLIENT_IPV4_A
 
 
 def test_is_cloud_runtime_kubernetes(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", TEST_CLIENT_IPV4_A)
     monkeypatch.delenv("SMARTD_DEPLOY_PROFILE", raising=False)
     assert is_cloud_runtime() is True
 
@@ -29,14 +30,14 @@ def test_is_cloud_runtime_local_dev(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_validate_cloud_project_store_rejects_yaml_on_k8s(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", TEST_CLIENT_IPV4_A)
     monkeypatch.setenv("PROJECT_STORE", "yaml")
     with pytest.raises(RuntimeError, match="PROJECT_STORE=postgres is required"):
         validate_cloud_project_store()
 
 
 def test_validate_cloud_project_store_allows_postgres_on_k8s(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", TEST_CLIENT_IPV4_A)
     monkeypatch.setenv("PROJECT_STORE", "postgres")
     validate_cloud_project_store()
 

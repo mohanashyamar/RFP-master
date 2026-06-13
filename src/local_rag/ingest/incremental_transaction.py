@@ -40,17 +40,24 @@ def commit_incremental_writes(
     if not embed_texts:
         if ids_to_delete:
             collection.delete(ids=ids_to_delete)
-            log.info(f"      {source_name}: removed {len(ids_to_delete)} stale chunk(s)")
+            log.info("      %s: removed %d stale chunk(s)", source_name, len(ids_to_delete))
         return
+    from local_rag.org.context import get_active_org_id
+    from local_rag.ingest.org_quota import assert_org_chunk_quota_headroom
+
+    assert_org_chunk_quota_headroom(
+        org_id=get_active_org_id(),
+        additional_chunks=len(embed_texts),
+    )
     try:
         batch_add(collection, embedding_fn, new_ids, embed_texts, metas)
     except Exception:
-        log.error(f"      {source_name}: add failed — rolling back new chunks")
+        log.error("      %s: add failed — rolling back new chunks", source_name)
         _rollback_new_ids(collection, new_ids)
         raise
     if cancel_check is not None:
         cancel_check()
     if ids_to_delete:
         collection.delete(ids=ids_to_delete)
-        log.info(f"      {source_name}: removed {len(ids_to_delete)} stale chunk(s)")
-    log.info(f"      {source_name}: added {len(embed_texts)} new chunk(s)")
+        log.info("      %s: removed %d stale chunk(s)", source_name, len(ids_to_delete))
+    log.info("      %s: added %d new chunk(s)", source_name, len(embed_texts))

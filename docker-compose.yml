@@ -1,9 +1,10 @@
-# SmartD / RFP Knowledge Base — service base (images + volumes).
+# SmartD / RAG Studio — service base (images + volumes).
 #
+# Postgres (pgvector) starts by default — no profile required.
 # Prefer make dev or make prod (same RaaS stack: --profile chroma --profile pgvector).
 # Optional slim mode: make dev-pgvector (Postgres/pgvector only, no Chroma).
 #
-# See docs/DOCKER.md
+# See docs/CONTAINER_ALIGNMENT.md
 #
 # Image versions are managed in versions.env — edit there, not here.
 # versions.env is loaded via --env-file in the Makefile and compose commands.
@@ -24,14 +25,17 @@ x-api-image: &api-image
 x-api-shared-env: &api-shared-env
   CHROMA_HOST: chroma
   CHROMA_PORT: "8000"
+  ACTIVE_VECTOR_BACKEND: ${ACTIVE_VECTOR_BACKEND:-pgvector}
+  PGVECTOR_DSN: ${PGVECTOR_DSN:-${DATABASE_URL:-}}
   REDIS_URL: redis://redis:6379/0
   INGEST_QUEUE_ENABLED: "1"
   SMARTD_API_KEY: ${SMARTD_API_KEY:-}
   SMARTD_API_KEYS: ${SMARTD_API_KEYS:-}
   SMARTD_DEPLOY_PROFILE: ${SMARTD_DEPLOY_PROFILE:-}
+  SMARTD_ENABLE_BOOTSTRAP_USERS: ${SMARTD_ENABLE_BOOTSTRAP_USERS:-}
   CONFIG_PROFILE: ${CONFIG_PROFILE:-}
-  MODEL_SERVER_EMBED_URL: http://embed-server:8002
-  MODEL_SERVER_RERANK_URL: http://rerank-server:8003
+  MODEL_SERVER_EMBED_URL: http://bge:8002
+  MODEL_SERVER_RERANK_URL: http://bge:8002
   MODEL_SERVER_JINA_URL: ${MODEL_SERVER_JINA_URL:-}
   HF_OFFLINE: "true"
   LOG_DIR: /app/logs
@@ -40,6 +44,10 @@ x-api-shared-env: &api-shared-env
   LLM_MODEL: ${LLM_MODEL:-}
   LLM_BASE_URL: ${LLM_BASE_URL:-}
   LOCAL_RAG_MANAGER_CACHE_MAX: ${LOCAL_RAG_MANAGER_CACHE_MAX:-8}
+  INGEST_ORG_CHUNK_QUOTA: ${INGEST_ORG_CHUNK_QUOTA:-0}
+  INGEST_PARSE_MAX_SECTION_BYTES: ${INGEST_PARSE_MAX_SECTION_BYTES:-33554432}
+  INGEST_PARSE_MAX_FILE_BYTES: ${INGEST_PARSE_MAX_FILE_BYTES:-134217728}
+  MODELS_ROOT: ${MODELS_ROOT:-/models}
 
 x-api-volumes: &api-volumes
   - smartd-projects:/app/projects
@@ -47,10 +55,28 @@ x-api-volumes: &api-volumes
   - smartd-logs:/app/logs
 
 x-model-server-volumes: &model-server-volumes
-  - ./models/local:/app/models/local:ro
-  - smartd-model-hf-cache:/app/.cache/huggingface
+  - smartd-models:/models
+  - ./models/local:/models/local:ro
 
 services:
+  postgres:
+    image: pgvector/pgvector:${POSTGRES_VERSION}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-smartd}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-smartd}
+    volumes:
+      - smartd-postgres-data:/var/lib/postgresql/data
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-smartd}"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    restart: unless-stopped
+
   chroma:
     profiles: ["chroma"]
     image: chromadb/chroma:${CHROMA_VERSION}
@@ -88,24 +114,27 @@ services:
       retries: 5
     restart: unless-stopped
 
-  embed-server:
+  bge:
     build:
       context: .
-      dockerfile: docker/model-server/Dockerfile.embed
+      dockerfile: docker/model-server/bge/Dockerfile
       args:
         PYTHON_BASE: ${PYTHON_BASE}
-    image: smartd-embed-server:local
+    image: smartd-bge:local
     environment:
-      SERVER_ID: embed-server
+      SERVER_ID: bge
       MODEL_SERVER_PORT: "8002"
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
-      LOCAL_MODELS_DIR: /app/models/local
-      HF_HOME: /app/.cache/huggingface
-      TRANSFORMERS_CACHE: /app/.cache/huggingface
-      SENTENCE_TRANSFORMERS_HOME: /app/.cache/huggingface
+      MODELS_ROOT: ${MODELS_ROOT:-/models}
+      LOCAL_MODELS_DIR: /models/local
+      HF_HOME: /models/.hf_cache
+      TRANSFORMERS_CACHE: /models/.hf_cache
+      SENTENCE_TRANSFORMERS_HOME: /models/.hf_cache
       HF_HUB_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
       TRANSFORMERS_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
-      MODEL_SERVER_PRELOAD: ${MODEL_SERVER_PRELOAD:-true}
+      # Lazy load: models load on first /embed or /rerank for the model id the org/project requests.
+      MODEL_SERVER_PRELOAD: ${MODEL_SERVER_PRELOAD:-false}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
+      RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}
     volumes: *model-server-volumes
     expose:
       - "8002"
@@ -113,58 +142,19 @@ services:
       test:
         [
           "CMD",
-          "python",
+          "/usr/bin/python",
           "-c",
           "import sys, urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=5); sys.exit(0 if r.status == 200 else 1)",
         ]
       interval: 15s
       timeout: 10s
-      start_period: 120s
+      start_period: 180s
       retries: 5
     restart: unless-stopped
     deploy:
       resources:
         limits:
-          memory: ${EMBED_SERVER_MEMORY:-8G}
-
-  rerank-server:
-    build:
-      context: .
-      dockerfile: docker/model-server/Dockerfile.rerank
-      args:
-        PYTHON_BASE: ${PYTHON_BASE}
-    image: smartd-rerank-server:local
-    environment:
-      SERVER_ID: rerank-server
-      MODEL_SERVER_PORT: "8003"
-      RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-base}
-      LOCAL_MODELS_DIR: /app/models/local
-      HF_HOME: /app/.cache/huggingface
-      TRANSFORMERS_CACHE: /app/.cache/huggingface
-      SENTENCE_TRANSFORMERS_HOME: /app/.cache/huggingface
-      HF_HUB_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
-      TRANSFORMERS_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
-      MODEL_SERVER_PRELOAD: ${MODEL_SERVER_PRELOAD:-true}
-    volumes: *model-server-volumes
-    expose:
-      - "8003"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import sys, urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8003/health', timeout=5); sys.exit(0 if r.status == 200 else 1)",
-        ]
-      interval: 15s
-      timeout: 10s
-      start_period: 90s
-      retries: 5
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: ${RERANK_SERVER_MEMORY:-6G}
+          memory: ${BGE_SERVER_MEMORY:-14G}
 
   api:
     <<: *api-image
@@ -175,13 +165,14 @@ services:
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
     volumes: *api-volumes
     depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
       chroma:
         condition: service_healthy
       redis:
         condition: service_healthy
-      embed-server:
-        condition: service_healthy
-      rerank-server:
+      bge:
         condition: service_healthy
     expose:
       - "8000"
@@ -216,13 +207,14 @@ services:
       MCP_THIN_PROXY: ${MCP_THIN_PROXY:-1}
     volumes: *api-volumes
     depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
       chroma:
         condition: service_healthy
       redis:
         condition: service_healthy
-      embed-server:
-        condition: service_healthy
-      rerank-server:
+      bge:
         condition: service_healthy
     expose:
       - "8081"
@@ -265,8 +257,8 @@ services:
       CHROMA_PORT: "8000"
       REDIS_URL: redis://redis:6379/0
       INGEST_QUEUE_ENABLED: "1"
-      MODEL_SERVER_EMBED_URL: http://embed-server:8002
-      MODEL_SERVER_RERANK_URL: http://rerank-server:8003
+      MODEL_SERVER_EMBED_URL: http://bge:8002
+      MODEL_SERVER_RERANK_URL: http://bge:8002
       MODEL_SERVER_JINA_URL: ${MODEL_SERVER_JINA_URL:-}
       HF_OFFLINE: "true"
       LOG_DIR: /app/logs
@@ -275,11 +267,14 @@ services:
       - smartd-knowledge-base:/app/knowledge_base
       - smartd-logs:/app/logs
     depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
       redis:
         condition: service_healthy
       chroma:
         condition: service_healthy
-      embed-server:
+      bge:
         condition: service_healthy
     expose:
       - "8001"
@@ -323,8 +318,10 @@ services:
           cpus: "1"
 
 volumes:
+  smartd-postgres-data:
   smartd-chroma-data:
   smartd-redis-data:
+  smartd-models:
   smartd-model-hf-cache:
   smartd-projects:
   smartd-knowledge-base:

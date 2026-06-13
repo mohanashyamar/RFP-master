@@ -85,7 +85,7 @@ def row_looks_like_preamble(row: pd.Series) -> bool:
     return True
 
 
-def _is_merged_group_header_pair(row0: pd.Series, row1: pd.Series, d0: int, d1: int) -> bool:
+def _is_merged_group_header_pair(row0: pd.Series, _row1: pd.Series, d0: int, d1: int) -> bool:
     if d0 < 2 or d1 < 3 or d1 < d0:
         return False
     labels0 = [str(v).strip() for v in row0 if str(v).strip() not in _EMPTY_CELL_VALUES]
@@ -340,6 +340,18 @@ def is_matrix_data_row(row: pd.Series) -> bool:
     return not row_has_single_distinct_value(row)
 
 
+def _should_drop_normalized_row(row: pd.Series, *, matrix_mode: bool) -> bool:
+    if is_section_label_row(row):
+        return False
+    if should_keep_uniform_row(row):
+        return False
+    if row_has_single_distinct_value(row):
+        if matrix_mode:
+            return not is_matrix_data_row(row) and not is_separator_row(row)
+        return True
+    return False
+
+
 def normalize_tabular_dataframe(
     df: pd.DataFrame,
     *,
@@ -361,22 +373,8 @@ def normalize_tabular_dataframe(
     if skip_single_value_drop and not matrix_mode:
         return df
     before = len(df)
-
-    def _drop_row(row: pd.Series) -> bool:
-        if is_section_label_row(row):
-            return False
-        if should_keep_uniform_row(row):
-            return False
-        if row_has_single_distinct_value(row):
-            if matrix_mode:
-                return not is_matrix_data_row(row) and not is_separator_row(row)
-            return True
-        return False
-
-    if matrix_mode:
-        df = df[~df.apply(_drop_row, axis=1)]
-    elif not skip_single_value_drop:
-        df = df[~df.apply(_drop_row, axis=1)]
+    if matrix_mode or not skip_single_value_drop:
+        df = df[~df.apply(lambda row: _should_drop_normalized_row(row, matrix_mode=matrix_mode), axis=1)]
     if stats is not None:
         stats.rows_dropped_single_value = before - len(df)
     return df

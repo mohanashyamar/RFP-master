@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from local_rag.compatibility.catalog import get_model_spec
-from local_rag.compatibility.stacks import default_stack_id
+from local_rag.compatibility.inference_provider import resolve_inference_provider
 from local_rag.index.embedding_functions import resolve_embedding_query_family
 
 ORG_ID_PLACEHOLDER = "{org_id}"
@@ -53,6 +53,7 @@ def retrieval_settings(
     retrieve_block: dict[str, Any] | None,
     *,
     rerank_id: str,
+    rerank_provider: str = "model_server",
 ) -> dict[str, Any]:
     variant_mode = "smart"
     retrieval_mode = resolve_retrieval_mode(retrieve_block)
@@ -71,7 +72,7 @@ def retrieval_settings(
         "profile": "balanced",
         "variant_mode": variant_mode,
         "rerank": {
-            "provider": "model_server",
+            "provider": rerank_provider,
             "model": rerank_id,
         },
     }
@@ -88,18 +89,24 @@ def model_block_to_slice(
     chunk_block: dict[str, Any] | None,
     retrieve_block: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    embed_id = str(embed_block.get("model_id", "BAAI/bge-small-en-v1.5"))
-    rerank_id = str(rerank_block.get("model_id", "BAAI/bge-reranker-base"))
+    from local_rag.db.model_catalog_defaults import default_embedding_repo_id, default_reranker_repo_id
+
+    default_embed = default_embedding_repo_id() or ""
+    default_rerank = default_reranker_repo_id() or ""
+    embed_id = str(embed_block.get("model_id") or default_embed)
+    rerank_id = str(rerank_block.get("model_id") or default_rerank)
     embed_spec = get_model_spec(embed_id)
+    embed_provider = resolve_inference_provider(embed_id)
+    rerank_provider = resolve_inference_provider(rerank_id)
     chunk_tokens, overlap_tokens, tabular = chunk_settings(chunk_block)
     retrieval = retrieval_settings(
         retrieve_block,
         rerank_id=rerank_id,
+        rerank_provider=rerank_provider,
     )
     return {
-        "search_stack": default_stack_id(),
         "embedding": {
-            "provider": "model_server",
+            "provider": embed_provider,
             "model": embed_id,
             "family": resolve_embedding_query_family(embed_id),
             "tier": embed_spec.tier if embed_spec else "unknown",

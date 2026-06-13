@@ -14,28 +14,32 @@ TEMPLATES: list[dict[str, Any]] = [
         "platform": None,
     },
     {
-        "id": "rfp-desk",
-        "label": "RFP response desk",
+        "id": "proposals-desk",
+        "label": "Proposals desk",
         "description": "Org with proposals library and balanced quality defaults.",
         "platform": None,
     },
 ]
 
 
+def _append_proposals_library(design: Any) -> None:
+    struct = design.blocks["structure"]
+    struct["nodes"].append({
+        "id": "lib-proposals",
+        "type": "collection",
+        "display_name": "Proposals",
+        "parent_id": "org-root",
+        "sort_order": 0,
+        "project_id": "proposals",
+    })
+
+
 def get_template(template_id: str) -> dict[str, Any] | None:
     for item in TEMPLATES:
         if item["id"] == template_id:
             design = default_platform_design(item["label"].split()[0])
-            if template_id == "rfp-desk":
-                struct = design.blocks["structure"]
-                struct["nodes"].append({
-                    "id": "lib-rfp",
-                    "type": "collection",
-                    "display_name": "Proposals",
-                    "parent_id": "org-root",
-                    "sort_order": 0,
-                    "project_id": "proposals",
-                })
+            if template_id == "proposals-desk":
+                _append_proposals_library(design)
             return {
                 "id": item["id"],
                 "label": item["label"],

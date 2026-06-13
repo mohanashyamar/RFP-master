@@ -44,13 +44,13 @@ def reembed_prepare_cmd() -> None:
     cfg = active_rag_config()
     client = open_chroma_for_index(tenant=cfg.active_tenant(), database=cfg.active_database())
     from local_rag.index.embedding_functions import get_selected_embedding_model
-    from local_rag.providers.embedding.http_inference import HttpEmbeddingProvider
     from local_rag.index.embedding_functions import ProviderBackedEmbeddingFunction
+    from local_rag.providers.factory import build_embedding_provider_for_model
 
     model_id = get_selected_embedding_model()
     embedding_fn = ProviderBackedEmbeddingFunction(
         model_id,
-        HttpEmbeddingProvider(model_id),
+        build_embedding_provider_for_model(model_id),
         is_query=False,
     )
     shadow = prepare_shadow_collection(
@@ -75,13 +75,13 @@ def reembed_promote_cmd() -> None:
     cfg = active_rag_config()
     client = open_chroma_for_index(tenant=cfg.active_tenant(), database=cfg.active_database())
     from local_rag.index.embedding_functions import get_selected_embedding_model
-    from local_rag.providers.embedding.http_inference import HttpEmbeddingProvider
     from local_rag.index.embedding_functions import ProviderBackedEmbeddingFunction
+    from local_rag.providers.factory import build_embedding_provider_for_model
 
     model_id = get_selected_embedding_model()
     embedding_fn = ProviderBackedEmbeddingFunction(
         model_id,
-        HttpEmbeddingProvider(model_id),
+        build_embedding_provider_for_model(model_id),
         is_query=False,
     )
     state = promote_shadow_collection(

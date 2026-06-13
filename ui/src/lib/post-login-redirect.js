@@ -1,0 +1,46 @@
+import { buildTenantRoutes } from '../components/navigation/nav-routes'
+import { setActiveOrgIdCache } from './active-org-id'
+import { getStoredValue, setStoredValue } from './product-storage-keys.js'
+
+const LAST_ORG_SUFFIX = 'last-org-id'
+
+export const getLastSelectedOrgId = () => getStoredValue(localStorage, LAST_ORG_SUFFIX)
+
+export const rememberSelectedOrgId = (orgId) => {
+  const trimmed = String(orgId || '').trim()
+  if (!trimmed) return
+  setStoredValue(localStorage, LAST_ORG_SUFFIX, trimmed)
+}
+
+/**
+ * Resolve tenant destination after email login from /api/auth/me grants.
+ * @param {object | null | undefined} profile
+ * @returns {{ path: string, orgId?: string, reason?: string }}
+ */
+export const resolvePostLoginDestination = (profile, preferredOrgId = '') => {
+  if (profile?.must_change_password) {
+    return { path: '/change-password' }
+  }
+  if (profile?.is_platform_admin) {
+    return { path: '/admin' }
+  }
+  const grants = Array.isArray(profile?.org_grants)
+    ? profile.org_grants.filter((orgId) => String(orgId || '').trim())
+    : []
+  if (grants.length === 0) {
+    return { path: '/login/no-access', reason: 'no_org_grants' }
+  }
+  if (grants.length === 1) {
+    const orgId = grants[0]
+    setActiveOrgIdCache(orgId)
+    rememberSelectedOrgId(orgId)
+    return { path: buildTenantRoutes(orgId).home, orgId }
+  }
+  const preferred = String(preferredOrgId || '').trim() || getLastSelectedOrgId()
+  if (preferred && grants.includes(preferred)) {
+    setActiveOrgIdCache(preferred)
+    rememberSelectedOrgId(preferred)
+    return { path: buildTenantRoutes(preferred).home, orgId: preferred }
+  }
+  return { path: '/login/select-org' }
+}

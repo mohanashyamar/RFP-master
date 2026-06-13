@@ -13,6 +13,7 @@ export const StructureEditorShell = ({
   onMoveNode,
   structureRules,
   mutationBusy,
+  readOnly = false,
   children,
 }) => {
   const [treeOpen, setTreeOpen] = useState(true)
@@ -50,6 +51,7 @@ export const StructureEditorShell = ({
               onMove={onMoveNode}
               structureRules={structureRules}
               busy={mutationBusy}
+              readOnly={readOnly}
               panelClassName="border border-slate-200 rounded-lg p-2 overflow-y-auto bg-white flex-1 min-h-0"
             />
           </div>
@@ -84,5 +86,6 @@ StructureEditorShell.propTypes = {
   onMoveNode: PropTypes.func.isRequired,
   structureRules: PropTypes.object,
   mutationBusy: PropTypes.bool,
+  readOnly: PropTypes.bool,
   children: PropTypes.node,
 }

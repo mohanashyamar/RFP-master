@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePolling } from '../../hooks/usePolling'
 import { Link } from 'react-router-dom'
 import { COPY, FILE_GROUPS } from '../../studio/copy'
 import { IngestLogLine } from '../../studio/ingest-log'
@@ -20,8 +21,10 @@ import {
   isOrgStructureIncomplete,
 } from '../../lib/workspace-status'
 import { IngestProgressBar } from '../../components/IngestProgressBar'
+import { ReindexRequiredBanner } from '../../components/ReindexRequiredBanner'
 import { StudioCorpusTags } from './StudioCorpusTags'
 import { useOrg } from '../../context/OrgContext'
+import { getProjectReindexRequired } from '../../studio/org-ingest-api'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 
 export const StudioFilesStep = ({
@@ -37,6 +40,7 @@ export const StudioFilesStep = ({
   canEnrich,
   onPersistManifest,
   explorerHref = '',
+  readOnly = false,
 }) => {
   const { activeOrgId } = useOrg()
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
@@ -54,8 +58,29 @@ export const StudioFilesStep = ({
   const [sourceQuery, setSourceQuery] = useState('')
   const [sortBy, setSortBy] = useState('source')
   const [confirmRemove, setConfirmRemove] = useState(null)
-  const pollRef = useRef(null)
+  const [sweepRemovedSources, setSweepRemovedSources] = useState(true)
+  const [reindexRequired, setReindexRequired] = useState(false)
+  const jobRef = useRef(null)
   const inputRef = useRef(null)
+  jobRef.current = job
+
+  const isIngestJobActive = useCallback((jobState) =>
+    Boolean(
+      jobState?.running
+      || jobState?.status === 'queued'
+      || jobState?.status === 'running',
+    ), [])
+
+  const refreshIngestJob = useCallback(async () => {
+    if (!projectId) return null
+    try {
+      const snapshot = await getProjectIngestJob(projectId)
+      setJob(snapshot)
+      return snapshot
+    } catch {
+      return null
+    }
+  }, [projectId])
 
   const loadFiles = useCallback(async () => {
     if (!projectId) {
@@ -70,42 +95,77 @@ export const StudioFilesStep = ({
     }
   }, [projectId])
 
+  const refreshReindexFlag = useCallback(async () => {
+    if (!activeOrgId || !projectId) {
+      setReindexRequired(false)
+      return
+    }
+    try {
+      const data = await getProjectReindexRequired(activeOrgId, projectId)
+      setReindexRequired(Boolean(data.reindex_required))
+    } catch {
+      setReindexRequired(false)
+    }
+  }, [activeOrgId, projectId])
+
+  const handleJobCompletion = useCallback((snapshot) => {
+    loadFiles()
+    if (snapshot.status === 'done') {
+      setBm25Warning(ingestBm25WarningFromJob(snapshot))
+      if (onIndexed) onIndexed()
+      refreshReindexFlag()
+    }
+    if (snapshot.status === 'partial') {
+      refreshReindexFlag()
+    }
+    if (snapshot.status === 'cancelled') setBm25Warning(false)
+    if (snapshot.status === 'error' && snapshot.logs?.length) {
+      const last = snapshot.logs[snapshot.logs.length - 1]
+      if (last.startsWith('ERROR:')) setError(last.replace(/^ERROR:\s*/, ''))
+    }
+  }, [loadFiles, onIndexed, refreshReindexFlag])
+
+  const pollIngestJob = useCallback(async () => {
+    const snapshot = await refreshIngestJob()
+    if (!snapshot || isIngestJobActive(snapshot)) return
+    handleJobCompletion(snapshot)
+  }, [refreshIngestJob, isIngestJobActive, handleJobCompletion])
+
+  const pollingEnabled = isIngestJobActive(job)
+
+  usePolling(
+    pollIngestJob,
+    1000,
+    () => !isIngestJobActive(jobRef.current),
+    pollingEnabled,
+  )
+
+  useEffect(() => {
+    refreshReindexFlag()
+  }, [refreshReindexFlag])
+
   useEffect(() => {
     loadFiles()
-    return () => clearInterval(pollRef.current)
-  }, [loadFiles, projectId])
+  }, [loadFiles, projectId, activeOrgId])
 
-  useEffect(() => () => clearInterval(pollRef.current), [])
-
-  const isIngestJobActive = (jobState) =>
-    Boolean(
-      jobState?.running
-      || jobState?.status === 'queued'
-      || jobState?.status === 'running',
-    )
-
-  const pollJob = () => {
-    if (pollRef.current) return
-    pollRef.current = setInterval(async () => {
-      if (!projectId) return
-      const d = await getProjectIngestJob(projectId)
-      setJob(d)
-      if (!isIngestJobActive(d)) {
-        clearInterval(pollRef.current)
-        pollRef.current = null
-        loadFiles()
-        if (d.status === 'done') {
-          setBm25Warning(ingestBm25WarningFromJob(d))
-          if (onIndexed) onIndexed()
-        }
-        if (d.status === 'cancelled') setBm25Warning(false)
-        if (d.status === 'error' && d.logs?.length) {
-          const last = d.logs[d.logs.length - 1]
-          if (last.startsWith('ERROR:')) setError(last.replace(/^ERROR:\s*/, ''))
-        }
-      }
-    }, 1500)
-  }
+  useEffect(() => {
+    if (!projectId) {
+      setJob(null)
+      return undefined
+    }
+    let cancelled = false
+    getProjectIngestJob(projectId)
+      .then((d) => {
+        if (cancelled) return
+        setJob(d)
+      })
+      .catch(() => {
+        if (!cancelled) setJob(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, activeOrgId])
 
   const handleUpload = async (fileList) => {
     if (!projectId || !fileList?.length) return
@@ -160,14 +220,14 @@ export const StudioFilesStep = ({
       if (onPersistManifest) await onPersistManifest()
       if (onApplyFirst) await onApplyFirst()
       const fmts = extensions.length ? extensions : null
-      const result = await startProjectIngest(projectId, cleanFirst, fmts, false)
+      const result = await startProjectIngest(projectId, cleanFirst, fmts, sweepRemovedSources)
       setJob({
         running: true,
         status: result.status || 'started',
         logs: [],
         progress: { phase: result.status === 'queued' ? 'queued' : 'init', completed: 0, total: 0 },
       })
-      pollJob()
+      await refreshIngestJob()
     } catch (e) {
       setError(e.message)
     } finally {
@@ -202,7 +262,7 @@ export const StudioFilesStep = ({
       if (onPersistManifest) await onPersistManifest()
       if (onApplyFirst) await onApplyFirst()
       await syncFolderConnector(projectId, folderPath.trim(), false)
-      pollJob()
+      await refreshIngestJob()
     } catch (e) {
       setError(e.message)
     } finally {
@@ -229,6 +289,10 @@ export const StudioFilesStep = ({
     <section className="space-y-4">
       <h2 className="text-lg font-semibold text-slate-900">{COPY.step3Title}</h2>
       <p className="text-sm text-slate-600">{COPY.step3Hint}</p>
+      <ReindexRequiredBanner
+        visible={reindexRequired && !isIngestJobActive(job)}
+        onDismiss={() => setReindexRequired(false)}
+      />
       {structureIncomplete && (
         <output className={`block text-sm border rounded-lg p-3 ${unplacedCopy.className}`}>
           <p className="font-medium">{unplacedCopy.title}</p>
@@ -279,13 +343,13 @@ export const StudioFilesStep = ({
               type="text"
               value={folderPath}
               onChange={(e) => setFolderPath(e.target.value)}
-              placeholder="e.g. D:\incoming\rfp"
+              placeholder="e.g. D:\incoming\documents"
               className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
               aria-label="Server folder path"
             />
             <button
               type="button"
-              disabled={busy || !projectId || !folderPath.trim()}
+              disabled={readOnly || busy || !projectId || !folderPath.trim()}
               onClick={handleFolderSync}
               className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
             >
@@ -311,7 +375,7 @@ export const StudioFilesStep = ({
           ref={inputRef}
           type="file"
           multiple
-          disabled={busy || !projectId}
+          disabled={readOnly || busy || !projectId}
           className="hidden"
           onChange={(e) => handleUpload(e.target.files)}
         />
@@ -391,7 +455,7 @@ export const StudioFilesStep = ({
                       <button
                         type="button"
                         title={file.status === 'pending' ? 'Remove from upload queue' : 'Remove from index'}
-                        disabled={busy || job?.running}
+                        disabled={readOnly || busy || job?.running}
                         onClick={() => setConfirmRemove(file)}
                         className="text-red-700 hover:underline text-xs disabled:opacity-40"
                       >
@@ -406,10 +470,20 @@ export const StudioFilesStep = ({
         </div>
       )}
       <IngestBm25Notice show={bm25Warning && !job?.running} />
+      <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={sweepRemovedSources}
+          disabled={readOnly || busy || isIngestJobActive(job)}
+          onChange={(e) => setSweepRemovedSources(e.target.checked)}
+          className="rounded border-slate-300"
+        />
+        <span>Mirror uploads folder — remove indexed files no longer in uploads</span>
+      </label>
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          disabled={busy || !projectId || pending.length === 0 || structureIncomplete}
+          disabled={readOnly || busy || !projectId || pending.length === 0 || structureIncomplete}
           onClick={() => handleIndex(false)}
           className="px-4 py-2 bg-slate-800 text-white text-sm rounded-lg disabled:opacity-50"
         >
@@ -418,7 +492,7 @@ export const StudioFilesStep = ({
         {isIngestJobActive(job) && (
           <button
             type="button"
-            disabled={busy}
+            disabled={readOnly || busy}
             onClick={handleCancelIndex}
             className="px-4 py-2 border border-amber-300 text-amber-900 text-sm rounded-lg disabled:opacity-50"
           >
@@ -427,7 +501,7 @@ export const StudioFilesStep = ({
         )}
         <button
           type="button"
-          disabled={busy || !projectId || isIngestJobActive(job) || structureIncomplete}
+          disabled={readOnly || busy || !projectId || isIngestJobActive(job) || structureIncomplete}
           onClick={() => handleIndex(true)}
           className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
         >
@@ -435,7 +509,7 @@ export const StudioFilesStep = ({
         </button>
         <button
           type="button"
-          disabled={busy || !inputRef.current?.files?.[0]}
+          disabled={readOnly || busy || !inputRef.current?.files?.[0]}
           onClick={() => handlePreview(inputRef.current?.files?.[0])}
           className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
         >
@@ -464,10 +538,10 @@ export const StudioFilesStep = ({
           <IngestProgressBar progress={job.progress} />
         </div>
       )}
-      {job?.logs?.length > 0 && (
-        <pre className="text-xs bg-slate-900 text-slate-100 p-3 rounded-lg max-h-32 overflow-y-auto">
-          {job.logs.slice(-12).map((line) => (
-            <div key={line}><IngestLogLine line={line} /></div>
+      {(isIngestJobActive(job) || (job?.logs?.length ?? 0) > 0) && (
+        <pre className="text-xs bg-slate-900 text-slate-100 p-3 rounded-lg max-h-64 overflow-y-auto">
+          {(job?.logs || []).slice(-80).map((line, index) => (
+            <div key={`${index}-${line.slice(0, 48)}`}><IngestLogLine line={line} /></div>
           ))}
         </pre>
       )}
@@ -500,4 +574,5 @@ StudioFilesStep.propTypes = {
   canEnrich: PropTypes.bool,
   onPersistManifest: PropTypes.func,
   explorerHref: PropTypes.string,
+  readOnly: PropTypes.bool,
 }

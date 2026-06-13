@@ -13,15 +13,17 @@ import { PostSaveHintBanner } from '../../components/PostSaveHintBanner'
 import {
   assignPromptTemplate,
   getLibraryDesign,
-  listBuilderModels,
   resetLibraryDesign,
   saveLibraryDesign,
 } from '../../studio/builder-api'
+import { listModelsForRole, formatModelDropdownLabel } from '../../studio/model-catalog-api'
+import { useOrg } from '../../context/OrgContext'
 import { ConnectPanel } from './connect/ConnectPanel'
 import { COPY, FILE_GROUPS } from '../../studio/copy'
 import { GeneratorPanel } from './generator/GeneratorPanel'
 import { LIBRARY_EDGES, libraryNodeStyle, nodesFromLibraryDesign } from './library-canvas'
 import { PipelineStepStrip } from './PipelineStepStrip'
+import { readTemplateDragId } from '../../lib/product-storage-keys.js'
 
 const VARIANT_MODES = [
   { id: 'minimal', label: 'Minimal (original query only)' },
@@ -38,7 +40,15 @@ const RETRIEVAL_MODES = [
   { id: 'bm25', label: 'BM25 only' },
 ]
 
+const findCatalogModel = (models, modelId) => {
+  if (!modelId) return null
+  return models.find((m) => m.id === modelId) || null
+}
+
+const cloudProviderForModel = (models, modelId) => findCatalogModel(models, modelId)?.provider || null
+
 export const LibraryBuilder = ({ projectId, displayName }) => {
+  const { activeOrgId } = useOrg()
   const [design, setDesign] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -64,13 +74,13 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
     if (!projectId) return
     const [data, embed, rerank] = await Promise.all([
       getLibraryDesign(projectId),
-      listBuilderModels('embedding'),
-      listBuilderModels('rerank'),
+      listModelsForRole('embedding', { orgId: activeOrgId }),
+      listModelsForRole('rerank', { orgId: activeOrgId }),
     ])
     setDesign(data.design)
     setActive(data.active || null)
     setOfflineModels({ embedding: embed.models || [], rerank: rerank.models || [] })
-  }, [projectId])
+  }, [projectId, activeOrgId])
 
   useEffect(() => {
     refresh().catch((e) => setError(e.message))
@@ -154,8 +164,7 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
   const handleCanvasTemplateDrop = async (event) => {
     event.preventDefault()
     if (!projectId) return
-    const templateId =
-      event.dataTransfer.getData('application/x-rfp-template-id') || event.dataTransfer.getData('text/plain')
+    const templateId = readTemplateDragId(event.dataTransfer)
     const cleanTemplateId = String(templateId || '').trim()
     if (!cleanTemplateId) return
     const container = canvasContainerRef.current
@@ -393,6 +402,25 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
             />
           )}
           <h3 className="font-medium text-slate-900 pt-2">Model overrides</h3>
+          {[
+            ['jina_cloud', overrides.embedding?.model_id, offlineModels.embedding],
+            ['jina_cloud', overrides.rerank?.model_id, offlineModels.rerank],
+            ['cohere_cloud', overrides.embedding?.model_id, offlineModels.embedding],
+            ['cohere_cloud', overrides.rerank?.model_id, offlineModels.rerank],
+          ].map(([provider, modelId, models]) => {
+            const model = findCatalogModel(models, modelId)
+            if (!model?.needs_connection || cloudProviderForModel(models, modelId) !== provider) return null
+            const label = provider === 'cohere_cloud' ? 'Cohere' : 'Jina'
+            return (
+              <p
+                key={`${provider}-${modelId}`}
+                className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+              >
+                {formatModelDropdownLabel(model)} requires an organization {label} API key. Connect it on
+                Platform → Organization defaults → Cloud inference models.
+              </p>
+            )
+          })}
           <label className="block">
             <span className="block">Embedding override</span>
             <select
@@ -412,7 +440,7 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
             >
               <option value="">Use organization default</option>
               {offlineModels.embedding.map((m) => (
-                <option key={m.id} value={m.id}>{m.label}</option>
+                <option key={m.id} value={m.id}>{formatModelDropdownLabel(m)}</option>
               ))}
             </select>
           </label>
@@ -435,7 +463,7 @@ export const LibraryBuilder = ({ projectId, displayName }) => {
             >
               <option value="">Use organization default</option>
               {offlineModels.rerank.map((m) => (
-                <option key={m.id} value={m.id}>{m.label}</option>
+                <option key={m.id} value={m.id}>{formatModelDropdownLabel(m)}</option>
               ))}
             </select>
           </label>

@@ -14,22 +14,103 @@ from local_rag.ingest.source_key import ingest_source_key, source_lookup_keys
 from local_rag.logger import log
 from local_rag.runtime_config.access import active_rag_config
 
+_CHUNK_ID_NAMESPACE = uuid.UUID("f47ac10b-58cc-4372-a567-0e02b2c3d479")
 
-def existing_chunks_for_source(collection_or_store, source_key: str) -> tuple[list[str], list[dict]]:
+
+def deterministic_chunk_id(
+    source_name: str,
+    content_hash: str,
+    chunk_index: int,
+    *,
+    org_id: str = "",
+) -> str:
+    oid = (org_id or "").strip()
+    key = f"{oid}\0{source_name}\0{content_hash}\0{chunk_index}"
+    return f"chunk_{uuid.uuid5(_CHUNK_ID_NAMESPACE, key).hex}"
+
+
+def _source_where_clause(
+    lookup: str,
+    *,
+    org_id: str | None,
+    project_id: str | None,
+) -> dict:
+    clauses: list[dict] = [{"source": {"$eq": lookup}}]
+    if org_id:
+        clauses.append({"org_id": {"$eq": org_id}})
+    if project_id:
+        clauses.append({"project_id": {"$eq": project_id}})
+    if len(clauses) == 1:
+        return clauses[0]
+    return {"$and": clauses}
+
+
+def _filter_chunks_by_scope(
+    ids: list[str],
+    metas: list[dict],
+    *,
+    org_id: str | None,
+    project_id: str | None,
+) -> tuple[list[str], list[dict]]:
+    if not org_id and not project_id:
+        return ids, metas
+    out_ids: list[str] = []
+    out_metas: list[dict] = []
+    for chunk_id, meta in zip(ids, metas):
+        item = meta or {}
+        if org_id and item.get("org_id") != org_id:
+            continue
+        if project_id and item.get("project_id") != project_id:
+            continue
+        out_ids.append(chunk_id)
+        out_metas.append(item)
+    return out_ids, out_metas
+
+
+def existing_chunks_for_source(
+    collection_or_store,
+    source_key: str,
+    *,
+    org_id: str | None = None,
+    project_id: str | None = None,
+) -> tuple[list[str], list[dict]]:
     """Return (ids, metadatas) for chunks matching ``source_key``."""
+    if hasattr(collection_or_store, "get"):
+        return _legacy_existing_chunks_for_source(
+            collection_or_store,
+            source_key,
+            org_id=org_id,
+            project_id=project_id,
+        )
     if hasattr(collection_or_store, "get_chunks_for_source"):
-        return collection_or_store.get_chunks_for_source(source_key)
-    return _legacy_existing_chunks_for_source(collection_or_store, source_key)
+        ids, metas = collection_or_store.get_chunks_for_source(source_key)
+        return _filter_chunks_by_scope(ids, metas, org_id=org_id, project_id=project_id)
+    return _legacy_existing_chunks_for_source(
+        collection_or_store,
+        source_key,
+        org_id=org_id,
+        project_id=project_id,
+    )
 
 
-def _legacy_existing_chunks_for_source(collection, source_key: str) -> tuple[list[str], list[dict]]:
+def _legacy_existing_chunks_for_source(
+    collection,
+    source_key: str,
+    *,
+    org_id: str | None = None,
+    project_id: str | None = None,
+) -> tuple[list[str], list[dict]]:
     all_ids: list[str] = []
     all_metas: list[dict] = []
     seen: set[str] = set()
     for lookup in source_lookup_keys(source_key):
         try:
             row = collection.get(
-                where={"source": {"$eq": lookup}},
+                where=_source_where_clause(
+                    lookup,
+                    org_id=org_id,
+                    project_id=project_id,
+                ),
                 include=["metadatas"],
             )
         except Exception as exc:
@@ -88,7 +169,12 @@ def _enforce_chunk_token_cap(items: list[dict], source_name: str) -> list[dict]:
             continue
         try:
             token_count = len(splitter.split_text(text))
-        except Exception:
+        except Exception as exc:
+            log.warning(
+                "%s: tokenizer failed for chunk — including without token cap check: %s",
+                source_name,
+                exc,
+            )
             kept.append(item)
             continue
         if token_count <= max_tokens:
@@ -162,7 +248,7 @@ def _build_incremental_add_batch(
     doc_hash: str,
     ingested_at: str,
     scope_fields: dict,
-) -> tuple[list[str], list[str], list[dict], list[str]]:
+) -> tuple[list[str], list[dict], list[str]]:
     embed_texts: list[str] = []
     metas: list[dict] = []
     ids: list[str] = []
@@ -179,7 +265,14 @@ def _build_incremental_add_batch(
                 scope_fields=scope_fields,
             )
         )
-        ids.append(f"chunk_{uuid.uuid4().hex}")
+        ids.append(
+            deterministic_chunk_id(
+                source_name,
+                str(item.get("content_hash") or ""),
+                chunk_index,
+                org_id=str(scope_fields.get("org_id") or ""),
+            )
+        )
     return embed_texts, metas, ids
 
 
@@ -207,6 +300,8 @@ def apply_incremental_ingest(
     staging_roots: list[Path] | None = None,
     cancel_check: Callable[[], None] | None = None,
     dry_run: bool = False,
+    scope_fields: dict | None = None,
+    project_id: str | None = None,
 ) -> tuple[int, int, int, list[str], list[str], list[str]]:
     """
     Diff chunks by ``content_hash`` for one source file.
@@ -214,11 +309,16 @@ def apply_incremental_ingest(
     Returns:
         (added_count, deleted_count, unchanged_count, new_ids, removed_ids, errors)
     """
-    source_name = ingest_source_key(filepath, staging_roots=staging_roots)
+    source_name = ingest_source_key(
+        filepath,
+        staging_roots=staging_roots,
+        project_id=project_id,
+    )
     file_type = filepath.suffix.lstrip(".")
     from local_rag.ingest.chunk_meta import scope_fields_for_active_project
 
-    scope_fields = scope_fields_for_active_project()
+    if scope_fields is None:
+        scope_fields = scope_fields_for_active_project()
     errors: list[str] = []
 
     filtered, hash_error = _filter_valid_chunks(parsed_chunks, source_name)
@@ -228,11 +328,16 @@ def apply_incremental_ingest(
             return 0, 0, 0, [], [], errors
     filtered = _enforce_chunk_token_cap(filtered, source_name)
 
-    existing_ids, existing_metas = existing_chunks_for_source(collection, source_name)
+    existing_ids, existing_metas = existing_chunks_for_source(
+        collection,
+        source_name,
+        org_id=scope_fields.get("org_id"),
+        project_id=scope_fields.get("project_id"),
+    )
     old_hash_to_ids = _build_hash_to_ids(existing_ids, existing_metas)
 
     candidate_add = _candidate_chunks_to_add(filtered, old_hash_to_ids)
-    to_add = _dedupe_to_add(candidate_add)
+    to_add = candidate_add
     new_hash_counts = Counter(
         str(item.get("content_hash"))
         for item in filtered
@@ -244,7 +349,7 @@ def apply_incremental_ingest(
 
     if not to_add and not ids_to_delete:
         if parsed_chunks:
-            log.info(f"      {source_name}: {len(parsed_chunks)} chunk(s) unchanged (incremental)")
+            log.info("      %s: %d chunk(s) unchanged (incremental)", source_name, len(parsed_chunks))
         return 0, 0, max(0, unchanged), [], [], errors
 
     embed_texts, metas, ids = _build_incremental_add_batch(
@@ -319,6 +424,6 @@ def _index_config_from_runtime():
             index = getattr(manifest, "index", None)
             if isinstance(index, dict):
                 return index
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("Failed to resolve ingest index config from manifest: %s", exc)
     return None

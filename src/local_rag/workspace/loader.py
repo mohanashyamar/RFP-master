@@ -108,6 +108,11 @@ def _blocking_persist_issues(issues: list[CompatibilityIssue]) -> list[Compatibi
 
 
 def save_workspace(manifest: WorkspaceManifest) -> Path:
+    """Persist workspace manifest and refresh the in-process cache.
+
+    All workspace mutations (org CRUD, node operations) must go through this function
+    or ``clear_workspace_cache()`` after external edits to workspace.yaml.
+    """
     global _workspace_cache, _workspace_cache_fingerprint
     import os
 

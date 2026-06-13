@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from api.deps.admin import require_admin
 from api.deps.api_key_scope import assert_caller_may_access_org
+from api.deps.org_role import require_org_admin, require_org_reader
 from api.openapi_responses import RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409, merge_responses
 
 _ORG_ROUTE_RESPONSES = merge_responses(RESPONSE_403, RESPONSE_404)
@@ -22,6 +23,7 @@ from api.services.org_connection import build_org_connection_details
 from api.services.org_runtime import get_org_registry_service
 from local_rag.logger import log, log_context
 from local_rag.security.api_key_registry import get_request_api_key_scope
+from local_rag.security.request_principal import get_request_principal
 from local_rag.workspace.loader import load_workspace
 from local_rag.workspace.org import (
     create_organization,
@@ -34,6 +36,15 @@ from local_rag.org.chunk_stats import org_chunk_stats
 from local_rag.workspace.operations import build_structure_response
 
 router = APIRouter(prefix="/api/organizations", tags=["organizations"])
+
+_ORG_MEMBER_POSTGRES_REQUIRED_MSG = "Org member management requires PROJECT_STORE=postgres."
+
+
+def _require_postgres_for_org_members() -> None:
+    from local_rag.db.postgres import is_postgres_store_enabled
+
+    if not is_postgres_store_enabled():
+        raise HTTPException(status_code=501, detail=_ORG_MEMBER_POSTGRES_REQUIRED_MSG)
 
 
 def _is_org_allowed(org_id: str) -> bool:
@@ -108,7 +119,9 @@ async def create_organization_api(
         from local_rag.vectorstore.chroma_client import provision_org_chroma
 
         provision_org_chroma(record.id)
-        log.info(f"Organization created id={record.id}")
+        principal = get_request_principal()
+        actor = getattr(principal, "user_id", None) if principal else None
+        log.info("Organization created org_id=%s actor=%s", record.id, actor or "api-key")
         return {
             "organization": record.to_dict(),
             "root_node_id": root.id,
@@ -119,6 +132,7 @@ async def create_organization_api(
 @router.patch("/{org_id}", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def patch_organization_api(org_id: str, req: UpdateOrganizationRequest) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
+    require_org_admin(org_id)
     with log_context(phase="studio"):
         try:
             record = update_organization_record(
@@ -128,6 +142,9 @@ async def patch_organization_api(org_id: str, req: UpdateOrganizationRequest) ->
             )
         except ValueError as exc:
             raise_from_exception(exc, status_code=404)
+        principal = get_request_principal()
+        actor = getattr(principal, "user_id", None) if principal else None
+        log.info("Organization updated org_id=%s actor=%s", org_id, actor or "api-key")
         manifest = load_workspace()
         return {
             "organization": record.to_dict(),
@@ -135,28 +152,37 @@ async def patch_organization_api(org_id: str, req: UpdateOrganizationRequest) ->
         }
 
 
-@router.delete("/{org_id}", responses=merge_responses(RESPONSE_400, RESPONSE_404))
-async def delete_organization_api(org_id: str, req: DeleteOrganizationRequest) -> dict[str, Any]:
-    assert_caller_may_access_org(org_id)
+@router.delete("/{org_id}", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404))
+async def delete_organization_api(
+    org_id: str,
+    req: DeleteOrganizationRequest,
+    _: Annotated[None, Depends(require_admin)],
+) -> dict[str, Any]:
     with log_context(phase="studio"):
         if not req.confirm:
             raise HTTPException(status_code=400, detail="Set confirm=true to delete organization.")
+        principal = get_request_principal()
+        actor = getattr(principal, "user_id", None) if principal else None
+        log.info("Organization delete initiated org_id=%s hard_projects=%s actor=%s", org_id, req.hard_projects, actor or "api-key")
         registry = get_org_registry_service()
         if registry.is_org_running(org_id):
             registry.stop_org(org_id)
         try:
             removed = delete_organization(org_id, hard_projects=req.hard_projects)
         except ValueError as exc:
+            log.warning("Organization delete failed: not found org_id=%s actor=%s", org_id, actor or "api-key")
             raise_from_exception(exc, status_code=404)
         from local_rag.vectorstore.chroma_client import deprovision_org_chroma
 
         deprovision_org_chroma(org_id)
+        log.info("Organization deleted org_id=%s removed_projects=%d actor=%s", org_id, len(removed), actor or "api-key")
         return {"org_id": org_id, "removed_project_ids": removed}
 
 
 @router.post("/{org_id}/start", responses=merge_responses(RESPONSE_403, RESPONSE_404, RESPONSE_409))
 async def start_organization(org_id: str) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
+    require_org_admin(org_id)
     registry = get_org_registry_service()
     try:
         status = registry.start_org(org_id)
@@ -166,21 +192,25 @@ async def start_organization(org_id: str) -> dict[str, Any]:
         from local_rag.ingest.errors import DimensionMismatch
 
         if isinstance(exc, DimensionMismatch):
+            log.warning("Organization start failed: dimension mismatch org_id=%s error=%s", org_id, exc)
             registry.set_runtime_error(org_id, str(exc))
             raise_from_exception(exc, status_code=409)
         raise
     registry.clear_runtime_error(org_id)
+    log.info("Organization started org_id=%s", org_id)
     return status.to_dict()
 
 
 @router.post("/{org_id}/stop", responses=_ORG_ROUTE_RESPONSES)
 async def stop_organization(org_id: str) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
+    require_org_admin(org_id)
     registry = get_org_registry_service()
     try:
         status = registry.stop_org(org_id)
     except KeyError as exc:
         raise_from_exception(exc, status_code=404)
+    log.info("Organization stopped org_id=%s", org_id)
     return status.to_dict()
 
 
@@ -217,6 +247,7 @@ async def organization_projects(org_id: str) -> dict[str, Any]:
 @router.post("/{org_id}/retag", responses=_ORG_ROUTE_RESPONSES)
 async def retag_organization(org_id: str) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
+    require_org_admin(org_id)
     if load_workspace().organization_by_id(org_id) is None:
         raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
     from local_rag.org.metadata_ops import retag_project_ids
@@ -255,3 +286,138 @@ async def troubleshoot_organization(
     from api.services.org_troubleshoot import troubleshoot_org_search
 
     return troubleshoot_org_search(org_id, q, project_id=project_id)
+
+
+class OrgMemberRecord(BaseModel):
+    user_id: str
+    email: str
+    display_name: str | None = None
+    role: str
+
+
+class OrgMemberUpsertRequest(BaseModel):
+    user_id: str = Field(..., min_length=1)
+    role: str = Field(default="member", min_length=1, max_length=32)
+
+
+class ReplaceOrgMembersRequest(BaseModel):
+    members: list[OrgMemberUpsertRequest] = Field(default_factory=list)
+
+
+class InviteOrgMemberRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    role: str = Field(default="member", min_length=1, max_length=32)
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+    display_name: str | None = Field(default=None, max_length=128)
+
+
+@router.post(
+    "/{org_id}/members/invite",
+    status_code=201,
+    responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409),
+)
+async def invite_organization_member(org_id: str, req: InviteOrgMemberRequest) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
+    require_org_admin(org_id)
+    from local_rag.security.org_roles import normalize_user_org_role
+    from local_rag.security.user_store import (
+        OrgGrant,
+        create_user,
+        get_user_by_email,
+        get_user_by_id,
+        upsert_user_org_grant,
+    )
+
+    _require_postgres_for_org_members()
+    if load_workspace().organization_by_id(org_id) is None:
+        raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
+    email = str(req.email).strip().lower()
+    if not email:
+        raise HTTPException(status_code=400, detail="Email is required.")
+    role = normalize_user_org_role(req.role)
+    principal = get_request_principal()
+    actor = getattr(principal, "user_id", None) if principal else None
+    existing = get_user_by_email(email)
+    if existing is not None:
+        if existing.is_platform_admin:
+            raise HTTPException(status_code=400, detail="Platform administrators cannot be org members.")
+        upsert_user_org_grant(existing.id, org_id, role)
+        user = get_user_by_id(existing.id)
+        log.info("Org member grant upserted org_id=%s user_id=%s role=%s actor=%s", org_id, existing.id, role, actor or "api-key")
+    else:
+        if not req.password:
+            raise HTTPException(
+                status_code=400,
+                detail="password is required when inviting a user that does not exist yet.",
+            )
+        user = create_user(
+            email,
+            req.password,
+            display_name=req.display_name,
+            org_ids=[OrgGrant(org_id=org_id, role=role)],
+            must_change_password=True,
+        )
+        log.info("Org member invited (new user) org_id=%s user_id=%s email=%.3s*** role=%s actor=%s", org_id, user.id, email, role, actor or "api-key")
+    return {
+        "org_id": org_id,
+        "member": {
+            "user_id": user.id,
+            "email": user.email,
+            "display_name": user.display_name,
+            "role": role,
+        },
+    }
+
+
+@router.get("/{org_id}/members", responses=_ORG_ROUTE_RESPONSES)
+async def list_organization_members(org_id: str) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
+    require_org_admin(org_id)
+    from local_rag.security.user_store import list_org_members
+
+    _require_postgres_for_org_members()
+    members = list_org_members(org_id)
+    return {"org_id": org_id, "members": members}
+
+
+@router.put("/{org_id}/members", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404))
+async def replace_organization_members(org_id: str, req: ReplaceOrgMembersRequest) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
+    require_org_admin(org_id)
+    from local_rag.security.org_roles import normalize_user_org_role
+    from local_rag.security.user_store import (
+        get_user_by_id,
+        list_org_members,
+        remove_user_org_grant,
+        upsert_user_org_grant,
+    )
+
+    _require_postgres_for_org_members()
+    if load_workspace().organization_by_id(org_id) is None:
+        raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
+    principal = get_request_principal()
+    actor = getattr(principal, "user_id", None) if principal else None
+    current = {str(member["user_id"]): member for member in list_org_members(org_id)}
+    desired_ids = {item.user_id for item in req.members}
+    removed_ids = sorted(current.keys() - desired_ids)
+    for user_id in removed_ids:
+        remove_user_org_grant(user_id, org_id)
+    if removed_ids:
+        log.info("Org members removed org_id=%s removed=%s actor=%s", org_id, removed_ids, actor or "api-key")
+    updated: list[dict[str, str | None]] = []
+    for item in req.members:
+        if get_user_by_id(item.user_id) is None:
+            raise HTTPException(status_code=404, detail=f"User not found: {item.user_id}")
+        role = normalize_user_org_role(item.role)
+        upsert_user_org_grant(item.user_id, org_id, role)
+        user = get_user_by_id(item.user_id)
+        updated.append(
+            {
+                "user_id": item.user_id,
+                "email": user.email if user is not None else "",
+                "display_name": user.display_name if user is not None else None,
+                "role": role,
+            }
+        )
+    log.info("Org members replaced org_id=%s total=%d actor=%s", org_id, len(updated), actor or "api-key")
+    return {"org_id": org_id, "members": updated}

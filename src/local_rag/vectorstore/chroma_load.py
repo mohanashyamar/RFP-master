@@ -75,9 +75,9 @@ def open_or_create_collection(client: Any, embed_fn_doc: ProviderBackedEmbedding
     try:
         collection = open_existing_collection(client, name, embed_fn_doc)
     except chromadb.errors.NotFoundError:
-        log.info(f"[vectorstore] Creating new empty collection '{name}'")
+        log.info("[vectorstore] Creating new empty collection '%s'", name)
         return create_collection_or_open(client, name, embedding_fn=embed_fn_doc)
-    log.info(f"[vectorstore] Found existing collection with {collection.count()} chunks")
+    log.info("[vectorstore] Found existing collection with %d chunks", collection.count())
     return collection
 
 
@@ -120,7 +120,7 @@ def validate_stored_dimensions(collection, embed_fn_query, selected_model: str) 
         f"expects {stored_dimension}, but '{selected_model}' produces {active_dimension}. "
         "Re-ingest after switching embedding model."
     )
-    log.error(f"[vectorstore] {message}")
+    log.error("[vectorstore] %s", message)
     return message
 
 
@@ -132,7 +132,7 @@ def warn_hnsw_space(collection) -> None:
     space = coll_meta.get("hnsw:space")
     has_space = space is not None and str(space).strip() != ""
     if has_space and str(space) != "cosine":
-        log.warning(f"[vectorstore] Collection hnsw:space is '{space}', not cosine.")
+        log.warning("[vectorstore] Collection hnsw:space is '%s', not cosine.", space)
     elif not has_space:
         log.debug("[vectorstore] No hnsw:space in collection metadata — assuming cosine.")
 

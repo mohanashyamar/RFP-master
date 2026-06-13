@@ -12,6 +12,7 @@ from local_rag.project.loader import (
     new_project_manifest,
     save_manifest,
 )
+from local_rag.project.model_assignment import set_project_models
 
 
 @pytest.fixture
@@ -43,7 +44,7 @@ def test_duplicate_project(studio_project: str) -> None:
     assert "vector_db" in dup.index.get("path", "")
 
 
-def test_stack_switch_blocks_when_indexed(studio_project: str) -> None:
+def test_embedding_change_blocks_when_indexed(studio_project: str) -> None:
     manifest = load_manifest(studio_project)
     assert manifest is not None
     manifest.index_fingerprint = {
@@ -52,13 +53,11 @@ def test_stack_switch_blocks_when_indexed(studio_project: str) -> None:
         "embedding_family": "bge",
         "chunk_tokens": 512,
         "overlap_tokens": 64,
-        "search_stack": "balanced",
         "reranker_model": "BAAI/bge-reranker-base",
         "ingested_at": "2026-01-01T00:00:00Z",
     }
-    from local_rag.project.loader import set_search_stack
-    set_search_stack(manifest, "high")
+    set_project_models(manifest, embedding_model="BAAI/bge-base-en-v1.5")
     save_manifest(manifest)
     issues = validate_project(manifest.to_dict())
     codes = {i.code for i in issues}
-    assert "STACK_SWITCH" in codes or "DIMENSION_MISMATCH" in codes
+    assert "DIMENSION_MISMATCH" in codes

@@ -12,36 +12,34 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_PATH = ROOT / "docker" / "model-server" / "app.py"
+COMMON_PATH = ROOT / "docker" / "model-server" / "common.py"
 
 
-def _load_model_server_app():
-    spec = importlib.util.spec_from_file_location("model_server_app", APP_PATH)
+def _load_module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    sys.modules["model_server_app"] = module
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
 @pytest.fixture
 def model_server_module(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    stacks = ROOT / "models" / "search_stacks.json"
-    servers = ROOT / "models" / "servers.json"
-    monkeypatch.setenv("SERVER_ID", "embed-server")
-    monkeypatch.setenv("SEARCH_STACKS_PATH", str(stacks))
-    monkeypatch.setenv("SERVERS_JSON_PATH", str(servers))
+    monkeypatch.setenv("SERVER_ID", "bge")
+    monkeypatch.setenv("EMBEDDING_MODEL", "BAAI/bge-m3")
+    monkeypatch.setenv("RERANKER_MODEL", "BAAI/bge-reranker-v2-m3")
     monkeypatch.setenv("LOCAL_MODELS_DIR", str(tmp_path / "local"))
-    monkeypatch.delenv("EMBEDDING_MODEL", raising=False)
-    monkeypatch.delenv("RERANKER_MODEL", raising=False)
-    module = _load_model_server_app()
-    module._default_embed_id_cache = ""
-    module._default_rerank_id_cache = ""
-    return module
+    monkeypatch.setenv("MODEL_SERVER_PRELOAD", "false")
+    common = _load_module("common", COMMON_PATH)
+    module = _load_module("model_server_app", APP_PATH)
+    return module, common
 
 
 def test_default_embed_and_rerank_ids_are_strings(model_server_module) -> None:
-    embed_id = model_server_module._default_embed_id()
-    rerank_id = model_server_module._default_rerank_id()
+    _, common = model_server_module
+    embed_id = common.default_embed_id()
+    rerank_id = common.default_rerank_id()
     assert isinstance(embed_id, str)
     assert isinstance(rerank_id, str)
     assert embed_id == "BAAI/bge-m3"
@@ -49,7 +47,8 @@ def test_default_embed_and_rerank_ids_are_strings(model_server_module) -> None:
 
 
 def test_capabilities_returns_json_serializable_defaults(model_server_module) -> None:
-    payload = model_server_module.capabilities()
+    module, _ = model_server_module
+    payload = module.capabilities()
     json.dumps(payload)
     assert isinstance(payload["defaults"]["embedding"], str)
     assert isinstance(payload["defaults"]["rerank"], str)
@@ -57,7 +56,8 @@ def test_capabilities_returns_json_serializable_defaults(model_server_module) ->
 
 
 def test_capabilities_endpoint_via_test_client(model_server_module) -> None:
-    client = TestClient(model_server_module.app)
+    module, _ = model_server_module
+    client = TestClient(module.app)
     response = client.get("/capabilities")
     assert response.status_code == 200
     data = response.json()
@@ -66,11 +66,12 @@ def test_capabilities_endpoint_via_test_client(model_server_module) -> None:
 
 
 def test_scan_local_model_ids_returns_hub_ids(model_server_module, tmp_path: Path) -> None:
+    _, common = model_server_module
     local_root = tmp_path / "local"
     local_root.mkdir(parents=True, exist_ok=True)
     (local_root / "BAAI-bge-m3").mkdir()
     import os
 
     os.environ["LOCAL_MODELS_DIR"] = str(local_root)
-    ids = model_server_module._scan_local_model_ids()
+    ids = common.scan_local_model_ids()
     assert ids == ["BAAI/bge-m3"]

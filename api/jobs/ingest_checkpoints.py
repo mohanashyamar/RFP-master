@@ -1,0 +1,132 @@
+"""Pause/resume checkpoints for ingest jobs."""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from typing import Any
+
+from local_rag.logger import log
+
+INGEST_PAUSE_PREFIX = "ingest:pause:"
+INGEST_CHECKPOINT_PREFIX = "ingest:checkpoint:"
+
+
+def _redis_client():
+    import redis
+
+    url = os.getenv("REDIS_URL", "redis://localhost:6379/0").strip()
+    return redis.from_url(url, decode_responses=True)
+
+
+def _redis_available() -> bool:
+    return bool(os.getenv("REDIS_URL", "").strip())
+
+
+def _pause_key(namespace: str) -> str:
+    return f"{INGEST_PAUSE_PREFIX}{(namespace or '').strip()}"
+
+
+def _checkpoint_key(job_id: str) -> str:
+    return f"{INGEST_CHECKPOINT_PREFIX}{(job_id or '').strip()}"
+
+
+def request_ingest_pause(
+    namespace: str,
+    *,
+    org_id: str | None = None,
+) -> bool:
+    ns = (namespace or "").strip()
+    if not ns:
+        return False
+    from api.ingest_dispatch import ingest_job_is_running
+    from api.ingest_jobs import job_store
+
+    job, lock = job_store.namespace(ns)
+    if not ingest_job_is_running(ns, job, lock, org_id=org_id):
+        return False
+    if not job_store.request_pause(ns):
+        return False
+    if _redis_available():
+        client = _redis_client()
+        client.set(_pause_key(ns), "1", ex=86400)
+    log.info("Ingest pause requested ns=%s", ns)
+    return True
+
+
+def clear_ingest_pause(namespace: str) -> None:
+    ns = (namespace or "").strip()
+    if not ns:
+        return
+    from api.ingest_jobs import job_store
+
+    job_store.clear_pause(ns)
+    if _redis_available():
+        client = _redis_client()
+        client.delete(_pause_key(ns))
+
+
+def is_ingest_pause_requested(namespace: str) -> bool:
+    ns = (namespace or "").strip()
+    if not ns:
+        return False
+    from api.ingest_jobs import job_store
+
+    if job_store.is_pause_requested(ns):
+        return True
+    if not _redis_available():
+        return False
+    client = _redis_client()
+    return bool(client.exists(_pause_key(ns)))
+
+
+def save_ingest_checkpoint(
+    job_id: str,
+    *,
+    namespace: str,
+    org_id: str | None,
+    project_id: str | None,
+    completed_paths: list[str],
+    remaining_paths: list[str],
+    payload: dict[str, Any],
+) -> None:
+    jid = (job_id or "").strip()
+    if not jid:
+        return
+    body = {
+        "job_id": jid,
+        "namespace": namespace,
+        "org_id": org_id,
+        "project_id": project_id,
+        "completed_paths": completed_paths,
+        "remaining_paths": remaining_paths,
+        "payload": payload,
+        "saved_at": time.time(),
+    }
+    if _redis_available():
+        client = _redis_client()
+        client.set(_checkpoint_key(jid), json.dumps(body), ex=7 * 86400)
+
+
+def load_ingest_checkpoint(job_id: str) -> dict[str, Any] | None:
+    jid = (job_id or "").strip()
+    if not jid or not _redis_available():
+        return None
+    client = _redis_client()
+    raw = client.get(_checkpoint_key(jid))
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def clear_ingest_checkpoint(job_id: str) -> None:
+    jid = (job_id or "").strip()
+    if not jid or not _redis_available():
+        return
+    client = _redis_client()
+    client.delete(_checkpoint_key(jid))

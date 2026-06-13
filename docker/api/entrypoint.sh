@@ -46,7 +46,7 @@ ensure_workspace
 
 if [ "$(id -u)" = "0" ]; then
   chown_mounts
-  exec gosu "${APP_USER}" "$@"
+  exec python -c "import os, pwd, sys; u = pwd.getpwnam('appuser'); os.setgid(u.pw_gid); os.setuid(u.pw_uid); os.execvp(sys.argv[1], sys.argv[1:])" "$@"
 fi
 
 exec "$@"

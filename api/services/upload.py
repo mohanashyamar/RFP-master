@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
 
+from api.services.upload_validation import magic_byte_mismatch_reason, reject_double_extension_filename
 from local_rag.logger import log
 
 
@@ -30,6 +31,9 @@ def resolve_upload_name(
     ext = Path(safe_name).suffix.lower()
     if ext not in supported_extensions:
         return None, raw_name
+    double_ext = reject_double_extension_filename(safe_name)
+    if double_ext:
+        return None, double_ext
     return safe_name, None
 
 
@@ -68,6 +72,10 @@ async def stage_upload_file(
     if len(content) > max_bytes:
         limit_mb = max_bytes // (1024 * 1024)
         return None, f"{upload.filename} (exceeds {limit_mb} MB limit)"
+    ext = Path(safe_name).suffix.lower()
+    mismatch = magic_byte_mismatch_reason(content, ext)
+    if mismatch:
+        return None, f"{upload.filename} ({mismatch})"
     try:
         dest.write_bytes(content)
     except OSError as exc:

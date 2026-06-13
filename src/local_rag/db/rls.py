@@ -37,3 +37,24 @@ def reset_connection_rls(conn: Any) -> None:
     if not is_postgres_rls_enabled():
         return
     conn.execute("RESET ROLE")
+
+
+async def configure_connection_rls_async(conn: Any, *, bypass_rls: bool) -> None:
+    """Apply per-connection role and tenant setting for async psycopg connections."""
+    if not is_postgres_rls_enabled():
+        return
+    if bypass_rls:
+        await conn.execute(f"SET LOCAL ROLE {SMARTD_ADMIN_ROLE}")
+        return
+    await conn.execute(f"SET LOCAL ROLE {SMARTD_APP_ROLE}")
+    org_id = (get_active_org_id() or "").strip()
+    await conn.execute(
+        "SELECT set_config(%s, %s, true)",
+        (RLS_ORG_SETTING, org_id),
+    )
+
+
+async def reset_connection_rls_async(conn: Any) -> None:
+    if not is_postgres_rls_enabled():
+        return
+    await conn.execute("RESET ROLE")

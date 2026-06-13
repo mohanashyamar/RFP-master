@@ -1,4 +1,4 @@
-"""Benchmark the RFP knowledge base retrieval pipeline.
+"""Benchmark org knowledge-base retrieval pipeline.
 
 This script measures:
   - vectorstore.search() latency
@@ -35,7 +35,7 @@ DEFAULT_QUERIES = [
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Benchmark RFP knowledge base retrieval speed."
+        description="Benchmark org knowledge base retrieval speed."
     )
     parser.add_argument(
         "--query",

@@ -17,21 +17,23 @@ from local_rag.engine import RetrievalEngine
 from local_rag.logger import log
 from local_rag.runtime.security_flags import freeze_runtime_security_flags
 from local_rag.runtime.dev_mode import is_dev_mode
+from api.middleware.api_key import ApiKeyMiddleware
+from api.middleware.rate_limit import RateLimitMiddleware
 
-_DEFAULT_API_KEY_MIDDLEWARE = "api.middleware.api_key.ApiKeyMiddleware"
+_RATE_LIMIT_MIDDLEWARE_PATH = "api.middleware.rate_limit.RateLimitMiddleware"
 
 
-def _load_middleware_class(dotted_path: str) -> type:
-    key = (dotted_path or _DEFAULT_API_KEY_MIDDLEWARE).strip()
-    module_path, _, class_name = key.rpartition(".")
-    if not module_path:
-        raise ValueError(f"Invalid middleware path: {key!r}")
-    import importlib
-    module = importlib.import_module(module_path)
-    cls = getattr(module, class_name, None)
-    if cls is None:
-        raise ValueError(f"Unknown middleware class: {key!r}")
-    return cls
+def _api_key_middleware_class() -> type:
+    configured = os.environ.get("API_KEY_MIDDLEWARE_CLASS", "").strip()
+    if configured == _RATE_LIMIT_MIDDLEWARE_PATH:
+        return RateLimitMiddleware
+    if configured and configured != "api.middleware.api_key.ApiKeyMiddleware":
+        log.warning(
+            "Unknown API_KEY_MIDDLEWARE_CLASS %r — using ApiKeyMiddleware",
+            configured,
+        )
+    return ApiKeyMiddleware
+
 
 def _cors_allowed_origins() -> list[str]:
     raw = os.environ.get("CORS_ALLOWED_ORIGINS", "").strip()
@@ -73,12 +75,8 @@ def _bootstrap_retrieval_engine(
 
 
 def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -> None:
-    middleware_path = os.environ.get(
-        "API_KEY_MIDDLEWARE_CLASS",
-        _DEFAULT_API_KEY_MIDDLEWARE,
-    )
-    application.add_middleware(_load_middleware_class(middleware_path))
-    application.add_middleware(_load_middleware_class("api.middleware.rate_limit.RateLimitMiddleware"))
+    application.add_middleware(_api_key_middleware_class())
+    application.add_middleware(RateLimitMiddleware)
     from api.middleware.request_log import RequestLoggingMiddleware
     from api.middleware.correlation_id import CorrelationIdMiddleware
     from api.middleware.security_headers import SecurityHeadersMiddleware
@@ -133,22 +131,33 @@ def create_api_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         log.info("=" * 55)
-        log.info(f"  {title} — starting up")
+        log.info("  %s — starting up", title)
         log.info("=" * 55)
         _bootstrap_retrieval_engine(app, rag_app, retrieval_engine)
         from local_rag.db.alembic_runner import run_alembic_upgrade, run_pgvector_alembic_upgrade
         from local_rag.db.postgres import close_postgres_pool, init_postgres_at_startup
-        from local_rag.db.pgvector_pool import close_pgvector_pool
+        from local_rag.db.pgvector_pool import close_pgvector_pool, init_pgvector_at_startup
 
         run_alembic_upgrade()
         run_pgvector_alembic_upgrade()
         init_postgres_at_startup()
+        init_pgvector_at_startup()
+        from local_rag.db.postgres_async import close_async_postgres_pool, init_async_postgres_at_startup
+        from local_rag.db.pgvector_pool_async import close_async_pgvector_pool, init_async_pgvector_at_startup
+
+        await init_async_postgres_at_startup()
+        await init_async_pgvector_at_startup()
         from local_rag.security.identity_env import validate_identity_environment
 
         validate_identity_environment()
-        from local_rag.security.bootstrap_users import ensure_bootstrap_users
+        from local_rag.runtime.security_flags import log_insecure_api_warning_if_enabled
+        from local_rag.security.api_key_registry import warn_platform_scoped_api_keys
 
-        ensure_bootstrap_users()
+        log_insecure_api_warning_if_enabled()
+        warn_platform_scoped_api_keys()
+        from local_rag.security.bootstrap_policy import maybe_ensure_bootstrap_users
+
+        maybe_ensure_bootstrap_users()
         from local_rag.vectorstore.chroma_client import (
             ensure_workspace_orgs_chroma,
         )
@@ -162,11 +171,13 @@ def create_api_app(
         yield
         close_postgres_pool()
         close_pgvector_pool()
+        await close_async_postgres_pool()
+        await close_async_pgvector_pool()
         if on_shutdown is not None:
             on_shutdown()
         if retrieval_engine is None:
             rag_app.shutdown()
-        log.info(f"{title} shutting down.")
+        log.info("%s shutting down.", title)
 
     dev_mode = is_dev_mode()
     application = FastAPI(
@@ -182,19 +193,24 @@ def create_api_app(
         application.state.retrieval_engine = retrieval_engine
     _register_middleware(application, cors_origins)
 
+    from api.exception_handlers import register_api_exception_handlers
+
+    register_api_exception_handlers(application)
+
     @application.exception_handler(Exception)
     async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         tb_str = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)).strip()
+        correlation_id = getattr(request.state, "correlation_id", None)
         log.error(
             "Unhandled exception on %s %s\n%s",
             request.method,
             request.url.path,
             tb_str,
         )
-        return JSONResponse(
-            status_code=500,
-            content={"detail": "Internal server error. Check server logs."},
-        )
+        content: dict[str, str] = {"detail": "Internal server error. Check server logs."}
+        if correlation_id:
+            content["correlation_id"] = str(correlation_id)
+        return JSONResponse(status_code=500, content=content)
 
     for router in routers:
         application.include_router(router)

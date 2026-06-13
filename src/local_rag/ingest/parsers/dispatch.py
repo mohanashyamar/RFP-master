@@ -35,11 +35,11 @@ def parse_via_registry(filepath: str) -> Generator[tuple[str, dict], None, None]
     ensure_parsers_loaded()
     ext = Path(filepath).suffix.lower()
     if ext not in SUPPORTED_EXTENSIONS:
-        log.info(f"  [SKIP] Unsupported format: {Path(filepath).name}")
+        log.info("  [SKIP] Unsupported format: %s", Path(filepath).name)
         return
     cls = get_parser_registry().get(ext)
     if cls is None:
-        log.info(f"  [SKIP] No parser registered for {ext}")
+        log.info("  [SKIP] No parser registered for %s", ext)
         return
     from local_rag.plugins.errors import PluginContractViolation
 

@@ -8,9 +8,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from local_rag.db.postgres import ensure_schema, get_postgres_connection, is_postgres_store_enabled
+from local_rag.logger import log
 from local_rag.security.api_key_hash import hash_api_key_secret
 from local_rag.security.password import hash_password
+from local_rag.security.org_roles import USER_ORG_ROLE_MEMBER, normalize_user_org_role
 from local_rag.security.user_scope_cache import invalidate_user_scope_cache
+
+
+@dataclass(frozen=True)
+class OrgGrant:
+    org_id: str
+    role: str = USER_ORG_ROLE_MEMBER
 
 
 @dataclass(frozen=True)
@@ -76,7 +84,7 @@ def create_user(
     *,
     display_name: str | None = None,
     is_platform_admin: bool = False,
-    org_ids: list[str] | None = None,
+    org_ids: list[OrgGrant] | list[str] | None = None,
     must_change_password: bool = False,
 ) -> User:
     _require_postgres()
@@ -100,6 +108,7 @@ def create_user(
         if org_ids:
             set_user_org_grants(user.id, org_ids, conn=conn)
         conn.commit()
+    log.info("[auth] User created user_id=%s", user.id)
     return user
 
 
@@ -138,37 +147,135 @@ def get_user_by_id(user_id: str) -> User | None:
     return _row_to_user(row)
 
 
-def get_user_org_grants(user_id: str) -> list[str]:
+def _normalize_org_grants(grants: list[OrgGrant] | list[str]) -> list[OrgGrant]:
+    normalized: list[OrgGrant] = []
+    seen: set[str] = set()
+    for item in grants:
+        if isinstance(item, OrgGrant):
+            org_id = item.org_id.strip()
+            if not org_id or org_id in seen:
+                continue
+            seen.add(org_id)
+            normalized.append(OrgGrant(org_id=org_id, role=normalize_user_org_role(item.role)))
+            continue
+        org_id = str(item).strip()
+        if not org_id or org_id in seen:
+            continue
+        seen.add(org_id)
+        normalized.append(OrgGrant(org_id=org_id, role=USER_ORG_ROLE_MEMBER))
+    return sorted(normalized, key=lambda grant: grant.org_id)
+
+
+def get_user_org_grants(user_id: str) -> list[OrgGrant]:
     _require_postgres()
     with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         rows = conn.execute(
-            "SELECT org_id FROM user_org_grants WHERE user_id = %s ORDER BY org_id",
+            "SELECT org_id, role FROM user_org_grants WHERE user_id = %s ORDER BY org_id",
             (user_id,),
         ).fetchall()
-    return [str(row[0]) for row in rows]
+    return [
+        OrgGrant(org_id=str(row[0]), role=normalize_user_org_role(str(row[1])))
+        for row in rows
+    ]
+
+
+def get_user_org_grant_ids(user_id: str) -> list[str]:
+    return [grant.org_id for grant in get_user_org_grants(user_id)]
+
+
+def list_org_members(org_id: str) -> list[dict[str, str | None]]:
+    _require_postgres()
+    oid = org_id.strip()
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        rows = conn.execute(
+            """
+            SELECT u.id, u.email, u.display_name, g.role
+            FROM user_org_grants g
+            INNER JOIN users u ON u.id = g.user_id
+            WHERE g.org_id = %s AND u.is_active = true
+            ORDER BY u.email
+            """,
+            (oid,),
+        ).fetchall()
+    return [
+        {
+            "user_id": str(row[0]),
+            "email": str(row[1]),
+            "display_name": row[2],
+            "role": normalize_user_org_role(str(row[3])),
+        }
+        for row in rows
+    ]
+
+
+def upsert_user_org_grant(user_id: str, org_id: str, role: str) -> None:
+    _require_postgres()
+    grant = OrgGrant(org_id=org_id.strip(), role=normalize_user_org_role(role))
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        from local_rag.db.organization_store import ensure_organization
+
+        ensure_organization(grant.org_id)
+        conn.execute(
+            """
+            INSERT INTO user_org_grants (user_id, org_id, role)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (user_id, org_id) DO UPDATE SET role = EXCLUDED.role
+            """,
+            (user_id, grant.org_id, grant.role),
+        )
+        conn.commit()
+    log.info(
+        "[auth] org grant change user=%s org=%s action=upsert role=%s",
+        user_id,
+        grant.org_id,
+        grant.role,
+    )
+    invalidate_user_scope_cache(user_id)
+
+
+def remove_user_org_grant(user_id: str, org_id: str) -> bool:
+    _require_postgres()
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        cur = conn.execute(
+            "DELETE FROM user_org_grants WHERE user_id = %s AND org_id = %s",
+            (user_id, org_id.strip()),
+        )
+        conn.commit()
+        removed = cur.rowcount > 0
+    if removed:
+        log.info(
+            "[auth] org grant change user=%s org=%s action=remove",
+            user_id,
+            org_id.strip(),
+        )
+        invalidate_user_scope_cache(user_id)
+    return removed
 
 
 def set_user_org_grants(
     user_id: str,
-    org_ids: list[str],
+    grants: list[OrgGrant] | list[str],
     *,
     conn: object | None = None,
 ) -> None:
     _require_postgres()
-    cleaned = sorted({str(oid).strip() for oid in org_ids if str(oid).strip()})
+    cleaned = _normalize_org_grants(grants)
 
     def _apply(connection: object) -> None:
         ensure_schema(connection)
         from local_rag.db.organization_store import ensure_organization
 
-        for org_id in cleaned:
-            ensure_organization(org_id)
+        for grant in cleaned:
+            ensure_organization(grant.org_id)
         connection.execute("DELETE FROM user_org_grants WHERE user_id = %s", (user_id,))
-        for org_id in cleaned:
+        for grant in cleaned:
             connection.execute(
-                "INSERT INTO user_org_grants (user_id, org_id) VALUES (%s, %s)",
-                (user_id, org_id),
+                "INSERT INTO user_org_grants (user_id, org_id, role) VALUES (%s, %s, %s)",
+                (user_id, grant.org_id, grant.role),
             )
 
     if conn is not None:
@@ -202,6 +309,7 @@ def change_user_password(user_id: str, new_plain_password: str) -> User:
     if row is None:
         raise RuntimeError(f"User not found: {user_id}")
     invalidate_user_scope_cache(user_id)
+    log.info("[auth] Password changed user_id=%s", user_id)
     return _row_to_user(row)
 
 
@@ -223,6 +331,7 @@ def bump_token_version(user_id: str) -> int:
     if row is None:
         raise RuntimeError(f"User not found: {user_id}")
     invalidate_user_scope_cache(user_id)
+    log.info("[auth] Token version bumped user_id=%s version=%d", user_id, int(row[0]))
     return int(row[0])
 
 
@@ -232,6 +341,7 @@ def deactivate_user(user_id: str) -> None:
         ensure_schema(conn)
         conn.execute("UPDATE users SET is_active = false WHERE id = %s", (user_id,))
         conn.commit()
+    log.info("[auth] User deactivated user_id=%s", user_id)
     bump_token_version(user_id)
 
 
@@ -260,6 +370,7 @@ def issue_refresh_token(user_id: str) -> tuple[str, RefreshTokenRecord]:
         expires_at=row[2],
         revoked_at=row[3],
     )
+    log.info("[auth] Refresh token issued user_id=%s token_id=%s", user_id, record.id)
     return plaintext, record
 
 
@@ -300,4 +411,7 @@ def revoke_refresh_token(plaintext: str) -> bool:
             (token_hash,),
         )
         conn.commit()
-        return cur.rowcount > 0
+        revoked = cur.rowcount > 0
+    if revoked:
+        log.info("[auth] Refresh token revoked")
+    return revoked

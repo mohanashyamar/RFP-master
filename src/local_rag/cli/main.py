@@ -11,6 +11,7 @@ import typer
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 JSON_OUTPUT_HELP = "Emit machine-readable JSON"
+WIPE_BEFORE_INGEST_HELP = "Wipe collection before ingest"
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
 TEMPLATES = ROOT / "templates" / "app"
 
@@ -42,7 +43,7 @@ def init_app(name: str) -> None:
 @app.command("ingest")
 def ingest_cmd(
     path: Path = typer.Option(..., "--path", help="Folder or file to ingest"),
-    clean: bool = typer.Option(False, "--clean", help="Wipe collection before ingest"),
+    clean: bool = typer.Option(False, "--clean", help=WIPE_BEFORE_INGEST_HELP),
 ) -> None:
     from local_rag.ingest.pipeline import IngestPipeline
     from local_rag.runtime.bootstrap import bootstrap_runtime
@@ -69,7 +70,7 @@ app.add_typer(connectors_app, name="connector")
 def connector_s3_cmd(
     source: str = typer.Option(..., "--source", help="S3 URI, e.g. s3://bucket/prefix"),
     staging: Path = typer.Option(..., "--staging", help="Local staging directory"),
-    clean: bool = typer.Option(False, "--clean", help="Wipe collection before ingest"),
+    clean: bool = typer.Option(False, "--clean", help=WIPE_BEFORE_INGEST_HELP),
 ) -> None:
     """Download supported objects from S3 into staging and run ingest."""
     from local_rag.ingest.connectors.s3_bucket import run_s3_bucket_connector
@@ -91,7 +92,7 @@ def connector_folder_cmd(
         "--staging",
         help="Flat directory where files are copied before ingest (e.g. projects/<id>/uploads)",
     ),
-    clean: bool = typer.Option(False, "--clean", help="Wipe collection before ingest"),
+    clean: bool = typer.Option(False, "--clean", help=WIPE_BEFORE_INGEST_HELP),
 ) -> None:
     """Copy supported files from --source into --staging and run ingest."""
     from local_rag.ingest.connectors.local_folder import run_local_folder_connector

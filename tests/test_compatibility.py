@@ -4,25 +4,56 @@ from __future__ import annotations
 
 import pytest
 
-from local_rag.compatibility import (
-    apply_stack_to_manifest_slice,
-    resolve_user_status,
-    validate_project,
-)
+from local_rag.compatibility import resolve_user_status, validate_project
 from local_rag.project.manifest import new_project_manifest
+from local_rag.project.model_assignment import set_project_models
 
 
-def test_multilingual_stack_expands_to_bge_m3() -> None:
-    slice_data = apply_stack_to_manifest_slice("multilingual")
-    assert slice_data["embedding"]["model"] == "BAAI/bge-m3"
-    assert slice_data["retrieval"]["rerank"]["model"] == "BAAI/bge-reranker-v2-m3"
-    assert slice_data["chunking"]["prose"]["chunk_tokens"] == 1024
+def test_set_project_models_assigns_bge_m3() -> None:
+    manifest = new_project_manifest("test-kb")
+    set_project_models(
+        manifest,
+        embedding_model="BAAI/bge-m3",
+        reranker_model="BAAI/bge-reranker-v2-m3",
+        chunk_tokens=1024,
+        overlap_tokens=128,
+    )
+    assert manifest.embedding["model"] == "BAAI/bge-m3"
+    assert manifest.retrieval["rerank"]["model"] == "BAAI/bge-reranker-v2-m3"
+    assert manifest.chunking["prose"]["chunk_tokens"] == 1024
 
 
-def test_jina_stack_differs_from_multilingual() -> None:
-    multilingual = apply_stack_to_manifest_slice("multilingual")
-    jina = apply_stack_to_manifest_slice("jina")
-    assert multilingual["embedding"]["model"] != jina["embedding"]["model"]
+def test_jina_cloud_models_set_cloud_providers() -> None:
+    manifest = new_project_manifest("cloud-kb")
+    set_project_models(
+        manifest,
+        embedding_model="jinaai/jina-embeddings-v5-text-small",
+        reranker_model="jinaai/jina-reranker-v3",
+    )
+    assert manifest.embedding["provider"] == "jina_cloud"
+    assert manifest.retrieval["rerank"]["provider"] == "jina_cloud"
+
+
+def test_cohere_cloud_models_set_cloud_providers() -> None:
+    manifest = new_project_manifest("cohere-kb")
+    set_project_models(
+        manifest,
+        embedding_model="cohere/embed-v4.0",
+        reranker_model="cohere/rerank-v3.5",
+    )
+    assert manifest.embedding["provider"] == "cohere_cloud"
+    assert manifest.retrieval["rerank"]["provider"] == "cohere_cloud"
+
+
+def test_local_models_stay_model_server() -> None:
+    manifest = new_project_manifest("local-kb")
+    set_project_models(
+        manifest,
+        embedding_model="BAAI/bge-m3",
+        reranker_model="BAAI/bge-reranker-v2-m3",
+    )
+    assert manifest.embedding["provider"] == "model_server"
+    assert manifest.retrieval["rerank"]["provider"] == "model_server"
 
 
 def test_dimension_mismatch_blocks() -> None:

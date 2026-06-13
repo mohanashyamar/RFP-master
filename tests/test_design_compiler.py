@@ -71,12 +71,12 @@ def test_compile_platform_preserves_workspace_libraries(isolated_builder: Path) 
                 org_id="default",
             ),
             StructureNode(
-                id="node-rfp",
+                id="node-proposals",
                 type="collection",
-                display_name="RFP",
+                display_name="Proposals (example)",
                 parent_id="node-org",
                 org_id="default",
-                project_id="rfp",
+                project_id="proposals",
             ),
         ],
         structure_schema={
@@ -86,7 +86,7 @@ def test_compile_platform_preserves_workspace_libraries(isolated_builder: Path) 
         },
     )
     save_workspace(ws)
-    save_manifest(ProjectManifest(project_id="rfp", display_name="RFP"))
+    save_manifest(ProjectManifest(project_id="proposals", display_name="Proposals (example)"))
 
     design = load_platform_design(org_id="default", create_if_missing=True)
     struct = design.blocks.setdefault("structure", {})
@@ -104,5 +104,5 @@ def test_compile_platform_preserves_workspace_libraries(isolated_builder: Path) 
     result = compile_all(design, org_id="default")
     ws_after = load_workspace()
     project_ids = {n.project_id for n in ws_after.nodes if n.project_id}
-    assert "rfp" in project_ids
-    assert "rfp" in (result.get("libraries_compiled") or [])
+    assert "proposals" in project_ids
+    assert "proposals" in (result.get("libraries_compiled") or [])

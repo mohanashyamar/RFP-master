@@ -5,6 +5,7 @@ from __future__ import annotations
 from local_rag.core.rag_config import RetrievalConfig
 from local_rag.index.fusion import weighted_rrf_fusion_multi
 from local_rag.index.types import SearchResult
+from local_rag.logger import log
 from local_rag.retrieval.providers.bm25_sparse import BM25SparseProvider
 from local_rag.retrieval.providers.chroma_dense import ChromaDenseProvider
 from local_rag.retrieval.providers.registry import WeightedProvider, build_weighted_providers, get_bm25_provider
@@ -43,6 +44,10 @@ class SearchOrchestrator:
         sparse_hits: list[SearchResult] = []
         for item in self._providers:
             if not item.provider.is_ready():
+                log.warning(
+                    "[retrieval] Provider skipped not-ready provider=%s",
+                    getattr(item.provider, "name", type(item.provider).__name__),
+                )
                 ranked_lists.append(([], item.weight))
                 continue
             weight = item.weight

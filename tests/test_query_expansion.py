@@ -8,7 +8,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-import apps.rfp  # noqa: F401 — registers RFP synonym variants
+import apps.examples.proposals  # noqa: F401 — registers proposal synonym variants
 
 from local_rag import config
 from local_rag.query_expansion import expand_query
@@ -46,11 +46,14 @@ class QueryExpansionTestCase(unittest.TestCase):
             seen.add(key)
 
     def test_active_vector_db_path_uses_project_vector_db(self) -> None:
-        self.assertEqual(config.active_vector_db_path(), config.VECTOR_DB_PATH)
+        self.assertEqual(
+            config.active_vector_db_path().resolve(),
+            config.VECTOR_DB_PATH.resolve(),
+        )
         self.assertEqual(config.active_collection_name(), config.COLLECTION_NAME)
 
     def test_query_expansion_module_has_no_cloud_imports(self) -> None:
-        path = Path(__file__).parent.parent / "core" / "query_expansion.py"
+        path = Path(__file__).parent.parent / "src" / "local_rag" / "query_expansion.py"
         source = path.read_text(encoding="utf-8")
         self.assertNotIn("httpx", source)
         self.assertNotIn("core.llm", source)

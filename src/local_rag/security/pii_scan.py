@@ -12,7 +12,7 @@ _SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _PHONE_RE = re.compile(
     r"\b(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}\b",
 )
-_CREDIT_CARD_RE = re.compile(r"\b(?:\d[ -]*?){13,19}\b")
+_CREDIT_CARD_RE = re.compile(r"\b(?:\d[ -]*){13,19}\b")
 
 _REDACT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (_EMAIL_RE, "[REDACTED_EMAIL]"),

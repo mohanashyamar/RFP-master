@@ -38,3 +38,5 @@ def test_capabilities_includes_chroma(monkeypatch) -> None:
     assert "chroma" in body
     assert body["chroma"]["mode"] == "http_server"
     assert body["chroma"]["host"] == "localhost"
+    assert "pgvector" in body
+    assert "active_backend" in body

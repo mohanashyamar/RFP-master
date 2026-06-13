@@ -71,15 +71,26 @@ export const AuthProvider = ({ children }) => {
     setUser(null)
   }, [])
 
+  const expireSession = useCallback(() => {
+    clearAuthSession()
+    setUser(null)
+  }, [])
+
   const value = useMemo(() => {
     const isPlatformAdmin = Boolean(user?.is_platform_admin)
     const orgGrants = Array.isArray(user?.org_grants) ? user.org_grants : []
+    const orgMemberships = Array.isArray(user?.org_memberships) ? user.org_memberships : []
+    const orgRoles = Object.fromEntries(
+      orgMemberships.map((grant) => [grant.org_id, grant.role]),
+    )
     const mustChangePassword = Boolean(user?.must_change_password)
     return {
       user,
       isAuthenticated: Boolean(user),
       isPlatformAdmin,
       orgGrants,
+      orgMemberships,
+      orgRoles,
       mustChangePassword,
       isLoading,
       login,
@@ -87,9 +98,10 @@ export const AuthProvider = ({ children }) => {
       loginOrg,
       changePassword,
       logout,
+      expireSession,
       refreshProfile: loadProfile,
     }
-  }, [user, isLoading, login, loginVendor, loginOrg, changePassword, logout, loadProfile])
+  }, [user, isLoading, login, loginVendor, loginOrg, changePassword, logout, expireSession, loadProfile])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

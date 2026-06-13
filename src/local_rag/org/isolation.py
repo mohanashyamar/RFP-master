@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from local_rag.logger import log
 from local_rag.org.context import get_active_org_id
 from local_rag.workspace.loader import load_workspace
 from local_rag.workspace.org import node_org_id, project_ids_for_org
@@ -75,6 +76,12 @@ def assert_node_in_org(
         org_id = require_org_id()
     resolved = node_org_id(node, ws)
     if resolved != org_id:
+        log.warning(
+            "[security] Cross-org access denied node=%s org=%s resolved=%s",
+            node_id,
+            org_id,
+            resolved,
+        )
         raise OrgIsolationError(
             f"Node {node_id} belongs to organization {resolved!r}, not {org_id!r}.",
         )
@@ -85,6 +92,11 @@ def assert_project_in_org(project_id: str, org_id: str | None = None) -> None:
     oid = org_id if org_id is not None else require_org_id()
     allowed = set(project_ids_for_org(oid))
     if project_id not in allowed:
+        log.warning(
+            "[security] Cross-org access denied project=%s org=%s",
+            project_id,
+            oid,
+        )
         raise OrgIsolationError(
             f"Project {project_id!r} is not part of organization {oid!r}.",
         )

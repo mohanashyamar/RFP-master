@@ -44,8 +44,11 @@ _ABSENT_IN_MAX_COLUMNS = 20
 _GROUP_SUMMARY_DEFAULT_MAX_ROWS = 20
 _FLAT_FALLBACK_CONFIDENCE = 0.4
 
+_MONTH_ABBREVS = (
+    "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
+)
 _PERIOD_HEADER_RE = re.compile(
-    r"^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|fy\d{2,4}|\d{4}[-/]\d{2})",
+    rf"^(?:{_MONTH_ABBREVS}|q[1-4]|fy\d{{2,4}}|\d{{4}}[-/]\d{{2}})",
     re.IGNORECASE,
 )
 

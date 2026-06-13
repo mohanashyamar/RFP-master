@@ -2,18 +2,14 @@
 
 from __future__ import annotations
 
-import logging
-import os
 from typing import Any
 
+from local_rag.logger import log
 from local_rag.core.config_registry import (
     ALLOWED_CONFIG_KEYS,
     MANIFEST_ALWAYS_EMITS_KEYS,
     SETTINGS_SAVE_KEYS,
 )
-
-logger = logging.getLogger(__name__)
-
 
 def validate_settings_save_subset() -> list[str]:
     """Return keys in SETTINGS_SAVE_KEYS that are not API-allowed (regression guard)."""
@@ -52,38 +48,34 @@ def validate_runtime_config(*, log_summary: bool = True) -> dict[str, Any]:
 
     invalid_save = validate_settings_save_subset()
     if invalid_save:
-        logger.warning(
+        log.warning(
             "SETTINGS_SAVE_KEYS not subset of ALLOWED_CONFIG_KEYS: %s",
             invalid_save,
         )
 
+    from local_rag.runtime_config.validate_drift import (
+        collect_env_only_values,
+        count_effective_env_overrides,
+    )
+
     manifest = get_request_manifest()
     drift: list[str] = []
     manifest_key_count = 0
+    manifest_updates: dict[str, str] = {}
     if manifest is not None:
         manifest_updates = manifest_to_env_updates(manifest)
         manifest_key_count = len(manifest_updates)
-        env_only: dict[str, str] = {}
-        for key in os.environ:
-            if key in ALLOWED_CONFIG_KEYS or key in MANIFEST_ALWAYS_EMITS_KEYS:
-                raw = str(os.environ.get(key, "")).strip()
-                if raw:
-                    env_only[key] = raw
-        drift = env_manifest_drift_warnings(env_only, manifest_updates)
+        drift = env_manifest_drift_warnings(collect_env_only_values(), manifest_updates)
 
     for message in drift:
-        logger.warning("Config drift: %s", message)
+        log.warning("Config drift: %s", message)
 
     effective_env_overrides = 0
     if manifest is not None:
-        merged = build_effective_values()
-        manifest_updates = manifest_to_env_updates(manifest)
-        for key, env_val in os.environ.items():
-            if key not in merged:
-                continue
-            if key in manifest_updates and str(env_val).strip() != manifest_updates.get(key, ""):
-                if key not in MANIFEST_ALWAYS_EMITS_KEYS:
-                    effective_env_overrides += 1
+        effective_env_overrides = count_effective_env_overrides(
+            manifest_updates,
+            build_effective_values=build_effective_values,
+        )
 
     summary = {
         "invalid_settings_save_keys": invalid_save,
@@ -92,7 +84,7 @@ def validate_runtime_config(*, log_summary: bool = True) -> dict[str, Any]:
         "effective_env_override_count": effective_env_overrides,
     }
     if log_summary and manifest is not None:
-        logger.info(
+        log.info(
             "Active manifest applies %d settings; env-only effective overrides: %d",
             manifest_key_count,
             effective_env_overrides,

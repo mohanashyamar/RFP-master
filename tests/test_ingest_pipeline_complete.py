@@ -30,6 +30,21 @@ def test_collect_source_files_reports_skipped_extensions(tmp_path: Path) -> None
     assert any("unsupported_extension" in s for s in skipped)
 
 
+def test_ingest_source_key_distinct_keys_for_nested_basenames(tmp_path: Path) -> None:
+    staging = tmp_path / "staging"
+    file_a = staging / "team-a" / "report.pdf"
+    file_b = staging / "team-b" / "report.pdf"
+    file_a.parent.mkdir(parents=True)
+    file_b.parent.mkdir(parents=True)
+    file_a.write_bytes(b"a")
+    file_b.write_bytes(b"b")
+    keys = {
+        ingest_source_key(path, staging_roots=[staging])
+        for path in (file_a, file_b)
+    }
+    assert keys == {"team-a/report.pdf", "team-b/report.pdf"}
+
+
 def test_ingest_source_key_uses_staging_root(tmp_path: Path) -> None:
     staging = tmp_path / "staging"
     staging.mkdir()

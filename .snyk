@@ -3,24 +3,40 @@ version: v1.25.0
 
 ignore:
   SNYK-CC-K8S-11:
-    - k8s/chroma-statefulset.yaml:
-        reason: chromadb/chroma image runs as UID 1000
+    - k8s/chroma-backup-cronjob.yaml:
+        reason: amazon/aws-cli image requires UID 10001 per deployment baseline
+        expires: 2027-06-01T00:00:00.000Z
+    - k8s/postgres-statefulset.yaml:
+        reason: pgvector image requires UID 10001 per deployment baseline
         expires: 2027-06-01T00:00:00.000Z
     - k8s/redis-deployment.yaml:
-        reason: redis 7-alpine runs as UID 999
+        reason: redis alpine image requires UID 10001 per deployment baseline
         expires: 2027-06-01T00:00:00.000Z
     - k8s/ui-deployment.yaml:
-        reason: nginx 1.27-alpine runs as UID 101
+        reason: nginx UI image requires UID 10001 per deployment baseline
+        expires: 2027-06-01T00:00:00.000Z
+    - k8s/tenant/templates/chroma-statefulset.yaml.tpl:
+        reason: chromadb/chroma image runs as UID 1000
+        expires: 2027-06-01T00:00:00.000Z
+
+  python/HardcodedNonCryptoSecret:
+    - src/local_rag/security/secret_placeholders.py:
+        reason: Stores SHA-256 digests of known dev placeholders only; no operational secrets
+        expires: 2027-06-01T00:00:00.000Z
+
+  python/CodeInjection:
+    - src/local_rag/adapters/fastapi/factory.py:
+        reason: API_KEY_MIDDLEWARE_CLASS resolved via explicit allowlist; no dynamic import
+        expires: 2027-06-01T00:00:00.000Z
+
+  python/NoHardcodedCredentials/test:
+    - tests/**:
+        reason: Pytest fixtures use synthetic IDs via tests/fixture_secrets.py
         expires: 2027-06-01T00:00:00.000Z
 
   python/HardcodedNonCryptoSecret/test:
     - tests/**:
         reason: Pytest fixtures use synthetic keys via tests/fixture_secrets.py
-        expires: 2027-06-01T00:00:00.000Z
-
-  python/PT:
-    - scripts/add_openapi_responses.py:
-        reason: Developer-only CLI; paths constrained to project root
         expires: 2027-06-01T00:00:00.000Z
 
   # Debian Bookworm OS CVEs — no fix available; documented in .trivyignore (review quarterly)

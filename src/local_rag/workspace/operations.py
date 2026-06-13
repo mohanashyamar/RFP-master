@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from local_rag.logger import log
 from local_rag.project.loader import load_manifest, save_manifest
 from local_rag.workspace.loader import load_workspace, save_workspace
 from local_rag.workspace.project_factory import (
@@ -177,7 +178,8 @@ def _append_grouping_or_library_node(
     node_type: str,
     parent_id: str,
     project_id: str | None,
-    search_stack: str | None,
+    embedding_model: str | None,
+    reranker_model: str | None,
 ) -> tuple[WorkspaceManifest, StructureNode]:
     if _is_library_type(manifest, node_type):
         existing = _collect_project_ids(manifest)
@@ -188,7 +190,11 @@ def _append_grouping_or_library_node(
         validate_manifest_or_raise(manifest)
         save_workspace(manifest)
         if load_manifest(pid) is None:
-            create_collection_project(node, search_stack=search_stack)
+            create_collection_project(
+                node,
+                embedding_model=embedding_model,
+                reranker_model=reranker_model,
+            )
         return manifest, node
     manifest.nodes.append(node)
     validate_manifest_or_raise(manifest)
@@ -202,7 +208,8 @@ def add_node(
     display_name: str,
     parent_id: str,
     project_id: str | None = None,
-    search_stack: str | None = None,
+    embedding_model: str | None = None,
+    reranker_model: str | None = None,
 ) -> tuple[WorkspaceManifest, StructureNode]:
     from local_rag.workspace.structure_rules import can_place_under
 
@@ -232,7 +239,8 @@ def add_node(
         node_type=node_type,
         parent_id=parent_id,
         project_id=project_id,
-        search_stack=search_stack,
+        embedding_model=embedding_model,
+        reranker_model=reranker_model,
     )
 
 
@@ -242,6 +250,7 @@ def update_node(
     display_name: str | None = None,
     default_tags: dict[str, str] | None = None,
     sort_order: int | None = None,
+    permissions: dict[str, Any] | None = None,
 ) -> StructureNode:
     manifest = load_workspace()
     node = manifest.node_by_id(node_id)
@@ -257,6 +266,8 @@ def update_node(
             mark_metadata_stale(descendant_collection_project_ids(node_id))
     if sort_order is not None:
         node.sort_order = sort_order
+    if permissions is not None:
+        node.permissions = dict(permissions) if permissions else {}
     if manifest.is_library_node(node) and node.project_id and display_name is not None:
         proj = load_manifest(node.project_id)
         if proj is not None:
@@ -285,6 +296,12 @@ def move_node(
     if new_parent is not None and node.org_id and new_parent.org_id and node.org_id != new_parent.org_id:
         from local_rag.org.isolation import OrgIsolationError
 
+        log.warning(
+            "[security] Cross-org node move rejected node=%s org=%s target_org=%s",
+            node_id,
+            node.org_id,
+            new_parent.org_id,
+        )
         raise OrgIsolationError("Cannot move a node across organization boundaries.")
     if parent_id is None:
         raise ValueError(

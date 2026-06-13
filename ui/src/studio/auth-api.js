@@ -1,4 +1,5 @@
-import { buildApiHeaders } from '../lib/api-headers'
+import { resolveApiUrl } from '../lib/api-base-url'
+import { buildAuthHeaders } from '../lib/api-headers'
 import { clearAuthSession, getRefreshToken, setAuthTokens } from '../lib/auth-session'
 import { parseApiDetail } from './api-errors'
 
@@ -14,9 +15,9 @@ const parseAuthError = async (res) => {
 }
 
 const authFetchJson = async (path, options = {}) => {
-  const res = await fetch(path, {
+  const res = await fetch(resolveApiUrl(path), {
     ...options,
-    headers: buildApiHeaders(options.headers || {}),
+    headers: buildAuthHeaders(options.headers || {}),
   })
   if (!res.ok) {
     throw new Error(await parseAuthError(res))

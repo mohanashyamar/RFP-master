@@ -11,12 +11,12 @@ import { mapIssueToUser } from '../../studio/messages'
 import {
   applyProject,
   fetchCapabilities,
-  fetchStacks,
   getProject,
   listProjects,
-  setStack,
+  setProjectModels,
   updateProject,
 } from '../../studio/api'
+import { listActiveModels } from '../../studio/model-catalog-api'
 import { useOrg } from '../../context/OrgContext'
 import {
   getStorageProfiles,
@@ -37,7 +37,12 @@ const mergeCorpusTags = (defaults, existing) => ({
 export default function RagStudio({ initialStep = 1 }) {
   const { activeOrgId } = useOrg()
   const [step, setStep] = useState(initialStep)
-  const [stacks, setStacks] = useState([])
+  const [embeddingModels, setEmbeddingModels] = useState([])
+  const [rerankerModels, setRerankerModels] = useState([])
+  const [selectedEmbedding, setSelectedEmbedding] = useState('')
+  const [selectedReranker, setSelectedReranker] = useState('')
+  const [chunkTokens, setChunkTokens] = useState(512)
+  const [overlapTokens, setOverlapTokens] = useState(64)
   const [projects, setProjects] = useState([])
   const [warnings, setWarnings] = useState([])
   const [projectId, setProjectId] = useState('')
@@ -47,7 +52,6 @@ export default function RagStudio({ initialStep = 1 }) {
   const [hasCollections, setHasCollections] = useState(false)
   const [storageProfiles, setStorageProfiles] = useState([])
   const [storageProfile, setStorageProfile] = useState('local')
-  const [selectedStack, setSelectedStack] = useState('balanced')
   const [extensions, setExtensions] = useState(() =>
     FILE_GROUPS.flatMap((g) => g.extensions),
   )
@@ -79,7 +83,11 @@ export default function RagStudio({ initialStep = 1 }) {
     setIssues(data.issues || [])
     setIndexed(Boolean(data.project?.index_fingerprint?.ingested_at))
     setLastIndexedAt(data.project?.index_fingerprint?.ingested_at || '')
-    setSelectedStack(data.project?.search_stack || 'balanced')
+    setSelectedEmbedding(data.project?.embedding?.model || '')
+    setSelectedReranker(data.project?.retrieval?.rerank?.model || '')
+    const prose = data.project?.chunking?.prose || {}
+    if (prose.chunk_tokens) setChunkTokens(Number(prose.chunk_tokens))
+    if (prose.overlap_tokens) setOverlapTokens(Number(prose.overlap_tokens))
     const exts = data.project?.corpus?.allowed_extensions
     if (exts?.length) setExtensions(exts)
     const tags = data.project?.corpus?.tags || {}
@@ -112,10 +120,15 @@ export default function RagStudio({ initialStep = 1 }) {
   }, [initialStep])
 
   useEffect(() => {
-    fetchStacks().then((data) => {
-      setStacks(data.stacks || [])
-      setSelectedStack(data.default_stack_id || 'balanced')
-    })
+    Promise.all([
+      listActiveModels('offline_embedding', activeOrgId || null),
+      listActiveModels('offline_reranking', activeOrgId || null),
+    ])
+      .then(([embedRes, rerankRes]) => {
+        setEmbeddingModels(embedRes.models || [])
+        setRerankerModels(rerankRes.models || [])
+      })
+      .catch(() => {})
     fetchCapabilities()
       .then((cap) => {
         setWarnings(cap.warnings || [])
@@ -157,14 +170,17 @@ export default function RagStudio({ initialStep = 1 }) {
     if (label) setStructureLabel(label)
   }
 
-  const handleStackChange = async (stackId) => {
-    setSelectedStack(stackId)
+  const handleModelChange = async (fields) => {
     if (!projectId) return
     setBusy(true)
+    setError('')
     try {
-      const data = await setStack(projectId, stackId)
-      setStatus(data.status)
+      const data = await setProjectModels(projectId, fields)
+      setStatus(data.status || data.summary?.status)
       setIssues(data.issues || [])
+      if (data.project?.embedding?.model) setSelectedEmbedding(data.project.embedding.model)
+      const rerank = data.project?.retrieval?.rerank?.model
+      if (rerank) setSelectedReranker(rerank)
     } catch (e) {
       setError(e.message)
     } finally {
@@ -317,28 +333,107 @@ export default function RagStudio({ initialStep = 1 }) {
         <section className="space-y-4">
           <h2 className="text-lg font-semibold text-slate-900">{COPY.step4Title}</h2>
           <p className="text-sm text-slate-600">{COPY.step4Hint}</p>
-          {warnings.map((w) => (
-            <p key={w.stack_id} className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+          {warnings.map((w, idx) => (
+            <p key={w.stack_id || w.message || idx} className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
               {w.message}
             </p>
           ))}
-          <div className="grid gap-3 sm:grid-cols-3">
-            {stacks.map((stack) => (
-              <button
-                key={stack.id}
-                type="button"
-                onClick={() => handleStackChange(stack.id)}
-                className={`text-left border rounded-xl p-4 transition-colors ${
-                  selectedStack === stack.id
-                    ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-200'
-                    : 'border-slate-200 hover:border-slate-300'
-                }`}
-                aria-pressed={selectedStack === stack.id}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="studio-embedding-model" className="block text-sm font-medium text-slate-700">
+                Embedding model
+              </label>
+              <select
+                id="studio-embedding-model"
+                value={selectedEmbedding}
+                onChange={(e) => {
+                  const value = e.target.value
+                  setSelectedEmbedding(value)
+                  handleModelChange({
+                    embedding_model: value,
+                    reranker_model: selectedReranker || undefined,
+                    chunk_tokens: chunkTokens,
+                    overlap_tokens: overlapTokens,
+                  })
+                }}
+                disabled={busy || !embeddingModels.length}
+                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
               >
-                <p className="font-semibold text-slate-900">{stack.label}</p>
-                <p className="text-sm text-slate-600 mt-1">{stack.description}</p>
-              </button>
-            ))}
+                {!selectedEmbedding && <option value="">Select embedding model</option>}
+                {embeddingModels.map((row) => (
+                  <option key={row.repo_id} value={row.repo_id}>
+                    {row.display_name || row.repo_id}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="studio-reranker-model" className="block text-sm font-medium text-slate-700">
+                Reranker model
+              </label>
+              <select
+                id="studio-reranker-model"
+                value={selectedReranker}
+                onChange={(e) => {
+                  const value = e.target.value
+                  setSelectedReranker(value)
+                  handleModelChange({
+                    embedding_model: selectedEmbedding || undefined,
+                    reranker_model: value,
+                    chunk_tokens: chunkTokens,
+                    overlap_tokens: overlapTokens,
+                  })
+                }}
+                disabled={busy || !rerankerModels.length}
+                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
+              >
+                {!selectedReranker && <option value="">Select reranker model</option>}
+                {rerankerModels.map((row) => (
+                  <option key={row.repo_id} value={row.repo_id}>
+                    {row.display_name || row.repo_id}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="studio-chunk-tokens" className="block text-sm font-medium text-slate-700">
+                Chunk size (tokens)
+              </label>
+              <input
+                id="studio-chunk-tokens"
+                type="number"
+                min={16}
+                max={32768}
+                value={chunkTokens}
+                onChange={(e) => setChunkTokens(Number(e.target.value))}
+                onBlur={() => handleModelChange({
+                  embedding_model: selectedEmbedding || undefined,
+                  reranker_model: selectedReranker || undefined,
+                  chunk_tokens: chunkTokens,
+                  overlap_tokens: overlapTokens,
+                })}
+                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="studio-overlap-tokens" className="block text-sm font-medium text-slate-700">
+                Overlap (tokens)
+              </label>
+              <input
+                id="studio-overlap-tokens"
+                type="number"
+                min={0}
+                value={overlapTokens}
+                onChange={(e) => setOverlapTokens(Number(e.target.value))}
+                onBlur={() => handleModelChange({
+                  embedding_model: selectedEmbedding || undefined,
+                  reranker_model: selectedReranker || undefined,
+                  chunk_tokens: chunkTokens,
+                  overlap_tokens: overlapTokens,
+                })}
+                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
           </div>
           <p className="text-xs text-slate-500">{COPY.step4Faq}</p>
         </section>

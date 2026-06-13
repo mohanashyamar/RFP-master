@@ -45,7 +45,7 @@ def test_bearer_token_allows_scoped_request(jwt_env: None) -> None:
     snapshot = UserScopeSnapshot(
         is_active=True,
         is_platform_admin=False,
-        org_grants=frozenset({"org-a"}),
+        org_roles={"org-a": "member"},
         token_version=1,
     )
     with patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot):
@@ -62,7 +62,7 @@ def test_bearer_token_rejects_without_scope_match(jwt_env: None) -> None:
     snapshot = UserScopeSnapshot(
         is_active=True,
         is_platform_admin=False,
-        org_grants=frozenset({"org-b"}),
+        org_roles={"org-b": "member"},
         token_version=1,
     )
     with patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot):
@@ -87,7 +87,7 @@ def test_bearer_takes_precedence_over_missing_api_key(jwt_env: None) -> None:
     snapshot = UserScopeSnapshot(
         is_active=True,
         is_platform_admin=True,
-        org_grants=frozenset(),
+        org_roles={},
         token_version=3,
     )
     with patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot):
@@ -115,7 +115,7 @@ def test_must_change_password_blocks_api_until_changed(jwt_env: None) -> None:
     snapshot = UserScopeSnapshot(
         is_active=True,
         is_platform_admin=False,
-        org_grants=frozenset({"org-a"}),
+        org_roles={"org-a": "member"},
         token_version=1,
         must_change_password=True,
     )

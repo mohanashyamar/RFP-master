@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { submitFeedback } from '../studio/api'
@@ -55,4 +56,13 @@ export const FeedbackButtons = ({
       </button>
     </div>
   )
+}
+
+FeedbackButtons.propTypes = {
+  query: PropTypes.string,
+  answer: PropTypes.string,
+  projectId: PropTypes.string,
+  orgId: PropTypes.string,
+  sources: PropTypes.arrayOf(PropTypes.string),
+  disabled: PropTypes.bool,
 }

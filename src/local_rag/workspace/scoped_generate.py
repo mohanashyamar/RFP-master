@@ -102,6 +102,7 @@ def prepare_scoped_generate(
     max_results: int,
     where: dict[str, Any] | None = None,
     query_variants: list[str] | None = None,
+    project_ids: list[str] | None = None,
 ) -> ScopedGenerateContext:
     manifest = load_workspace()
     node = manifest.node_by_id(scope_node_id)
@@ -117,9 +118,11 @@ def prepare_scoped_generate(
         plan = ScopedGeneratePlan(scope_node_id, "", None, None, [])
         return ScopedGenerateContext(plan, empty, retrieval, [], None)
 
-    project_ids = collection_project_ids_for_scope(scope_node_id)
+    resolved_project_ids = (
+        project_ids if project_ids is not None else collection_project_ids_for_scope(scope_node_id)
+    )
     search_outcome = execute_scoped_search(
-        project_ids,
+        resolved_project_ids,
         query=query,
         max_results=max_results,
         where=where,

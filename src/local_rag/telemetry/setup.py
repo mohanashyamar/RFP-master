@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+from local_rag.logger import log
+
 
 def setup_telemetry(app) -> None:
     endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
@@ -22,7 +24,8 @@ def setup_telemetry(app) -> None:
         provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint)))
         trace.set_tracer_provider(provider)
         FastAPIInstrumentor.instrument_app(app)
-    except Exception:
+    except Exception as exc:
+        log.warning("OTEL telemetry setup failed: %s", exc)
         return
 
 
@@ -57,5 +60,6 @@ def setup_prometheus(app) -> None:
             "search_total": SEARCH_TOTAL,
             "rate_limit_backend": rate_limit_backend,
         }
-    except Exception:
+    except Exception as exc:
+        log.warning("OTEL telemetry setup failed: %s", exc)
         return
