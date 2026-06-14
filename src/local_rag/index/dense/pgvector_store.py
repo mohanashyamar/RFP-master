@@ -16,7 +16,12 @@ from local_rag.ingest.source_key import source_lookup_keys
 from local_rag.runtime_config.access import active_rag_config
 
 
-def _table_name() -> str:
+def _table_name(*, org_id: str | None = None) -> str:
+    from local_rag.db.vector_db_catalog_resolve import resolve_pgvector_table_from_catalog
+
+    catalog_table = resolve_pgvector_table_from_catalog(org_id)
+    if catalog_table:
+        return catalog_table
     from local_rag.runtime_config.state import get_request_manifest
 
     manifest = get_request_manifest()
@@ -60,10 +65,13 @@ class PgVectorDenseStore:
         self._dimension: int | None = None
 
     @classmethod
-    def from_runtime_config(cls) -> PgVectorDenseStore:
+    def from_runtime_config(cls, *, catalog_row=None) -> PgVectorDenseStore:
+        from local_rag.org.context import get_active_org_id
+
+        oid = get_active_org_id()
         cfg = active_rag_config()
         return cls(
-            table=_table_name(),
+            table=_table_name(org_id=oid),
             collection=cfg.active_collection_name(),
             embedding_model=cfg.models.embedding_model,
         )
@@ -264,6 +272,24 @@ class PgVectorDenseStore:
                 SELECT COUNT(*) FROM deleted
                 """,
                 (self._collection, oid, source),
+            ).fetchone()
+            conn.commit()
+        return int(row[0]) if row else 0
+
+    def wipe_collection(self, *, org_id: str | None = None) -> int:
+        """Delete all chunks for the active collection and org scope."""
+        oid = resolve_pgvector_org_id(org_id=org_id, operation="wipe_collection")
+        with self._connection() as conn:
+            row = conn.execute(
+                f"""
+                WITH deleted AS (
+                    DELETE FROM {self._table}
+                    WHERE collection = %s AND org_id = %s
+                    RETURNING 1
+                )
+                SELECT COUNT(*) FROM deleted
+                """,
+                (self._collection, oid),
             ).fetchone()
             conn.commit()
         return int(row[0]) if row else 0

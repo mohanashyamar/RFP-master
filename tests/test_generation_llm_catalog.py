@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from local_rag.db.model_catalog_types import ModelCatalogRow, ModelClass, ModelStatus
 from local_rag.generation.config import GenerationConfig
 from local_rag.generation.runtime import generation_llm_env
@@ -91,3 +93,25 @@ def test_generation_uses_org_catalog_api_key() -> None:
     assert api_key == "sk-org-key"
     assert model == "gpt-4o"
     assert base_url == "https://api.openai.com/v1"
+
+
+def test_generation_prefers_org_catalog_key_over_global_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    org_row = _org_llm_row()
+    cfg = GenerationConfig(enabled=True, provider="openai", model="gpt-4o")
+    monkeypatch.setenv("LLM_API_KEY", "sk-global-key")
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    with patch(
+        "local_rag.db.model_catalog_resolve.resolve_llm_catalog_row",
+        return_value=org_row,
+    ):
+        with patch(
+            "local_rag.db.model_catalog_store.decrypt_catalog_api_key",
+            return_value="sk-org-key",
+        ):
+            with generation_llm_env(cfg, org_id="acme"):
+                provider, api_key, model, base_url = _resolve_llm_connection()
+    assert provider == "openai"
+    assert api_key == "sk-org-key"
+    assert model == "gpt-4o"

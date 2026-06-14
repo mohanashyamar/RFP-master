@@ -68,12 +68,12 @@ def remote_download_running(model_id: str) -> bool:
     return progress.status in {"pending", "running"}
 
 
-def delete_remote_model_files(local_dir: str) -> None:
+def delete_remote_model_files(*, model_id: str, model_class: str) -> None:
     base = resolve_model_server_download_url()
     with httpx.Client(timeout=_DEFAULT_TIMEOUT) as client:
         response = client.request(
             "DELETE",
             f"{base}/catalog/files",
-            json={"local_dir": local_dir},
+            json={"model_id": model_id, "model_class": model_class},
         )
         response.raise_for_status()

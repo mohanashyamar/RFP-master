@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import threading
 from pathlib import Path
 from typing import Any, Callable
@@ -12,28 +11,11 @@ from fastapi import HTTPException
 from api.ingest_dispatch import ingest_job_is_running
 from api.services.ingest_readiness import require_embedding_ready_for_ingest
 from local_rag.ingest.connectors.local_folder import stage_folder_to_staging
+from local_rag.ingest.connectors.paths import connector_allowed_roots, path_under_connector_root
 from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 from local_rag.logger import log
 from local_rag.project import apply_project, load_manifest
 from local_rag.project.context import resolve_uploads_dir
-
-
-def connector_allowed_roots() -> list[Path]:
-    raw = os.getenv("CONNECTOR_ALLOWED_ROOTS", "").strip()
-    if not raw:
-        return []
-    return [Path(p.strip()).resolve() for p in raw.split(os.pathsep) if p.strip()]
-
-
-def path_under_connector_root(path: Path) -> bool:
-    resolved = path.resolve()
-    for root in connector_allowed_roots():
-        try:
-            resolved.relative_to(root)
-            return True
-        except ValueError:
-            continue
-    return False
 
 
 def run_folder_connector(

@@ -8,6 +8,7 @@ export const NAV = {
   home: 'Home',
   vendorHome: 'Tenants',
   modelCatalog: 'Model catalog',
+  vectorDbCatalog: 'Vector databases',
   platformSettings: 'Platform',
   auditLog: 'Audit log',
   organization: 'Organization',

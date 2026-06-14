@@ -60,6 +60,8 @@ def _exempt_paths() -> frozenset[str]:
         "/api/auth/login/vendor",
         "/api/auth/login/org",
         "/api/auth/refresh",
+        "/api/auth/sso/callback",
+        "/api/auth/sso/exchange",
     }
     if not _metrics_requires_auth():
         paths.add("/metrics")
@@ -76,7 +78,31 @@ def _password_change_allowed_paths() -> frozenset[str]:
             "/api/auth/login/vendor",
             "/api/auth/login/org",
             "/api/auth/refresh",
+            "/api/auth/mfa/status",
+            "/api/auth/mfa/setup",
+            "/api/auth/mfa/confirm",
         }
+    )
+
+
+def _mfa_enrollment_required_response(
+    path: str,
+    claims: AccessTokenClaims,
+) -> JSONResponse | None:
+    if path in _password_change_allowed_paths():
+        return None
+    from local_rag.security.auth_policy import mfa_enrollment_required
+    from local_rag.security.user_store import get_user_by_id
+
+    user = get_user_by_id(claims.user_id)
+    if user is None or not mfa_enrollment_required(user):
+        return None
+    return JSONResponse(
+        status_code=403,
+        content={
+            "detail": "MFA enrollment required.",
+            "code": "mfa_enrollment_required",
+        },
     )
 
 
@@ -242,6 +268,9 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
         password_block = _password_change_required_response(request.url.path, claims)
         if password_block is not None:
             return password_block
+        mfa_block = _mfa_enrollment_required_response(request.url.path, claims)
+        if mfa_block is not None:
+            return mfa_block
         principal = _principal_from_claims(claims)
         return await self._dispatch_with_scope(
             request,
@@ -295,7 +324,7 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
         metrics_response = await self._handle_metrics(request, call_next)
         if metrics_response is not None:
             return metrics_response
-        if path in _exempt_paths() or not path.startswith("/api"):
+        if path in _exempt_paths() or path.startswith("/api/auth/sso/") or not path.startswith("/api"):
             return await call_next(request)
         bearer_response = await self._handle_bearer_auth(request, call_next)
         if bearer_response is not None:

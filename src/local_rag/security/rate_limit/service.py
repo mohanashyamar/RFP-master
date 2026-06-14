@@ -16,7 +16,6 @@ from local_rag.security.rate_limit.policy import (
     RateLimitPolicy,
     RateLimitPolicyKind,
     memory_limit_multiplier,
-    policy_for_kind,
     rate_limit_backend_mode,
     rate_limit_enabled_for_kind,
 )
@@ -114,14 +113,21 @@ def check_rate_limit(
     *,
     kind: RateLimitPolicyKind,
     bucket_key: str,
+    org_id: str | None = None,
 ) -> RateLimitResult:
-    return _evaluate_rate_limit(kind=kind, bucket_key=bucket_key, redis_client=_redis_client())
+    return _evaluate_rate_limit(
+        kind=kind,
+        bucket_key=bucket_key,
+        org_id=org_id,
+        redis_client=_redis_client(),
+    )
 
 
 async def check_rate_limit_async(
     *,
     kind: RateLimitPolicyKind,
     bucket_key: str,
+    org_id: str | None = None,
 ) -> RateLimitResult:
     from local_rag.db.redis_client import get_async_redis_client
 
@@ -129,6 +135,7 @@ async def check_rate_limit_async(
     return await _evaluate_rate_limit_async(
         kind=kind,
         bucket_key=bucket_key,
+        org_id=org_id,
         async_redis_client=async_client,
     )
 
@@ -137,11 +144,14 @@ def _rate_limit_context(
     *,
     kind: RateLimitPolicyKind,
     bucket_key: str,
+    org_id: str | None = None,
 ) -> tuple[RateLimitPolicy, str, str, list[RateLimitBackendName], object | None] | None:
     if not rate_limit_enabled_for_kind(kind):
         _set_active_backend(RateLimitBackendName.UNAVAILABLE.value)
         return None
-    policy = policy_for_kind(kind)
+    from local_rag.db.org_rate_limit_resolve import resolve_rate_limit_policy
+
+    policy = resolve_rate_limit_policy(kind, org_id=org_id)
     window_minute = int(time.time() // 60)
     digest = hashlib.sha256(bucket_key.encode("utf-8")).hexdigest()[:24]
     storage_key = f"{kind.value}:{digest}"
@@ -171,9 +181,10 @@ def _evaluate_rate_limit(
     *,
     kind: RateLimitPolicyKind,
     bucket_key: str,
+    org_id: str | None = None,
     redis_client: object | None,
 ) -> RateLimitResult:
-    ctx = _rate_limit_context(kind=kind, bucket_key=bucket_key)
+    ctx = _rate_limit_context(kind=kind, bucket_key=bucket_key, org_id=org_id)
     if ctx is None:
         return RateLimitResult(
             limited=False,
@@ -198,9 +209,10 @@ async def _evaluate_rate_limit_async(
     *,
     kind: RateLimitPolicyKind,
     bucket_key: str,
+    org_id: str | None = None,
     async_redis_client: object | None,
 ) -> RateLimitResult:
-    ctx = _rate_limit_context(kind=kind, bucket_key=bucket_key)
+    ctx = _rate_limit_context(kind=kind, bucket_key=bucket_key, org_id=org_id)
     if ctx is None:
         return RateLimitResult(
             limited=False,
@@ -276,10 +288,16 @@ class LoginRateLimitStatus(str, Enum):
     UNAVAILABLE = "unavailable"
 
 
-def evaluate_login_rate_limit(*, client_ip: str, email: str) -> LoginRateLimitStatus:
+def evaluate_login_rate_limit(
+    *,
+    client_ip: str,
+    email: str,
+    org_id: str | None = None,
+) -> LoginRateLimitStatus:
     ip_result = check_rate_limit(
         kind=RateLimitPolicyKind.AUTH_LOGIN,
         bucket_key=f"ip:{client_ip or 'unknown'}",
+        org_id=org_id,
     )
     if ip_result.unavailable:
         return LoginRateLimitStatus.UNAVAILABLE
@@ -289,6 +307,7 @@ def evaluate_login_rate_limit(*, client_ip: str, email: str) -> LoginRateLimitSt
     email_result = check_rate_limit(
         kind=RateLimitPolicyKind.AUTH_LOGIN,
         bucket_key=f"email:{email.strip().lower()}",
+        org_id=org_id,
     )
     if email_result.unavailable:
         return LoginRateLimitStatus.UNAVAILABLE

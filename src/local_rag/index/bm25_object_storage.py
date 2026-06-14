@@ -14,8 +14,12 @@ BM25_HMAC_NAME = "bm25_index.hmac"
 BM25_STORAGE_DEFAULT_PREFIX = "bm25/"
 
 
-def bm25_storage_backend_name() -> str:
-    return (os.getenv("BM25_STORAGE_BACKEND", "local") or "local").strip().lower()
+def bm25_storage_backend_name(org_id: str | None = None) -> str:
+    from local_rag.db.org_bm25_config_resolve import resolve_bm25_storage_config
+    from local_rag.org.context import get_active_org_id
+
+    oid = (org_id or "").strip() or (get_active_org_id() or "").strip() or None
+    return resolve_bm25_storage_config(oid).storage_backend
 
 
 def parse_org_project_from_bm25_path(db_path: Path) -> tuple[str, str] | None:
@@ -81,11 +85,13 @@ class LocalFilesystemBM25Backend(BM25StorageBackend):
 
 
 class S3BM25StorageBackend(BM25StorageBackend):
-    def __init__(self) -> None:
-        bucket = os.getenv("BM25_BUCKET_NAME", "").strip()
+    def __init__(self, *, bucket: str, prefix: str, endpoint_url: str | None = None, credentials: dict[str, str] | None = None) -> None:
         if not bucket:
-            raise RuntimeError("BM25_BUCKET_NAME is required when BM25_STORAGE_BACKEND=s3")
+            raise RuntimeError("BM25 bucket name is required when BM25_STORAGE_BACKEND=s3")
         self._bucket = bucket
+        self._prefix = prefix if prefix.endswith("/") else f"{prefix}/"
+        self._endpoint_url = (endpoint_url or "").strip() or None
+        self._credentials = dict(credentials or {})
 
     def _client(self):
         try:
@@ -94,19 +100,21 @@ class S3BM25StorageBackend(BM25StorageBackend):
             raise RuntimeError(
                 "boto3 is required for BM25 S3 storage (pip install local-rag[s3])",
             ) from exc
-        endpoint = (
-            os.getenv("AWS_ENDPOINT_URL", "").strip()
-            or os.getenv("S3_ENDPOINT_URL", "").strip()
-        )
-        if endpoint:
-            return boto3.client("s3", endpoint_url=endpoint)
-        return boto3.client("s3")
+        kwargs: dict[str, str] = {}
+        access_key = self._credentials.get("access_key_id", "").strip()
+        secret_key = self._credentials.get("secret_access_key", "").strip()
+        session_token = self._credentials.get("session_token", "").strip()
+        if access_key and secret_key:
+            kwargs["aws_access_key_id"] = access_key
+            kwargs["aws_secret_access_key"] = secret_key
+        if session_token:
+            kwargs["aws_session_token"] = session_token
+        if self._endpoint_url:
+            kwargs["endpoint_url"] = self._endpoint_url
+        return boto3.client("s3", **kwargs)
 
     def _object_key(self, org_id: str, project_id: str, object_name: str) -> str:
-        prefix = os.getenv("BM25_PREFIX", BM25_STORAGE_DEFAULT_PREFIX).strip()
-        if prefix and not prefix.endswith("/"):
-            prefix = f"{prefix}/"
-        return f"{prefix}{org_id}/{project_id}/{object_name}"
+        return f"{self._prefix}{org_id}/{project_id}/{object_name}"
 
     def read(self, org_id: str, project_id: str, object_name: str) -> bytes | None:
         key = self._object_key(org_id, project_id, object_name)
@@ -144,15 +152,34 @@ class S3BM25StorageBackend(BM25StorageBackend):
         )
 
 
-def resolve_bm25_object_storage() -> BM25StorageBackend:
-    backend = bm25_storage_backend_name()
-    if backend == "local":
+def resolve_bm25_object_storage(org_id: str | None = None) -> BM25StorageBackend:
+    from local_rag.db.org_bm25_config_resolve import resolve_bm25_storage_config
+    from local_rag.org.context import get_active_org_id
+
+    oid = (org_id or "").strip() or (get_active_org_id() or "").strip() or None
+    cfg = resolve_bm25_storage_config(oid)
+    if cfg.storage_backend == "local":
         return LocalFilesystemBM25Backend()
-    if backend == "s3":
-        return S3BM25StorageBackend()
-    if backend == "gcs":
+    if cfg.storage_backend == "s3":
+        if not cfg.bucket_name:
+            raise RuntimeError("BM25 bucket is required when storage_backend=s3")
+        creds = {}
+        if cfg.access_key_id and cfg.secret_access_key:
+            creds = {
+                "access_key_id": cfg.access_key_id,
+                "secret_access_key": cfg.secret_access_key,
+            }
+            if cfg.session_token:
+                creds["session_token"] = cfg.session_token
+        return S3BM25StorageBackend(
+            bucket=cfg.bucket_name,
+            prefix=cfg.prefix,
+            endpoint_url=cfg.endpoint_url,
+            credentials=creds,
+        )
+    if cfg.storage_backend == "gcs":
         raise NotImplementedError("BM25 GCS storage is not implemented; use BM25_STORAGE_BACKEND=s3")
-    raise ValueError(f"Unsupported BM25_STORAGE_BACKEND: {backend!r}")
+    raise ValueError(f"Unsupported BM25 storage backend: {cfg.storage_backend!r}")
 
 
 def _read_local_sidecar(db_path: Path) -> tuple[str, str] | None:

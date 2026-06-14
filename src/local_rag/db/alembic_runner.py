@@ -33,12 +33,27 @@ def run_alembic_upgrade() -> None:
 
 
 def run_pgvector_alembic_upgrade() -> None:
-    from local_rag.db.pgvector_pool import is_pgvector_dsn_configured
+    from local_rag.db.pgvector_pool import is_pgvector_dsn_configured, resolve_pgvector_dsn
 
     if not is_pgvector_dsn_configured():
         return
+    run_pgvector_alembic_upgrade_for_dsn(resolve_pgvector_dsn())
+
+
+def _sqlalchemy_url_for_dsn(dsn: str) -> str:
+    url = dsn.strip()
+    if url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+    return url.replace("%", "%%")
+
+
+def run_pgvector_alembic_upgrade_for_dsn(dsn: str) -> None:
+    """Run alembic_vector against an explicit DSN (BYOD org databases)."""
+    normalized = (dsn or "").strip()
+    if not normalized:
+        return
     if os.getenv("ALEMBIC_SKIP", "").strip().lower() in {"1", "true", "yes"}:
-        log.info("ALEMBIC_SKIP set; skipping pgvector migrations.")
+        log.info("ALEMBIC_SKIP set; skipping pgvector migrations for explicit DSN.")
         return
     try:
         from alembic import command
@@ -53,5 +68,6 @@ def run_pgvector_alembic_upgrade() -> None:
         return
     cfg = Config(str(ini_path))
     cfg.set_main_option("script_location", str(root / "alembic_vector"))
+    cfg.set_main_option("sqlalchemy.url", _sqlalchemy_url_for_dsn(normalized))
     command.upgrade(cfg, "head")
-    log.info("Alembic pgvector upgrade to head completed.")
+    log.info("Alembic pgvector upgrade to head completed for explicit DSN.")

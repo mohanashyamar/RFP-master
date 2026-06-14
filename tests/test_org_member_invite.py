@@ -59,7 +59,7 @@ def test_invite_existing_user_adds_grant(invite_env: None) -> None:
     workspace = type("Ws", (), {"organization_by_id": lambda _self, oid: _FakeOrg(oid, "Acme")})()
     with (
         patch("api.routes.organizations.assert_caller_may_access_org"),
-        patch("api.routes.organizations.require_org_admin"),
+        patch("api.routes.organizations.require_org_members_admin"),
         patch("api.routes.organizations._require_postgres_for_org_members"),
         patch("api.routes.organizations.load_workspace", return_value=workspace),
         patch("local_rag.security.user_store.get_user_by_email", return_value=user),
@@ -83,7 +83,7 @@ def test_invite_new_user_requires_password(invite_env: None) -> None:
     workspace = type("Ws", (), {"organization_by_id": lambda _self, oid: _FakeOrg(oid, "Acme")})()
     with (
         patch("api.routes.organizations.assert_caller_may_access_org"),
-        patch("api.routes.organizations.require_org_admin"),
+        patch("api.routes.organizations.require_org_members_admin"),
         patch("api.routes.organizations._require_postgres_for_org_members"),
         patch("api.routes.organizations.load_workspace", return_value=workspace),
         patch("local_rag.security.user_store.get_user_by_email", return_value=None),
@@ -111,7 +111,7 @@ def test_invite_new_user_creates_account(invite_env: None) -> None:
     )
     with (
         patch("api.routes.organizations.assert_caller_may_access_org"),
-        patch("api.routes.organizations.require_org_admin"),
+        patch("api.routes.organizations.require_org_members_admin"),
         patch("api.routes.organizations._require_postgres_for_org_members"),
         patch("api.routes.organizations.load_workspace", return_value=workspace),
         patch("local_rag.security.user_store.get_user_by_email", return_value=None),

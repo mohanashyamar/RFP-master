@@ -13,6 +13,8 @@ PROJECT_ID_PLACEHOLDER = "{project_id}"
 
 _VARIANT_MODES = frozenset({"minimal", "smart", "full", "hyde"})
 _RETRIEVAL_MODES = frozenset({"hybrid", "vector", "bm25"})
+_ADAPTIVE_MODES = frozenset({"off", "auto", "on"})
+_CHUNKER_STRATEGIES = frozenset({"auto", "recursive", "semantic"})
 
 
 def resolve_retrieval_mode(retrieve_block: dict[str, Any] | None) -> str:
@@ -49,24 +51,75 @@ def chunk_settings(chunk_block: dict[str, Any] | None) -> tuple[int, int, dict[s
     return chunk_tokens, overlap_tokens, tabular
 
 
+def _parse_retrieve_adaptive(retrieve_block: dict[str, Any]) -> dict[str, Any]:
+    adaptive: dict[str, Any] = {}
+    raw_multi_hop = str(retrieve_block.get("multi_hop_mode", "auto")).strip().lower()
+    if raw_multi_hop in _ADAPTIVE_MODES:
+        adaptive["multi_hop"] = raw_multi_hop
+    raw_routing = str(retrieve_block.get("query_routing_mode", "auto")).strip().lower()
+    if raw_routing in _ADAPTIVE_MODES:
+        adaptive["query_routing"] = raw_routing
+    return adaptive
+
+
+def _parse_retrieval_tuning(retrieve_block: dict[str, Any]) -> dict[str, Any]:
+    tuning: dict[str, Any] = {}
+    tuning_fields = (
+        ("vector_fetch_per_query", int),
+        ("rerank_pool_multiplier", int),
+        ("rrf_k", int),
+        ("rrf_weight_dense", float),
+        ("rrf_weight_sparse", float),
+        ("rescue_topn_multiplier", int),
+    )
+    for field, caster in tuning_fields:
+        if retrieve_block.get(field) is not None:
+            tuning[field] = caster(retrieve_block[field])
+    if retrieve_block.get("rerank_instruction"):
+        tuning["rerank_instruction"] = str(retrieve_block["rerank_instruction"]).strip()
+    return tuning
+
+
+def _parse_retrieve_block_fields(retrieve_block: dict[str, Any]) -> dict[str, Any]:
+    variant_mode = str(retrieve_block.get("variant_mode", "smart")).strip().lower()
+    raw_providers = retrieve_block.get("retrieval_providers")
+    provider_names: list[str] = []
+    if isinstance(raw_providers, list):
+        provider_names = [str(provider).strip() for provider in raw_providers if str(provider).strip()]
+    return {
+        "variant_mode": variant_mode if variant_mode in _VARIANT_MODES else "smart",
+        "confidence_threshold": (
+            float(retrieve_block["confidence_threshold"])
+            if retrieve_block.get("confidence_threshold") is not None
+            else None
+        ),
+        "top_k": int(retrieve_block["top_k"]) if retrieve_block.get("top_k") is not None else None,
+        "adaptive": _parse_retrieve_adaptive(retrieve_block),
+        "multi_hop_max_subqueries": (
+            int(retrieve_block["multi_hop_max_subqueries"])
+            if retrieve_block.get("multi_hop_max_subqueries") is not None
+            else None
+        ),
+        "provider_names": provider_names,
+        "retrieval_tuning": _parse_retrieval_tuning(retrieve_block),
+    }
+
+
 def retrieval_settings(
     retrieve_block: dict[str, Any] | None,
     *,
     rerank_id: str,
     rerank_provider: str = "model_server",
 ) -> dict[str, Any]:
-    variant_mode = "smart"
     retrieval_mode = resolve_retrieval_mode(retrieve_block)
-    confidence_threshold = None
-    top_k = None
-    if retrieve_block:
-        raw_mode = str(retrieve_block.get("variant_mode", "smart")).strip().lower()
-        if raw_mode in _VARIANT_MODES:
-            variant_mode = raw_mode
-        if retrieve_block.get("confidence_threshold") is not None:
-            confidence_threshold = float(retrieve_block["confidence_threshold"])
-        if retrieve_block.get("top_k") is not None:
-            top_k = int(retrieve_block["top_k"])
+    parsed = _parse_retrieve_block_fields(retrieve_block) if retrieve_block else {}
+    variant_mode = parsed.get("variant_mode", "smart")
+    confidence_threshold = parsed.get("confidence_threshold")
+    top_k = parsed.get("top_k")
+    adaptive = parsed.get("adaptive", {})
+    multi_hop_max_subqueries = parsed.get("multi_hop_max_subqueries")
+    provider_names = parsed.get("provider_names", [])
+    retrieval_tuning = parsed.get("retrieval_tuning", {})
     retrieval: dict[str, Any] = {
         "mode": retrieval_mode,
         "profile": "balanced",
@@ -80,7 +133,32 @@ def retrieval_settings(
         retrieval["confidence_threshold"] = confidence_threshold
     if top_k is not None:
         retrieval["top_k"] = top_k
+    if adaptive:
+        retrieval["adaptive"] = adaptive
+    if multi_hop_max_subqueries is not None:
+        retrieval["multi_hop_max_subqueries"] = multi_hop_max_subqueries
+    if provider_names:
+        retrieval["providers"] = provider_names
+    if retrieval_tuning:
+        retrieval.update(retrieval_tuning)
     return retrieval
+
+
+def prose_chunk_settings(chunk_block: dict[str, Any] | None) -> dict[str, Any]:
+    chunk_tokens, overlap_tokens, _ = chunk_settings(chunk_block)
+    strategy = "auto"
+    if chunk_block:
+        raw_strategy = str(
+            chunk_block.get("chunker_strategy") or chunk_block.get("strategy") or "auto",
+        ).strip().lower()
+        if raw_strategy in _CHUNKER_STRATEGIES:
+            strategy = raw_strategy
+    return {
+        "chunk_tokens": chunk_tokens,
+        "overlap_tokens": overlap_tokens,
+        "min_chars": 40,
+        "strategy": strategy,
+    }
 
 
 def model_block_to_slice(
@@ -98,7 +176,8 @@ def model_block_to_slice(
     embed_spec = get_model_spec(embed_id)
     embed_provider = resolve_inference_provider(embed_id)
     rerank_provider = resolve_inference_provider(rerank_id)
-    chunk_tokens, overlap_tokens, tabular = chunk_settings(chunk_block)
+    _, _, tabular = chunk_settings(chunk_block)
+    prose = prose_chunk_settings(chunk_block)
     retrieval = retrieval_settings(
         retrieve_block,
         rerank_id=rerank_id,
@@ -113,11 +192,7 @@ def model_block_to_slice(
         },
         "retrieval": retrieval,
         "chunking": {
-            "prose": {
-                "chunk_tokens": chunk_tokens,
-                "overlap_tokens": overlap_tokens,
-                "min_chars": 40,
-            },
+            "prose": prose,
             "tabular": tabular,
         },
     }

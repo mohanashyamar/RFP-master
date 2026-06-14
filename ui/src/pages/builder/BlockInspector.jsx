@@ -15,6 +15,12 @@ const BLOCK_FIELDS = {
   ],
 }
 
+const cloudProviderLabelForModel = (provider) => {
+  if (provider === 'cohere_cloud') return 'Cohere Cloud'
+  if (provider === 'jina_cloud') return 'Jina Cloud'
+  return 'Cloud / online'
+}
+
 export const BlockInspector = ({
   blockId,
   blockData,
@@ -48,8 +54,7 @@ export const BlockInspector = ({
     ? (offlineModels[modelField.role] || []).find((m) => m.id === values[modelField.key])
     : null
   const needsCloudKey = Boolean(selectedModel?.needs_connection)
-  const cloudProviderLabel =
-    selectedModel?.provider === 'cohere_cloud' ? 'Cohere Cloud' : selectedModel?.provider === 'jina_cloud' ? 'Jina Cloud' : 'Cloud / online'
+  const cloudProviderLabel = cloudProviderLabelForModel(selectedModel?.provider)
   return (
     <div className="p-4 space-y-3">
       {needsCloudKey && (

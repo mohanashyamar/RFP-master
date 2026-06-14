@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from local_rag.index.chroma_filters import build_chroma_where
+from local_rag.index.filters import IndexFilter, build_index_filter
 
 
 class IndexFilterRequest(Protocol):
@@ -27,9 +27,9 @@ def index_filter_from_request(
     *,
     org_id: str,
     project_scope: str | list[str] | None = None,
-) -> dict[str, Any] | None:
-    """Build Chroma where clause with mandatory org isolation."""
-    return build_chroma_where(
+) -> IndexFilter:
+    """Build backend-neutral index filter AST with mandatory org isolation."""
+    return build_index_filter(
         filter_source=req.filter_source,
         filter_doc_type=req.filter_doc_type,
         filter_team=req.filter_team,
@@ -45,4 +45,18 @@ def index_filter_from_request(
         org_id=org_id,
         project_scope=project_scope,
         require_org_id=True,
+    )
+
+
+def chroma_where_from_request(
+    req: IndexFilterRequest,
+    *,
+    org_id: str,
+    project_scope: str | list[str] | None = None,
+) -> dict[str, Any] | None:
+    """Legacy alias: Chroma where clause derived from neutral index filter."""
+    from local_rag.index.filters_chroma import translate_index_filter_to_chroma
+
+    return translate_index_filter_to_chroma(
+        index_filter_from_request(req, org_id=org_id, project_scope=project_scope),
     )

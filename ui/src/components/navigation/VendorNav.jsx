@@ -17,6 +17,9 @@ export const VendorNav = () => {
       <NavLink to={VENDOR_ROUTES.models} className={({ isActive }) => linkClass(isActive)}>
         {NAV.modelCatalog}
       </NavLink>
+      <NavLink to={VENDOR_ROUTES.vectorDb} className={({ isActive }) => linkClass(isActive)}>
+        {NAV.vectorDbCatalog}
+      </NavLink>
       <NavLink to={VENDOR_ROUTES.platform} className={({ isActive }) => linkClass(isActive)}>
         {NAV.platformSettings}
       </NavLink>

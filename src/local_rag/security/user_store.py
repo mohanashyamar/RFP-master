@@ -31,6 +31,7 @@ class User:
     token_version: int
     password_hash: str
     must_change_password: bool = False
+    password_changed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,7 @@ def _normalize_email(email: str) -> str:
 
 def _row_to_user(row: tuple) -> User:
     must_change = bool(row[7]) if len(row) > 7 else False
+    changed_at = row[8] if len(row) > 8 else None
     return User(
         id=str(row[0]),
         email=str(row[1]),
@@ -56,21 +58,24 @@ def _row_to_user(row: tuple) -> User:
         token_version=int(row[5]),
         password_hash=str(row[6]),
         must_change_password=must_change,
+        password_changed_at=changed_at,
     )
 
 
 _USER_COLUMNS = (
     "id, email, display_name, is_active, is_platform_admin, "
-    "token_version, password_hash, must_change_password"
+    "token_version, password_hash, must_change_password, password_changed_at"
 )
 
 
-def refresh_expire_days() -> int:
+def refresh_expire_minutes(override_minutes: int | None = None) -> int:
+    if override_minutes is not None:
+        return max(5, int(override_minutes))
     raw = os.getenv("JWT_REFRESH_EXPIRE_DAYS", "7").strip()
     try:
-        return max(1, int(raw))
+        return max(5, int(raw) * 24 * 60)
     except ValueError:
-        return 7
+        return 7 * 24 * 60
 
 
 def _require_postgres() -> None:
@@ -88,6 +93,13 @@ def create_user(
     must_change_password: bool = False,
 ) -> User:
     _require_postgres()
+    from local_rag.security.org_security_policy import validate_password_for_org_ids
+
+    grant_org_ids = [
+        grant.org_id if isinstance(grant, OrgGrant) else str(grant)
+        for grant in (org_ids or [])
+    ]
+    validate_password_for_org_ids(plain_password, grant_org_ids)
     normalized = _normalize_email(email)
     password_hashed = hash_password(plain_password)
     with get_postgres_connection(bypass_rls=True) as conn:
@@ -291,6 +303,10 @@ def set_user_org_grants(
 def change_user_password(user_id: str, new_plain_password: str) -> User:
     """Set a new password and clear ``must_change_password``."""
     _require_postgres()
+    from local_rag.security.org_security_policy import validate_password_for_org_ids
+
+    grants = get_user_org_grants(user_id)
+    validate_password_for_org_ids(new_plain_password, [grant.org_id for grant in grants])
     password_hashed = hash_password(new_plain_password)
     with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
@@ -299,6 +315,7 @@ def change_user_password(user_id: str, new_plain_password: str) -> User:
             UPDATE users
             SET password_hash = %s,
                 must_change_password = false,
+                password_changed_at = now(),
                 token_version = token_version + 1
             WHERE id = %s
             RETURNING {_USER_COLUMNS}
@@ -345,12 +362,12 @@ def deactivate_user(user_id: str) -> None:
     bump_token_version(user_id)
 
 
-def issue_refresh_token(user_id: str) -> tuple[str, RefreshTokenRecord]:
+def issue_refresh_token(user_id: str, *, expire_minutes: int | None = None) -> tuple[str, RefreshTokenRecord]:
     """Persist hashed refresh token; return ``(plaintext, record)`` once."""
     _require_postgres()
     plaintext = secrets.token_urlsafe(48)
     token_hash = hash_api_key_secret(plaintext)
-    expires_at = datetime.now(UTC) + timedelta(days=refresh_expire_days())
+    expires_at = datetime.now(UTC) + timedelta(minutes=refresh_expire_minutes(expire_minutes))
     with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         row = conn.execute(

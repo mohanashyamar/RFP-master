@@ -7,6 +7,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from dataclasses import dataclass
 from typing import Callable, Iterator
 
 from local_rag.logger import log, log_context, log_request_id
@@ -122,6 +123,91 @@ def _append_ingest_job_log(job: dict, lock: threading.Lock, msg: str) -> None:
     log.debug(stripped)
 
 
+@dataclass(frozen=True)
+class IngestJobRequest:
+    job: dict
+    lock: threading.Lock
+    staged_paths: list[str]
+    clean_first: bool
+    formats: list[str] | None
+    on_success: Callable[[], None] | None
+    project_id: str | None
+    phase: str
+    sweep_removed_sources: bool = False
+    org_id: str | None = None
+    cancel_token: object | None = None
+    trace_id: str | None = None
+    job_namespace: str | None = None
+    job_payload: dict | None = None
+    webhook_url: str | None = None
+    merge_env: Callable[[dict], None] | None = None
+
+
+def _resolve_staging_roots(
+    project_id: str | None,
+    staging_roots: list[str] | None,
+) -> list[Path] | None:
+    roots = [Path(r) for r in staging_roots] if staging_roots else None
+    if project_id and roots is None:
+        from local_rag.project.context import project_uploads_dir
+
+        uploads = project_uploads_dir(project_id).resolve()
+        if uploads.is_dir():
+            roots = [uploads]
+    return roots
+
+
+def _run_pipeline_for_project(
+    *,
+    project_id: str,
+    staged_paths: list[str],
+    clean_first: bool,
+    formats: list[str] | None,
+    on_progress: Callable[[str, int, int], None] | None,
+    on_note: Callable[[str], None] | None,
+    sweep_removed_sources: bool,
+    roots: list[Path] | None,
+    cancel_token: object | None,
+    org_id: str | None,
+    dry_run: bool,
+):
+    from local_rag.core.context import RAGContext
+    from local_rag.ingest.pipeline import IngestPipeline
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+    from local_rag.org.storage import resolve_project_org_context
+    from local_rag.project.loader import load_manifest
+    from local_rag.project_scope import project_runtime_scope
+    from local_rag.runtime_config.snapshot import RuntimeSnapshot
+
+    resolved_org = (org_id or "").strip() or None
+    if not resolved_org:
+        resolved_org, _node_id = resolve_project_org_context(project_id)
+    token = set_active_org_id(resolved_org) if resolved_org else None
+    try:
+        manifest = load_manifest(project_id)
+        if manifest is None:
+            raise FileNotFoundError(f"Project not found: {project_id}")
+        snapshot = RuntimeSnapshot.from_manifest(manifest)
+        manifest_dict = manifest.to_dict()
+        ctx = RAGContext.for_snapshot(snapshot, manifest_dict)
+        with project_runtime_scope(manifest, snapshot):
+            pipeline = IngestPipeline.from_context(ctx)
+            return pipeline.run(
+                staged_paths,
+                clean_first=clean_first,
+                formats=formats,
+                on_progress=on_progress,
+                on_note=on_note,
+                sweep_removed_sources=sweep_removed_sources,
+                staging_roots=roots,
+                cancel_token=cancel_token,
+                dry_run=dry_run,
+            )
+    finally:
+        if token is not None:
+            reset_active_org_id(token)
+
+
 def _run_pipeline_sync(
     *,
     project_id: str | None,
@@ -137,52 +223,23 @@ def _run_pipeline_sync(
     dry_run: bool = False,
 ):
     """Single kernel entry: ``IngestPipeline.run`` (org guard + running registry)."""
-    from local_rag.core.context import RAGContext
     from local_rag.ingest.pipeline import IngestPipeline
-    from local_rag.project.loader import load_manifest
-    from local_rag.project_scope import project_runtime_scope
-    from local_rag.runtime_config.snapshot import RuntimeSnapshot
 
-    roots = [Path(r) for r in staging_roots] if staging_roots else None
-    if project_id and roots is None:
-        from local_rag.project.context import project_uploads_dir
-
-        uploads = project_uploads_dir(project_id).resolve()
-        if uploads.is_dir():
-            roots = [uploads]
+    roots = _resolve_staging_roots(project_id, staging_roots)
     if project_id:
-        from local_rag.org.context import reset_active_org_id, set_active_org_id
-        from local_rag.org.storage import resolve_project_org_context
-
-        resolved_org = (org_id or "").strip() or None
-        if not resolved_org:
-            resolved_org, _node_id = resolve_project_org_context(project_id)
-        token = None
-        if resolved_org:
-            token = set_active_org_id(resolved_org)
-        try:
-            manifest = load_manifest(project_id)
-            if manifest is None:
-                raise FileNotFoundError(f"Project not found: {project_id}")
-            snapshot = RuntimeSnapshot.from_manifest(manifest)
-            manifest_dict = manifest.to_dict()
-            ctx = RAGContext.for_snapshot(snapshot, manifest_dict)
-            with project_runtime_scope(manifest, snapshot):
-                pipeline = IngestPipeline.from_context(ctx)
-                return pipeline.run(
-                    staged_paths,
-                    clean_first=clean_first,
-                    formats=formats,
-                    on_progress=on_progress,
-                    on_note=on_note,
-                    sweep_removed_sources=sweep_removed_sources,
-                    staging_roots=roots,
-                    cancel_token=cancel_token,
-                    dry_run=dry_run,
-                )
-        finally:
-            if token is not None:
-                reset_active_org_id(token)
+        return _run_pipeline_for_project(
+            project_id=project_id,
+            staged_paths=staged_paths,
+            clean_first=clean_first,
+            formats=formats,
+            on_progress=on_progress,
+            on_note=on_note,
+            sweep_removed_sources=sweep_removed_sources,
+            roots=roots,
+            cancel_token=cancel_token,
+            org_id=org_id,
+            dry_run=dry_run,
+        )
     pipeline = IngestPipeline.from_env()
     return pipeline.run(
         staged_paths,
@@ -197,25 +254,7 @@ def _run_pipeline_sync(
     )
 
 
-def run_ingest_job(
-    *,
-    job: dict,
-    lock: threading.Lock,
-    staged_paths: list[str],
-    clean_first: bool,
-    formats: list[str] | None,
-    merge_env: Callable[[dict], None] | None = None,
-    on_success: Callable[[], None] | None,
-    project_id: str | None,
-    phase: str,
-    sweep_removed_sources: bool = False,
-    org_id: str | None = None,
-    cancel_token=None,
-    trace_id: str | None = None,
-    job_namespace: str | None = None,
-    job_payload: dict | None = None,
-    webhook_url: str | None = None,
-) -> None:
+def run_ingest_job(request: IngestJobRequest) -> None:
     from api.ingest.job_lifecycle import (
         classify_ingest_exception,
         classify_ingest_result,
@@ -223,13 +262,13 @@ def run_ingest_job(
     )
     from api.ingest_job_logging import ingest_job_log_capture, ingest_job_progress_callbacks
 
-    _ = merge_env  # legacy hook; config is applied via RAGContext in _run_pipeline_sync
-    on_progress, on_note = ingest_job_progress_callbacks(job, lock)
-    with _ingest_log_trace(trace_id, job):
-        with log_context(project_id=project_id, phase=phase):
-            with ingest_job_log_capture(job, lock):
-                with lock:
-                    job.update(
+    _ = request.merge_env  # legacy hook; config is applied via RAGContext in _run_pipeline_sync
+    on_progress, on_note = ingest_job_progress_callbacks(request.job, request.lock)
+    with _ingest_log_trace(request.trace_id, request.job):
+        with log_context(project_id=request.project_id, phase=request.phase):
+            with ingest_job_log_capture(request.job, request.lock):
+                with request.lock:
+                    request.job.update(
                         running=True,
                         status="running",
                         logs=[],
@@ -240,50 +279,54 @@ def run_ingest_job(
                 log.info(
                     "INGEST job started | phase=%s | clean_first=%s | "
                     "sweep_removed_sources=%s | files=%d | formats=%s",
-                    phase,
-                    clean_first,
-                    sweep_removed_sources,
-                    len(staged_paths),
-                    ",".join(formats) if formats else "all",
+                    request.phase,
+                    request.clean_first,
+                    request.sweep_removed_sources,
+                    len(request.staged_paths),
+                    ",".join(request.formats) if request.formats else "all",
                 )
                 outcome = None
                 try:
                     result = _run_pipeline_sync(
-                        project_id=project_id,
-                        staged_paths=staged_paths,
-                        clean_first=clean_first,
-                        formats=formats,
+                        project_id=request.project_id,
+                        staged_paths=request.staged_paths,
+                        clean_first=request.clean_first,
+                        formats=request.formats,
                         on_progress=on_progress,
                         on_note=on_note,
-                        sweep_removed_sources=sweep_removed_sources,
-                        org_id=org_id,
-                        cancel_token=cancel_token,
+                        sweep_removed_sources=request.sweep_removed_sources,
+                        org_id=request.org_id,
+                        cancel_token=request.cancel_token,
                     )
                     outcome = classify_ingest_result(
                         result,
-                        job=job,
-                        lock=lock,
-                        project_id=project_id,
-                        org_id=org_id,
+                        job=request.job,
+                        lock=request.lock,
+                        project_id=request.project_id,
+                        org_id=request.org_id,
                         raise_on_hard_errors=False,
                     )
                 except Exception as exc:
-                    outcome = classify_ingest_exception(exc, job, lock)
+                    outcome = classify_ingest_exception(exc, request.job, request.lock)
                 finally:
                     if outcome is None:
-                        outcome = classify_ingest_exception(RuntimeError("ingest failed"), job, lock)
+                        outcome = classify_ingest_exception(
+                            RuntimeError("ingest failed"),
+                            request.job,
+                            request.lock,
+                        )
                     finish_ingest_job(
-                        job=job,
-                        lock=lock,
+                        job=request.job,
+                        lock=request.lock,
                         outcome=outcome,
-                        staged_paths=staged_paths,
-                        clean_first=clean_first,
-                        on_success=on_success,
-                        project_id=project_id,
-                        org_id=org_id,
-                        job_namespace=job_namespace or project_id,
-                        job_payload=job_payload,
-                        webhook_url=webhook_url,
+                        staged_paths=request.staged_paths,
+                        clean_first=request.clean_first,
+                        on_success=request.on_success,
+                        project_id=request.project_id,
+                        org_id=request.org_id,
+                        job_namespace=request.job_namespace or request.project_id,
+                        job_payload=request.job_payload,
+                        webhook_url=request.webhook_url,
                     )
 
 

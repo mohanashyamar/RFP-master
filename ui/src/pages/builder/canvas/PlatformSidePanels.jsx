@@ -1,5 +1,8 @@
 import PropTypes from 'prop-types'
 import { useEffect, useMemo, useState } from 'react'
+import { useSafeNavigate } from '../../../hooks/useSafeNavigate'
+import { useTenantRoutes } from '../../../hooks/useTenantRoutes'
+import { sanitizeInternalPath } from '../../../lib/safe-internal-path'
 import { OrgCloudInferencePanel } from '../../../components/models/OrgCloudInferencePanel'
 import { isModelReadyForUse } from '../../../studio/model-catalog-api'
 import { collectInheritedTags } from '../../studio/structure-utils'
@@ -20,7 +23,10 @@ export function NodeDetailPanel({
   canEditPermissions = false,
   onClose,
   onDeleteNode,
+  embedded = false,
 }) {
+  const routes = useTenantRoutes()
+  const navigate = useSafeNavigate(routes.libraries)
   const node = nodesById[selectedNodeId]
   const [renameValue, setRenameValue] = useState('')
   const [permissionsValue, setPermissionsValue] = useState('')
@@ -83,18 +89,24 @@ export function NodeDetailPanel({
         />
         {node.type === 'collection' && node.project_id && (
           <div className="mt-4 space-y-2">
-            <a
-              href={`#/libraries/${node.project_id}`}
+            <button
+              type="button"
               className="flex items-center gap-2 w-full px-3 py-2 text-sm text-indigo-700 bg-indigo-50 rounded-lg hover:bg-indigo-100 font-medium"
+              onClick={() =>
+                navigate(sanitizeInternalPath(routes.libraryDocuments(node.project_id), routes.libraries))
+              }
             >
-              Open Library ↗
-            </a>
-            <a
-              href={`#/libraries/${node.project_id}/pipeline`}
-              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-slate-700 bg-slate-50 rounded-lg hover:bg-slate-100 font-medium"
+              Open documents ↗
+            </button>
+            <button
+              type="button"
+              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-violet-700 bg-violet-50 rounded-lg hover:bg-violet-100 font-medium"
+              onClick={() =>
+                navigate(sanitizeInternalPath(routes.libraryDesign(node.project_id), routes.libraries))
+              }
             >
-              Open Pipeline ↗
-            </a>
+              Edit pipeline on canvas ↗
+            </button>
           </div>
         )}
         {node.type !== 'organization' && onDeleteNode && !readOnly && (
@@ -243,9 +255,9 @@ export function InfraAccordion({
               onClick={() => onSave()}
               className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
               title={
-                !modelsReady
-                  ? 'Select active embedding and reranker models and connect cloud API keys if required'
-                  : undefined
+                modelsReady
+                  ? undefined
+                  : 'Select active embedding and reranker models and connect cloud API keys if required'
               }
             >
               Save

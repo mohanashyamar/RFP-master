@@ -10,7 +10,6 @@ from local_rag.design.compiler_blocks import (
     ORG_ID_PLACEHOLDER,
     PROJECT_ID_PLACEHOLDER,
     model_block_to_slice,
-    model_block_to_slice as _model_block_to_slice,
 )
 from local_rag.design.compiler_platform import (
     compile_org_id_for_platform,
@@ -25,6 +24,8 @@ from local_rag.design.loader import (
     load_platform_design,
 )
 from local_rag.design.schema import LibraryDesign, PlatformDesign
+from local_rag.design.pipeline_compile import attach_pipeline_metadata, effective_library_blocks
+from local_rag.design.pipeline_generation import generation_status_payload, resolve_generation_enabled
 from local_rag.design.validator import validate_library_design, validate_platform_design
 from local_rag.org.storage import (
     project_index_block,
@@ -130,8 +131,10 @@ def compile_platform(
 def _merge_library_model_blocks(
     design: LibraryDesign,
     platform: PlatformDesign,
+    *,
+    blocks: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
-    blocks = design.blocks
+    block_map = blocks if blocks is not None else design.blocks
     plat_blocks = platform.blocks
     embed_block = dict(plat_blocks.get("embedding_default") or {})
     rerank_block = dict(plat_blocks.get("rerank_default") or {})
@@ -141,8 +144,8 @@ def _merge_library_model_blocks(
         embed_block.update(override_embed)
     if override_rerank and isinstance(override_rerank, dict):
         rerank_block.update(override_rerank)
-    chunk_block = blocks.get("chunk") or {}
-    retrieve_block = blocks.get("retrieve") or {}
+    chunk_block = block_map.get("chunk") or {}
+    retrieve_block = block_map.get("retrieve") or {}
     vs_block = plat_blocks.get("vector_store") or {}
     return embed_block, rerank_block, chunk_block, retrieve_block, vs_block
 
@@ -203,14 +206,19 @@ def compile_library(
         if existing is None:
             raise ValueError(issues[0].message)
         return existing, issues
-    blocks = design.blocks
+    blocks = effective_library_blocks(design)
     embed_block, rerank_block, chunk_block, retrieve_block, vs_block = _merge_library_model_blocks(
-        design, platform,
+        design, platform, blocks=blocks,
     )
-    slice_data = model_block_to_slice(embed_block, rerank_block, chunk_block, retrieve_block)
+    slice_data = attach_pipeline_metadata(
+        model_block_to_slice(embed_block, rerank_block, chunk_block, retrieve_block),
+        design,
+    )
     manifest = load_manifest(design.project_id)
     if manifest is None:
         manifest = new_project_manifest(design.project_id)
+    gen_raw = dict(blocks.get("generator") or {})
+    gen_for_manifest = {**gen_raw, "enabled": resolve_generation_enabled(design)}
     _apply_library_blocks_to_manifest(
         manifest,
         design=design,
@@ -218,7 +226,7 @@ def compile_library(
         vs_block=vs_block,
         chunk_block=chunk_block,
         ingest_block=blocks.get("ingest") or {},
-        gen_block=blocks.get("generator") or {},
+        gen_block=gen_for_manifest,
         org_id=org_id,
     )
     _apply_workspace_node_metadata(manifest, design, workspace)

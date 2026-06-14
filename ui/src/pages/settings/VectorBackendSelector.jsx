@@ -1,6 +1,7 @@
 import PropTypes from 'prop-types'
 import { Component, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { OrgVectorDbPanel } from '../../components/vector-db/OrgVectorDbPanel'
 import { IngestProgressBar } from '../../components/IngestProgressBar'
 import { useOrgRole } from '../../hooks/useOrgRole'
 import {
@@ -197,7 +198,10 @@ export const VectorBackendSettingsCard = ({ orgId, onMigrationComplete }) => (
     title="Vector database"
     description="Choose the active vector engine. Switching runs a live migration with progress streaming."
   >
-    <VectorBackendSelector orgId={orgId} onMigrationComplete={onMigrationComplete} />
+    <div className="space-y-4">
+      <VectorBackendSelector orgId={orgId} onMigrationComplete={onMigrationComplete} />
+      <OrgVectorDbPanel orgId={orgId} />
+    </div>
   </Card>
 )
 

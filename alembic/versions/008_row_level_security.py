@@ -6,14 +6,14 @@ Create Date: 2026-06-09
 
 """
 
-from typing import Sequence, Union
+from typing import Sequence
 
 from alembic import op
 
 revision: str = "008"
-down_revision: Union[str, None] = "007"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "007"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 _ORG_POLICY = """
     current_setting('app.current_org_id', true) <> ''

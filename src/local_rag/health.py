@@ -77,14 +77,11 @@ def probe_health(ctx: RAGContext | None = None, *, use_active_context: bool = Tr
 
 
 def chroma_reachable() -> bool:
-    import os
+    from local_rag.vectorstore.chroma_client import chroma_http_enabled, chroma_server_heartbeat
 
-    host = os.getenv("CHROMA_HOST", "").strip()
-    if not host:
+    if not chroma_http_enabled():
         return True
     try:
-        from local_rag.vectorstore.chroma_client import chroma_server_heartbeat
-
         chroma_server_heartbeat()
         return True
     except Exception as exc:

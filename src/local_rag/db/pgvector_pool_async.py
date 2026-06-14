@@ -14,37 +14,44 @@ from local_rag.db.pgvector_pool import (
 )
 from local_rag.logger import log
 
-_async_pool: Any = None
+_async_pools: dict[str, Any] = {}
 _async_pool_lock = threading.Lock()
 
 
-def _get_async_pool() -> Any:
-    global _async_pool
-    if _async_pool is not None:
-        return _async_pool
+def _get_async_pool(*, org_id: str | None = None) -> Any:
+    from local_rag.db.vector_db_catalog_resolve import catalog_pool_key
+
+    key = catalog_pool_key(org_id)
+    cached = _async_pools.get(key)
+    if cached is not None:
+        return cached
     with _async_pool_lock:
-        if _async_pool is not None:
-            return _async_pool
-        dsn = resolve_pgvector_dsn()
+        cached = _async_pools.get(key)
+        if cached is not None:
+            return cached
+        dsn = resolve_pgvector_dsn(org_id=org_id)
         if not dsn:
             raise RuntimeError("PGVECTOR_DSN is required for pgvector dense storage")
         from psycopg_pool import AsyncConnectionPool
 
-        _async_pool = AsyncConnectionPool(
+        pool = AsyncConnectionPool(
             conninfo=dsn,
             min_size=_pool_min_size(),
             max_size=_pool_max_size(),
             open=False,
         )
-        return _async_pool
+        _async_pools[key] = pool
+        return pool
 
 
 @asynccontextmanager
-async def get_async_pgvector_connection(*, bypass_rls: bool = False) -> AsyncGenerator[Any, None]:
+async def get_async_pgvector_connection(*, bypass_rls: bool = False, org_id: str | None = None) -> AsyncGenerator[Any, None]:
     """Borrow async pgvector pool connection with optional RLS wiring."""
     from local_rag.db.rls import configure_connection_rls_async, reset_connection_rls_async
+    from local_rag.org.context import get_active_org_id
 
-    pool = _get_async_pool()
+    oid = org_id if org_id is not None else get_active_org_id()
+    pool = _get_async_pool(org_id=oid)
     if pool.closed:
         await pool.open()
     async with pool.connection() as conn:
@@ -68,9 +75,9 @@ async def init_async_pgvector_at_startup() -> None:
 
 
 async def close_async_pgvector_pool() -> None:
-    global _async_pool
+    global _async_pools
     with _async_pool_lock:
-        if _async_pool is not None:
-            log.info("[db] Closing async pgvector pool")
-            await _async_pool.close()
-            _async_pool = None
+        for key, pool in _async_pools.items():
+            log.info("[db] Closing async pgvector pool key=%s", key)
+            await pool.close()
+        _async_pools = {}

@@ -1,4 +1,22 @@
-import { requestJson } from '../lib/api-client'
+import { requestJson, requestJsonWithMeta } from '../lib/api-client'
+
+const designSaveHeaders = (expectedVersion, force = false) => {
+  const headers = {}
+  if (expectedVersion != null) {
+    headers['If-Match'] = `W/"${expectedVersion}"`
+  }
+  return headers
+}
+
+const withForceQuery = (params, force) => {
+  if (force) params.set('force', 'true')
+  return params
+}
+
+export const getPipelineFieldSchema = () => requestJson('/api/builder/pipeline/field-schema')
+
+export const getBlockTypeSchema = (blockType) =>
+  requestJson(`/api/builder/blocks/${encodeURIComponent(blockType)}/schema`)
 
 export const getBlockMetadata = () => requestJson('/api/builder/blocks')
 
@@ -15,18 +33,24 @@ const platformPathWithQuery = (path, orgId) => {
   return `${path}${suffix}`
 }
 
-export const getPlatformDesign = (orgId) =>
-  requestJson(platformPathWithQuery('/api/builder/platform/design', orgId))
+export const getPlatformDesign = async (orgId) => {
+  const { data, designVersion } = await requestJsonWithMeta(
+    platformPathWithQuery('/api/builder/platform/design', orgId),
+  )
+  return { ...data, designVersion: designVersion ?? data?.design_version ?? data?.design?.design_version }
+}
 
-export const savePlatformDesign = (design, compile, orgId) => {
-  const params = new URLSearchParams()
+export const savePlatformDesign = async (design, compile, orgId, options = {}) => {
+  const params = withForceQuery(new URLSearchParams(), options.force)
   if (compile) params.set('compile', 'true')
   if (orgId) params.set('org_id', orgId)
   const suffix = params.toString() ? `?${params.toString()}` : ''
-  return requestJson(`/api/builder/platform/design${suffix}`, {
+  const { data, designVersion } = await requestJsonWithMeta(`/api/builder/platform/design${suffix}`, {
     method: 'PUT',
+    headers: designSaveHeaders(options.expectedVersion, options.force),
     body: JSON.stringify({ design }),
   })
+  return { ...data, designVersion: designVersion ?? data?.design_version }
 }
 
 export const resetPlatformDesign = (orgId) =>
@@ -35,13 +59,27 @@ export const resetPlatformDesign = (orgId) =>
 export const compilePlatformDesign = (orgId) =>
   requestJson(platformPathWithQuery('/api/builder/platform/design/compile', orgId), { method: 'POST' })
 
-export const getLibraryDesign = (projectId) =>
-  requestJson(`/api/builder/libraries/${encodeURIComponent(projectId)}/design`)
+export const getLibraryDesign = async (projectId) => {
+  const { data, designVersion } = await requestJsonWithMeta(
+    `/api/builder/libraries/${encodeURIComponent(projectId)}/design`,
+  )
+  return {
+    ...data,
+    designVersion: designVersion ?? data?.design_version ?? data?.design?.design_version,
+  }
+}
 
-export const saveLibraryDesign = (projectId, design, compile = true) => {
+export const saveLibraryDesign = async (projectId, design, compile = true, options = {}) => {
   const base = `/api/builder/libraries/${encodeURIComponent(projectId)}/design`
-  const path = compile ? `${base}?compile=true` : base
-  return requestJson(path, { method: 'PUT', body: JSON.stringify({ design }) })
+  const params = withForceQuery(new URLSearchParams(), options.force)
+  if (compile) params.set('compile', 'true')
+  const suffix = params.toString() ? `?${params.toString()}` : ''
+  const { data, designVersion } = await requestJsonWithMeta(`${base}${suffix}`, {
+    method: 'PUT',
+    headers: designSaveHeaders(options.expectedVersion, options.force),
+    body: JSON.stringify({ design }),
+  })
+  return { ...data, designVersion: designVersion ?? data?.design_version }
 }
 
 export const resetLibraryDesign = (projectId) =>
@@ -54,6 +92,20 @@ export const applyLibrary = (projectId) =>
 
 export const compileLibraryDesign = (projectId) =>
   requestJson(`/api/builder/libraries/${encodeURIComponent(projectId)}/design/compile`, { method: 'POST' })
+
+export const listLibraryDesignSnapshots = (projectId) =>
+  requestJson(`/api/builder/libraries/${encodeURIComponent(projectId)}/design/history`)
+
+export const createLibraryDesignSnapshot = (projectId, name) =>
+  requestJson(`/api/builder/libraries/${encodeURIComponent(projectId)}/design/snapshot`, {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  })
+
+export const getLibraryDesignSnapshot = (projectId, snapshotId) =>
+  requestJson(
+    `/api/builder/libraries/${encodeURIComponent(projectId)}/design/history/${encodeURIComponent(snapshotId)}`,
+  )
 
 export const assignPromptTemplate = (projectId, templateId) =>
   requestJson(

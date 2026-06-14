@@ -2,7 +2,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 
 export const RequireAuth = () => {
-  const { isAuthenticated, isLoading, mustChangePassword } = useAuth()
+  const { isAuthenticated, isLoading, mustChangePassword, mfaEnrollmentRequired } = useAuth()
   const location = useLocation()
 
   if (isLoading) {
@@ -19,6 +19,10 @@ export const RequireAuth = () => {
 
   if (mustChangePassword && location.pathname !== '/change-password') {
     return <Navigate to="/change-password" replace />
+  }
+
+  if (mfaEnrollmentRequired && location.pathname !== '/enroll-mfa') {
+    return <Navigate to="/enroll-mfa" replace />
   }
 
   return <Outlet />

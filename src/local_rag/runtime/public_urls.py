@@ -206,9 +206,18 @@ def internal_stack_urls() -> dict[str, str]:
 
 def backend_service_urls() -> dict[str, str]:
     """Tier 3 — reachability targets for API / ingest-worker."""
-    chroma_host = os.getenv("CHROMA_HOST", "").strip()
-    chroma_port = os.getenv("CHROMA_PORT", "8000").strip() or "8000"
-    chroma_ssl = os.getenv("CHROMA_SSL", "").strip().lower() in {"1", "true", "yes"}
+    from local_rag.db.vector_db_catalog_resolve import resolve_chroma_connection_from_catalog
+    from local_rag.org.context import get_active_org_id
+
+    catalog_conn = resolve_chroma_connection_from_catalog(get_active_org_id())
+    if catalog_conn:
+        chroma_host = catalog_conn["host"]
+        chroma_port = str(catalog_conn["port"])
+        chroma_ssl = bool(catalog_conn["ssl"])
+    else:
+        chroma_host = os.getenv("CHROMA_HOST", "").strip()
+        chroma_port = os.getenv("CHROMA_PORT", "8000").strip() or "8000"
+        chroma_ssl = os.getenv("CHROMA_SSL", "").strip().lower() in {"1", "true", "yes"}
     scheme = "https" if chroma_ssl else "http"
     chroma_url = ""
     if chroma_host:

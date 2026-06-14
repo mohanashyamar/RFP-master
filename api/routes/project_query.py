@@ -17,6 +17,8 @@ from api.services.project_search import run_project_search
 from local_rag.logger import log
 from local_rag.org.context import get_active_org_id
 
+_QUERY_ROUTE_ERROR_LOG = "[generation] Query route error project=%s: %s"
+
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 
@@ -31,7 +33,7 @@ async def search_project(
     try:
         payload = run_project_search(project_id, req)
     except Exception as exc:
-        log.warning("[generation] Query route error project=%s: %s", project_id, exc)
+        log.warning(_QUERY_ROUTE_ERROR_LOG, project_id, exc)
         raise
     usage = payload.get("metadata", {}).get("usage", {}) if isinstance(payload.get("metadata"), dict) else {}
     schedule_usage_event(
@@ -57,7 +59,7 @@ async def generate_project(
     try:
         payload = await run_project_generate(project_id, req)
     except Exception as exc:
-        log.warning("[generation] Query route error project=%s: %s", project_id, exc)
+        log.warning(_QUERY_ROUTE_ERROR_LOG, project_id, exc)
         raise
     schedule_usage_event(
         org_id=get_active_org_id(),
@@ -82,7 +84,7 @@ async def generate_project_stream(
             async for chunk in project_generate_event_stream(project_id, req):
                 yield chunk
         except Exception as exc:
-            log.warning("[generation] Query route error project=%s: %s", project_id, exc)
+            log.warning(_QUERY_ROUTE_ERROR_LOG, project_id, exc)
             raise
         schedule_usage_event(
             org_id=org_id,

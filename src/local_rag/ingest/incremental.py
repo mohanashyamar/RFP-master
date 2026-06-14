@@ -391,8 +391,10 @@ def apply_incremental_ingest(
 
 
 def _resolve_dense_store(collection, embedding_fn):
+    from local_rag.db.vector_db_catalog_resolve import resolve_active_vector_db_config
     from local_rag.index.registry import resolve_backend_name
 
+    catalog_row = resolve_active_vector_db_config()
     backend = resolve_backend_name(_index_config_from_runtime())
     if backend == "chroma":
         if embedding_fn is None:
@@ -407,11 +409,11 @@ def _resolve_dense_store(collection, embedding_fn):
     if backend == "pgvector":
         from local_rag.index.dense.pgvector_store import PgVectorDenseStore
 
-        return PgVectorDenseStore.from_runtime_config()
+        return PgVectorDenseStore.from_runtime_config(catalog_row=catalog_row)
     if backend == "qdrant":
         from local_rag.index.dense.qdrant_store import QdrantDenseStore
 
-        return QdrantDenseStore.from_runtime_config()
+        return QdrantDenseStore.from_runtime_config(catalog_row=catalog_row)
     return None
 
 

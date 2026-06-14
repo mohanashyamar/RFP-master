@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from local_rag.index.bm25_store import decode_stored_hit
+from local_rag.index.filters_chroma import translate_index_filter_to_chroma
 from local_rag.index.parent_child import search_result_from_stored_hit
 from local_rag.index.types import SearchResult, similarity_from_chroma_cosine_distance
 
@@ -27,10 +28,11 @@ class ChromaDenseProvider:
         top_k: int,
         filters: dict | None = None,
     ) -> list[SearchResult]:
+        where = translate_index_filter_to_chroma(filters)
         res = self._store.search_collection(
             query_texts=[query],
             n_results=top_k,
-            where=filters,
+            where=where,
         )
         docs = res["documents"][0]
         metas = res["metadatas"][0]

@@ -5,6 +5,17 @@ from __future__ import annotations
 from local_rag.index.types import KBStatus, SearchResult
 
 
+def _run_backend_hybrid_search(
+    query: str,
+    *,
+    top_n: int = 10,
+    where: dict | None = None,
+):
+    from local_rag.index.hybrid_search import run_hybrid_search
+
+    return run_hybrid_search(query, top_n=top_n, where=where)
+
+
 class PgVectorBm25Backend:
     """Dense pgvector + filesystem BM25 sidecar."""
 
@@ -50,9 +61,7 @@ class PgVectorBm25Backend:
         top_n: int = 10,
         where: dict | None = None,
     ) -> list[SearchResult]:
-        from local_rag import vectorstore
-
-        return vectorstore.hybrid_search(query, top_n=top_n, where=where)
+        return _run_backend_hybrid_search(query, top_n=top_n, where=where)
 
 
 class QdrantBm25Backend:
@@ -97,6 +106,4 @@ class QdrantBm25Backend:
         top_n: int = 10,
         where: dict | None = None,
     ) -> list[SearchResult]:
-        from local_rag import vectorstore
-
-        return vectorstore.hybrid_search(query, top_n=top_n, where=where)
+        return _run_backend_hybrid_search(query, top_n=top_n, where=where)

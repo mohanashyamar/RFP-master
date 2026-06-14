@@ -14,11 +14,17 @@ export const StructureEditorShell = ({
   structureRules,
   mutationBusy,
   readOnly = false,
+  palette,
   children,
 }) => {
   const [treeOpen, setTreeOpen] = useState(true)
   return (
     <div className="flex flex-1 min-h-0 h-full overflow-hidden">
+      {palette && (
+        <aside className="w-40 shrink-0 border-r border-slate-200 bg-slate-50 overflow-y-auto" aria-label="Structure palette">
+          {palette}
+        </aside>
+      )}
       <aside
         className={`shrink-0 flex flex-col border-r border-slate-200 bg-white transition-[width] duration-200 ${
           treeOpen ? TREE_WIDTH_OPEN : TREE_WIDTH_COLLAPSED
@@ -87,5 +93,6 @@ StructureEditorShell.propTypes = {
   structureRules: PropTypes.object,
   mutationBusy: PropTypes.bool,
   readOnly: PropTypes.bool,
+  palette: PropTypes.node,
   children: PropTypes.node,
 }

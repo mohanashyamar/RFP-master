@@ -78,6 +78,9 @@ def _reset_rag_config_state() -> Iterator[None]:
         warnings.simplefilter("ignore", DeprecationWarning)
         set_active_manifest(None)
     try:
+        from local_rag.db.postgres import close_postgres_pool
+
+        close_postgres_pool()
         reload_runtime_config()
     except Exception as exc:
         pytest.fail(f"Test isolation cleanup failed: {exc}")

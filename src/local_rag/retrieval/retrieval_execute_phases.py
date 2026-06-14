@@ -364,7 +364,9 @@ def finalize_retrieval_outcome(
     sanitize_retrieval_documents(phase.ranked)
     record_retrieval(status=phase.status, latency_seconds=total_ms / 1000.0)
     spans = trace.spans()
-    export_trace_spans(spans)
+    from local_rag.org.context import get_active_org_id
+
+    export_trace_spans(spans, org_id=get_active_org_id())
     return RetrievalOutcome(
         status=phase.status,
         message=phase.message,

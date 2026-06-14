@@ -86,3 +86,20 @@ export function isValidHierarchyConnect({ sourceId, targetId, nodesById, structu
   if (descendants.has(sourceId)) return false
   return canDropOnParent(structureRules, child.type, parent.type)
 }
+
+/** Infer sibling order from vertical drop position on the canvas. */
+export function computeInsertionSortOrder({ rfNodes, nodesById, parentId, draggedNodeId, dropY }) {
+  const siblings = rfNodes
+    .filter((n) => {
+      if (n.id === draggedNodeId) return false
+      const meta = nodesById[n.id]
+      return meta?.parent_id === parentId
+    })
+    .sort((a, b) => (a.position?.y ?? 0) - (b.position?.y ?? 0))
+  let order = 0
+  for (const sibling of siblings) {
+    const midY = (sibling.position?.y ?? 0) + NODE_HEIGHT / 2
+    if (dropY > midY) order += 1
+  }
+  return order
+}

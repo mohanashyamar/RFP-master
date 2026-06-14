@@ -107,13 +107,16 @@ def _validate_url_scheme(parsed: ParseResult) -> EgressValidationResult | None:
     return None
 
 
+_BLOCKED_ADDRESS_REASON = "URL resolves to a blocked address."
+
+
 def _validate_literal_hostname(hostname: str) -> EgressValidationResult | None:
     try:
         literal = ipaddress.ip_address(hostname)
     except ValueError:
         return None
     if _is_blocked_ip(literal) and not (_allow_localhost() and literal.is_loopback):
-        return EgressValidationResult(allowed=False, reason="URL resolves to a blocked address.")
+        return EgressValidationResult(allowed=False, reason=_BLOCKED_ADDRESS_REASON)
     return EgressValidationResult(allowed=True)
 
 
@@ -123,7 +126,7 @@ def _validate_resolved_hostname(hostname: str) -> EgressValidationResult:
         return EgressValidationResult(allowed=False, reason="URL host could not be resolved.")
     for address in resolved:
         if _is_blocked_ip(address) and not (_allow_localhost() and address.is_loopback):
-            return EgressValidationResult(allowed=False, reason="URL resolves to a blocked address.")
+            return EgressValidationResult(allowed=False, reason=_BLOCKED_ADDRESS_REASON)
     return EgressValidationResult(allowed=True)
 
 

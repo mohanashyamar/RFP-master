@@ -3,14 +3,29 @@ import { buildAuthHeaders } from '../lib/api-headers'
 import { clearAuthSession, getRefreshToken, setAuthTokens } from '../lib/auth-session'
 import { parseApiDetail } from './api-errors'
 
+export class AuthApiError extends Error {
+  constructor(message, code = '') {
+    super(message)
+    this.name = 'AuthApiError'
+    this.code = code
+  }
+}
+
 const parseAuthError = async (res) => {
   const bodyText = await res.text()
-  if (!bodyText) return res.statusText || 'Request failed'
+  if (!bodyText) return new AuthApiError(res.statusText || 'Request failed')
   try {
     const err = JSON.parse(bodyText)
-    return parseApiDetail(err.detail)
+    const detail = err.detail
+    if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+      return new AuthApiError(
+        parseApiDetail(detail.detail || detail),
+        String(detail.code || ''),
+      )
+    }
+    return new AuthApiError(parseApiDetail(detail))
   } catch {
-    return bodyText.slice(0, 500)
+    return new AuthApiError(bodyText.slice(0, 500))
   }
 }
 
@@ -20,34 +35,40 @@ const authFetchJson = async (path, options = {}) => {
     headers: buildAuthHeaders(options.headers || {}),
   })
   if (!res.ok) {
-    throw new Error(await parseAuthError(res))
+    throw await parseAuthError(res)
   }
   if (res.status === 204) return null
   return res.json()
 }
 
-export const login = async (email, password) => {
+export const login = async (email, password, mfaCode = '') => {
+  const body = { email, password }
+  if (mfaCode) body.mfa_code = mfaCode
   const data = await authFetchJson('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify(body),
   })
   setAuthTokens(data)
   return data
 }
 
-export const loginVendor = async (username, password) => {
+export const loginVendor = async (username, password, mfaCode = '') => {
+  const body = { username, password }
+  if (mfaCode) body.mfa_code = mfaCode
   const data = await authFetchJson('/api/auth/login/vendor', {
     method: 'POST',
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify(body),
   })
   setAuthTokens(data)
   return data
 }
 
-export const loginOrg = async (username, orgId, password) => {
+export const loginOrg = async (username, orgId, password, mfaCode = '') => {
+  const body = { username, org_id: orgId, password }
+  if (mfaCode) body.mfa_code = mfaCode
   const data = await authFetchJson('/api/auth/login/org', {
     method: 'POST',
-    body: JSON.stringify({ username, org_id: orgId, password }),
+    body: JSON.stringify(body),
   })
   setAuthTokens(data)
   return data
@@ -93,3 +114,26 @@ export const logout = async () => {
 }
 
 export const fetchMe = () => authFetchJson('/api/auth/me')
+
+export const fetchMfaStatus = () => authFetchJson('/api/auth/mfa/status')
+
+export const setupMfa = () =>
+  authFetchJson('/api/auth/mfa/setup', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+
+export const confirmMfa = (code) =>
+  authFetchJson('/api/auth/mfa/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  })
+
+export const exchangeSsoToken = async (exchangeToken) => {
+  const data = await authFetchJson('/api/auth/sso/exchange', {
+    method: 'POST',
+    body: JSON.stringify({ exchange_token: exchangeToken }),
+  })
+  setAuthTokens(data)
+  return data
+}

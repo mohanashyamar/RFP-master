@@ -10,12 +10,10 @@ import { sanitizeInternalPath } from '../../lib/safe-internal-path'
 import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 import { listProjects } from '../../studio/api'
 import { LIBRARY_TABS } from '../../studio/copy'
+import { studioNavTabClass } from '../../lib/studio-nav-tabs'
 import { DuplicateLibraryDialog } from './DuplicateLibraryDialog'
 
-const tabClass = ({ isActive }) =>
-  `px-3 py-1.5 text-sm rounded-lg ${
-    isActive ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-  }`
+const tabClass = studioNavTabClass
 
 export const LibraryWorkspace = () => {
   const routes = useTenantRoutes()
@@ -108,7 +106,7 @@ export const LibraryWorkspace = () => {
           </button>
         </div>
       </div>
-      <nav className="flex flex-wrap gap-2" aria-label="Library sections">
+      <nav className="flex flex-wrap gap-1 shrink-0" aria-label="Library sections">
         {LIBRARY_TABS.map((tab) => (
           <NavLink key={tab.id} to={routes.libraryTab(selectedId, tab.path)} className={tabClass}>
             {tab.label}

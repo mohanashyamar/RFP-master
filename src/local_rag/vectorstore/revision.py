@@ -22,7 +22,7 @@ def read_kb_revision_marker() -> str:
 
 
 def bump_kb_revision_marker() -> None:
-    """Notify all processes that the on-disk KB changed (must call after Chroma/BM25 writes)."""
+    """Notify all processes that the on-disk KB changed (must call after index/BM25 writes)."""
     path = config.active_vector_db_path() / KB_REVISION_MARKER
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(str(time.time_ns()), encoding="utf-8")
@@ -45,25 +45,51 @@ def set_last_synced_kb_revision(value: str) -> None:
         _last_synced_kb_revision = value
 
 
+def _active_index_config() -> dict | None:
+    try:
+        from local_rag.runtime_config.state import get_request_manifest
+
+        manifest = get_request_manifest()
+        if manifest is not None and hasattr(manifest, "index"):
+            index = getattr(manifest, "index", None)
+            if isinstance(index, dict):
+                return index
+    except Exception:
+        pass
+    return None
+
+
+def _reload_non_chroma_bindings() -> bool:
+    from local_rag.index.bm25_sidecar import get_bm25_sidecar
+    from local_rag.retrieval.search_orchestrator import SearchOrchestrator
+
+    get_bm25_sidecar().reload_payload()
+    SearchOrchestrator().reload_providers()
+    mark_kb_revision_synced()
+    return True
+
+
 def sync_vectorstore_if_kb_rebuilt_externally() -> bool:
     """
-    If another process updated Chroma/BM25 on disk, re-run load() for stale handles.
+    If another process updated the index on disk, reload stale in-process handles.
 
     Safe to call often; returns immediately when the revision marker is unchanged.
     """
-    from local_rag.vectorstore.cache import get_db
-
     current = read_kb_revision_marker()
     previous = last_synced_kb_revision()
     if current == previous:
         return True
     log.info(
         f"[vectorstore] KB disk revision changed ({previous!r} -> {current!r}); "
-        "rebinding Chroma + BM25."
+        "rebinding index providers."
     )
+    from local_rag.index.registry import resolve_backend_name
     from local_rag.retrieval.search_orchestrator import SearchOrchestrator
 
+    backend = resolve_backend_name(_active_index_config())
     SearchOrchestrator().reload_providers()
-    # Incremental ingest updates Chroma on disk; in-place sidecar refresh leaves a
-    # stale collection handle and can cause "Error finding id" on query.
-    return get_db().load(force=True)
+    if backend == "chroma":
+        from local_rag.vectorstore.cache import get_db
+
+        return get_db().load(force=True)
+    return _reload_non_chroma_bindings()

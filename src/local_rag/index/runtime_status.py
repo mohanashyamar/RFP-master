@@ -52,11 +52,11 @@ def active_backend_name() -> str:
 
 
 def requires_chroma_connectivity() -> bool:
-    import os
-
     if active_backend_name() != "chroma":
         return False
-    return bool(os.getenv("CHROMA_HOST", "").strip())
+    from local_rag.vectorstore.chroma_client import chroma_http_enabled
+
+    return chroma_http_enabled()
 
 
 def active_vector_store_status() -> KBStatus:

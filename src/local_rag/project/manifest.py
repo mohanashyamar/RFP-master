@@ -170,6 +170,39 @@ class ProjectManifest:
 
 
 
+    def merge_stack_slice(self, slice_data: dict[str, Any]) -> None:
+        if not slice_data:
+            return
+        embedding = slice_data.get("embedding")
+        if isinstance(embedding, dict):
+            self.embedding = {**self.embedding, **embedding}
+        self._merge_retrieval_slice(slice_data.get("retrieval"))
+        self._merge_chunking_slice(slice_data.get("chunking"))
+
+    def _merge_retrieval_slice(self, retrieval_raw: object) -> None:
+        if not isinstance(retrieval_raw, dict):
+            return
+        merged_retrieval = {**self.retrieval, **retrieval_raw}
+        for nested_key in ("rerank", "adaptive", "pipeline"):
+            current = self.retrieval.get(nested_key)
+            incoming = retrieval_raw.get(nested_key)
+            if isinstance(current, dict) and isinstance(incoming, dict):
+                merged_retrieval[nested_key] = {**current, **incoming}
+        self.retrieval = merged_retrieval
+
+    def _merge_chunking_slice(self, chunking_raw: object) -> None:
+        if not isinstance(chunking_raw, dict):
+            return
+        merged_chunking = dict(self.chunking)
+        for key, value in chunking_raw.items():
+            if isinstance(value, dict) and isinstance(merged_chunking.get(key), dict):
+                merged_chunking[key] = {**merged_chunking[key], **value}
+            else:
+                merged_chunking[key] = value
+        self.chunking = merged_chunking
+
+
+
     @classmethod
 
     def from_dict(cls, raw: dict[str, Any]) -> ProjectManifest:

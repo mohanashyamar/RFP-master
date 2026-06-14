@@ -10,8 +10,8 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from catalog_download import (
+    delete_catalog_storage,
     get_catalog_download_progress,
-    remove_catalog_model_dir,
     start_catalog_download,
 )
 from common import (
@@ -51,7 +51,8 @@ class CatalogDownloadRequest(BaseModel):
 
 
 class CatalogFilesDeleteRequest(BaseModel):
-    local_dir: str = Field(..., min_length=1)
+    model_id: str = Field(..., min_length=1)
+    model_class: str = Field(..., min_length=1)
 
 
 def _get_embedder(model_id: str) -> Any:
@@ -138,7 +139,10 @@ def rerank(req: RerankRequest) -> dict:
 
 @app.post("/catalog/download", status_code=202)
 def catalog_download(req: CatalogDownloadRequest) -> dict[str, bool | str]:
-    started = start_catalog_download(req.model_id, req.repo_id, req.local_dir)
+    try:
+        started = start_catalog_download(req.model_id, req.repo_id, req.local_dir)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"model_id": req.model_id, "started": started}
 
 
@@ -159,7 +163,10 @@ def catalog_download_progress(model_id: str) -> dict[str, str | int | None]:
 
 @app.delete("/catalog/files", status_code=204)
 def catalog_delete_files(req: CatalogFilesDeleteRequest) -> None:
-    remove_catalog_model_dir(req.local_dir)
+    try:
+        delete_catalog_storage(req.model_id, req.model_class)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 if __name__ == "__main__":

@@ -1,12 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/ui/button'
 import { useAuth } from '../context/AuthContext'
 import { useSafeNavigate } from '../hooks/useSafeNavigate'
+import { resolveApiUrl } from '../lib/api-base-url'
 import { showBootstrapLogin } from '../lib/bootstrap-login'
+import { getSsoStatus } from '../lib/org-admin-api'
 import { resolvePostLoginDestination } from '../lib/post-login-redirect'
 import { sanitizeInternalPath } from '../lib/safe-internal-path'
 import { readWorkspaceOrgHint } from '../lib/workspace-sign-in-url'
+import { AuthApiError } from '../studio/auth-api'
 import { STUDIO_TITLE } from '../studio/copy'
 
 const LoginPage = () => {
@@ -17,8 +20,21 @@ const LoginPage = () => {
   const orgHint = useMemo(() => readWorkspaceOrgHint(searchParams), [searchParams])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [mfaCode, setMfaCode] = useState('')
+  const [mfaStep, setMfaStep] = useState(false)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [ssoEnabled, setSsoEnabled] = useState(false)
+
+  useEffect(() => {
+    if (!orgHint) {
+      setSsoEnabled(false)
+      return
+    }
+    getSsoStatus(orgHint)
+      .then((res) => setSsoEnabled(Boolean(res?.enabled)))
+      .catch(() => setSsoEnabled(false))
+  }, [orgHint])
 
   if (!isLoading && isAuthenticated) {
     const destination = resolvePostLoginDestination(user, orgHint)
@@ -31,7 +47,7 @@ const LoginPage = () => {
     setError('')
     setSubmitting(true)
     try {
-      const profile = await login(email.trim(), password)
+      const profile = await login(email.trim(), password, mfaCode.trim())
       const destination = resolvePostLoginDestination(profile, orgHint)
       if (destination.reason === 'no_org_grants' && !profile?.is_platform_admin) {
         navigate('/login/no-access', { replace: true })
@@ -40,6 +56,11 @@ const LoginPage = () => {
       const redirectTo = sanitizeInternalPath(location.state?.from, destination.path)
       navigate(redirectTo, { replace: true })
     } catch (err) {
+      if (err instanceof AuthApiError && err.code === 'MFA_REQUIRED') {
+        setMfaStep(true)
+        setError('Enter the code from your authenticator app.')
+        return
+      }
       setError(err instanceof Error ? err.message : 'Login failed.')
     } finally {
       setSubmitting(false)
@@ -86,6 +107,21 @@ const LoginPage = () => {
               aria-label="Password"
             />
           </label>
+          {mfaStep && (
+            <label className="block text-sm font-medium text-slate-700">
+              <span className="block">Authenticator code</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                aria-label="MFA code"
+              />
+            </label>
+          )}
           {error && (
             <p className="text-sm text-red-600" role="alert">
               {error}
@@ -95,6 +131,14 @@ const LoginPage = () => {
             {submitting ? 'Signing in…' : 'Sign in'}
           </Button>
         </form>
+        {ssoEnabled && orgHint && (
+          <a
+            href={resolveApiUrl(`/api/auth/sso/${encodeURIComponent(orgHint)}/authorize`)}
+            className="mt-4 block text-center text-sm text-indigo-600 hover:underline"
+          >
+            Sign in with SSO
+          </a>
+        )}
         {showBootstrapLogin && (
           <p className="mt-4 text-center text-xs text-slate-500">
             Dev tools:{' '}

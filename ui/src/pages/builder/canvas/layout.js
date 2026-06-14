@@ -21,7 +21,7 @@ const COMPACT_LEVEL_X = {
   collection: 560,
 }
 
-const COMPACT_LAYOUT_MAX_NODES = 8
+const COMPACT_LAYOUT_MAX_NODES = 12
 
 /** Tighter columns when the org has few nodes (avoids huge empty canvas). */
 export function resolveLevelX(nodeCount = 0) {

@@ -10,6 +10,9 @@ def invalidate_kb_caches(*, project_id: str | None = None) -> None:
     from local_rag.vectorstore.cache import evict_snapshot_key
 
     invalidate_generation_pipeline_cache(project_id=project_id)
+    from local_rag.index.bm25_sidecar import reset_bm25_sidecar
+
+    reset_bm25_sidecar()
     snap = get_scoped_request_snapshot()
     if snap is not None:
         evict_snapshot_key(snap)

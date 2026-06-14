@@ -58,7 +58,7 @@ function TuningPresetButton({ preset, selected, onClick }) {
   )
 }
 
-export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = false }) {
+export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = false, hideIngestFields = false }) {
   const [cardOpen, setCardOpen] = useState(defaultExpanded)
   const [breadthOpen, setBreadthOpen] = useState(false)
   const [expertOpen, setExpertOpen] = useState(false)
@@ -225,6 +225,8 @@ export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = fals
                 <Label hint="Characters per snippet in logs">No-match snippet length</Label>
                 <Input type="number" value={cfg.RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS} onChange={v => set('RETRIEVAL_LOG_NO_MATCH_SNIPPET_CHARS', v)} min="40" max="2000" />
               </div>
+              {!hideIngestFields && (
+                <>
               <div>
                 <Label hint="Tokens per chunk — re-ingest required">Chunk size</Label>
                 <Input type="number" value={cfg.INGEST_CHUNK_SIZE_TOKENS} onChange={v => set('INGEST_CHUNK_SIZE_TOKENS', v)} min="16" max="32768" />
@@ -291,6 +293,8 @@ export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = fals
                 <Label hint="PIVOT_GROUP shape detection threshold">Tabular pivot threshold</Label>
                 <Input value={cfg.INGEST_TABULAR_PIVOT_THRESHOLD ?? '0.5'} onChange={v => set('INGEST_TABULAR_PIVOT_THRESHOLD', v)} />
               </div>
+                </>
+              )}
               <div className="col-span-3">
                 <Label hint="Instruction text sent to the reranker model">Rerank instruction</Label>
                 <textarea
@@ -311,6 +315,7 @@ export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = fals
 RetrievalSettingsCard.propTypes = {
   cfg: PropTypes.object.isRequired,
   defaultExpanded: PropTypes.bool,
+  hideIngestFields: PropTypes.bool,
   set: PropTypes.func.isRequired,
   setCfg: PropTypes.func.isRequired,
 }

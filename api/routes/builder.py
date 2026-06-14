@@ -23,7 +23,7 @@ from api.openapi_responses import (
 import json
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 
 from api.errors import ErrorCode, problem_detail, raise_from_exception
 from pydantic import BaseModel, Field
@@ -44,12 +44,17 @@ from local_rag.design.loader import (
 )
 from local_rag.design.models_catalog import list_builder_models, list_live_models
 from local_rag.design.schema import LibraryDesign, PlatformDesign
+from local_rag.design.pipeline_topology import execution_order_payload
+from local_rag.design.pipeline_generation import generation_status_payload
+from local_rag.design.versioning import format_design_etag, resolve_expected_version
 from local_rag.design.validator import validate_library_design, validate_platform_design
 from local_rag.compatibility import resolve_user_status
 from local_rag.generation.prompts import load_prompt_file, save_prompt_file
 from local_rag.generation.template_registry import get_template_registry
 from local_rag.project.loader import apply_project, load_manifest
 
+from api.builder_schemas import LibraryDesignBody
+from api.services.builder_design_version import apply_design_version_for_save, design_conflict_detail
 from api.services.builder_save import (
     reset_library_settings,
     reset_platform_settings,
@@ -131,8 +136,8 @@ class PlatformDesignBody(BaseModel):
     design: dict[str, Any]
 
 
-class LibraryDesignBody(BaseModel):
-    design: dict[str, Any]
+class DesignSnapshotBody(BaseModel):
+    name: str = Field(..., min_length=1, max_length=64)
 
 
 class CredentialBody(BaseModel):
@@ -187,11 +192,84 @@ def _issues_payload(issues: list) -> list[dict[str, str]]:
     ]
 
 
+def _raise_design_version_conflict(
+    stored: LibraryDesign | PlatformDesign,
+    *,
+    if_match: str | None,
+    incoming: LibraryDesign | PlatformDesign,
+) -> None:
+    expected = resolve_expected_version(
+        if_match=if_match,
+        body_version=int(incoming.design_version),
+    )
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": ErrorCode.CONFLICT.value,
+            "detail": "Design was modified in another session. Reload or overwrite.",
+            **design_conflict_detail(stored, expected),
+        },
+    )
+
+
+def _prepare_platform_design_save(
+    org_id: str | None,
+    incoming: PlatformDesign,
+    *,
+    if_match: str | None,
+    force: bool,
+) -> PlatformDesign:
+    stored = load_platform_design(org_id=org_id)
+    try:
+        return apply_design_version_for_save(stored, incoming, if_match=if_match, force=force)
+    except ValueError:
+        _raise_design_version_conflict(stored, if_match=if_match, incoming=incoming)
+    return incoming
+
+
+def _prepare_library_design_save(
+    project_id: str,
+    incoming: LibraryDesign,
+    *,
+    if_match: str | None,
+    force: bool,
+) -> LibraryDesign:
+    stored = load_library_design(project_id, create_if_missing=True)
+    incoming.project_id = project_id
+    try:
+        return apply_design_version_for_save(stored, incoming, if_match=if_match, force=force)
+    except ValueError:
+        _raise_design_version_conflict(stored, if_match=if_match, incoming=incoming)
+    return incoming
+
+
 @router.get("/blocks")
 async def get_blocks(
     _: Annotated[None, Depends(require_api_authenticated)],
 ) -> dict[str, Any]:
     return {"blocks": BLOCK_METADATA}
+
+
+@router.get("/pipeline/field-schema")
+async def get_pipeline_field_schema(
+    _: Annotated[None, Depends(require_api_authenticated)],
+) -> dict[str, Any]:
+    from local_rag.design.pipeline_field_schema import list_pipeline_field_schema
+
+    return list_pipeline_field_schema()
+
+
+@router.get("/blocks/{block_type}/schema", responses=RESPONSE_404)
+async def get_block_type_schema(
+    block_type: str,
+    _: Annotated[None, Depends(require_api_authenticated)],
+) -> dict[str, Any]:
+    from local_rag.design.pipeline_field_schema import fields_for_block
+
+    fields = fields_for_block(block_type)
+    if not fields:
+        raise HTTPException(status_code=404, detail=f"No schema for block type: {block_type}")
+    return {"block_type": block_type, "fields": fields}
 
 
 @router.get("/templates")
@@ -221,6 +299,7 @@ async def apply_template(
 
 @router.get("/platform/design")
 async def get_platform_design(
+    response: Response,
     org_id: Annotated[str | None, Query(description="Organization id for platform design")] = None,
 ) -> dict[str, Any]:
     oid = (org_id or "").strip()
@@ -229,21 +308,26 @@ async def get_platform_design(
     else:
         require_platform_admin()
     design = load_platform_design(org_id=org_id)
+    response.headers["ETag"] = format_design_etag(design.design_version)
     issues = validate_platform_design(design)
     return {
         "design": design.to_dict(),
+        "design_version": design.design_version,
         "issues": [{"code": i.code, "severity": i.severity, "message": i.message} for i in issues],
     }
 
 
-@router.put("/platform/design", responses=merge_responses(RESPONSE_403, RESPONSE_422))
+@router.put("/platform/design", responses=merge_responses(RESPONSE_403, RESPONSE_409, RESPONSE_422))
 async def put_platform_design(
     body: PlatformDesignBody,
     compile_after: Annotated[bool, Query(alias="compile")] = True,
     org_id: Annotated[str | None, Query(description="Organization id for platform design")] = None,
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+    force: Annotated[bool, Query(description="Overwrite server design without version check")] = False,
 ) -> dict[str, Any]:
     _require_platform_design_writer(org_id)
-    design = PlatformDesign.from_dict(body.design)
+    incoming = PlatformDesign.from_dict(body.design)
+    design = _prepare_platform_design_save(org_id, incoming, if_match=if_match, force=force)
     issues = validate_platform_design(design)
     if any(i.severity == "block" for i in issues):
         save_platform_design(design, org_id=org_id)
@@ -256,17 +340,21 @@ async def put_platform_design(
                 "saved": True,
                 "applied": False,
                 "status": "blocked",
+                "design_version": design.design_version,
             },
         )
     try:
         if compile_after:
-            return save_platform_settings(design, org_id=org_id)
+            result = save_platform_settings(design, org_id=org_id)
+            result["design_version"] = design.design_version
+            return result
         save_platform_design(design, org_id=org_id)
         return {
             "saved": True,
             "applied": False,
             "issues": _issues_payload(issues),
             "post_save_hint": "ready",
+            "design_version": design.design_version,
         }
     except ValueError as exc:
         log.warning("Platform design save failed validation: %s", exc)
@@ -371,30 +459,42 @@ def _platform_for_library(project_id: str) -> Any:
 
 @router.get("/libraries/{project_id}/design")
 async def get_library_design(
+    response: Response,
     project_id: Annotated[str, Depends(require_project_member_in_org)],
 ) -> dict[str, Any]:
     design = load_library_design(project_id, create_if_missing=True)
     platform = _platform_for_library(project_id)
+    response.headers["ETag"] = format_design_etag(design.design_version)
     issues = validate_library_design(design, platform)
     return {
         "design": design.to_dict(),
+        "design_version": design.design_version,
+        "execution_order": execution_order_payload(design),
+        **generation_status_payload(design),
         "active": resolved_models_payload(design, platform),
         "issues": [{"code": i.code, "severity": i.severity, "message": i.message} for i in issues],
     }
 
 
-@router.put("/libraries/{project_id}/design")
+@router.put("/libraries/{project_id}/design", responses=merge_responses(RESPONSE_409))
 async def put_library_design(
     project_id: Annotated[str, Depends(require_project_member_in_org)],
     body: LibraryDesignBody,
     compile_after: Annotated[bool, Query(alias="compile")] = True,
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+    force: Annotated[bool, Query(description="Overwrite server design without version check")] = False,
 ) -> dict[str, Any]:
-    design = LibraryDesign.from_dict(body.design)
+    incoming = LibraryDesign.from_dict(body.design)
+    design = _prepare_library_design_save(
+        project_id,
+        incoming,
+        if_match=if_match,
+        force=force,
+    )
     if not compile_after:
-        design.project_id = project_id
-        save_library_design(design)
         platform = _platform_for_library(project_id)
         issues = validate_library_design(design, platform)
+        save_library_design(design)
         return {
             "saved": True,
             "applied": False,
@@ -402,8 +502,11 @@ async def put_library_design(
             "active": resolved_models_payload(design, platform),
             "issues": [{"code": i.code, "severity": i.severity, "message": i.message} for i in issues],
             "post_save_hint": "ready",
+            "design_version": design.design_version,
         }
-    return save_library_settings(project_id, design)
+    result = save_library_settings(project_id, design)
+    result["design_version"] = design.design_version
+    return result
 
 
 @router.post("/libraries/{project_id}/design/reset", responses=RESPONSE_404)
@@ -411,6 +514,52 @@ async def post_reset_library_design(
     project_id: Annotated[str, Depends(require_project_member_in_org)],
 ) -> dict[str, Any]:
     return reset_library_settings(project_id)
+
+
+@router.get("/libraries/{project_id}/design/history")
+async def get_library_design_history(
+    project_id: Annotated[str, Depends(require_project_reader_in_org)],
+) -> dict[str, Any]:
+    from local_rag.design.snapshots import list_library_design_snapshots
+    return {
+        "project_id": project_id,
+        "snapshots": list_library_design_snapshots(project_id),
+    }
+
+
+@router.post("/libraries/{project_id}/design/snapshot")
+async def post_library_design_snapshot(
+    project_id: Annotated[str, Depends(require_project_member_in_org)],
+    body: DesignSnapshotBody,
+) -> dict[str, Any]:
+    from local_rag.design.snapshots import create_library_design_snapshot
+    design = load_library_design(project_id, create_if_missing=True)
+    meta = create_library_design_snapshot(
+        project_id,
+        design.to_dict(),
+        name=body.name,
+        design_version=design.design_version,
+    )
+    return {"project_id": project_id, **meta}
+
+
+@router.get("/libraries/{project_id}/design/history/{snapshot_id}")
+async def get_library_design_history_snapshot(
+    project_id: Annotated[str, Depends(require_project_reader_in_org)],
+    snapshot_id: str,
+) -> dict[str, Any]:
+    from local_rag.design.snapshots import get_library_design_snapshot
+    record = get_library_design_snapshot(project_id, snapshot_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Snapshot not found.")
+    return {
+        "project_id": project_id,
+        "snapshot_id": record.get("snapshot_id") or snapshot_id,
+        "name": record.get("name"),
+        "created_at": record.get("created_at"),
+        "design_version": record.get("design_version"),
+        "design": record.get("design"),
+    }
 
 
 @router.post("/libraries/{project_id}/design/compile")

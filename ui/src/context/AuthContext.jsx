@@ -46,18 +46,18 @@ export const AuthProvider = ({ children }) => {
     }
   }, [loadProfile])
 
-  const login = useCallback(async (email, password) => {
-    await loginApi(email, password)
+  const login = useCallback(async (email, password, mfaCode = '') => {
+    await loginApi(email, password, mfaCode)
     return loadProfile()
   }, [loadProfile])
 
-  const loginVendor = useCallback(async (username, password) => {
-    await loginVendorApi(username, password)
+  const loginVendor = useCallback(async (username, password, mfaCode = '') => {
+    await loginVendorApi(username, password, mfaCode)
     return loadProfile()
   }, [loadProfile])
 
-  const loginOrg = useCallback(async (username, orgId, password) => {
-    await loginOrgApi(username, orgId, password)
+  const loginOrg = useCallback(async (username, orgId, password, mfaCode = '') => {
+    await loginOrgApi(username, orgId, password, mfaCode)
     return loadProfile()
   }, [loadProfile])
 
@@ -84,6 +84,7 @@ export const AuthProvider = ({ children }) => {
       orgMemberships.map((grant) => [grant.org_id, grant.role]),
     )
     const mustChangePassword = Boolean(user?.must_change_password)
+    const mfaEnrollmentRequired = Boolean(user?.mfa_enrollment_required)
     return {
       user,
       isAuthenticated: Boolean(user),
@@ -92,6 +93,7 @@ export const AuthProvider = ({ children }) => {
       orgMemberships,
       orgRoles,
       mustChangePassword,
+      mfaEnrollmentRequired,
       isLoading,
       login,
       loginVendor,
@@ -100,6 +102,7 @@ export const AuthProvider = ({ children }) => {
       logout,
       expireSession,
       refreshProfile: loadProfile,
+      loadProfile,
     }
   }, [user, isLoading, login, loginVendor, loginOrg, changePassword, logout, expireSession, loadProfile])
 

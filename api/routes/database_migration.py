@@ -26,6 +26,7 @@ from api.services.vector_migration_state import (
 )
 from local_rag.index.vector_engine import get_vector_engine, resolve_active_vector_backend
 from local_rag.logger import log
+from api.openapi_responses import RESPONSE_409, RESPONSE_422, merge_responses
 
 router = APIRouter(prefix="/api/database", tags=["database-migration"])
 
@@ -54,7 +55,10 @@ def _validate_target_backend(name: str) -> str:
     return backend
 
 
-@router.post("/backend/switch", response_model=BackendSwitchResponse)
+@router.post(
+    "/backend/switch",
+    responses=merge_responses(RESPONSE_422, RESPONSE_409),
+)
 async def switch_vector_backend(body: BackendSwitchRequest) -> BackendSwitchResponse:
     org_id = body.org_id.strip()
     assert_caller_may_access_org(org_id)
@@ -191,15 +195,24 @@ async def migration_stream(
 
 
 @router.get("/backend/active")
-async def active_vector_backend(org_id: Annotated[str, Query(min_length=1)]) -> dict[str, str]:
+async def active_vector_backend(org_id: Annotated[str, Query(min_length=1)]) -> dict[str, str | None]:
     require_org_reader(org_id)
     from local_rag.db.vector_backend_config_store import get_vector_backend_config
+    from local_rag.db.vector_db_catalog_resolve import resolve_active_vector_db_config
 
-    row = get_vector_backend_config(org_id)
-    if row is not None and row.status == "COMPLETE":
-        return {"backend": row.backend, "status": row.status}
-    manifest_backend = resolve_org_source_backend(org_id)
+    config_row = get_vector_backend_config(org_id)
+    catalog = resolve_active_vector_db_config(org_id)
+    if config_row is not None and config_row.status == "COMPLETE":
+        backend = config_row.backend
+        status = config_row.status
+    else:
+        backend = resolve_active_vector_backend(None, org_id=org_id)
+        status = config_row.status if config_row is not None else "NONE"
     return {
-        "backend": manifest_backend or resolve_active_vector_backend(None),
-        "status": row.status if row is not None else "NONE",
+        "backend": backend,
+        "status": status,
+        "catalog_id": catalog.id if catalog is not None else None,
+        "catalog_db_type": catalog.db_type.value if catalog is not None else None,
+        "catalog_hosting": catalog.hosting.value if catalog is not None else None,
+        "catalog_display_name": catalog.display_name if catalog is not None else None,
     }

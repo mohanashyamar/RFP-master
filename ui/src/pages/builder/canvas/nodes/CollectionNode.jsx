@@ -113,6 +113,19 @@ export function CollectionNode({ data, selected }) {
               Files ↗
             </button>
           )}
+          {data.project_id && data.callbacks?.onOpenPipeline && (
+            <button
+              type="button"
+              className="nodrag text-xs px-2 py-0.5 bg-violet-50 text-violet-700 rounded-lg hover:bg-violet-100 font-medium transition-colors"
+              title="Edit RAG pipeline on canvas"
+              onClick={(e) => {
+                e.stopPropagation()
+                data.callbacks.onOpenPipeline(data.project_id)
+              }}
+            >
+              Pipeline ↗
+            </button>
+          )}
         </div>
       )}
     />

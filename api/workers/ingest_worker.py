@@ -9,7 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from api.ingest_hooks import resolve_ingest_success_hook
-from api.ingest_runtime import merge_manifest_ingest_env, run_ingest_job
+from api.ingest_runtime import IngestJobRequest, merge_manifest_ingest_env, run_ingest_job
 from api.jobs.ingest_queue import (
     IngestJobRepository,
     clear_ingest_heartbeat,
@@ -169,45 +169,36 @@ def _requeue_when_wrong_tenant(
     return True
 
 
-def _process_job(job_id: str, queue_key: str) -> None:
-    if _requeue_when_embedding_unavailable(job_id, queue_key):
-        return
+def _set_worker_health(status: str) -> None:
+    _health_state["status"] = status
 
-    _health_state["status"] = "processing"
-    _health_state["last_job_id"] = job_id
 
-    repo = ingest_job_repository
-    record = repo.get(job_id)
-    if record is None:
-        _health_state["status"] = "idle"
-        return
-    if is_ingest_cancel_requested(record.namespace):
-        record.status = "cancelled"
-        record.finished_at = time.time()
-        repo.update(record)
-        finalize_ingest_reservation(record.namespace, org_id=record.org_id)
-        log.info("Ingest job cancelled (pre-run) job_id=%s ns=%s org=%s", job_id, record.namespace, record.org_id)
-        _health_state["status"] = "idle"
-        return
-    tenant_org = os.getenv("TENANT_NAMESPACE", "").strip()
-    if _requeue_when_wrong_tenant(job_id, queue_key, record, tenant_org):
-        _health_state["status"] = "idle"
-        return
-    payload = record.payload
-    record.status = "running"
-    record.started_at = time.time()
+def _cancel_job_before_run(record, repo, job_id: str) -> bool:
+    if not is_ingest_cancel_requested(record.namespace):
+        return False
+    record.status = "cancelled"
+    record.finished_at = time.time()
     repo.update(record)
-    log.info("Ingest job running job_id=%s ns=%s org=%s project=%s", job_id, record.namespace, record.org_id, payload.get("project_id"))
-    job_dict = record.to_dict()
-    job_dict["job_id"] = job_id
-    lock = threading.Lock()
+    finalize_ingest_reservation(record.namespace, org_id=record.org_id)
+    log.info(
+        "Ingest job cancelled (pre-run) job_id=%s ns=%s org=%s",
+        job_id,
+        record.namespace,
+        record.org_id,
+    )
+    return True
 
-    from api.ingest_jobs import job_store
 
-    cancel_token = job_store.cancel_token_for(record.namespace)
-
-    # Flush logs to Redis every second so the UI sees live progress
+def _start_job_background_threads(
+    job_id: str,
+    record,
+    job_dict: dict,
+    lock: threading.Lock,
+    repo: IngestJobRepository,
+    cancel_token,
+) -> tuple[threading.Event, threading.Thread, threading.Event, threading.Thread]:
     flush_stop = threading.Event()
+
     def _flush_loop() -> None:
         from api.jobs.ingest_checkpoints import is_ingest_pause_requested
 
@@ -218,9 +209,13 @@ def _process_job(job_id: str, queue_key: str) -> None:
                 cancel_token.request_pause()
             touch_ingest_heartbeat(job_id)
             _flush_logs_to_redis(job_id, job_dict, lock, repo)
-    flush_thread = threading.Thread(target=_flush_loop, daemon=True, name=f"log-flush-{job_id[:8]}")
-    flush_thread.start()
 
+    flush_thread = threading.Thread(
+        target=_flush_loop,
+        daemon=True,
+        name=f"log-flush-{job_id[:8]}",
+    )
+    flush_thread.start()
     watchdog_stop = threading.Event()
 
     def _job_watchdog() -> None:
@@ -242,10 +237,107 @@ def _process_job(job_id: str, queue_key: str) -> None:
         name=f"ingest-watchdog-{job_id[:8]}",
     )
     watchdog_thread.start()
+    return flush_stop, flush_thread, watchdog_stop, watchdog_thread
 
-    def merge_env(env: dict) -> None:
-        merge_manifest_ingest_env(env, payload.get("project_id"))
 
+def _build_ingest_job_request(
+    *,
+    job_dict: dict,
+    lock: threading.Lock,
+    payload: dict,
+    record,
+    cancel_token,
+    trace_id: str,
+    hook,
+) -> IngestJobRequest:
+    return IngestJobRequest(
+        job=job_dict,
+        lock=lock,
+        staged_paths=list(payload.get("staged_paths") or []),
+        clean_first=bool(payload.get("clean_first")),
+        formats=payload.get("formats"),
+        merge_env=lambda env: merge_manifest_ingest_env(env, payload.get("project_id")),
+        on_success=hook,
+        project_id=payload.get("project_id"),
+        phase=str(payload.get("phase") or "ingest"),
+        sweep_removed_sources=bool(payload.get("sweep_removed_sources")),
+        org_id=record.org_id,
+        cancel_token=cancel_token,
+        trace_id=trace_id,
+        job_namespace=record.namespace,
+        job_payload=dict(payload),
+        webhook_url=str(payload.get("webhook_url") or "").strip() or None,
+    )
+
+
+def _finalize_running_job_record(record, repo, job_id: str, job_dict: dict, queue_key: str) -> None:
+    record = repo.get(job_id) or record
+    record.logs = list(job_dict.get("logs") or record.logs)
+    terminal_status = str(job_dict.get("status") or "")
+    if terminal_status in {"done", "partial", "cancelled", "paused"}:
+        record.status = terminal_status
+        record.finished_at = time.time()
+        repo.update(record)
+        log.info(
+            "Ingest job finished job_id=%s ns=%s org=%s status=%s",
+            job_id,
+            record.namespace,
+            record.org_id,
+            terminal_status,
+        )
+        return
+    handle_ingest_job_failure(
+        record,
+        error=_failure_message(record.logs),
+        queue_key=queue_key,
+    )
+
+
+def _process_job(job_id: str, queue_key: str) -> None:
+    if _requeue_when_embedding_unavailable(job_id, queue_key):
+        return
+
+    _set_worker_health("processing")
+    _health_state["last_job_id"] = job_id
+
+    repo = ingest_job_repository
+    record = repo.get(job_id)
+    if record is None:
+        _set_worker_health("idle")
+        return
+    if _cancel_job_before_run(record, repo, job_id):
+        _set_worker_health("idle")
+        return
+    tenant_org = os.getenv("TENANT_NAMESPACE", "").strip()
+    if _requeue_when_wrong_tenant(job_id, queue_key, record, tenant_org):
+        _set_worker_health("idle")
+        return
+    payload = record.payload
+    record.status = "running"
+    record.started_at = time.time()
+    repo.update(record)
+    log.info(
+        "Ingest job running job_id=%s ns=%s org=%s project=%s",
+        job_id,
+        record.namespace,
+        record.org_id,
+        payload.get("project_id"),
+    )
+    job_dict = record.to_dict()
+    job_dict["job_id"] = job_id
+    lock = threading.Lock()
+
+    from api.ingest_jobs import job_store
+
+    cancel_token = job_store.cancel_token_for(record.namespace)
+    flush_stop, flush_thread, watchdog_stop, _watchdog_thread = _start_job_background_threads(
+        job_id,
+        record,
+        job_dict,
+        lock,
+        repo,
+        cancel_token,
+    )
     hook = resolve_ingest_success_hook(
         payload.get("success_hook"),
         project_id=payload.get("project_id"),
@@ -253,9 +345,8 @@ def _process_job(job_id: str, queue_key: str) -> None:
     )
     from local_rag.org.context import reset_active_org_id, set_active_org_id
 
-    org_token = None
+    org_token = set_active_org_id(record.org_id) if record.org_id else None
     if record.org_id:
-        org_token = set_active_org_id(record.org_id)
         from local_rag.runtime.bootstrap import load_org_dotenv
 
         load_org_dotenv(record.org_id)
@@ -263,43 +354,17 @@ def _process_job(job_id: str, queue_key: str) -> None:
     touch_ingest_heartbeat(job_id)
     try:
         run_ingest_job(
-            job=job_dict,
-            lock=lock,
-            staged_paths=list(payload.get("staged_paths") or []),
-            clean_first=bool(payload.get("clean_first")),
-            formats=payload.get("formats"),
-            merge_env=merge_env,
-            on_success=hook,
-            project_id=payload.get("project_id"),
-            phase=str(payload.get("phase") or "ingest"),
-            sweep_removed_sources=bool(payload.get("sweep_removed_sources")),
-            org_id=record.org_id,
-            cancel_token=cancel_token,
-            trace_id=trace_id,
-            job_namespace=record.namespace,
-            job_payload=dict(payload),
-            webhook_url=str(payload.get("webhook_url") or "").strip() or None,
+            _build_ingest_job_request(
+                job_dict=job_dict,
+                lock=lock,
+                payload=payload,
+                record=record,
+                cancel_token=cancel_token,
+                trace_id=trace_id,
+                hook=hook,
+            ),
         )
-        record = repo.get(job_id) or record
-        record.logs = list(job_dict.get("logs") or record.logs)
-        terminal_status = str(job_dict.get("status") or "")
-        if terminal_status in {"done", "partial", "cancelled", "paused"}:
-            record.status = terminal_status
-            record.finished_at = time.time()
-            repo.update(record)
-            log.info(
-                "Ingest job finished job_id=%s ns=%s org=%s status=%s",
-                job_id,
-                record.namespace,
-                record.org_id,
-                terminal_status,
-            )
-        else:
-            handle_ingest_job_failure(
-                record,
-                error=_failure_message(record.logs),
-                queue_key=queue_key,
-            )
+        _finalize_running_job_record(record, repo, job_id, job_dict, queue_key)
     except Exception as exc:
         record = repo.get(job_id) or record
         record.logs.append(f"ERROR: {exc}")
@@ -318,7 +383,27 @@ def _process_job(job_id: str, queue_key: str) -> None:
             clear_ingest_cancel_requested(record.namespace)
 
     _health_state["jobs_processed"] += 1
-    _health_state["status"] = "idle"
+    _set_worker_health("idle")
+
+
+def _run_idle_queue_maintenance(tenant_org: str) -> None:
+    from api.jobs.ingest_scheduler import promote_due_scheduled_jobs
+    from api.jobs.ingest_webhooks import process_webhook_retries
+
+    promote_due_scheduled_jobs(tenant_org=tenant_org or None)
+    process_webhook_retries(limit=10)
+
+
+def _parse_queue_job_id(raw: str) -> str | None:
+    try:
+        data = json.loads(raw)
+        job_id = data.get("job_id")
+        if not job_id:
+            raise KeyError("job_id")
+        return str(job_id)
+    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+        log.error("Ingest worker received malformed queue entry — skipping: %s", exc)
+        return None
 
 
 def main() -> None:
@@ -358,22 +443,13 @@ def main() -> None:
                 )
             continue
         if not item:
-            from api.jobs.ingest_scheduler import promote_due_scheduled_jobs
-            from api.jobs.ingest_webhooks import process_webhook_retries
-
-            promote_due_scheduled_jobs(tenant_org=tenant_org or None)
-            process_webhook_retries(limit=10)
+            _run_idle_queue_maintenance(tenant_org)
             continue
         queue_key, raw = item
-        try:
-            data = json.loads(raw)
-            job_id = data.get("job_id")
-            if not job_id:
-                raise KeyError("job_id")
-        except (json.JSONDecodeError, KeyError, TypeError) as exc:
-            log.error("Ingest worker received malformed queue entry — skipping: %s", exc)
+        job_id = _parse_queue_job_id(raw)
+        if job_id is None:
             continue
-        _process_job(str(job_id), str(queue_key))
+        _process_job(job_id, str(queue_key))
 
 
 if __name__ == "__main__":

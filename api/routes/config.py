@@ -121,6 +121,42 @@ class ConfigUpdate(BaseModel):
     updates: dict[str, str]
 
 
+def _persist_config_updates(value_changed_keys: list[str], merged_updates: dict[str, str]) -> None:
+    for key in value_changed_keys:
+        value = merged_updates[key]
+        set_key(str(_ENV_PATH), key, value, quote_mode="auto")
+        os.environ[key] = value
+
+
+def _log_config_update(value_changed_keys: list[str], merged_updates: dict[str, str]) -> None:
+    principal = get_request_principal()
+    actor = getattr(principal, "user_id", None) if principal else None
+    sensitive_markers = {"KEY", "TOKEN", "SECRET", "PASSWORD"}
+    logged = {
+        key: "***" if any(marker in key.upper() for marker in sensitive_markers) else merged_updates[key]
+        for key in value_changed_keys
+    }
+    if logged:
+        log.info("Config updated keys=%s actor=%s", logged, actor or "api-key")
+        return
+    log.info("Config save: no value changes detected actor=%s", actor or "api-key")
+
+
+def _apply_config_reload(value_changed_keys: list[str]) -> tuple[list[str], bool]:
+    restart_required_keys = sorted(set(value_changed_keys) & _RESTART_REQUIRED_KEYS)
+    live_apply_keys = sorted(set(value_changed_keys) & _LIVE_APPLY_SAFE_KEYS)
+    restart_required = bool(restart_required_keys)
+    applied_live = False
+    if value_changed_keys:
+        try:
+            _reload_config_only()
+        except Exception as exc:
+            log.error("Config reload failed after disk write keys=%s error=%s", value_changed_keys, exc, exc_info=True)
+        if live_apply_keys and not restart_required:
+            applied_live = True
+    return live_apply_keys, applied_live
+
+
 @router.put("", responses=merge_responses(RESPONSE_400, RESPONSE_403))
 def update_config(
     body: ConfigUpdate,
@@ -140,35 +176,11 @@ def update_config(
     raw_disk = dict(dotenv_values(_ENV_PATH)) if _ENV_PATH.exists() else {}
     merged_updates = dict(body.updates)
     value_changed_keys = _keys_with_value_changes(merged_updates, raw_disk)
-
-    for key in value_changed_keys:
-        value = merged_updates[key]
-        set_key(str(_ENV_PATH), key, value, quote_mode="auto")
-        os.environ[key] = value
-
-    principal = get_request_principal()
-    actor = getattr(principal, "user_id", None) if principal else None
-    _SENSITIVE = {"KEY", "TOKEN", "SECRET", "PASSWORD"}
-    logged = {
-        k: "***" if any(s in k.upper() for s in _SENSITIVE) else merged_updates[k]
-        for k in value_changed_keys
-    }
-    if logged:
-        log.info("Config updated keys=%s actor=%s", logged, actor or "api-key")
-    else:
-        log.info("Config save: no value changes detected actor=%s", actor or "api-key")
-
+    _persist_config_updates(value_changed_keys, merged_updates)
+    _log_config_update(value_changed_keys, merged_updates)
+    live_apply_keys, applied_live = _apply_config_reload(value_changed_keys)
     restart_required_keys = sorted(set(value_changed_keys) & _RESTART_REQUIRED_KEYS)
-    live_apply_keys = sorted(set(value_changed_keys) & _LIVE_APPLY_SAFE_KEYS)
     restart_required = bool(restart_required_keys)
-    applied_live = False
-    if value_changed_keys:
-        try:
-            _reload_config_only()
-        except Exception as exc:
-            log.error("Config reload failed after disk write keys=%s error=%s", value_changed_keys, exc, exc_info=True)
-        if live_apply_keys and not restart_required:
-            applied_live = True
     return {
         "status": "saved",
         "changed_keys": value_changed_keys,

@@ -12,6 +12,7 @@ from local_rag.design.validator_checks import (
     validate_structure_block,
     validate_vector_store,
 )
+from local_rag.design.pipeline_topology import validate_pipeline_topology
 
 
 def validate_platform_design(design: PlatformDesign) -> list[CompatibilityIssue]:
@@ -33,6 +34,7 @@ def validate_library_design(
     issues: list[CompatibilityIssue] = []
     validate_library_project_id(design.project_id, issues)
     validate_model_overrides(design.overrides, issues)
+    issues.extend(validate_pipeline_topology(design))
     if platform is not None:
         append_platform_blocking_issues(validate_platform_design(platform), issues)
     return issues

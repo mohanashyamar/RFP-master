@@ -19,9 +19,9 @@ from alembic import op
 from sqlalchemy import text
 
 revision: str = "014"
-down_revision: Union[str, None] = "013"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "013"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 _ROOT = Path(__file__).resolve().parents[2]
 _CATALOG_PATH = _ROOT / "alembic" / "seeds" / "catalog.json"

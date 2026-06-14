@@ -1,12 +1,10 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 import { NAV, ORG_TABS } from '../../studio/copy'
+import { studioNavTabClass } from '../../lib/studio-nav-tabs'
 import { OrganizationStructureProvider } from './OrganizationStructureContext'
 
-const tabClass = ({ isActive }) =>
-  `px-3 py-1.5 rounded-lg text-sm whitespace-nowrap ${
-    isActive ? 'bg-indigo-50 text-indigo-800 font-medium' : 'text-slate-700 hover:bg-slate-100'
-  }`
+const tabClass = studioNavTabClass
 
 export const OrganizationLayout = () => {
   const routes = useTenantRoutes()

@@ -90,7 +90,22 @@ CREATE TABLE IF NOT EXISTS users (
     is_platform_admin BOOLEAN NOT NULL DEFAULT false,
     token_version INTEGER NOT NULL DEFAULT 1,
     must_change_password BOOLEAN NOT NULL DEFAULT false,
+    password_changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)
+"""
+
+USERS_PASSWORD_CHANGED_AT_COLUMN = """
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+"""
+
+USER_MFA_TOTP_TABLE = """
+CREATE TABLE IF NOT EXISTS user_mfa_totp (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    secret_enc TEXT NOT NULL,
+    verified BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    verified_at TIMESTAMPTZ
 )
 """
 
@@ -284,6 +299,184 @@ CREATE INDEX IF NOT EXISTS ix_model_catalog_org_status_class
 ON model_catalog (org_id, status, model_class)
 """
 
+ORG_INGEST_CONFIG_TABLE = """
+CREATE TABLE IF NOT EXISTS org_ingest_config (
+    org_id TEXT PRIMARY KEY REFERENCES organizations(org_id) ON DELETE CASCADE,
+    chunk_quota BIGINT,
+    max_file_bytes BIGINT,
+    max_section_bytes BIGINT,
+    max_concurrent_jobs INT,
+    max_files_per_start INT,
+    max_staged_bytes BIGINT,
+    allowed_extensions JSONB,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_org_ingest_chunk_quota CHECK (chunk_quota IS NULL OR chunk_quota >= 0),
+    CONSTRAINT chk_org_ingest_max_file CHECK (max_file_bytes IS NULL OR max_file_bytes >= 1024),
+    CONSTRAINT chk_org_ingest_max_section CHECK (max_section_bytes IS NULL OR max_section_bytes >= 1024),
+    CONSTRAINT chk_org_ingest_concurrent CHECK (max_concurrent_jobs IS NULL OR max_concurrent_jobs >= 1),
+    CONSTRAINT chk_org_ingest_max_files CHECK (max_files_per_start IS NULL OR max_files_per_start >= 1),
+    CONSTRAINT chk_org_ingest_max_staged CHECK (max_staged_bytes IS NULL OR max_staged_bytes >= 1)
+)
+"""
+
+ORG_WEBHOOK_CONFIG_TABLE = """
+CREATE TABLE IF NOT EXISTS org_webhook_config (
+    org_id TEXT PRIMARY KEY REFERENCES organizations(org_id) ON DELETE CASCADE,
+    webhook_url TEXT,
+    webhook_secret_enc TEXT,
+    timeout_seconds INT NOT NULL DEFAULT 10,
+    max_attempts INT NOT NULL DEFAULT 3,
+    backoff_seconds JSONB NOT NULL DEFAULT '[5, 30, 120]',
+    enabled BOOLEAN NOT NULL DEFAULT true,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_org_webhook_timeout CHECK (timeout_seconds >= 1 AND timeout_seconds <= 300),
+    CONSTRAINT chk_org_webhook_max_attempts CHECK (max_attempts >= 1 AND max_attempts <= 20)
+)
+"""
+
+ORG_RATE_LIMIT_CONFIG_TABLE = """
+CREATE TABLE IF NOT EXISTS org_rate_limit_config (
+    org_id TEXT PRIMARY KEY REFERENCES organizations(org_id) ON DELETE CASCADE,
+    general_per_minute INT NOT NULL DEFAULT 120,
+    login_per_minute INT NOT NULL DEFAULT 10,
+    ingest_start_per_minute INT NOT NULL DEFAULT 10,
+    ingest_org_start_per_minute INT NOT NULL DEFAULT 30,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_org_rate_limit_general CHECK (general_per_minute >= 1),
+    CONSTRAINT chk_org_rate_limit_login CHECK (login_per_minute >= 1),
+    CONSTRAINT chk_org_rate_limit_ingest_start CHECK (ingest_start_per_minute >= 1),
+    CONSTRAINT chk_org_rate_limit_ingest_org CHECK (ingest_org_start_per_minute >= 1)
+)
+"""
+
+ORG_FEATURE_FLAGS_TABLE = """
+CREATE TABLE IF NOT EXISTS org_feature_flags (
+    org_id TEXT PRIMARY KEY REFERENCES organizations(org_id) ON DELETE CASCADE,
+    retrieval_rescue_enabled BOOLEAN NOT NULL DEFAULT false,
+    retrieval_audit_mode TEXT NOT NULL DEFAULT 'auto',
+    pii_redaction_enabled BOOLEAN NOT NULL DEFAULT false,
+    metadata_enrichment_enabled BOOLEAN NOT NULL DEFAULT false,
+    quarantine_suspicious BOOLEAN NOT NULL DEFAULT false,
+    mcp_local_inference_required BOOLEAN NOT NULL DEFAULT true,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_org_feature_audit_mode
+        CHECK (retrieval_audit_mode IN ('off', 'auto', 'on'))
+)
+"""
+
+ORG_SECURITY_CONFIG_TABLE = """
+CREATE TABLE IF NOT EXISTS org_security_config (
+    org_id TEXT PRIMARY KEY REFERENCES organizations(org_id) ON DELETE CASCADE,
+    password_min_length INT NOT NULL DEFAULT 8,
+    password_require_numbers BOOLEAN NOT NULL DEFAULT false,
+    password_require_uppercase BOOLEAN NOT NULL DEFAULT false,
+    password_require_special BOOLEAN NOT NULL DEFAULT false,
+    password_max_age_days INT,
+    mfa_required BOOLEAN NOT NULL DEFAULT false,
+    session_timeout_minutes INT NOT NULL DEFAULT 10080,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_org_security_min_length CHECK (password_min_length >= 8 AND password_min_length <= 128),
+    CONSTRAINT chk_org_security_max_age CHECK (password_max_age_days IS NULL OR password_max_age_days >= 1),
+    CONSTRAINT chk_org_security_session_timeout
+        CHECK (session_timeout_minutes >= 5 AND session_timeout_minutes <= 525600)
+)
+"""
+
+ORG_CONNECTOR_CATALOG_TABLE = """
+CREATE TABLE IF NOT EXISTS org_connector_catalog (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id TEXT NOT NULL REFERENCES organizations(org_id) ON DELETE CASCADE,
+    connector_type TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    config JSONB NOT NULL DEFAULT '{}',
+    credentials_enc TEXT,
+    enabled BOOLEAN NOT NULL DEFAULT true,
+    last_synced_at TIMESTAMPTZ,
+    error_message TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_org_connector_type
+        CHECK (connector_type IN ('local_folder', 's3'))
+)
+"""
+
+ORG_CONNECTOR_CATALOG_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_org_connector_catalog_org
+    ON org_connector_catalog (org_id, updated_at DESC)
+"""
+
+ORG_SSO_CONFIG_TABLE = """
+CREATE TABLE IF NOT EXISTS org_sso_config (
+    org_id TEXT PRIMARY KEY REFERENCES organizations(org_id) ON DELETE CASCADE,
+    provider TEXT NOT NULL DEFAULT 'oidc',
+    discovery_url TEXT,
+    client_id TEXT,
+    client_secret_enc TEXT,
+    saml_metadata_url TEXT,
+    saml_entity_id TEXT,
+    enabled BOOLEAN NOT NULL DEFAULT false,
+    force_sso BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_org_sso_provider CHECK (provider IN ('oidc', 'saml'))
+)
+"""
+
+ORGANIZATIONS_AUDIT_RETENTION_COLUMN = """
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS audit_retention_days INT
+"""
+
+ORG_BM25_CONFIG_TABLE = """
+CREATE TABLE IF NOT EXISTS org_bm25_config (
+    org_id TEXT PRIMARY KEY REFERENCES organizations(org_id) ON DELETE CASCADE,
+    storage_backend TEXT,
+    bucket_name TEXT,
+    prefix TEXT,
+    endpoint_url TEXT,
+    credentials_enc TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_org_bm25_backend
+        CHECK (storage_backend IS NULL OR storage_backend IN ('local', 's3'))
+)
+"""
+
+ORG_TELEMETRY_CONFIG_TABLE = """
+CREATE TABLE IF NOT EXISTS org_telemetry_config (
+    org_id TEXT PRIMARY KEY REFERENCES organizations(org_id) ON DELETE CASCADE,
+    enabled BOOLEAN NOT NULL DEFAULT false,
+    otlp_endpoint TEXT,
+    service_name TEXT,
+    headers_enc TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+"""
+
+ORG_CUSTOM_ROLES_TABLE = """
+CREATE TABLE IF NOT EXISTS org_custom_roles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id TEXT NOT NULL REFERENCES organizations(org_id) ON DELETE CASCADE,
+    role_key TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    permissions JSONB NOT NULL DEFAULT '[]',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_org_custom_roles_key UNIQUE (org_id, role_key)
+)
+"""
+
+ORG_CUSTOM_ROLES_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_org_custom_roles_org
+    ON org_custom_roles (org_id, role_key)
+"""
+
+ORG_RETRIEVAL_CONFIG_TABLE = """
+CREATE TABLE IF NOT EXISTS org_retrieval_config (
+    org_id TEXT PRIMARY KEY REFERENCES organizations(org_id) ON DELETE CASCADE,
+    values JSONB NOT NULL DEFAULT '{}',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+"""
+
 ALL_DDL_STATEMENTS: tuple[str, ...] = (
     WORKSPACE_MANIFEST_TABLE,
     WORKSPACE_NODES_TABLE,
@@ -295,6 +488,8 @@ ALL_DDL_STATEMENTS: tuple[str, ...] = (
     RATE_LIMIT_BUCKETS_TABLE,
     USERS_TABLE,
     USERS_MUST_CHANGE_PASSWORD_COLUMN,
+    USERS_PASSWORD_CHANGED_AT_COLUMN,
+    USER_MFA_TOTP_TABLE,
     USER_ORG_GRANTS_TABLE,
     USER_ORG_GRANTS_INDEX,
     REFRESH_TOKENS_TABLE,
@@ -315,4 +510,18 @@ ALL_DDL_STATEMENTS: tuple[str, ...] = (
     MODEL_CATALOG_ORG_REPO_CLASS_INDEX,
     MODEL_CATALOG_STATUS_CLASS_INDEX,
     MODEL_CATALOG_ORG_STATUS_CLASS_INDEX,
+    ORG_RATE_LIMIT_CONFIG_TABLE,
+    ORG_INGEST_CONFIG_TABLE,
+    ORG_WEBHOOK_CONFIG_TABLE,
+    ORG_FEATURE_FLAGS_TABLE,
+    ORG_SECURITY_CONFIG_TABLE,
+    ORG_CONNECTOR_CATALOG_TABLE,
+    ORG_CONNECTOR_CATALOG_INDEX,
+    ORG_SSO_CONFIG_TABLE,
+    ORGANIZATIONS_AUDIT_RETENTION_COLUMN,
+    ORG_BM25_CONFIG_TABLE,
+    ORG_TELEMETRY_CONFIG_TABLE,
+    ORG_CUSTOM_ROLES_TABLE,
+    ORG_CUSTOM_ROLES_INDEX,
+    ORG_RETRIEVAL_CONFIG_TABLE,
 )

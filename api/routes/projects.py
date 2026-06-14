@@ -483,11 +483,14 @@ class FolderConnectorRequest(BaseModel):
 
 
 @router.post("/{project_id}/connector/folder", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409, RESPONSE_503))
-async def connector_folder(scope: ScopedProjectOrgScope, req: FolderConnectorRequest) -> dict[str, Any]:
+async def connector_folder(
+    project_id: str,
+    scope: ScopedProjectOrgScope,
+    req: FolderConnectorRequest,
+) -> dict[str, Any]:
     """Stage files from an allowlisted folder, then start ingest (same as upload + index)."""
     from api.routes.project_ingest import project_folder_ingest_runner
 
-    project_id = scope.project_id
     with log_context(project_id=project_id, phase="studio"):
         job, lock, run_ingest = project_folder_ingest_runner(project_id, org_id=scope.org_id)
         return run_folder_connector(

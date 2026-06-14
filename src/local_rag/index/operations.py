@@ -47,6 +47,9 @@ def delete_chunks_by_source(source: str, *, org_id: str | None = None, project_i
             org_id=resolved_org,
         )
     bump_kb_revision_marker()
+    from local_rag.index.bm25_sidecar import get_bm25_sidecar
+
+    get_bm25_sidecar().reload_payload()
     invalidate_kb_caches(project_id=project_id)
     actor = get_request_principal()
     log_erasure_event(
@@ -60,8 +63,30 @@ def delete_chunks_by_source(source: str, *, org_id: str | None = None, project_i
 
 
 def rebuild_sparse_index() -> None:
-    """Rebuild BM25 sidecar from the active Chroma collection."""
-    get_db().rebuild_bm25_sidecar()
+    """Rebuild BM25 sidecar from the active dense store."""
+    from local_rag import config
+    from local_rag.index.bm25_sidecar import get_bm25_sidecar
+    from local_rag.index.registry import resolve_backend_name
+    from local_rag.runtime_config.state import get_request_manifest
+
+    manifest = get_request_manifest()
+    index = getattr(manifest, "index", None) if manifest is not None else None
+    backend = resolve_backend_name(index if isinstance(index, dict) else None)
+    if backend == "chroma":
+        get_db().rebuild_bm25_sidecar()
+    else:
+        from local_rag.index.bm25_store import rebuild_bm25_from_dense_store
+        from local_rag.index.dense.factory import resolve_runtime_dense_store
+        from local_rag.org.context import get_active_org_id
+
+        store = resolve_runtime_dense_store()
+        rebuild_bm25_from_dense_store(
+            store,
+            db_path=config.active_bm25_path(),
+            org_id=get_active_org_id(),
+        )
+        get_bm25_sidecar().reload_payload()
+    bump_kb_revision_marker()
 
 
 def reset_store_binding() -> None:

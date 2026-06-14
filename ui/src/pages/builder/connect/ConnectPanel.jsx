@@ -1,8 +1,11 @@
 import PropTypes from 'prop-types'
 import { useCallback, useState } from 'react'
 import { exportProject, getMcpSnippet } from '../../../studio/api'
+import { useOrg } from '../../../context/OrgContext'
+import { ApiCodeExportPanel } from './ApiCodeExportPanel'
 
-export function ConnectPanel({ projectId, connectBlock, onChange, disabled }) {
+export function ConnectPanel({ projectId, connectBlock, onChange, disabled, hideMcpToggle = false }) {
+  const { activeOrgId } = useOrg()
   const [mcpText, setMcpText] = useState('')
   const [exportPath, setExportPath] = useState('')
   const [busy, setBusy] = useState(false)
@@ -47,15 +50,17 @@ export function ConnectPanel({ projectId, connectBlock, onChange, disabled }) {
       <p className="text-sm text-slate-600">
         Export this library for MCP assistants or IT deployment scaffolds.
       </p>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={mcpEnabled}
-          disabled={disabled}
-          onChange={(e) => onChange({ ...connectBlock, mcp: e.target.checked })}
-        />
-        <span>Enable MCP connection for this library</span>
-      </label>
+      {!hideMcpToggle && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={mcpEnabled}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...connectBlock, mcp: e.target.checked })}
+          />
+          <span>Enable MCP connection for this library</span>
+        </label>
+      )}
       {error && <p className="text-xs text-red-700 bg-red-50 p-2 rounded">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <button
@@ -86,6 +91,7 @@ export function ConnectPanel({ projectId, connectBlock, onChange, disabled }) {
       {exportPath && (
         <p className="text-xs text-slate-500">Exported to: {exportPath}</p>
       )}
+      <ApiCodeExportPanel projectId={projectId} orgId={activeOrgId} />
     </div>
   )
 }
@@ -99,4 +105,5 @@ ConnectPanel.propTypes = {
   connectBlock: connectBlockPropType,
   onChange: PropTypes.func,
   disabled: PropTypes.bool,
+  hideMcpToggle: PropTypes.bool,
 }

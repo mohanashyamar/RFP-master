@@ -12,20 +12,36 @@ DEFAULT_CHROMA_TENANT = "default_tenant"
 DEFAULT_CHROMA_DATABASE = "default_database"
 
 
-def chroma_http_enabled() -> bool:
+def chroma_http_enabled(*, org_id: str | None = None) -> bool:
+    from local_rag.db.vector_db_catalog_resolve import resolve_chroma_connection_from_catalog
+
+    if resolve_chroma_connection_from_catalog(org_id):
+        return True
     return bool(os.getenv("CHROMA_HOST", "").strip())
 
 
-def _require_http_mode() -> None:
-    if chroma_http_enabled():
+def _require_http_mode(*, org_id: str | None = None) -> None:
+    if chroma_http_enabled(org_id=org_id):
         return
     raise RuntimeError(
         "CHROMA_HOST is required. Local Chroma vector_db mode is no longer supported.",
     )
 
 
-def _chroma_connection_settings() -> Settings:
-    _require_http_mode()
+def _chroma_connection_settings(*, org_id: str | None = None) -> Settings:
+    from local_rag.db.vector_db_catalog_resolve import resolve_chroma_connection_from_catalog
+    from local_rag.org.context import get_active_org_id
+
+    oid = org_id if org_id is not None else get_active_org_id()
+    catalog_conn = resolve_chroma_connection_from_catalog(oid)
+    if catalog_conn:
+        return Settings(
+            chroma_api_impl="chromadb.api.fastapi.FastAPI",
+            chroma_server_host=catalog_conn["host"],
+            chroma_server_http_port=int(catalog_conn["port"]),
+            chroma_server_ssl_enabled=bool(catalog_conn["ssl"]),
+        )
+    _require_http_mode(org_id=oid)
     host = os.getenv("CHROMA_HOST", "").strip() or "localhost"
     port_raw = os.getenv("CHROMA_PORT", "8000").strip()
     try:

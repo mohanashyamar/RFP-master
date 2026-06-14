@@ -8,7 +8,7 @@ from typing import Annotated, Iterator
 from fastapi import Header, HTTPException
 
 from api.deps.api_key_scope import assert_caller_may_access_org
-from api.deps.org_role import require_org_admin, require_org_reader
+from api.deps.org_role import require_org_admin, require_org_ingest_admin, require_org_members_admin, require_org_reader, require_org_settings_admin
 from api.deps.structure_completeness import require_org_structure_complete
 from local_rag.org.request_scope import OrgScopeContext, org_request_scope
 
@@ -23,6 +23,27 @@ def require_org_path_reader(org_id: str) -> str:
     assert_caller_may_access_org(org_id)
     require_org_reader(org_id)
     require_org_structure_complete(org_id)
+    return org_id
+
+
+def require_org_path_ingest_admin(org_id: str) -> str:
+    """Validate path ``org_id`` for ingest-config routes; return validated id."""
+    assert_caller_may_access_org(org_id)
+    require_org_ingest_admin(org_id)
+    return org_id
+
+
+def require_org_path_settings_admin(org_id: str) -> str:
+    """Validate path ``org_id`` for org settings routes; return validated id."""
+    assert_caller_may_access_org(org_id)
+    require_org_settings_admin(org_id)
+    return org_id
+
+
+def require_org_path_members_admin(org_id: str) -> str:
+    """Validate path ``org_id`` for member-management routes; return validated id."""
+    assert_caller_may_access_org(org_id)
+    require_org_members_admin(org_id)
     return org_id
 
 

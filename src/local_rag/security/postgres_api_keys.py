@@ -112,6 +112,7 @@ def insert_api_key(
     expires_at: datetime | None = None,
     actor_user_id: str | None = None,
     actor_ip: str | None = None,
+    org_roles: dict[str, str] | None = None,
 ) -> tuple[int, str]:
     _require_expiry_in_production(expires_at)
     wildcard, org_ids = _normalize_org_scope(org_scope)
@@ -135,7 +136,7 @@ def insert_api_key(
         key_id = int(row[0])
         from local_rag.db.organization_store import sync_api_key_orgs
 
-        sync_api_key_orgs(conn, key_id, org_ids, wildcard=wildcard)
+        sync_api_key_orgs(conn, key_id, org_ids, wildcard=wildcard, org_roles=org_roles)
         _write_audit_log(
             conn,
             key_id=key_id,
@@ -221,10 +222,11 @@ def rotate_api_key_by_id(
             return None
         wildcard, label, expires_at = old
         org_rows = conn.execute(
-            "SELECT org_id FROM api_key_orgs WHERE key_id = %s ORDER BY org_id",
+            "SELECT org_id, role FROM api_key_orgs WHERE key_id = %s ORDER BY org_id",
             (key_id,),
         ).fetchall()
         org_ids = [str(row[0]) for row in org_rows]
+        org_roles = {str(row[0]): str(row[1]) for row in org_rows}
         conn.execute(
             """
             UPDATE api_keys
@@ -244,7 +246,7 @@ def rotate_api_key_by_id(
         new_id = int(row[0])
         from local_rag.db.organization_store import sync_api_key_orgs
 
-        sync_api_key_orgs(conn, new_id, org_ids, wildcard=bool(wildcard))
+        sync_api_key_orgs(conn, new_id, org_ids, wildcard=bool(wildcard), org_roles=org_roles)
         _write_audit_log(
             conn,
             key_id=key_id,
@@ -408,3 +410,116 @@ def _write_audit_log(
         """,
         (key_id, action, actor_user_id, actor_ip, org_id),
     )
+
+
+def api_key_belongs_to_org(key_id: int, org_id: str) -> bool:
+    oid = (org_id or "").strip()
+    if not oid:
+        return False
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        row = conn.execute(
+            """
+            SELECT 1
+            FROM api_keys k
+            INNER JOIN api_key_orgs ako ON ako.key_id = k.id
+            WHERE k.id = %s
+              AND k.org_scope_wildcard = false
+              AND ako.org_id = %s
+              AND k.revoked_at IS NULL
+            LIMIT 1
+            """,
+            (int(key_id), oid),
+        ).fetchone()
+    return row is not None
+
+
+def list_org_api_key_rows(org_id: str) -> list[dict[str, Any]]:
+    oid = (org_id or "").strip()
+    if not oid:
+        return []
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        rows = conn.execute(
+            """
+            SELECT
+                k.id,
+                k.label,
+                k.created_at,
+                k.expires_at,
+                k.last_used_at,
+                k.revoked_at,
+                ako.role
+            FROM api_keys k
+            INNER JOIN api_key_orgs ako ON ako.key_id = k.id
+            WHERE k.org_scope_wildcard = false
+              AND ako.org_id = %s
+            ORDER BY k.created_at DESC
+            """,
+            (oid,),
+        ).fetchall()
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        results.append(
+            {
+                "id": row[0],
+                "label": row[1],
+                "role": row[6],
+                "created_at": row[2].isoformat() if row[2] else None,
+                "expires_at": row[3].isoformat() if row[3] else None,
+                "last_used_at": row[4].isoformat() if row[4] else None,
+                "revoked_at": row[5].isoformat() if row[5] else None,
+            }
+        )
+    return results
+
+
+def insert_org_api_key(
+    key_secret: str,
+    org_id: str,
+    *,
+    role: str = "member",
+    label: str | None = None,
+    expires_at: datetime | None = None,
+    actor_user_id: str | None = None,
+    actor_ip: str | None = None,
+) -> tuple[int, str]:
+    from local_rag.security.org_roles import normalize_api_key_role
+
+    oid = (org_id or "").strip()
+    if not oid:
+        raise ValueError("org_id is required")
+    normalized_role = normalize_api_key_role(role)
+    return insert_api_key(
+        key_secret,
+        [oid],
+        label=label,
+        expires_at=expires_at,
+        actor_user_id=actor_user_id,
+        actor_ip=actor_ip,
+        org_roles={oid: normalized_role},
+    )
+
+
+def revoke_org_api_key_by_id(
+    key_id: int,
+    org_id: str,
+    *,
+    actor_user_id: str | None = None,
+    actor_ip: str | None = None,
+) -> bool:
+    if not api_key_belongs_to_org(key_id, org_id):
+        return False
+    return revoke_api_key_by_id(key_id, actor_user_id=actor_user_id, actor_ip=actor_ip)
+
+
+def rotate_org_api_key_by_id(
+    key_id: int,
+    org_id: str,
+    *,
+    actor_user_id: str | None = None,
+    actor_ip: str | None = None,
+) -> tuple[int, str, str] | None:
+    if not api_key_belongs_to_org(key_id, org_id):
+        return None
+    return rotate_api_key_by_id(key_id, actor_user_id=actor_user_id, actor_ip=actor_ip)

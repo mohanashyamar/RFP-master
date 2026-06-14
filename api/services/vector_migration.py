@@ -188,6 +188,9 @@ class VectorDatabaseMigrator:
                 job_id=self.job_id,
                 migrated_at=datetime.now(timezone.utc),
             )
+            from api.services.vector_db_catalog_service import sync_org_backend_with_catalog
+
+            sync_org_backend_with_catalog(self.org_id, self.target_backend)
             log.info("[vector_migration] complete job_id=%s org_id=%s", self.job_id, self.org_id)
             return self._progress
         except Exception as exc:
@@ -268,6 +271,9 @@ class VectorDatabaseMigrator:
             status="COMPLETE",
             migrated_at=datetime.now(timezone.utc),
         )
+        from api.services.vector_db_catalog_service import sync_org_backend_with_catalog
+
+        sync_org_backend_with_catalog(self.org_id, self.target_backend)
         get_org_registry().stop_org(self.org_id)
         self._rebuild_bm25_sidecars()
 
@@ -337,6 +343,8 @@ def activate_backend_direct(
     target_backend: str,
 ) -> None:
     """Activate a backend immediately with no data migration (empty org / first-time selection)."""
+    from api.services.vector_db_catalog_service import sync_org_backend_with_catalog
+
     target = target_backend.strip().lower()
     upsert_vector_backend_config(
         org_id=org_id,
@@ -344,5 +352,6 @@ def activate_backend_direct(
         status="COMPLETE",
         migrated_at=datetime.now(timezone.utc),
     )
+    sync_org_backend_with_catalog(org_id, target)
     get_org_registry().stop_org(org_id)
     log.info("[vector_migration] direct activation org_id=%s backend=%s", org_id, target)

@@ -109,10 +109,10 @@ def on_project_ingest_success(project_id: str, *, org_id: str | None = None):
     responses=merge_responses(RESPONSE_409),
 )
 async def upload_project_files(
+    project_id: str,
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)],
     files: Annotated[List[UploadFile], File(...)],
 ):
-    project_id = scope.project_id
     org_id = require_ingest_mutation_gates(project_id, scope.org_id)
     if load_manifest(project_id) is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
@@ -160,9 +160,9 @@ async def upload_project_files(
 
 @router.get("/{project_id}/ingest/files", responses=merge_responses(RESPONSE_404))
 def list_project_ingest_files(
+    project_id: str,
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_reader)],
 ):
-    project_id = scope.project_id
     if load_manifest(project_id) is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     return list_ingest_files(project_uploads_dir(project_id), project_id=project_id)
@@ -173,6 +173,7 @@ def list_project_ingest_files(
     responses=merge_responses(RESPONSE_400, RESPONSE_409, RESPONSE_503),
 )
 def start_project_ingest(
+    project_id: str,
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)],
     req: StartRequest,
     request: Request,
@@ -185,9 +186,9 @@ def start_project_ingest(
         enforce_staged_start_limits,
         resolve_idempotent_start,
     )
+    from local_rag.db.org_ingest_config_resolve import resolve_allowed_extensions
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
-    project_id = scope.project_id
     org_id = require_ingest_mutation_gates(project_id, scope.org_id)
     if load_manifest(project_id) is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
@@ -214,13 +215,14 @@ def start_project_ingest(
     job, lock = job_store.namespace(ns)
     uploads = project_uploads_dir(project_id)
     uploads.mkdir(parents=True, exist_ok=True)
-    staged = collect_staged_paths(uploads, SUPPORTED_EXTENSIONS)
+    allowed = resolve_allowed_extensions(org_id) or SUPPORTED_EXTENSIONS
+    staged = collect_staged_paths(uploads, allowed)
     if not staged and not req.clean_first:
         raise HTTPException(
             status_code=400,
             detail="No files are staged for ingestion. Upload files first.",
         )
-    enforce_staged_start_limits(staged)
+    enforce_staged_start_limits(staged, org_id=org_id)
     correlation_id = getattr(request.state, "correlation_id", None) or log_request_id.get()
 
     def _run(
@@ -301,6 +303,7 @@ def start_project_ingest(
     responses=merge_responses(RESPONSE_400, RESPONSE_404),
 )
 def dry_run_project_ingest(
+    project_id: str,
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)],
     req: DryRunRequest,
 ):
@@ -311,7 +314,6 @@ def dry_run_project_ingest(
     from local_rag.project_scope import project_runtime_scope
     from local_rag.runtime_config.snapshot import RuntimeSnapshot
 
-    project_id = scope.project_id
     org_id = require_ingest_mutation_gates(project_id, scope.org_id)
     manifest = load_manifest(project_id)
     if manifest is None:
@@ -367,10 +369,10 @@ def dry_run_project_ingest(
     responses=merge_responses(RESPONSE_409),
 )
 def clean_project_ingest(
+    project_id: str,
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)],
 ):
     """Wipe vector index, BM25 artifacts, and staging for this project."""
-    project_id = scope.project_id
     org_id = require_ingest_mutation_gates(project_id, scope.org_id)
     assert_wipe_org_matches_validated_org(project_id, org_id)
     manifest = load_manifest(project_id)
@@ -406,6 +408,7 @@ def clean_project_ingest(
             collection_name=snapshot.active_collection_name(),
             tenant=snapshot.active_tenant(),
             database=snapshot.active_database(),
+            org_id=org_id,
         )
         bump_kb_revision_marker()
         index_ops.reset_store_binding()
@@ -429,10 +432,10 @@ def clean_project_ingest(
 
 @router.post("/{project_id}/ingest/reload", responses=merge_responses(RESPONSE_404))
 def reload_project_vectorstore(
+    project_id: str,
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)],
 ):
     """Reload the vectorstore binding for the active project context."""
-    project_id = scope.project_id
     org_id = require_ingest_mutation_gates(project_id, scope.org_id)
     manifest = load_manifest(project_id)
     if manifest is None:
@@ -467,9 +470,9 @@ def reload_project_vectorstore(
     responses=merge_responses(RESPONSE_409),
 )
 def cancel_project_ingest(
+    project_id: str,
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)],
 ):
-    project_id = scope.project_id
     org_id = require_ingest_mutation_gates(project_id, scope.org_id)
     if load_manifest(project_id) is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
@@ -506,9 +509,9 @@ def cancel_project_ingest(
     responses=merge_responses(RESPONSE_409),
 )
 def pause_project_ingest(
+    project_id: str,
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)],
 ):
-    project_id = scope.project_id
     org_id = require_ingest_mutation_gates(project_id, scope.org_id)
     if load_manifest(project_id) is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
@@ -536,10 +539,10 @@ def pause_project_ingest(
     responses=merge_responses(RESPONSE_404, RESPONSE_409),
 )
 def resume_project_ingest(
+    project_id: str,
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)],
     job_id: str,
 ):
-    project_id = scope.project_id
     org_id = require_ingest_mutation_gates(project_id, scope.org_id)
     if load_manifest(project_id) is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
@@ -611,9 +614,9 @@ def resume_project_ingest(
 
 @router.get("/{project_id}/ingest/job", responses=merge_responses(RESPONSE_404))
 def project_ingest_job_status(
+    project_id: str,
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_reader)],
 ):
-    project_id = scope.project_id
     if load_manifest(project_id) is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     job, lock = job_store.namespace(_job_namespace(project_id))
@@ -625,11 +628,12 @@ def project_ingest_job_status(
     responses=merge_responses(RESPONSE_400, RESPONSE_404, RESPONSE_409, RESPONSE_503, RESPONSE_500),
 )
 def delete_project_ingest_file(
+    project_id: str,
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)],
     filename: str,
 ):
     """Remove a staged upload before ingest, or drop an indexed document from the org index."""
-    org_id = require_ingest_mutation_gates(scope.project_id, scope.org_id)
+    org_id = require_ingest_mutation_gates(project_id, scope.org_id)
     from api.services.ingest_file_delete import delete_ingest_file
 
-    return delete_ingest_file(project_id=scope.project_id, filename=filename, org_id=org_id)
+    return delete_ingest_file(project_id=project_id, filename=filename, org_id=org_id)

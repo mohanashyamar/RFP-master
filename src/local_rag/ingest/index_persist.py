@@ -50,6 +50,9 @@ def resolve_ingest_dense_store(
     backend: str | None = None,
 ) -> Any | None:
     """Return dense store for incremental writes when backend is not raw Chroma."""
+    from local_rag.db.vector_db_catalog_resolve import resolve_active_vector_db_config
+
+    catalog_row = resolve_active_vector_db_config()
     resolved_backend = backend or resolve_ingest_backend_name()
     if resolved_backend == "chroma":
         if embedding_fn is None or collection is None:
@@ -64,11 +67,11 @@ def resolve_ingest_dense_store(
     if resolved_backend == "pgvector":
         from local_rag.index.dense.pgvector_store import PgVectorDenseStore
 
-        return PgVectorDenseStore.from_runtime_config()
+        return PgVectorDenseStore.from_runtime_config(catalog_row=catalog_row)
     if resolved_backend == "qdrant":
         from local_rag.index.dense.qdrant_store import QdrantDenseStore
 
-        return QdrantDenseStore.from_runtime_config()
+        return QdrantDenseStore.from_runtime_config(catalog_row=catalog_row)
     return None
 
 

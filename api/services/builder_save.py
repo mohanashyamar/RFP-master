@@ -20,8 +20,9 @@ from local_rag.design.loader import (
     save_library_design,
     save_platform_design,
 )
+from local_rag.design.snapshots import auto_snapshot_on_save
 from local_rag.design.schema import LibraryDesign, PlatformDesign
-from local_rag.design.validator import validate_library_design, validate_platform_design
+from local_rag.design.versioning import bump_design_version
 from local_rag.org.storage import resolve_project_org_context
 from local_rag.project.loader import apply_project, load_manifest
 from local_rag.project.manifest import ProjectManifest
@@ -117,6 +118,7 @@ def save_library_settings(
 ) -> dict[str, Any]:
     design.project_id = project_id
     save_library_design(design)
+    auto_snapshot_on_save(project_id, design.design_version)
     platform = load_platform_design(org_id=resolve_project_org_context(project_id)[0])
     design_issues = validate_library_design(design, platform)
     if any(i.severity == "block" for i in design_issues):
@@ -179,9 +181,13 @@ def save_library_settings(
 
 
 def reset_library_settings(project_id: str) -> dict[str, Any]:
+    stored = load_library_design(project_id, create_if_missing=True)
     design = default_library_design(project_id)
+    design.design_version = bump_design_version(stored.design_version)
     save_library_design(design)
-    return save_library_settings(project_id, design)
+    result = save_library_settings(project_id, design)
+    result["design_version"] = design.design_version
+    return result
 
 
 def _library_ids_for_org(ws: WorkspaceManifest, org_id: str) -> list[str]:
@@ -267,5 +273,7 @@ def reset_platform_settings(*, org_id: str | None) -> dict[str, Any]:
     ws = load_workspace(create_if_missing=True)
     record = ws.organization_by_id(oid)
     org_name = record.display_name if record else "My Organization"
+    stored = load_platform_design(org_id=oid)
     design = default_platform_design(org_name)
+    design.design_version = bump_design_version(stored.design_version)
     return save_platform_settings(design, org_id=oid)

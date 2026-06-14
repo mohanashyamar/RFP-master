@@ -23,15 +23,18 @@ def dense_store_from_chroma_collection(
 
 def resolve_runtime_dense_store() -> ChromaDenseStore | Any:
     """Return dense store for active runtime snapshot (Chroma default)."""
+    from local_rag.db.vector_db_catalog_resolve import resolve_active_vector_db_config
+
+    catalog_row = resolve_active_vector_db_config()
     name = resolve_backend_name(_active_index_config())
     if name == "pgvector":
         from local_rag.index.dense.pgvector_store import PgVectorDenseStore
 
-        return PgVectorDenseStore.from_runtime_config()
+        return PgVectorDenseStore.from_runtime_config(catalog_row=catalog_row)
     if name == "qdrant":
         from local_rag.index.dense.qdrant_store import QdrantDenseStore
 
-        return QdrantDenseStore.from_runtime_config()
+        return QdrantDenseStore.from_runtime_config(catalog_row=catalog_row)
     from local_rag.vectorstore.cache import get_db
 
     manager = get_db()

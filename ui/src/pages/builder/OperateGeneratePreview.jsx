@@ -34,7 +34,13 @@ function chunkListKey(chunk) {
   return `${source}-${page}-${score}`
 }
 
-export function OperateGeneratePreview({ projectId, generationEnabled, llmConfigured }) {
+export function OperateGeneratePreview({
+  projectId,
+  generationEnabled,
+  llmConfigured,
+  onStreamDone,
+  embedded = false,
+}) {
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState('')
   const [chunks, setChunks] = useState([])
@@ -62,6 +68,7 @@ export function OperateGeneratePreview({ projectId, generationEnabled, llmConfig
             setAnswer(payload.answer ?? '')
             setChunks(rows)
             setSources(resolveAnswerSources(payload.sources, rows))
+            onStreamDone?.(payload)
           },
           onError: (msg) => {
             setError(msg)
@@ -89,7 +96,7 @@ export function OperateGeneratePreview({ projectId, generationEnabled, llmConfig
   const statusLabel = getGenerationStatusLabel(generationEnabled, llmConfigured)
 
   return (
-    <section className="border rounded-xl p-4 bg-white space-y-3">
+    <section className={embedded ? 'space-y-3' : 'border rounded-xl p-4 bg-white space-y-3'}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-medium text-slate-900">Test answer generation</h3>
         <span className={`text-xs px-2 py-0.5 rounded-full ${statusBadgeClass}`}>
@@ -147,4 +154,6 @@ OperateGeneratePreview.propTypes = {
   projectId: PropTypes.string,
   generationEnabled: PropTypes.bool,
   llmConfigured: PropTypes.bool,
+  onStreamDone: PropTypes.func,
+  embedded: PropTypes.bool,
 }

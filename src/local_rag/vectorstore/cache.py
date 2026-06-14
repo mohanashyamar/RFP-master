@@ -30,15 +30,20 @@ def _resolved_manager_cache_max() -> int:
 
 def snapshot_cache_key_from_snapshot(snap: object) -> str:
     """Cache key for a runtime snapshot (path | collection | embedding model)."""
+    from local_rag.db.vector_db_catalog_resolve import resolve_active_vector_db_config
+
     get = getattr(snap, "get", None)
     if get is None:
         return ""
+    catalog = resolve_active_vector_db_config()
+    catalog_id = catalog.id if catalog is not None else ""
     return "|".join([
         get("CHROMA_TENANT", ""),
         get("CHROMA_DATABASE", ""),
         get("VECTOR_DB_PATH", ""),
         get("COLLECTION_NAME", ""),
         get("EMBEDDING_MODEL", ""),
+        catalog_id,
     ])
 
 

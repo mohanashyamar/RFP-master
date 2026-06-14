@@ -59,31 +59,82 @@ def llm_generation_context(
         _llm_overrides.reset(token)
 
 
-def _resolve_llm_connection() -> tuple[str, str, str, str]:
+def _baseline_llm_connection() -> tuple[str, str, str, str]:
     models = active_rag_config().models
     overrides = _llm_overrides.get()
     provider = (overrides.provider if overrides else "") or os.getenv("LLM_PROVIDER", models.llm_provider or "")
     api_key = (overrides.api_key if overrides else "") or os.getenv("LLM_API_KEY", models.llm_api_key or "")
     model = (overrides.model if overrides else "") or os.getenv("LLM_MODEL", models.llm_model or "")
     base_url = (overrides.base_url if overrides else "") or os.getenv("LLM_BASE_URL", models.llm_base_url or "")
-    if model.strip():
-        from local_rag.db.model_catalog_resolve import resolve_llm_catalog_row
-        from local_rag.db.model_catalog_store import decrypt_catalog_api_key
-        from local_rag.generation.runtime import get_generation_org_id
-
-        row = resolve_llm_catalog_row(model, org_id=get_generation_org_id())
-        if row is not None:
-            provider = (row.provider_tag or provider or "openai").lower().strip()
-            model = row.repo_id
-            if row.base_url:
-                base_url = row.base_url.strip()
-            if row.api_key_enc and not api_key.strip():
-                api_key = decrypt_catalog_api_key(row)
-    provider = str(provider).lower().strip()
-    api_key = str(api_key).strip()
-    model = str(model).strip()
-    base_url = str(base_url).strip()
     return provider, api_key, model, base_url
+
+
+def _apply_org_bound_catalog_row(
+    row: object,
+    *,
+    provider: str,
+    api_key: str,
+    base_url: str,
+) -> tuple[str, str, str, str]:
+    from local_rag.db.model_catalog_store import decrypt_catalog_api_key
+
+    resolved_provider = row.provider_tag.lower().strip() if row.provider_tag else provider
+    resolved_model = row.repo_id
+    resolved_base_url = row.base_url.strip() if row.base_url else base_url
+    resolved_api_key = decrypt_catalog_api_key(row) if row.api_key_enc else api_key
+    return resolved_provider, resolved_api_key, resolved_model, resolved_base_url
+
+
+def _apply_global_catalog_row(
+    row: object,
+    *,
+    provider: str,
+    api_key: str,
+    base_url: str,
+) -> tuple[str, str, str, str]:
+    from local_rag.db.model_catalog_store import decrypt_catalog_api_key
+
+    resolved_provider = (row.provider_tag or provider or "openai").lower().strip()
+    resolved_model = row.repo_id
+    resolved_base_url = row.base_url.strip() if row.base_url and not base_url.strip() else base_url
+    resolved_api_key = (
+        decrypt_catalog_api_key(row) if row.api_key_enc and not api_key.strip() else api_key
+    )
+    return resolved_provider, resolved_api_key, resolved_model, resolved_base_url
+
+
+def _normalize_llm_connection(
+    provider: str,
+    api_key: str,
+    model: str,
+    base_url: str,
+) -> tuple[str, str, str, str]:
+    return (
+        str(provider).lower().strip(),
+        str(api_key).strip(),
+        str(model).strip(),
+        str(base_url).strip(),
+    )
+
+
+def _resolve_llm_connection() -> tuple[str, str, str, str]:
+    provider, api_key, model, base_url = _baseline_llm_connection()
+    if not model.strip():
+        return _normalize_llm_connection(provider, api_key, model, base_url)
+    from local_rag.db.model_catalog_resolve import resolve_llm_catalog_row
+    from local_rag.generation.runtime import get_generation_org_id
+
+    row = resolve_llm_catalog_row(model, org_id=get_generation_org_id())
+    if row is not None:
+        if bool((row.org_id or "").strip()):
+            provider, api_key, model, base_url = _apply_org_bound_catalog_row(
+                row, provider=provider, api_key=api_key, base_url=base_url,
+            )
+        else:
+            provider, api_key, model, base_url = _apply_global_catalog_row(
+                row, provider=provider, api_key=api_key, base_url=base_url,
+            )
+    return _normalize_llm_connection(provider, api_key, model, base_url)
 
 def default_system_prompt() -> str:
     """Legacy helper; prefer GenerationPipeline + template registry."""
@@ -105,7 +156,7 @@ def _effective_max_output_tokens() -> int:
     raw = int(active_rag_config().models.llm_max_output_tokens or 8192)
     return max(256, min(raw, 200_000))
 
-def _openai_compatible_base_url(provider: str, base_url: str) -> str:
+def _openai_compatible_base_url(base_url: str) -> str:
     effective_base = base_url.strip() or OPENAI_DEFAULT_BASE_URL
     effective_base = effective_base.rstrip("/")
     if not effective_base.endswith("/v1"):
@@ -195,7 +246,7 @@ async def generate_stream_async(
         if text:
             yield text
         return
-    effective_base = _openai_compatible_base_url(provider, base_url)
+    effective_base = _openai_compatible_base_url(base_url)
     headers: dict[str, str] = {"Content-Type": CONTENT_TYPE_JSON}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -235,7 +286,7 @@ async def generate_async(
         return await _call_anthropic_async(
             api_key, model, effective_user, max_out, system=effective_system, temperature=temperature,
         )
-    effective_base = _openai_compatible_base_url(provider, base_url)
+    effective_base = _openai_compatible_base_url(base_url)
     return await _call_openai_compat_async(
         api_key, model, effective_base, effective_user, max_out,
         system=effective_system, temperature=temperature,
@@ -260,7 +311,7 @@ def generate(question: str, context: str) -> str:
             raise ValueError(ERR_ANTHROPIC_API_KEY_REQUIRED)
         result = _call_anthropic(api_key, model, user_message, max_out)
     else:
-        effective_base = _openai_compatible_base_url(provider, base_url)
+        effective_base = _openai_compatible_base_url(base_url)
         result = _call_openai_compat(api_key, model, effective_base, user_message, max_out)
 
     log.info("[llm] answer ready  %.2fs  %d chars", time.perf_counter() - t0, len(result))
@@ -281,7 +332,7 @@ def complete_task(*, system: str, user: str, max_tokens: int = 512) -> str:
         if not api_key:
             raise ValueError(ERR_ANTHROPIC_API_KEY_REQUIRED)
         return _call_anthropic(api_key, model, user, cap, system=system)
-    effective_base = _openai_compatible_base_url(provider, base_url)
+    effective_base = _openai_compatible_base_url(base_url)
     return _call_openai_compat(api_key, model, effective_base, user, cap, system=system)
 
 

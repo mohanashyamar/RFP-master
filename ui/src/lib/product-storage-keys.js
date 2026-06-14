@@ -26,12 +26,28 @@ export const setStoredValue = (storage, suffix, value) => {
 }
 
 export const TEMPLATE_DRAG_MIME = 'application/x-rag-studio-template-id'
+export const PIPELINE_BLOCK_DRAG_MIME = 'application/x-rag-studio-pipeline-block'
 
 export const readTemplateDragId = (dataTransfer) => {
   if (!dataTransfer) {
     return ''
   }
   return dataTransfer.getData(TEMPLATE_DRAG_MIME) || dataTransfer.getData('text/plain') || ''
+}
+
+export const readPipelineBlockDragId = (dataTransfer) => {
+  if (!dataTransfer) {
+    return ''
+  }
+  return dataTransfer.getData(PIPELINE_BLOCK_DRAG_MIME) || ''
+}
+
+export const writePipelineBlockDragId = (dataTransfer, blockId) => {
+  if (!dataTransfer || !blockId) {
+    return
+  }
+  dataTransfer.setData(PIPELINE_BLOCK_DRAG_MIME, blockId)
+  dataTransfer.setData('text/plain', blockId)
 }
 
 export const writeTemplateDragId = (dataTransfer, templateId) => {

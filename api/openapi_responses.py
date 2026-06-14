@@ -31,3 +31,8 @@ def merge_responses(*parts: dict[int, dict[str, Any]]) -> dict[int, dict[str, An
     for part in parts:
         merged.update(part)
     return merged
+
+
+RESPONSE_ORG_POSTGRES = merge_responses(RESPONSE_501, RESPONSE_400)
+RESPONSE_ORG_POSTGRES_ADMIN = merge_responses(RESPONSE_501, RESPONSE_400, RESPONSE_403)
+RESPONSE_VECTOR_DB_ADMIN = merge_responses(RESPONSE_503, RESPONSE_400, RESPONSE_404)

@@ -141,7 +141,7 @@ def dispatch_ingest_webhook(
     }
     if result is not None and getattr(result, "file_outcomes", None):
         body["file_outcomes"] = list(result.file_outcomes)
-    enqueue_ingest_webhook(url=url, body=body)
+    enqueue_ingest_webhook(url=url, body=body, org_id=org_id)
 
 
 def record_ingest_job_audit(
@@ -256,32 +256,33 @@ def classify_ingest_exception(exc: BaseException, job: dict, lock: threading.Loc
     )
 
 
-def classify_ingest_result(
-    result: object,
-    *,
-    job: dict,
-    lock: threading.Lock,
-    project_id: str | None,
-    org_id: str | None,
-    raise_on_hard_errors: bool,
-) -> IngestJobOutcome:
-    resolved_org = resolve_ingest_org_id(project_id, org_id)
+def _assert_ingest_result_org(result: object, resolved_org: str | None) -> None:
     if resolved_org and getattr(result, "org_id", None) and result.org_id != resolved_org:
         from local_rag.org.isolation import OrgIsolationError
 
         raise OrgIsolationError(
             f"Ingest result org {result.org_id!r} does not match job org {resolved_org!r}",
         )
+
+
+def _append_ingest_result_logs(result: object, job: dict, lock: threading.Lock) -> None:
     with lock:
         job["logs"].append(
             f"Done: +{result.added} -{result.deleted} "
             f"unchanged={result.unchanged} quarantined={result.quarantined} "
             f"bm25_ready={result.bm25_ready}"
         )
-    append_stale_ingest_state_warning(job, result, project_id)
     for err in getattr(result, "errors", []) or []:
         with lock:
             job["logs"].append(f"ERROR: {err}")
+
+
+def _resolve_ingest_result_outcome(
+    result: object,
+    *,
+    job: dict,
+    raise_on_hard_errors: bool,
+) -> IngestJobOutcome:
     if getattr(result, "cancelled", False):
         return IngestJobOutcome(final_status="cancelled", result=result)
     if getattr(result, "paused", False):
@@ -304,6 +305,99 @@ def classify_ingest_result(
     return IngestJobOutcome(final_status="done", result=result)
 
 
+def classify_ingest_result(
+    result: object,
+    *,
+    job: dict,
+    lock: threading.Lock,
+    project_id: str | None,
+    org_id: str | None,
+    raise_on_hard_errors: bool,
+) -> IngestJobOutcome:
+    resolved_org = resolve_ingest_org_id(project_id, org_id)
+    _assert_ingest_result_org(result, resolved_org)
+    _append_ingest_result_logs(result, job, lock)
+    append_stale_ingest_state_warning(job, result, project_id)
+    return _resolve_ingest_result_outcome(
+        result,
+        job=job,
+        raise_on_hard_errors=raise_on_hard_errors,
+    )
+
+
+def _record_failed_ingest_dlq(
+    *,
+    job: dict,
+    outcome: IngestJobOutcome,
+    resolved_org: str,
+    project_id: str,
+    job_namespace: str | None,
+) -> None:
+    from api.jobs.ingest_queue import queue_enabled, record_memory_dlq_entry
+
+    if queue_enabled() and os.getenv("REDIS_URL", "").strip():
+        return
+    job_id = str(job.get("job_id") or job.get("id") or f"inprocess:{job_namespace or project_id}")
+    error_text = str(job.get("error_code") or outcome.error_code or "ingest failed")
+    record_memory_dlq_entry(
+        org_id=resolved_org,
+        job_id=job_id,
+        namespace=(job_namespace or project_id or "").strip(),
+        project_id=project_id,
+        error=error_text,
+    )
+
+
+def _record_ingest_completion(
+    *,
+    job: dict,
+    outcome: IngestJobOutcome,
+    resolved_org: str | None,
+    project_id: str | None,
+    clean_first: bool,
+    job_namespace: str | None,
+    job_payload: dict | None,
+    webhook_url: str | None,
+) -> None:
+    final_status = outcome.final_status
+    result = outcome.result
+    record_ingest_metrics(result)
+    if result is not None and final_status == "paused":
+        save_paused_checkpoint(
+            job=job,
+            job_namespace=job_namespace or project_id,
+            job_payload=job_payload,
+            org_id=resolved_org,
+            project_id=project_id,
+            result=result,
+        )
+    audit_result = result if result is not None else _synthetic_audit_result(error="unknown failure")
+    record_ingest_job_audit(
+        result=audit_result,
+        org_id=resolved_org,
+        project_id=project_id,
+        job=job,
+        final_status=final_status,
+        clean_first=clean_first,
+    )
+    dispatch_ingest_webhook(
+        webhook_url=webhook_url,
+        job=job,
+        final_status=final_status,
+        result=result,
+        org_id=resolved_org,
+        project_id=project_id,
+    )
+    if final_status == "error" and resolved_org and project_id:
+        _record_failed_ingest_dlq(
+            job=job,
+            outcome=outcome,
+            resolved_org=resolved_org,
+            project_id=project_id,
+            job_namespace=job_namespace,
+        )
+
+
 def finish_ingest_job(
     *,
     job: dict,
@@ -322,50 +416,19 @@ def finish_ingest_job(
     """Record metrics, audit, webhook, finalize staged files, and unregister concurrency."""
     resolved_org = resolve_ingest_org_id(project_id, org_id)
     final_status = outcome.final_status
-    result = outcome.result
     try:
         if reset_cancel_token is not None:
             reset_cancel_token()
-        record_ingest_metrics(result)
-        if result is not None and final_status == "paused":
-            save_paused_checkpoint(
-                job=job,
-                job_namespace=job_namespace or project_id,
-                job_payload=job_payload,
-                org_id=resolved_org,
-                project_id=project_id,
-                result=result,
-            )
-        audit_result = result if result is not None else _synthetic_audit_result(error="unknown failure")
-        record_ingest_job_audit(
-            result=audit_result,
-            org_id=resolved_org,
-            project_id=project_id,
+        _record_ingest_completion(
             job=job,
-            final_status=final_status,
+            outcome=outcome,
+            resolved_org=resolved_org,
+            project_id=project_id,
             clean_first=clean_first,
-        )
-        dispatch_ingest_webhook(
+            job_namespace=job_namespace,
+            job_payload=job_payload,
             webhook_url=webhook_url,
-            job=job,
-            final_status=final_status,
-            result=result,
-            org_id=resolved_org,
-            project_id=project_id,
         )
-        if final_status == "error" and resolved_org and project_id:
-            from api.jobs.ingest_queue import queue_enabled, record_memory_dlq_entry
-
-            if not queue_enabled() or not os.getenv("REDIS_URL", "").strip():
-                job_id = str(job.get("job_id") or job.get("id") or f"inprocess:{job_namespace or project_id}")
-                error_text = str(job.get("error_code") or outcome.error_code or "ingest failed")
-                record_memory_dlq_entry(
-                    org_id=resolved_org,
-                    job_id=job_id,
-                    namespace=(job_namespace or project_id or "").strip(),
-                    project_id=project_id,
-                    error=error_text,
-                )
         with lock:
             job.update(
                 running=False,

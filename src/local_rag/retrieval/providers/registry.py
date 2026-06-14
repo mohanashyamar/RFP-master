@@ -20,8 +20,37 @@ _BACKEND_DEFAULT_DENSE = {
 }
 
 
+def _provider_names_from_manifest() -> tuple[str, ...] | None:
+    try:
+        from local_rag.runtime_config.state import get_request_manifest
+
+        manifest = get_request_manifest()
+    except Exception:
+        return None
+    if manifest is None:
+        return None
+    retrieval = getattr(manifest, "retrieval", None)
+    if not isinstance(retrieval, dict):
+        return None
+    providers = retrieval.get("providers")
+    if not isinstance(providers, list):
+        return None
+    names = tuple(str(p).strip() for p in providers if str(p).strip())
+    return names or None
+
+
 def _default_provider_names() -> tuple[str, ...]:
+    manifest_names = _provider_names_from_manifest()
+    if manifest_names:
+        return manifest_names
     raw = os.getenv("RETRIEVAL_PROVIDERS", "").strip()
+    if not raw:
+        try:
+            from local_rag.runtime_config.resolver import get_runtime_config
+
+            raw = str(get_runtime_config().get("RETRIEVAL_PROVIDERS", "") or "").strip()
+        except Exception:
+            raw = ""
     if raw:
         return _parse_provider_names(raw)
     try:
@@ -59,10 +88,14 @@ def _weight_for_name(name: str, cfg: RetrievalConfig) -> float:
 
 def build_weighted_providers(cfg: RetrievalConfig) -> list[WeightedProvider]:
     names = _default_provider_names()
-    store = get_db()
+    from local_rag.index.bm25_sidecar import get_bm25_sidecar
+
+    chroma_store = get_db()
+    bm25_binding = get_bm25_sidecar()
+    bm25_binding.reload_payload()
     registry: dict[str, RetrievalProvider] = {
-        "chroma-dense": ChromaDenseProvider(store),
-        "bm25-sparse": BM25SparseProvider(store),
+        "chroma-dense": ChromaDenseProvider(chroma_store),
+        "bm25-sparse": BM25SparseProvider(bm25_binding),
     }
     from local_rag.retrieval.providers.elastic_sparse import ElasticSparseProvider
     from local_rag.retrieval.providers.pgvector_dense import PgVectorDenseProvider
@@ -81,7 +114,7 @@ def build_weighted_providers(cfg: RetrievalConfig) -> list[WeightedProvider]:
             continue
         out.append(WeightedProvider(provider=provider, weight=_weight_for_name(name, cfg)))
     if not out:
-        out.append(WeightedProvider(provider=ChromaDenseProvider(store), weight=cfg.rrf_weight_dense))
+        out.append(WeightedProvider(provider=ChromaDenseProvider(chroma_store), weight=cfg.rrf_weight_dense))
     return out
 
 

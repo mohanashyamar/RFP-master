@@ -31,6 +31,18 @@ const BackendPanel = ({ title, description, block, extraRows = [] }) => {
   )
 }
 
+BackendPanel.propTypes = {
+  title: PropTypes.string.isRequired,
+  description: PropTypes.string,
+  block: PropTypes.object,
+  extraRows: PropTypes.arrayOf(
+    PropTypes.shape({
+      label: PropTypes.string.isRequired,
+      value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
+    }),
+  ),
+}
+
 export const VectorStoreInspector = () => {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['environment', 'capabilities'],

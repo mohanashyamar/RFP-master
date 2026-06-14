@@ -12,12 +12,26 @@ import { listProjects } from '../../studio/api'
 import { OrgConnectionDetails } from '../dashboard/OrgConnectionDetails'
 import { useOrgRole } from '../../hooks/useOrgRole'
 import { OrgMembersPanel } from './OrgMembersPanel'
+import { OrgRateLimitPanel } from '../../components/org/OrgRateLimitPanel'
+import { OrgApiKeysPanel } from '../../components/org/OrgApiKeysPanel'
+import { OrgIngestConfigPanel } from '../../components/org/OrgIngestConfigPanel'
+import { OrgWebhookPanel } from '../../components/org/OrgWebhookPanel'
+import { OrgSecurityPanel } from '../../components/org/OrgSecurityPanel'
+import { OrgConnectorsPanel } from '../../components/org/OrgConnectorsPanel'
+import { OrgSsoPanel } from '../../components/org/OrgSsoPanel'
+import { OrgTelemetryPanel } from '../../components/org/OrgTelemetryPanel'
+import { OrgRetrievalConfigPanel } from '../../components/org/OrgRetrievalConfigPanel'
+import { OrgRolesPanel } from '../../components/org/OrgRolesPanel'
+import { OrgAuditRetentionPanel } from '../../components/org/OrgAuditRetentionPanel'
 
 export const TenantHomePage = () => {
   const routes = useTenantRoutes()
   const queryClient = useQueryClient()
   const { organizations, activeOrgId } = useOrg()
-  const { canManageStructure, canManageMembers } = useOrgRole(activeOrgId)
+  const { canManageStructure, canManageMembers, canManageSettings, canManageIngest } = useOrgRole(activeOrgId)
+  const orgAdminReadOnly = !canManageStructure
+  const settingsReadOnly = !canManageSettings
+  const ingestReadOnly = !canManageIngest
   const activeOrg = organizations.find((o) => o.id === activeOrgId)
   const [busy, setBusy] = useState('')
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
@@ -129,6 +143,23 @@ export const TenantHomePage = () => {
           defaultOpen={false}
         />
       </section>
+
+      {canManageStructure && (
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Organization settings</p>
+          <OrgRateLimitPanel orgId={activeOrgId} readOnly={orgAdminReadOnly} />
+          <OrgApiKeysPanel orgId={activeOrgId} readOnly={orgAdminReadOnly} />
+          <OrgIngestConfigPanel orgId={activeOrgId} readOnly={ingestReadOnly} />
+          <OrgWebhookPanel orgId={activeOrgId} readOnly={orgAdminReadOnly} />
+          <OrgConnectorsPanel orgId={activeOrgId} readOnly={orgAdminReadOnly} />
+          <OrgSsoPanel orgId={activeOrgId} readOnly={orgAdminReadOnly} />
+          <OrgSecurityPanel orgId={activeOrgId} readOnly={orgAdminReadOnly} />
+          <OrgTelemetryPanel orgId={activeOrgId} readOnly={settingsReadOnly} />
+          <OrgRetrievalConfigPanel orgId={activeOrgId} readOnly={settingsReadOnly} />
+          <OrgAuditRetentionPanel orgId={activeOrgId} readOnly={settingsReadOnly} />
+          <OrgRolesPanel orgId={activeOrgId} readOnly={settingsReadOnly} />
+        </section>
+      )}
 
       {canManageMembers && (
         <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">

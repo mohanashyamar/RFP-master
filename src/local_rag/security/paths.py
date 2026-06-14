@@ -24,19 +24,22 @@ _KNOWN_WRITABLE_NAMES = frozenset(
 )
 
 
+_PATH_CONFINEMENT_LOG = "[security] Path confinement violation path=%s"
+
+
 def _validated_filename_segment(name: str) -> str:
     """Return a single path segment safe for use under a confined root."""
     normalized = name.replace("\\", "/")
     parts = PurePosixPath(normalized).parts
     if len(parts) != 1:
-        log.warning("[security] Path confinement violation path=%s", name)
+        log.warning(_PATH_CONFINEMENT_LOG, name)
         raise ValueError(f"Invalid relative path: {name}")
     segment = parts[0]
     if segment in (".", "..") or not _FILENAME_PATTERN.fullmatch(segment):
-        log.warning("[security] Path confinement violation path=%s", name)
+        log.warning(_PATH_CONFINEMENT_LOG, name)
         raise ValueError(f"Invalid relative path: {name}")
     if segment not in _KNOWN_WRITABLE_NAMES:
-        log.warning("[security] Path confinement violation path=%s", name)
+        log.warning(_PATH_CONFINEMENT_LOG, name)
         raise ValueError(f"Relative path not allowlisted: {name}")
     return segment
 
@@ -49,7 +52,7 @@ def _resolve_child_path(root: Path, relative_path: str) -> Path:
     try:
         safe.relative_to(root_resolved)
     except ValueError as exc:
-        log.warning("[security] Path confinement violation path=%s", relative_path)
+        log.warning(_PATH_CONFINEMENT_LOG, relative_path)
         raise ValueError(f"Path escapes allowed root: {relative_path}") from exc
     return safe
 
@@ -65,7 +68,7 @@ def resolve_path_under_root(path: Path, root: Path) -> Path:
     try:
         resolved.relative_to(root_resolved)
     except ValueError as exc:
-        log.warning("[security] Path confinement violation path=%s", path)
+        log.warning(_PATH_CONFINEMENT_LOG, path)
         raise ValueError(f"Path escapes allowed root: {path}") from exc
     return resolved
 

@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
@@ -6,6 +7,15 @@ import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 import { listProjects } from '../../studio/api'
 import { NAV } from '../../studio/copy'
+import { visibleDefaultTags } from '../studio/structure-floating'
+
+const collectLibraryTags = (libraries) => {
+  const keys = new Set()
+  libraries.forEach((lib) => {
+    Object.keys(visibleDefaultTags(lib)).forEach((key) => keys.add(key))
+  })
+  return [...keys].sort((a, b) => a.localeCompare(b))
+}
 
 export const LibrariesList = () => {
   const routes = useTenantRoutes()
@@ -16,8 +26,24 @@ export const LibrariesList = () => {
     queryKey: ['projects-list', activeOrgId],
     queryFn: () => listProjects(activeOrgId),
   })
+  const [query, setQuery] = useState('')
+  const [tagFilter, setTagFilter] = useState('')
   const runningIds = new Set(projectsData?.running_project_ids || [])
   const libraries = (structureData?.structure?.nodes || []).filter((n) => n.project_id)
+  const tagKeys = useMemo(() => collectLibraryTags(libraries), [libraries])
+
+  const filteredLibraries = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return libraries.filter((lib) => {
+      const id = lib.project_id || ''
+      const label = (lib.display_name || id).toLowerCase()
+      const matchesQuery = !needle || label.includes(needle) || id.toLowerCase().includes(needle)
+      if (!matchesQuery) return false
+      if (!tagFilter) return true
+      const tags = visibleDefaultTags(lib)
+      return Object.prototype.hasOwnProperty.call(tags, tagFilter)
+    })
+  }, [libraries, query, tagFilter])
 
   if (isLoading) {
     return <p className="text-sm text-slate-500">Loading libraries…</p>
@@ -32,6 +58,37 @@ export const LibrariesList = () => {
           Upload and index files per library.
         </p>
       </div>
+      {libraries.length > 0 && (
+        <div className="flex flex-col sm:flex-row gap-2">
+          <label className="flex-1">
+            <span className="sr-only">Search libraries</span>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by name or id…"
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+            />
+          </label>
+          {tagKeys.length > 0 && (
+            <label className="sm:w-48">
+              <span className="sr-only">Filter by tag</span>
+              <select
+                value={tagFilter}
+                onChange={(e) => setTagFilter(e.target.value)}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+              >
+                <option value="">All tags</option>
+                {tagKeys.map((key) => (
+                  <option key={key} value={key}>
+                    {key}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
       {libraries.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600 space-y-3">
           <p>No libraries yet. Add a collection in Organization structure first.</p>
@@ -42,12 +99,15 @@ export const LibrariesList = () => {
             {NAV.manageStructure} →
           </Link>
         </div>
+      ) : filteredLibraries.length === 0 ? (
+        <p className="text-sm text-slate-500">No libraries match your search.</p>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
-          {libraries.map((lib) => {
+          {filteredLibraries.map((lib) => {
             const id = lib.project_id
             const label = lib.display_name || id
             const running = runningIds.has(id)
+            const tags = visibleDefaultTags(lib)
             return (
               <li key={id}>
                 <Link
@@ -59,6 +119,20 @@ export const LibrariesList = () => {
                     <ProjectStatusBadge status={running ? 'running' : 'stopped'} />
                   </div>
                   <p className="text-xs text-slate-500 mt-1 font-mono">{id}</p>
+                  {Object.keys(tags).length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-2">
+                      {Object.entries(tags).map(([key, value]) => (
+                        <span
+                          key={key}
+                          className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600"
+                          title={String(value)}
+                        >
+                          {key}
+                          {value != null && value !== '' && value !== true ? `: ${value}` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </Link>
               </li>
             )

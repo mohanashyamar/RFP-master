@@ -23,7 +23,11 @@ def _positive_int_env(key: str, default: int, *, minimum: int = 0) -> int:
         return max(minimum, default)
 
 
-def ingest_org_chunk_quota() -> int:
+def ingest_org_chunk_quota(org_id: str | None = None) -> int:
+    if org_id is not None or _should_resolve_org_ingest_config():
+        from local_rag.db.org_ingest_config_resolve import resolve_ingest_org_chunk_quota
+
+        return resolve_ingest_org_chunk_quota(org_id)
     return _positive_int_env(
         "INGEST_ORG_CHUNK_QUOTA",
         DEFAULT_INGEST_ORG_CHUNK_QUOTA,
@@ -31,7 +35,11 @@ def ingest_org_chunk_quota() -> int:
     )
 
 
-def max_parsed_section_bytes() -> int:
+def max_parsed_section_bytes(org_id: str | None = None) -> int:
+    if org_id is not None or _should_resolve_org_ingest_config():
+        from local_rag.db.org_ingest_config_resolve import resolve_max_parsed_section_bytes
+
+        return resolve_max_parsed_section_bytes(org_id)
     return _positive_int_env(
         "INGEST_PARSE_MAX_SECTION_BYTES",
         DEFAULT_PARSE_MAX_SECTION_BYTES,
@@ -39,12 +47,25 @@ def max_parsed_section_bytes() -> int:
     )
 
 
-def max_parsed_file_bytes() -> int:
+def max_parsed_file_bytes(org_id: str | None = None) -> int:
+    if org_id is not None or _should_resolve_org_ingest_config():
+        from local_rag.db.org_ingest_config_resolve import resolve_max_parsed_file_bytes
+
+        return resolve_max_parsed_file_bytes(org_id)
     return _positive_int_env(
         "INGEST_PARSE_MAX_FILE_BYTES",
         DEFAULT_PARSE_MAX_FILE_BYTES,
         minimum=MIN_PARSE_BUDGET_BYTES,
     )
+
+
+def _should_resolve_org_ingest_config() -> bool:
+    try:
+        from local_rag.db.postgres import is_postgres_store_enabled
+
+        return is_postgres_store_enabled()
+    except Exception:
+        return False
 
 
 def validate_ingest_limit_configuration() -> list[str]:

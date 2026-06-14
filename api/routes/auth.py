@@ -59,11 +59,13 @@ _LOGIN_RESPONSES = merge_responses(RESPONSE_503, RESPONSE_429, RESPONSE_401, RES
 class LoginRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=254)
     password: str = Field(..., min_length=1)
+    mfa_code: str | None = Field(default=None, min_length=6, max_length=8)
 
 
 class PortalLoginRequest(BaseModel):
     username: str = Field(..., min_length=1, max_length=64)
     password: str = Field(..., min_length=1)
+    mfa_code: str | None = Field(default=None, min_length=6, max_length=8)
 
 
 class OrgLoginRequest(PortalLoginRequest):
@@ -97,6 +99,22 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     must_change_password: bool = False
+    mfa_enrollment_required: bool = False
+
+
+class MfaSetupResponse(BaseModel):
+    secret: str
+    provisioning_uri: str
+
+
+class MfaStatusResponse(BaseModel):
+    enrolled: bool
+    verified: bool
+    enrollment_required: bool
+
+
+class MfaConfirmRequest(BaseModel):
+    code: str = Field(..., min_length=6, max_length=8)
 
 
 class RegisterResponse(BaseModel):
@@ -107,6 +125,11 @@ class RegisterResponse(BaseModel):
 class OrgGrantResponse(BaseModel):
     org_id: str
     role: str
+    permissions: list[str] = Field(default_factory=list)
+    can_manage_structure: bool = False
+    can_manage_members: bool = False
+    can_manage_settings: bool = False
+    can_manage_ingest: bool = False
 
 
 class MeResponse(BaseModel):
@@ -117,6 +140,8 @@ class MeResponse(BaseModel):
     org_grants: list[str]
     org_memberships: list[OrgGrantResponse] = Field(default_factory=list)
     must_change_password: bool = False
+    mfa_enrolled: bool = False
+    mfa_enrollment_required: bool = False
 
 
 def _ensure_identity_ready() -> None:
@@ -151,19 +176,58 @@ def _login_audit_org_id(user: User, explicit_org_id: str | None = None) -> str:
     return grants[0].org_id if grants else platform_org_id()
 
 
-def _issue_token_pair(user: User) -> TokenResponse:
+def _issue_token_pair(user: User, *, explicit_org_id: str | None = None) -> TokenResponse:
+    from local_rag.security.auth_policy import (
+        mfa_enrollment_required,
+        password_change_required_for_age,
+        resolve_access_expire_minutes,
+        resolve_session_timeout_minutes,
+    )
+
+    access_mins = resolve_access_expire_minutes(user, explicit_org_id=explicit_org_id)
+    session_mins = resolve_session_timeout_minutes(user, explicit_org_id=explicit_org_id)
     access_token, _jti = create_access_token(
         user.id,
         token_version=user.token_version,
         is_platform_admin=user.is_platform_admin,
+        expire_minutes=access_mins,
     )
-    refresh_token, _record = issue_refresh_token(user.id)
+    refresh_token, _record = issue_refresh_token(user.id, expire_minutes=session_mins)
+    must_change = user.must_change_password or password_change_required_for_age(
+        user,
+        explicit_org_id=explicit_org_id,
+    )
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
-        expires_in=access_expire_minutes() * 60,
-        must_change_password=user.must_change_password,
+        expires_in=access_mins * 60,
+        must_change_password=must_change,
+        mfa_enrollment_required=mfa_enrollment_required(user, explicit_org_id=explicit_org_id),
     )
+
+
+def _finalize_password_login(
+    user: User,
+    *,
+    explicit_org_id: str | None = None,
+    mfa_code: str | None = None,
+) -> TokenResponse:
+    from local_rag.security.auth_policy import mfa_required_for_user
+    from local_rag.security.user_mfa_store import is_user_mfa_verified, verify_user_mfa_code
+
+    if mfa_required_for_user(user, explicit_org_id=explicit_org_id) and is_user_mfa_verified(user.id):
+        code = (mfa_code or "").strip()
+        if not code:
+            raise HTTPException(
+                status_code=401,
+                detail=problem_detail(
+                    code=ErrorCode.MFA_REQUIRED,
+                    detail="Multi-factor authentication code required.",
+                ),
+            )
+        if not verify_user_mfa_code(user.id, code):
+            raise _invalid_credentials_response()
+    return _issue_token_pair(user, explicit_org_id=explicit_org_id)
 
 
 def _invalid_credentials_response() -> HTTPException:
@@ -238,7 +302,7 @@ def login(request: Request, body: LoginRequest) -> TokenResponse:
         actor_ip=_client_ip(request),
     )
     log.info("Login success user_id=%s ip=%s", user.id, _client_ip(request))
-    return _issue_token_pair(user)
+    return _finalize_password_login(user, mfa_code=body.mfa_code)
 
 
 @router.post("/login/vendor", responses=_LOGIN_RESPONSES)
@@ -261,7 +325,7 @@ def login_vendor(request: Request, body: PortalLoginRequest) -> TokenResponse:
         actor_ip=_client_ip(request),
     )
     log.info("Vendor login success user_id=%s ip=%s", user.id, _client_ip(request))
-    return _issue_token_pair(user)
+    return _finalize_password_login(user, mfa_code=body.mfa_code)
 
 
 @router.post("/login/org", responses=_LOGIN_RESPONSES)
@@ -270,6 +334,16 @@ def login_org(request: Request, body: OrgLoginRequest) -> TokenResponse:
     org_id = str(body.org_id).strip().lower()
     if not org_id:
         raise _invalid_credentials_response()
+    from local_rag.security.sso_policy import password_login_blocked_for_org
+
+    if password_login_blocked_for_org(org_id):
+        raise HTTPException(
+            status_code=403,
+            detail=problem_detail(
+                code=ErrorCode.INVALID_CREDENTIALS,
+                detail="Password login is disabled. Use SSO for this organization.",
+            ),
+        )
     try:
         email = resolve_portal_login_email(portal="org", username=body.username, org_id=org_id)
     except ValueError as exc:
@@ -291,7 +365,7 @@ def login_org(request: Request, body: OrgLoginRequest) -> TokenResponse:
         actor_ip=_client_ip(request),
     )
     log.info("Org login success user_id=%s org=%s ip=%s", user.id, org_id, _client_ip(request))
-    return _issue_token_pair(user)
+    return _finalize_password_login(user, explicit_org_id=org_id, mfa_code=body.mfa_code)
 
 
 @router.post(
@@ -312,7 +386,10 @@ def change_password(
         raise HTTPException(status_code=401, detail="Current password is incorrect.")
     if verify_password_or_dummy(body.new_password, user.password_hash):
         raise HTTPException(status_code=400, detail="New password must differ from the current password.")
-    updated = change_user_password(user.id, body.new_password)
+    try:
+        updated = change_user_password(user.id, body.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     log.info("Password changed user_id=%s", user.id)
     return _issue_token_pair(updated)
 
@@ -376,16 +453,19 @@ def register_user(
     if get_user_by_email(str(body.email)) is not None:
         log.warning("Register rejected: email already exists email=%.3s***", body.email)
         raise HTTPException(status_code=409, detail="Email is already registered.")
-    user = create_user(
-        str(body.email),
-        body.password,
-        display_name=body.display_name,
-        is_platform_admin=body.is_platform_admin,
-        org_ids=[
-            OrgGrant(org_id=org_id, role=USER_ORG_ROLE_MEMBER)
-            for org_id in body.org_grants
-        ],
-    )
+    try:
+        user = create_user(
+            str(body.email),
+            body.password,
+            display_name=body.display_name,
+            is_platform_admin=body.is_platform_admin,
+            org_ids=[
+                OrgGrant(org_id=org_id, role=USER_ORG_ROLE_MEMBER)
+                for org_id in body.org_grants
+            ],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     log.info("User registered user_id=%s is_admin=%s org_grants=%s", user.id, body.is_platform_admin, body.org_grants)
     return RegisterResponse(user_id=user.id, email=user.email)
 
@@ -393,16 +473,92 @@ def register_user(
 @router.get("/me", responses=merge_responses(RESPONSE_503, RESPONSE_401))
 def get_me(current: Annotated[AuthenticatedUser, Depends(require_authenticated_user)]) -> MeResponse:
     _ensure_identity_ready()
+    from local_rag.security.auth_policy import mfa_enrollment_required, password_change_required_for_age
+    from local_rag.security.user_mfa_store import is_user_mfa_verified
+
     grants = get_user_org_grants(current.user_id)
+    user = get_user_by_id(current.user_id)
+    must_change = current.must_change_password
+    mfa_enroll_required = False
+    if user is not None:
+        must_change = must_change or password_change_required_for_age(user)
+        mfa_enroll_required = mfa_enrollment_required(user)
+    from api.services.org_custom_roles_service import get_org_access
+
+    memberships: list[OrgGrantResponse] = []
+    for grant in grants:
+        access = get_org_access(grant.org_id, grant.role)
+        memberships.append(
+            OrgGrantResponse(
+                org_id=grant.org_id,
+                role=grant.role,
+                permissions=list(access["permissions"]),
+                can_manage_structure=bool(access["can_manage_structure"]),
+                can_manage_members=bool(access["can_manage_members"]),
+                can_manage_settings=bool(access["can_manage_settings"]),
+                can_manage_ingest=bool(access["can_manage_ingest"]),
+            )
+        )
     return MeResponse(
         user_id=current.user_id,
         email=current.email,
         display_name=current.display_name,
         is_platform_admin=current.is_platform_admin,
         org_grants=[grant.org_id for grant in grants],
-        org_memberships=[
-            OrgGrantResponse(org_id=grant.org_id, role=grant.role)
-            for grant in grants
-        ],
-        must_change_password=current.must_change_password,
+        org_memberships=memberships,
+        must_change_password=must_change,
+        mfa_enrolled=is_user_mfa_verified(current.user_id),
+        mfa_enrollment_required=mfa_enroll_required,
+    )
+
+
+@router.get("/mfa/status", responses=merge_responses(RESPONSE_503, RESPONSE_401))
+def mfa_status(
+    current: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+) -> MfaStatusResponse:
+    _ensure_identity_ready()
+    from local_rag.security.auth_policy import mfa_enrollment_required
+    from local_rag.security.user_mfa_store import is_user_mfa_verified
+
+    user = get_user_by_id(current.user_id)
+    enrolled = is_user_mfa_verified(current.user_id)
+    return MfaStatusResponse(
+        enrolled=enrolled,
+        verified=enrolled,
+        enrollment_required=bool(user is not None and mfa_enrollment_required(user)),
+    )
+
+
+@router.post("/mfa/setup", responses=merge_responses(RESPONSE_503, RESPONSE_401))
+def mfa_setup(
+    current: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+) -> MfaSetupResponse:
+    _ensure_identity_ready()
+    from local_rag.security.mfa_totp import provisioning_uri
+    from local_rag.security.user_mfa_store import begin_user_mfa_setup
+
+    secret = begin_user_mfa_setup(current.user_id)
+    return MfaSetupResponse(
+        secret=secret,
+        provisioning_uri=provisioning_uri(secret_b32=secret, account=current.email),
+    )
+
+
+@router.post("/mfa/confirm", responses=merge_responses(RESPONSE_503, RESPONSE_401, RESPONSE_400))
+def mfa_confirm(
+    body: MfaConfirmRequest,
+    current: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+) -> MfaStatusResponse:
+    _ensure_identity_ready()
+    from local_rag.security.auth_policy import mfa_enrollment_required
+    from local_rag.security.user_mfa_store import confirm_user_mfa_setup, is_user_mfa_verified
+
+    if not confirm_user_mfa_setup(current.user_id, body.code):
+        raise HTTPException(status_code=400, detail="Invalid MFA code.")
+    user = get_user_by_id(current.user_id)
+    enrolled = is_user_mfa_verified(current.user_id)
+    return MfaStatusResponse(
+        enrolled=enrolled,
+        verified=enrolled,
+        enrollment_required=bool(user is not None and mfa_enrollment_required(user)),
     )

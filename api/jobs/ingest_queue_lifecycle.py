@@ -64,11 +64,85 @@ def _job_has_fresh_heartbeat(job_id: str) -> bool:
         return False
 
 
+def _running_job_matches_tenant(data: dict[str, object], tenant_org: str | None) -> bool:
+    if not tenant_org:
+        return True
+    record_org = str(data.get("org_id") or "").strip()
+    return not record_org or record_org == tenant_org
+
+
+def _parse_running_job_entry(
+    raw: str,
+    *,
+    tenant_org: str | None,
+    now: float,
+    stale_after: float,
+) -> tuple[str, float] | None:
+    data = json.loads(raw)
+    if data.get("status") != "running":
+        return None
+    if not _running_job_matches_tenant(data, tenant_org):
+        return None
+    started_at = data.get("started_at")
+    if started_at is None:
+        return None
+    age = now - float(started_at)
+    job_id = str(data.get("job_id") or "")
+    if age < stale_after or not job_id:
+        return None
+    return job_id, age
+
+
+def _iter_stale_running_jobs(
+    client,
+    *,
+    tenant_org: str | None,
+    now: float,
+    stale_after: float,
+):
+    for raw_key in client.scan_iter(match="ingest:job:*", count=100):
+        raw = client.get(raw_key)
+        if not raw:
+            continue
+        parsed = _parse_running_job_entry(
+            raw,
+            tenant_org=tenant_org,
+            now=now,
+            stale_after=stale_after,
+        )
+        if parsed is not None:
+            yield parsed
+
+
+def _reconcile_stale_job_record(job_id: str, age: float, now: float) -> bool:
+    from api.jobs.ingest_queue import finalize_ingest_reservation, ingest_job_repository
+
+    if _job_has_fresh_heartbeat(job_id):
+        return False
+    record = ingest_job_repository.get(job_id)
+    if record is None or record.status != "running":
+        return False
+    record.status = "error"
+    record.last_error = "Job marked stale after worker crash or timeout"
+    record.finished_at = now
+    record.logs.append("ERROR: Job marked stale after worker crash or timeout")
+    ingest_job_repository.update(record)
+    clear_ingest_heartbeat(job_id)
+    finalize_ingest_reservation(record.namespace, org_id=record.org_id)
+    log.warning(
+        "Reconciled stale running ingest job job_id=%s ns=%s org=%s age_s=%.0f",
+        job_id,
+        record.namespace,
+        record.org_id,
+        age,
+    )
+    return True
+
+
 def reconcile_stale_running_jobs(*, tenant_org: str | None = None) -> int:
     """Mark orphaned ``running`` jobs as error when heartbeat is stale."""
     if not _redis_available():
         return 0
-    from api.jobs.ingest_queue import finalize_ingest_reservation, ingest_job_repository
 
     timeout = ingest_job_timeout_seconds()
     stale_after = max(timeout * 2.0, 120.0)
@@ -76,43 +150,14 @@ def reconcile_stale_running_jobs(*, tenant_org: str | None = None) -> int:
     reconciled = 0
     try:
         client = _redis_client()
-        for raw_key in client.scan_iter(match="ingest:job:*", count=100):
-            raw = client.get(raw_key)
-            if not raw:
-                continue
-            data = json.loads(raw)
-            if data.get("status") != "running":
-                continue
-            record_org = str(data.get("org_id") or "").strip()
-            if tenant_org and record_org and record_org != tenant_org:
-                continue
-            started_at = data.get("started_at")
-            if started_at is None:
-                continue
-            age = now - float(started_at)
-            job_id = str(data.get("job_id") or "")
-            if age < stale_after or not job_id:
-                continue
-            if _job_has_fresh_heartbeat(job_id):
-                continue
-            record = ingest_job_repository.get(job_id)
-            if record is None or record.status != "running":
-                continue
-            record.status = "error"
-            record.last_error = "Job marked stale after worker crash or timeout"
-            record.finished_at = now
-            record.logs.append("ERROR: Job marked stale after worker crash or timeout")
-            ingest_job_repository.update(record)
-            clear_ingest_heartbeat(job_id)
-            finalize_ingest_reservation(record.namespace, org_id=record.org_id)
-            reconciled += 1
-            log.warning(
-                "Reconciled stale running ingest job job_id=%s ns=%s org=%s age_s=%.0f",
-                job_id,
-                record.namespace,
-                record.org_id,
-                age,
-            )
+        for job_id, age in _iter_stale_running_jobs(
+            client,
+            tenant_org=tenant_org,
+            now=now,
+            stale_after=stale_after,
+        ):
+            if _reconcile_stale_job_record(job_id, age, now):
+                reconciled += 1
     except Exception as exc:
         log.warning("Stale ingest job reconciliation failed: %s", exc, exc_info=True)
     if reconciled:

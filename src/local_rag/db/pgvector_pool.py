@@ -9,12 +9,17 @@ from typing import Any, Generator
 
 from local_rag.logger import log
 
-_pool: Any = None
+_pools: dict[str, Any] = {}
 _pool_lock = threading.Lock()
 
 
-def resolve_pgvector_dsn() -> str:
-    """Return vector-store DSN from manifest connection or PGVECTOR_DSN."""
+def resolve_pgvector_dsn(*, org_id: str | None = None) -> str:
+    """Return vector-store DSN from catalog, manifest connection, or PGVECTOR_DSN."""
+    from local_rag.db.vector_db_catalog_resolve import resolve_pgvector_dsn_from_catalog
+
+    catalog_dsn = resolve_pgvector_dsn_from_catalog(org_id)
+    if catalog_dsn:
+        return catalog_dsn
     try:
         from local_rag.runtime_config.state import get_request_manifest
 
@@ -33,8 +38,8 @@ def resolve_pgvector_dsn() -> str:
     return os.getenv("PGVECTOR_DSN", "").strip() or os.getenv("DATABASE_URL", "").strip()
 
 
-def is_pgvector_dsn_configured() -> bool:
-    return bool(resolve_pgvector_dsn())
+def is_pgvector_dsn_configured(*, org_id: str | None = None) -> bool:
+    return bool(resolve_pgvector_dsn(org_id=org_id))
 
 
 def _pool_min_size() -> int:
@@ -53,33 +58,40 @@ def _pool_max_size() -> int:
         return 10
 
 
-def _get_pool() -> Any:
-    global _pool
-    if _pool is not None:
-        return _pool
+def _get_pool(*, org_id: str | None = None) -> Any:
+    from local_rag.db.vector_db_catalog_resolve import catalog_pool_key
+
+    key = catalog_pool_key(org_id)
+    cached = _pools.get(key)
+    if cached is not None:
+        return cached
     with _pool_lock:
-        if _pool is not None:
-            return _pool
-        dsn = resolve_pgvector_dsn()
+        cached = _pools.get(key)
+        if cached is not None:
+            return cached
+        dsn = resolve_pgvector_dsn(org_id=org_id)
         if not dsn:
             raise RuntimeError("PGVECTOR_DSN is required for pgvector dense storage")
         from psycopg_pool import ConnectionPool
 
-        _pool = ConnectionPool(
+        pool = ConnectionPool(
             conninfo=dsn,
             min_size=_pool_min_size(),
             max_size=_pool_max_size(),
             open=True,
         )
-        return _pool
+        _pools[key] = pool
+        return pool
 
 
 @contextmanager
-def get_pgvector_connection(*, bypass_rls: bool = False) -> Generator[Any, None, None]:
+def get_pgvector_connection(*, bypass_rls: bool = False, org_id: str | None = None) -> Generator[Any, None, None]:
     """Borrow a connection from the pgvector pool with optional RLS session wiring."""
     from local_rag.db.rls import configure_connection_rls, reset_connection_rls
+    from local_rag.org.context import get_active_org_id
 
-    pool = _get_pool()
+    oid = org_id if org_id is not None else get_active_org_id()
+    pool = _get_pool(org_id=oid)
     with pool.connection() as conn:
         try:
             configure_connection_rls(conn, bypass_rls=bypass_rls)
@@ -103,9 +115,19 @@ def init_pgvector_at_startup() -> None:
 
 
 def close_pgvector_pool() -> None:
-    global _pool
+    global _pools
     with _pool_lock:
-        if _pool is not None:
-            log.info("[db] Closing pgvector pool")
-            _pool.close()
-            _pool = None
+        for key, pool in _pools.items():
+            log.info("[db] Closing pgvector pool key=%s", key)
+            pool.close()
+        _pools = {}
+
+
+def reset_pgvector_pool_for_catalog(catalog_id: str) -> None:
+    """Close pool cached for a catalog row (after credential update)."""
+    key = f"catalog:{catalog_id}"
+    with _pool_lock:
+        pool = _pools.pop(key, None)
+    if pool is not None:
+        log.info("[db] Reset pgvector pool for catalog id=%s", catalog_id)
+        pool.close()

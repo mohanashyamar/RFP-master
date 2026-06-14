@@ -107,6 +107,23 @@ export const fetchWithAuthRetry = async ({
  * JSON API request (relative /api paths).
  */
 export const requestJson = async (path, options = {}, allowRetry = true) => {
+  const { data } = await requestJsonWithMeta(path, options, allowRetry)
+  return data
+}
+
+export const parseDesignEtag = (etag) => {
+  if (!etag) return null
+  const token = String(etag).trim()
+  const weakPattern = /^W\/"(?<v>\d+)"$/
+  const weakMatch = weakPattern.exec(token)
+  if (weakMatch?.groups?.v) return Number(weakMatch.groups.v)
+  const plainPattern = /^(?<v>\d+)$/
+  const plainMatch = plainPattern.exec(token)
+  if (plainMatch?.groups?.v) return Number(plainMatch.groups.v)
+  return null
+}
+
+export const requestJsonWithMeta = async (path, options = {}, allowRetry = true) => {
   const res = await fetchWithAuthRetry({
     url: path,
     init: options,
@@ -116,7 +133,10 @@ export const requestJson = async (path, options = {}, allowRetry = true) => {
   if (!res.ok) {
     await throwFromResponse(res, path, options.method || 'GET')
   }
-  return res.json()
+  const data = await res.json()
+  const etag = res.headers.get('ETag')
+  const designVersion = parseDesignEtag(etag) ?? data?.design_version ?? data?.design?.design_version
+  return { data, etag, designVersion }
 }
 
 /** @deprecated alias — use requestJson */

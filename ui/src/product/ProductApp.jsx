@@ -5,6 +5,8 @@ import { RequireVendor } from '../components/auth/RequireVendor'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { BootstrapRoute } from '../components/auth/BootstrapRoute'
 import ChangePasswordPage from '../pages/ChangePasswordPage'
+import MfaEnrollmentPage from '../pages/MfaEnrollmentPage'
+import SsoCallbackPage from '../pages/SsoCallbackPage'
 import LoginNoAccessPage from '../pages/LoginNoAccessPage'
 import LoginPage from '../pages/LoginPage'
 import LoginPortalPage from '../pages/LoginPortalPage'
@@ -12,6 +14,7 @@ import OrgLoginPage from '../pages/OrgLoginPage'
 import OrgPickerPage from '../pages/OrgPickerPage'
 import VendorLoginPage from '../pages/VendorLoginPage'
 import { VendorModelCatalog } from '../pages/admin/VendorModelCatalog'
+import { VendorVectorDbPanel } from '../pages/admin/VendorVectorDbPanel'
 import { VendorPlatformSettings } from '../pages/admin/VendorPlatformSettings'
 import { PlatformCanvas } from '../pages/builder/canvas/PlatformCanvas'
 import { LibrariesList } from '../pages/builder/LibrariesList'
@@ -62,12 +65,15 @@ const orgPickerPage = wrap(<OrgPickerPage />)
 const loginNoAccessPage = wrap(<LoginNoAccessPage />)
 const rootRedirect = <RootRedirect />
 const changePasswordPage = wrap(<ChangePasswordPage />)
+const mfaEnrollmentPage = wrap(<MfaEnrollmentPage />)
+const ssoCallbackPage = wrap(<SsoCallbackPage />)
 const onboardingPage = wrap(<OnboardingWizardPage />)
 const requireAuth = <RequireAuth />
 const requireVendor = <RequireVendor />
 const vendorLayout = <VendorLayout />
 const adminDashboard = wrap(<Dashboard vendorMode />)
 const vendorModelCatalog = wrap(<VendorModelCatalog />)
+const vendorVectorDbPanel = wrap(<VendorVectorDbPanel />)
 const vendorPlatformSettings = wrap(<VendorPlatformSettings />)
 const auditLogPanel = wrap(<AuditLogPanel />)
 const tenantOrgRoute = <TenantOrgRoute />
@@ -112,15 +118,18 @@ export default function ProductApp() {
       <Route path="/login/org" element={orgLoginPage} />
       <Route path="/login/no-access" element={loginNoAccessPage} />
       <Route path="/login/select-org" element={orgPickerPage} />
+      <Route path="/login/sso/callback" element={ssoCallbackPage} />
       <Route path="/" element={rootRedirect} />
 
       <Route element={requireAuth}>
         <Route path="/change-password" element={changePasswordPage} />
+        <Route path="/enroll-mfa" element={mfaEnrollmentPage} />
         <Route path="/onboarding" element={onboardingPage} />
         <Route element={requireVendor}>
           <Route element={vendorLayout}>
             <Route path="/admin" element={adminDashboard} />
             <Route path="/admin/models" element={vendorModelCatalog} />
+            <Route path="/admin/vector-db" element={vendorVectorDbPanel} />
             <Route path="/admin/platform" element={vendorPlatformSettings} />
             <Route path="/admin/audit" element={auditLogPanel} />
           </Route>

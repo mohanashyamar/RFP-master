@@ -1,17 +1,9 @@
-export const LIBRARY_BLOCKS = [
-  { id: 'ingest', label: 'Sources', x: 40, y: 40 },
-  { id: 'chunk', label: 'Chunking', x: 200, y: 40 },
-  { id: 'retrieve', label: 'Search', x: 360, y: 40 },
-  { id: 'generator', label: 'Generator', x: 520, y: 40 },
-  { id: 'connect', label: 'Connect', x: 680, y: 40 },
-]
+import { buildPipelineNodes } from './pipeline/pipeline-canvas-model'
 
-export const LIBRARY_EDGES = [
-  { id: 'e1', source: 'ingest', target: 'chunk' },
-  { id: 'e2', source: 'chunk', target: 'retrieve' },
-  { id: 'e3', source: 'retrieve', target: 'generator' },
-  { id: 'e4', source: 'generator', target: 'connect' },
-]
+export {
+  LIBRARY_BLOCKS,
+  LIBRARY_EDGES,
+} from './pipeline/pipeline-blocks'
 
 export const libraryNodeStyle = (blockId, selected) => ({
   border: selected === blockId ? '2px solid #4f46e5' : '1px solid #cbd5e1',
@@ -22,15 +14,5 @@ export const libraryNodeStyle = (blockId, selected) => ({
   minWidth: 100,
 })
 
-const libraryBlockNode = (block, selected, position) => ({
-  id: block.id,
-  type: 'default',
-  position: position || { x: block.x, y: block.y },
-  data: { label: block.label },
-  style: libraryNodeStyle(block.id, selected),
-})
-
-export const nodesFromLibraryDesign = (design, selectedBlock, projectId) => {
-  const positions = new Map(LIBRARY_BLOCKS.map((b) => [b.id, { x: b.x, y: b.y }]))
-  return LIBRARY_BLOCKS.map((b) => libraryBlockNode(b, selectedBlock, positions.get(b.id)))
-}
+export const nodesFromLibraryDesign = (design, selectedBlock, projectId) =>
+  buildPipelineNodes(design, selectedBlock, projectId)

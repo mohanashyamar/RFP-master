@@ -64,6 +64,12 @@ def build_effective_values() -> dict[str, str]:
     active_org = get_active_org_id()
     if active_org:
         merged.update(org_inference_env_updates(active_org))
+        from local_rag.db.org_feature_flags_resolve import org_feature_flags_env_updates
+
+        merged.update(org_feature_flags_env_updates(active_org))
+        from local_rag.db.org_retrieval_config_resolve import org_retrieval_env_updates
+
+        merged.update(org_retrieval_env_updates(active_org))
     return merged
 
 

@@ -243,6 +243,22 @@ def count_org_active_jobs(org_id: str) -> int:
         return len(_ORG_ACTIVE_LOCAL.get(oid, set()))
 
 
+def _reserve_redis_org_slot(oid: str, ns: str, max_concurrent: int) -> bool:
+    client = _redis_client()
+    key = _org_active_key(oid)
+    if client.sismember(key, ns):
+        return True
+    if int(client.scard(key) or 0) >= max_concurrent:
+        with _ORG_ACTIVE_LOCAL_LOCK:
+            active = _ORG_ACTIVE_LOCAL.get(oid, set())
+            active.discard(ns)
+            if not active:
+                _ORG_ACTIVE_LOCAL.pop(oid, None)
+        return False
+    client.sadd(key, ns)
+    return True
+
+
 def try_acquire_org_concurrency(org_id: str, namespace: str, max_concurrent: int) -> bool:
     oid = (org_id or "").strip()
     ns = (namespace or "").strip()
@@ -257,17 +273,7 @@ def try_acquire_org_concurrency(org_id: str, namespace: str, max_concurrent: int
         active.add(ns)
     if os.getenv("REDIS_URL", "").strip():
         try:
-            client = _redis_client()
-            key = _org_active_key(oid)
-            if client.sismember(key, ns):
-                return True
-            if int(client.scard(key) or 0) >= max_concurrent:
-                with _ORG_ACTIVE_LOCAL_LOCK:
-                    active.discard(ns)
-                    if not active:
-                        _ORG_ACTIVE_LOCAL.pop(oid, None)
-                return False
-            client.sadd(key, ns)
+            return _reserve_redis_org_slot(oid, ns, max_concurrent)
         except Exception:
             log.warning(
                 "Org concurrency check failed (Redis error) — limit may be bypassed org=%s ns=%s",
@@ -431,45 +437,64 @@ def clear_ingest_cancel_requested(namespace: str) -> None:
 IngestCancelResult = Literal["cancelling", "not_active", "signal_failed"]
 
 
+def _mark_queued_job_cancelled(record, ns: str) -> None:
+    record.status = "cancelled"
+    record.finished_at = time.time()
+    if _redis_available():
+        ingest_job_repository.update(record)
+    else:
+        with _MEMORY_NAMESPACE_LOCK:
+            mem_key = _memory_namespace_key(record.org_id, ns)
+            _MEMORY_NAMESPACE_JOBS[mem_key] = record
+    release_ingest_reservation(ns, org_id=record.org_id)
+    log.info("Ingest job cancelled (was queued) ns=%s job_id=%s org=%s", ns, record.job_id, record.org_id)
+
+
+def _signal_ingest_cancel(ns: str, org_id: str | None) -> IngestCancelResult:
+    try:
+        set_ingest_cancel_requested(ns)
+    except Exception:
+        log.warning("Failed to set ingest cancel flag ns=%s org=%s", ns, org_id, exc_info=True)
+        return "signal_failed"
+    return "cancelling"
+
+
+def _resolve_active_cancel_record(ns: str, org_id: str | None) -> object | None:
+    from api.ingest_jobs import job_store
+
+    if _redis_available():
+        record = ingest_job_repository.get_namespace_job(ns, org_id=org_id)
+        if record is None or not _namespace_job_is_active(record):
+            return job_store.request_cancel(ns)
+        return record
+    local_cancelled = job_store.request_cancel(ns)
+    with _MEMORY_NAMESPACE_LOCK:
+        record = _memory_namespace_job(ns, org_id=org_id)
+    if record is None or not _namespace_job_is_active(record):
+        return local_cancelled
+    return record
+
+
+def _begin_ingest_cancel(ns: str, org_id: str | None) -> tuple[object | None, IngestCancelResult | None]:
+    resolved = _resolve_active_cancel_record(ns, org_id)
+    if isinstance(resolved, bool):
+        return None, "cancelling" if resolved else "not_active"
+    signal = _signal_ingest_cancel(ns, org_id)
+    if signal != "cancelling":
+        return resolved, signal
+    return resolved, None
+
+
 def request_ingest_cancel(namespace: str, *, org_id: str | None = None) -> IngestCancelResult:
     """Request cancellation for in-process or queued/running Redis ingest jobs."""
     ns = (namespace or "").strip()
     if not ns:
         return "not_active"
-    from api.ingest_jobs import job_store
-
-    record = None
-    if _redis_available():
-        record = ingest_job_repository.get_namespace_job(ns, org_id=org_id)
-        if record is None or not _namespace_job_is_active(record):
-            return "cancelling" if job_store.request_cancel(ns) else "not_active"
-        try:
-            set_ingest_cancel_requested(ns)
-        except Exception:
-            log.warning("Failed to set ingest cancel flag ns=%s org=%s", ns, org_id, exc_info=True)
-            return "signal_failed"
-    else:
-        local_cancelled = job_store.request_cancel(ns)
-        with _MEMORY_NAMESPACE_LOCK:
-            record = _memory_namespace_job(ns, org_id=org_id)
-        if record is None or not _namespace_job_is_active(record):
-            return "cancelling" if local_cancelled else "not_active"
-        try:
-            set_ingest_cancel_requested(ns)
-        except Exception:
-            log.warning("Failed to set ingest cancel flag ns=%s org=%s", ns, org_id, exc_info=True)
-            return "signal_failed"
+    record, early_result = _begin_ingest_cancel(ns, org_id)
+    if early_result is not None:
+        return early_result
     if record.status == "queued":
-        record.status = "cancelled"
-        record.finished_at = time.time()
-        if _redis_available():
-            ingest_job_repository.update(record)
-        else:
-            with _MEMORY_NAMESPACE_LOCK:
-                mem_key = _memory_namespace_key(record.org_id, ns)
-                _MEMORY_NAMESPACE_JOBS[mem_key] = record
-        release_ingest_reservation(ns, org_id=record.org_id)
-        log.info("Ingest job cancelled (was queued) ns=%s job_id=%s org=%s", ns, record.job_id, record.org_id)
+        _mark_queued_job_cancelled(record, ns)
     return "cancelling"
 
 
@@ -776,44 +801,50 @@ def ingest_webhook_retry_depth() -> int:
         return 0
 
 
-def list_dlq_entries(*, org_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
-    capped = max(1, min(limit, 200))
-    if not _redis_available():
-        with _MEMORY_DLQ_LOCK:
-            if org_id:
-                return list(_MEMORY_DLQ.get(org_id.strip(), []))[:capped]
-            entries: list[dict[str, Any]] = []
-            for items in _MEMORY_DLQ.values():
-                entries.extend(items)
-            entries.sort(key=lambda item: float(item.get("moved_at") or 0), reverse=True)
-            return entries[:capped]
-    client = _redis_client()
-    if org_id:
-        raw_items = client.lrange(org_ingest_dlq_key(org_id), 0, capped)
-        entries: list[dict[str, Any]] = []
-        for raw in raw_items:
-            try:
-                entries.append(json.loads(raw))
-            except json.JSONDecodeError:
-                continue
-        return entries
-    entries = []
-    for raw in client.lrange(INGEST_DLQ_KEY, 0, capped):
+def _parse_dlq_entries(raw_items: list[str]) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for raw in raw_items:
         try:
             entries.append(json.loads(raw))
         except json.JSONDecodeError:
             continue
+    return entries
+
+
+def _list_memory_dlq_entries(org_id: str | None, capped: int) -> list[dict[str, Any]]:
+    with _MEMORY_DLQ_LOCK:
+        if org_id:
+            return list(_MEMORY_DLQ.get(org_id.strip(), []))[:capped]
+        entries: list[dict[str, Any]] = []
+        for items in _MEMORY_DLQ.values():
+            entries.extend(items)
+        entries.sort(key=lambda item: float(item.get("moved_at") or 0), reverse=True)
+        return entries[:capped]
+
+
+def _list_redis_dlq_for_org(client, org_id: str, capped: int) -> list[dict[str, Any]]:
+    return _parse_dlq_entries(client.lrange(org_ingest_dlq_key(org_id), 0, capped))
+
+
+def _list_all_redis_dlq_entries(client, limit: int) -> list[dict[str, Any]]:
+    entries = _parse_dlq_entries(client.lrange(INGEST_DLQ_KEY, 0, limit))
     for key in sorted(client.scan_iter(match="ingest:dlq:*", count=50)):
         if key == INGEST_DLQ_KEY:
             continue
-        for raw in client.lrange(key, 0, capped):
-            try:
-                entries.append(json.loads(raw))
-            except json.JSONDecodeError:
-                continue
+        entries.extend(_parse_dlq_entries(client.lrange(key, 0, limit)))
         if len(entries) >= limit:
             break
     return entries[:limit]
+
+
+def list_dlq_entries(*, org_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    capped = max(1, min(limit, 200))
+    if not _redis_available():
+        return _list_memory_dlq_entries(org_id, capped)
+    client = _redis_client()
+    if org_id:
+        return _list_redis_dlq_for_org(client, org_id, capped)
+    return _list_all_redis_dlq_entries(client, limit)
 
 
 def requeue_dlq_job(job_id: str, *, org_id: str | None = None) -> bool:

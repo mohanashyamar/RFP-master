@@ -34,6 +34,7 @@ def check_org_ingest_start_throughput(*, org_id: str) -> None:
     result = check_rate_limit(
         kind=RateLimitPolicyKind.INGEST_ORG_START,
         bucket_key=org_id,
+        org_id=org_id,
     )
     if result.limited:
         raise HTTPException(

@@ -19,7 +19,7 @@ def org_indexed_chunk_count(org_id: str) -> int:
 
 
 def assert_org_chunk_quota_headroom(*, org_id: str | None, additional_chunks: int) -> None:
-    quota = ingest_org_chunk_quota()
+    quota = ingest_org_chunk_quota(org_id)
     if quota <= 0 or additional_chunks <= 0:
         return
     oid = (org_id or "").strip()

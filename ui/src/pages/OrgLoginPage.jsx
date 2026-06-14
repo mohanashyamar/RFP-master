@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/ui/button'
 import { buildTenantRoutes } from '../components/navigation/nav-routes'
@@ -7,10 +7,14 @@ import { useSafeNavigate } from '../hooks/useSafeNavigate'
 import { bootstrapLoginDefaults } from '../lib/bootstrap-login'
 import { setActiveOrgIdCache } from '../lib/active-org-id'
 import { sanitizeInternalPath } from '../lib/safe-internal-path'
+import { resolveApiUrl } from '../lib/api-base-url'
+import { getSsoStatus } from '../lib/org-admin-api'
+import { AuthApiError } from '../studio/auth-api'
 import { STUDIO_TITLE } from '../studio/copy'
 
 const postLoginPath = (profile, orgId) => {
   if (profile?.must_change_password) return '/change-password'
+  if (profile?.mfa_enrollment_required) return '/enroll-mfa'
   const trimmed = String(orgId || '').trim()
   if (trimmed) return buildTenantRoutes(trimmed).home
   return '/app/home'
@@ -26,9 +30,23 @@ const OrgLoginPage = () => {
   const [username, setUsername] = useState(defaults.username)
   const [orgId, setOrgId] = useState(orgFromUrl || defaults.orgId)
   const [password, setPassword] = useState('')
+  const [mfaCode, setMfaCode] = useState('')
+  const [mfaStep, setMfaStep] = useState(false)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [ssoEnabled, setSsoEnabled] = useState(false)
   const hideOrgField = Boolean(orgFromUrl)
+
+  useEffect(() => {
+    const oid = (orgFromUrl || orgId || '').trim().toLowerCase()
+    if (!oid) {
+      setSsoEnabled(false)
+      return
+    }
+    getSsoStatus(oid)
+      .then((res) => setSsoEnabled(Boolean(res?.enabled)))
+      .catch(() => setSsoEnabled(false))
+  }, [orgFromUrl, orgId])
 
   if (!isLoading && isAuthenticated) {
     const redirectTo = sanitizeInternalPath(
@@ -44,7 +62,7 @@ const OrgLoginPage = () => {
     setSubmitting(true)
     try {
       const trimmedOrgId = orgId.trim().toLowerCase()
-      const profile = await loginOrg(username.trim(), trimmedOrgId, password)
+      const profile = await loginOrg(username.trim(), trimmedOrgId, password, mfaCode.trim())
       setActiveOrgIdCache(trimmedOrgId)
       const redirectTo = sanitizeInternalPath(
         location.state?.from,
@@ -52,6 +70,11 @@ const OrgLoginPage = () => {
       )
       navigate(redirectTo, { replace: true })
     } catch (err) {
+      if (err instanceof AuthApiError && err.code === 'MFA_REQUIRED') {
+        setMfaStep(true)
+        setError('Enter the code from your authenticator app.')
+        return
+      }
       setError(err instanceof Error ? err.message : 'Login failed.')
     } finally {
       setSubmitting(false)
@@ -106,6 +129,21 @@ const OrgLoginPage = () => {
               aria-label="Password"
             />
           </label>
+          {mfaStep && (
+            <label className="block text-sm font-medium text-slate-700">
+              <span className="block">Authenticator code</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                aria-label="MFA code"
+              />
+            </label>
+          )}
           {error && (
             <p className="text-sm text-red-600" role="alert">
               {error}
@@ -115,6 +153,16 @@ const OrgLoginPage = () => {
             {submitting ? 'Signing in…' : 'Sign in'}
           </Button>
         </form>
+        {ssoEnabled && (
+          <a
+            href={resolveApiUrl(
+              `/api/auth/sso/${encodeURIComponent((orgFromUrl || orgId).trim().toLowerCase())}/authorize`,
+            )}
+            className="mt-4 block text-center text-sm text-indigo-600 hover:underline"
+          >
+            Sign in with SSO
+          </a>
+        )}
         <p className="mt-4 text-center text-sm text-slate-600">
           <Link to="/login" className="text-indigo-600 hover:underline">
             Back to workspace sign in

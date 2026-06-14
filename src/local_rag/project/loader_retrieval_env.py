@@ -41,5 +41,24 @@ def retrieval_env_updates(retrieval: dict[str, Any]) -> dict[str, str]:
         updates["RETRIEVAL_LOG_NO_MATCH_TOP_K"] = str(int(retrieval["top_k"]))
     if retrieval.get("multi_hop_max_subqueries") is not None:
         updates["MULTI_HOP_MAX_SUBQUERIES"] = str(int(retrieval["multi_hop_max_subqueries"]))
+    providers = retrieval.get("providers")
+    if isinstance(providers, list) and providers:
+        names = [str(p).strip() for p in providers if str(p).strip()]
+        if names:
+            updates["RETRIEVAL_PROVIDERS"] = ",".join(names)
     updates.update(adaptive_env_updates(retrieval.get("adaptive"), _ADAPTIVE_RETRIEVAL_FIELDS))
+    if retrieval.get("vector_fetch_per_query") is not None:
+        updates["VECTOR_FETCH_PER_QUERY"] = str(int(retrieval["vector_fetch_per_query"]))
+    if retrieval.get("rerank_pool_multiplier") is not None:
+        updates["RERANK_POOL_MULTIPLIER"] = str(int(retrieval["rerank_pool_multiplier"]))
+    if retrieval.get("rrf_k") is not None:
+        updates["RRF_K"] = str(int(retrieval["rrf_k"]))
+    if retrieval.get("rrf_weight_dense") is not None:
+        updates["RRF_WEIGHT_DENSE"] = str(float(retrieval["rrf_weight_dense"]))
+    if retrieval.get("rrf_weight_sparse") is not None:
+        updates["RRF_WEIGHT_SPARSE"] = str(float(retrieval["rrf_weight_sparse"]))
+    if retrieval.get("rerank_instruction"):
+        updates["RERANK_INSTRUCTION"] = str(retrieval["rerank_instruction"]).strip()
+    if retrieval.get("rescue_topn_multiplier") is not None:
+        updates["RETRIEVAL_RESCUE_TOPN_MULTIPLIER"] = str(int(retrieval["rescue_topn_multiplier"]))
     return updates

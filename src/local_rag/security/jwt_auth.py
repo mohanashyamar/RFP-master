@@ -54,6 +54,7 @@ def create_access_token(
     *,
     token_version: int,
     is_platform_admin: bool,
+    expire_minutes: int | None = None,
 ) -> tuple[str, str]:
     """Return ``(encoded_token, jti)``."""
     secret = _secret_key()
@@ -61,7 +62,8 @@ def create_access_token(
         raise RuntimeError("JWT_SECRET_KEY must be at least 32 characters.")
     jti = str(uuid.uuid4())
     now = datetime.now(UTC)
-    exp = now + timedelta(minutes=access_expire_minutes())
+    minutes = max(1, int(expire_minutes)) if expire_minutes is not None else access_expire_minutes()
+    exp = now + timedelta(minutes=minutes)
     payload: dict[str, Any] = {
         "sub": user_id,
         "jti": jti,

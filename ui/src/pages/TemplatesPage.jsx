@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '../components/ui/button'
+import { isEditableTarget } from '../lib/keyboard-guards'
 import {
   usePromptTemplateDetail,
   usePromptTemplateMutations,
@@ -22,7 +23,27 @@ const emptyDraft = () => ({
   isNew: true,
 })
 
-export default function TemplatesPage() {
+function isTemplateDraftDirty(draft, detail, detailLoading) {
+  if (draft.isNew) {
+    const blank = emptyDraft()
+    return (
+      draft.label.trim() !== ''
+      || draft.id.trim() !== ''
+      || draft.domain.trim() !== blank.domain
+      || draft.answer_system.trim() !== ''
+      || draft.user_template.trim() !== blank.user_template
+    )
+  }
+  if (detailLoading || !detail) return false
+  return (
+    draft.label !== detail.label
+    || (draft.domain || 'general') !== (detail.domain || 'general')
+    || draft.answer_system !== (detail.answer_system || '')
+    || draft.user_template !== (detail.user_template || '')
+  )
+}
+
+export default function TemplatesPage({ embedded = false, onDirtyChange }) {
   const { data, isLoading } = usePromptTemplatesList()
   const { saveTemplate, removeTemplate } = usePromptTemplateMutations()
   const templates = data?.templates || []
@@ -49,6 +70,11 @@ export default function TemplatesPage() {
       })
     }
   }, [detail, selectedId, draft.isNew])
+
+  useEffect(() => {
+    if (!onDirtyChange) return
+    onDirtyChange(isTemplateDraftDirty(draft, detail, detailLoading))
+  }, [draft, detail, detailLoading, onDirtyChange])
 
   const handleNew = () => {
     setSelectedId(null)
@@ -99,6 +125,23 @@ export default function TemplatesPage() {
     setDraft((d) => ({ ...d, isNew: false }))
   }
 
+  const handleSaveRef = useRef(handleSave)
+  handleSaveRef.current = handleSave
+
+  useEffect(() => {
+    if (!embedded) return
+    const onKeyDown = (event) => {
+      const mod = event.metaKey || event.ctrlKey
+      if (!mod || event.key.toLowerCase() !== 's') return
+      if (isEditableTarget(event.target)) return
+      if (!isTemplateDraftDirty(draft, detail, detailLoading)) return
+      event.preventDefault()
+      handleSaveRef.current()
+    }
+    globalThis.addEventListener('keydown', onKeyDown)
+    return () => globalThis.removeEventListener('keydown', onKeyDown)
+  }, [embedded, draft, detail, detailLoading])
+
   const handleSaveAsNew = async () => {
     if (!runValidation()) return
     const baseId = draft.id.trim() || slugFromLabel(draft.label)
@@ -133,17 +176,26 @@ export default function TemplatesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">Prompt templates</h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Reusable system and user prompts for library generation. Assign from the library pipeline or save here.
-          </p>
+      {!embedded && (
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-semibold text-slate-900">Prompt templates</h1>
+            <p className="text-sm text-slate-600 mt-1">
+              Reusable system and user prompts for library generation. Assign from the library pipeline or save here.
+            </p>
+          </div>
+          <Button type="button" size="sm" onClick={handleNew}>
+            + New template
+          </Button>
         </div>
-        <Button type="button" size="sm" onClick={handleNew}>
-          + New template
-        </Button>
-      </div>
+      )}
+      {embedded && (
+        <div className="flex justify-end">
+          <Button type="button" size="sm" onClick={handleNew}>
+            + New template
+          </Button>
+        </div>
+      )}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
           {isLoading ? (

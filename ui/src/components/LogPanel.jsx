@@ -99,14 +99,14 @@ function useBackendLogStream(addEntry, setConnected) {
           onError: () => {
             setConnected(false)
             if (!controller.signal.aborted) {
-              retryTimer = window.setTimeout(connect, 3000)
+              retryTimer = globalThis.setTimeout(connect, 3000)
             }
           },
         })
       } catch {
         setConnected(false)
         if (!controller.signal.aborted) {
-          retryTimer = window.setTimeout(connect, 3000)
+          retryTimer = globalThis.setTimeout(connect, 3000)
         }
       }
     }
@@ -114,7 +114,7 @@ function useBackendLogStream(addEntry, setConnected) {
     connect()
     return () => {
       controller.abort()
-      if (retryTimer) window.clearTimeout(retryTimer)
+      if (retryTimer) globalThis.clearTimeout(retryTimer)
     }
   }, [addEntry, setConnected])
 }
@@ -170,6 +170,15 @@ export default function LogPanel() {
   const addEntry = useBatchedLogAppend(setLogs, pausedRef, MAX_ENTRIES)
 
   useBackendLogStream(addEntry, setConnected)
+
+  // ── Track text selection for auto-scroll without non-interactive event handlers ──
+  useEffect(() => {
+    const syncSelecting = () => {
+      selectingRef.current = hasActiveTextSelection()
+    }
+    document.addEventListener('selectionchange', syncSelecting)
+    return () => document.removeEventListener('selectionchange', syncSelecting)
+  }, [])
 
   // ── Auto-scroll (skip while user is selecting text to copy) ─────────────────
   useEffect(() => {
@@ -480,20 +489,8 @@ function LogPanelShell({
         />
 
         {/* Log entries */}
-        <section
+        <div
           ref={listRef}
-          role="log"
-          aria-label="Log entries"
-          tabIndex={0}
-          onMouseDown={() => { selectingRef.current = true }}
-          onMouseUp={() => { selectingRef.current = false }}
-          onMouseLeave={() => { selectingRef.current = false }}
-          onKeyDown={(e) => {
-            if (e.key === 'Shift') selectingRef.current = true
-          }}
-          onKeyUp={(e) => {
-            if (e.key === 'Shift') selectingRef.current = false
-          }}
           onScroll={(e) => {
             const el   = e.currentTarget
             const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 30
@@ -502,6 +499,7 @@ function LogPanelShell({
           }}
           className="flex-1 overflow-y-auto py-1 space-y-px select-text cursor-text"
         >
+          <div role="log" aria-label="Log entries" aria-live="polite" className="space-y-px">
           {filtered.length === 0 ? (
             <div className="text-slate-600 text-xs text-center pt-12 select-none">
               {connected ? 'No logs yet — waiting…' : 'Connecting to API…'}
@@ -514,7 +512,8 @@ function LogPanelShell({
               />
             ))
           )}
-        </section>
+          </div>
+        </div>
 
         {/* Footer */}
         <div className="px-3 py-1.5 border-t border-slate-800 flex-shrink-0 bg-slate-900/50">

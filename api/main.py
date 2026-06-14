@@ -44,6 +44,8 @@ from api.routes import (
 
     admin_organizations,
 
+    admin_vector_db,
+
     auth,
 
     config,
@@ -69,6 +71,36 @@ from api.routes import (
     model_catalog,
 
     org_model_catalog,
+
+    org_vector_db,
+
+    org_rate_limits,
+
+    org_api_keys,
+
+    org_ingest_config,
+
+    org_webhook_config,
+
+    org_feature_flags,
+
+    org_security_config,
+
+    org_connector_catalog,
+
+    org_sso_config,
+
+    org_bm25_config,
+
+    org_telemetry_config,
+
+    org_retrieval_config,
+
+    org_custom_roles,
+
+    org_audit_retention,
+
+    auth_sso,
 
     org_query,
 
@@ -99,6 +131,10 @@ from api.routes import (
 from api.ingest_threads import join_active_ingest_threads
 
 from local_rag.db.audit import shutdown_audit_worker
+from local_rag.db.audit_retention_scheduler import (
+    start_audit_retention_scheduler,
+    shutdown_audit_retention_scheduler,
+)
 
 from api.services.org_runtime import shutdown_org_registry
 
@@ -113,6 +149,8 @@ from local_rag.logger import log
 def _shutdown_runtimes() -> None:
 
     log.info("Runtime shutdown initiated")
+
+    shutdown_audit_retention_scheduler()
 
     join_active_ingest_threads()
 
@@ -182,6 +220,46 @@ app = create_api_app(
 
         org_model_catalog.router,
 
+        org_vector_db.router,
+
+        org_rate_limits.router,
+
+        org_rate_limits.admin_router,
+
+        org_api_keys.router,
+
+        org_ingest_config.router,
+
+        org_ingest_config.admin_router,
+
+        org_webhook_config.router,
+
+        org_feature_flags.router,
+
+        org_security_config.router,
+
+        org_security_config.admin_router,
+
+        org_connector_catalog.router,
+
+        org_sso_config.router,
+
+        org_bm25_config.router,
+
+        org_bm25_config.admin_router,
+
+        org_telemetry_config.router,
+
+        org_retrieval_config.router,
+
+        org_custom_roles.router,
+
+        org_audit_retention.router,
+
+        org_audit_retention.admin_router,
+
+        auth_sso.router,
+
         project_runtime.router,
 
         project_query.router,
@@ -206,9 +284,13 @@ app = create_api_app(
 
         admin_organizations.router,
 
+        admin_vector_db.router,
+
     ],
 
     on_shutdown=_shutdown_runtimes,
+
+    on_startup=start_audit_retention_scheduler,
 
 )
 

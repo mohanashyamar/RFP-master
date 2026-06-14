@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from local_rag.index.chroma_filters import index_filter_from_chroma_where
+from local_rag.index.filters import IndexFilter
 from local_rag.index.types import SearchResult
 
 
@@ -24,12 +24,12 @@ class QdrantDenseProvider:
         self,
         query: str,
         top_k: int,
-        filters: dict | None = None,
+        filters: IndexFilter = None,
     ) -> list[SearchResult]:
         return self._store.query_by_text(
             query,
             top_k,
-            index_filter_from_chroma_where(filters),
+            filters,
         )
 
     def align_chunk_ids(self, dense_hits: list[SearchResult], sparse_hits: list[SearchResult]) -> None:

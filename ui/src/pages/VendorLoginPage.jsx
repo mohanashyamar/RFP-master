@@ -5,10 +5,12 @@ import { useAuth } from '../context/AuthContext'
 import { useSafeNavigate } from '../hooks/useSafeNavigate'
 import { bootstrapLoginDefaults } from '../lib/bootstrap-login'
 import { sanitizeInternalPath } from '../lib/safe-internal-path'
+import { AuthApiError } from '../studio/auth-api'
 import { STUDIO_TITLE } from '../studio/copy'
 
 const postLoginPath = (profile) => {
   if (profile?.must_change_password) return '/change-password'
+  if (profile?.mfa_enrollment_required) return '/enroll-mfa'
   return '/admin'
 }
 
@@ -19,6 +21,8 @@ const VendorLoginPage = () => {
   const defaults = bootstrapLoginDefaults()
   const [emailOrUsername, setEmailOrUsername] = useState(defaults.username)
   const [password, setPassword] = useState('')
+  const [mfaCode, setMfaCode] = useState('')
+  const [mfaStep, setMfaStep] = useState(false)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -34,8 +38,8 @@ const VendorLoginPage = () => {
     try {
       const trimmed = emailOrUsername.trim()
       const profile = trimmed.includes('@')
-        ? await login(trimmed, password)
-        : await loginVendor(trimmed, password)
+        ? await login(trimmed, password, mfaCode.trim())
+        : await loginVendor(trimmed, password, mfaCode.trim())
       if (!profile?.is_platform_admin) {
         await logout()
         setError('Vendor platform access requires a platform administrator account.')
@@ -44,6 +48,11 @@ const VendorLoginPage = () => {
       const redirectTo = sanitizeInternalPath(location.state?.from, postLoginPath(profile))
       navigate(redirectTo, { replace: true })
     } catch (err) {
+      if (err instanceof AuthApiError && err.code === 'MFA_REQUIRED') {
+        setMfaStep(true)
+        setError('Enter the code from your authenticator app.')
+        return
+      }
       setError(err instanceof Error ? err.message : 'Login failed.')
     } finally {
       setSubmitting(false)
@@ -80,6 +89,21 @@ const VendorLoginPage = () => {
               aria-label="Password"
             />
           </label>
+          {mfaStep && (
+            <label className="block text-sm font-medium text-slate-700">
+              <span className="block">Authenticator code</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                aria-label="MFA code"
+              />
+            </label>
+          )}
           {error && (
             <p className="text-sm text-red-600" role="alert">
               {error}

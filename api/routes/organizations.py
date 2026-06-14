@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from api.deps.admin import require_admin
 from api.deps.api_key_scope import assert_caller_may_access_org
-from api.deps.org_role import require_org_admin, require_org_reader
+from api.deps.org_role import require_org_admin, require_org_members_admin, require_org_reader
 from api.openapi_responses import RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409, merge_responses
 
 _ORG_ROUTE_RESPONSES = merge_responses(RESPONSE_403, RESPONSE_404)
@@ -318,8 +318,8 @@ class InviteOrgMemberRequest(BaseModel):
 )
 async def invite_organization_member(org_id: str, req: InviteOrgMemberRequest) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
-    require_org_admin(org_id)
-    from local_rag.security.org_roles import normalize_user_org_role
+    require_org_members_admin(org_id)
+    from local_rag.security.org_role_permissions import normalize_user_org_role_for_org
     from local_rag.security.user_store import (
         OrgGrant,
         create_user,
@@ -334,7 +334,7 @@ async def invite_organization_member(org_id: str, req: InviteOrgMemberRequest) -
     email = str(req.email).strip().lower()
     if not email:
         raise HTTPException(status_code=400, detail="Email is required.")
-    role = normalize_user_org_role(req.role)
+    role = normalize_user_org_role_for_org(req.role, org_id)
     principal = get_request_principal()
     actor = getattr(principal, "user_id", None) if principal else None
     existing = get_user_by_email(email)
@@ -372,7 +372,7 @@ async def invite_organization_member(org_id: str, req: InviteOrgMemberRequest) -
 @router.get("/{org_id}/members", responses=_ORG_ROUTE_RESPONSES)
 async def list_organization_members(org_id: str) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
-    require_org_admin(org_id)
+    require_org_members_admin(org_id)
     from local_rag.security.user_store import list_org_members
 
     _require_postgres_for_org_members()
@@ -383,8 +383,8 @@ async def list_organization_members(org_id: str) -> dict[str, Any]:
 @router.put("/{org_id}/members", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404))
 async def replace_organization_members(org_id: str, req: ReplaceOrgMembersRequest) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
-    require_org_admin(org_id)
-    from local_rag.security.org_roles import normalize_user_org_role
+    require_org_members_admin(org_id)
+    from local_rag.security.org_role_permissions import normalize_user_org_role_for_org
     from local_rag.security.user_store import (
         get_user_by_id,
         list_org_members,
@@ -408,7 +408,7 @@ async def replace_organization_members(org_id: str, req: ReplaceOrgMembersReques
     for item in req.members:
         if get_user_by_id(item.user_id) is None:
             raise HTTPException(status_code=404, detail=f"User not found: {item.user_id}")
-        role = normalize_user_org_role(item.role)
+        role = normalize_user_org_role_for_org(item.role, org_id)
         upsert_user_org_grant(item.user_id, org_id, role)
         user = get_user_by_id(item.user_id)
         updated.append(

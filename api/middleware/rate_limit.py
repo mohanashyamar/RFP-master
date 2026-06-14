@@ -15,6 +15,17 @@ from local_rag.security.rate_limit.policy import RateLimitPolicyKind, rate_limit
 from local_rag.security.rate_limit.service import check_rate_limit_async
 
 
+def _org_id_from_request(request: Request) -> str | None:
+    header = (request.headers.get("x-org-id") or "").strip()
+    if header:
+        return header
+    parts = request.url.path.strip("/").split("/")
+    if len(parts) >= 3 and parts[0] == "api" and parts[1] == "organizations":
+        oid = parts[2].strip()
+        return oid or None
+    return None
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         if not rate_limit_enabled() or not request.url.path.startswith("/api"):
@@ -23,7 +34,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             request.client.host if request.client else "anon"
         )
         bucket = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
-        result = await check_rate_limit_async(kind=RateLimitPolicyKind.GENERAL, bucket_key=bucket)
+        org_id = _org_id_from_request(request)
+        result = await check_rate_limit_async(
+            kind=RateLimitPolicyKind.GENERAL,
+            bucket_key=bucket,
+            org_id=org_id,
+        )
         if result.unavailable:
             log.error(
                 "Rate limit backend unavailable path=%s bucket=%s",

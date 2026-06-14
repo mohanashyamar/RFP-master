@@ -36,7 +36,11 @@ _DEFAULT_START_RATE_PER_MINUTE = 10
 _IDEMPOTENCY_TTL_SECONDS = 86400
 
 
-def ingest_max_files_per_start() -> int:
+def ingest_max_files_per_start(org_id: str | None = None) -> int:
+    if org_id is not None or _postgres_ingest_config_enabled():
+        from local_rag.db.org_ingest_config_resolve import resolve_ingest_max_files_per_start
+
+        return resolve_ingest_max_files_per_start(org_id)
     raw = os.getenv("INGEST_MAX_FILES_PER_START", str(_DEFAULT_MAX_FILES)).strip()
     try:
         return max(1, int(raw))
@@ -44,7 +48,11 @@ def ingest_max_files_per_start() -> int:
         return _DEFAULT_MAX_FILES
 
 
-def ingest_max_staged_bytes() -> int:
+def ingest_max_staged_bytes(org_id: str | None = None) -> int:
+    if org_id is not None or _postgres_ingest_config_enabled():
+        from local_rag.db.org_ingest_config_resolve import resolve_ingest_max_staged_bytes
+
+        return resolve_ingest_max_staged_bytes(org_id)
     raw = os.getenv("INGEST_MAX_STAGED_BYTES", str(_DEFAULT_MAX_STAGED_BYTES)).strip()
     try:
         return max(1, int(raw))
@@ -52,12 +60,25 @@ def ingest_max_staged_bytes() -> int:
         return _DEFAULT_MAX_STAGED_BYTES
 
 
-def ingest_max_concurrent_per_org() -> int:
+def ingest_max_concurrent_per_org(org_id: str | None = None) -> int:
+    if org_id is not None or _postgres_ingest_config_enabled():
+        from local_rag.db.org_ingest_config_resolve import resolve_ingest_max_concurrent_per_org
+
+        return resolve_ingest_max_concurrent_per_org(org_id)
     raw = os.getenv("INGEST_MAX_CONCURRENT_PER_ORG", str(_DEFAULT_ORG_CONCURRENCY)).strip()
     try:
         return max(1, int(raw))
     except ValueError:
         return _DEFAULT_ORG_CONCURRENCY
+
+
+def _postgres_ingest_config_enabled() -> bool:
+    try:
+        from local_rag.db.postgres import is_postgres_store_enabled
+
+        return is_postgres_store_enabled()
+    except Exception:
+        return False
 
 
 def collect_staged_paths(uploads: Path, supported_extensions: set[str]) -> list[str]:
@@ -68,9 +89,9 @@ def collect_staged_paths(uploads: Path, supported_extensions: set[str]) -> list[
     ]
 
 
-def enforce_staged_start_limits(staged_paths: list[str]) -> int:
+def enforce_staged_start_limits(staged_paths: list[str], *, org_id: str | None = None) -> int:
     """Return total staged bytes; raise HTTP 400 when limits exceeded."""
-    max_files = ingest_max_files_per_start()
+    max_files = ingest_max_files_per_start(org_id)
     if len(staged_paths) > max_files:
         raise HTTPException(
             status_code=400,
@@ -85,7 +106,7 @@ def enforce_staged_start_limits(staged_paths: list[str]) -> int:
             total_bytes += Path(raw).stat().st_size
         except OSError:
             continue
-    max_bytes = ingest_max_staged_bytes()
+    max_bytes = ingest_max_staged_bytes(org_id)
     if total_bytes > max_bytes:
         raise HTTPException(
             status_code=400,
@@ -101,6 +122,7 @@ def check_ingest_start_rate_limit(*, org_id: str, project_id: str) -> None:
     result = check_rate_limit(
         kind=RateLimitPolicyKind.INGEST_START,
         bucket_key=f"{org_id}:{project_id}",
+        org_id=org_id,
     )
     if result.limited:
         raise HTTPException(
@@ -110,12 +132,13 @@ def check_ingest_start_rate_limit(*, org_id: str, project_id: str) -> None:
 
 
 def _ensure_org_concurrency(*, org_id: str, namespace: str) -> None:
-    if not try_acquire_org_concurrency(org_id, namespace, ingest_max_concurrent_per_org()):
+    limit = ingest_max_concurrent_per_org(org_id)
+    if not try_acquire_org_concurrency(org_id, namespace, limit):
         raise HTTPException(
             status_code=429,
             detail=(
                 f"Organization {org_id!r} has reached the concurrent ingest limit "
-                f"({ingest_max_concurrent_per_org()})."
+                f"({limit})."
             ),
         )
 

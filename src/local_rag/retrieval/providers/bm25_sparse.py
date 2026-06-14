@@ -55,6 +55,10 @@ class BM25SparseProvider:
 
     def reload(self) -> None:
         self._skipped_large_corpus = False
+        reload_payload = getattr(self._store, "reload_payload", None)
+        if callable(reload_payload):
+            reload_payload()
+            return
         store_backend = resolve_bm25_store()
         bm25_dir = config.active_bm25_path()
         payload = store_backend.load_payload(bm25_dir)

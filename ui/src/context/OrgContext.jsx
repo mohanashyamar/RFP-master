@@ -68,7 +68,7 @@ export const OrgProvider = ({ children }) => {
   useLayoutEffect(() => {
     if (routeOrgId) {
       if (lastSyncedRouteOrgRef.current !== null && lastSyncedRouteOrgRef.current !== routeOrgId) {
-        void invalidateOrgScopedQueries()
+        invalidateOrgScopedQueries().catch(() => {})
       }
       lastSyncedRouteOrgRef.current = routeOrgId
       userSelectedOrgRef.current = routeOrgId

@@ -54,6 +54,8 @@ raas = [
   "opentelemetry-sdk>=1.42",
   "opentelemetry-exporter-otlp-proto-grpc>=1.42",
   "opentelemetry-instrumentation-fastapi>=0.63",
+  "signxml>=4.0.0",
+  "lxml>=5.2.0",
 ]
 pgvector = ["psycopg[binary,pool]>=3.2"]
 s3 = ["boto3>=1.35"]
@@ -94,6 +96,7 @@ dev = [
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+addopts = "--cov=src --cov-report=xml:coverage.xml --junitxml=pytest-report.xml"
 markers = [
     "chroma: tests that require a live Chroma HTTP server (CHROMA_HOST set)",
 ]

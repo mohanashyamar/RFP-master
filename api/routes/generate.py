@@ -24,7 +24,7 @@ from api.openapi_responses import (
 
 import json
 import time
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -154,11 +154,22 @@ def _results_payload(
         "message": outcome.message,
         "metadata": _metadata_dict(outcome, generation_ms=generation_ms),
     }
+    traces: list[dict[str, Any]] = []
     if getattr(outcome, "traces", None):
-        payload["traces"] = [
+        traces = [
             {"name": s.name, "duration_ms": s.duration_ms, "attributes": dict(s.attributes)}
             for s in outcome.traces
         ]
+    if answer is not None and generation_ms > 0:
+        traces.append(
+            {
+                "name": "generation",
+                "duration_ms": round(generation_ms, 2),
+                "attributes": {"chars": len(answer)},
+            },
+        )
+    if traces:
+        payload["traces"] = traces
     return payload
 
 

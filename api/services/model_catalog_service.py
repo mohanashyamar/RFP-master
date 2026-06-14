@@ -300,7 +300,7 @@ def remove_model(model_id: str, *, delete_files: bool = False) -> bool:
         from api.services.model_download_client import delete_remote_model_files
 
         try:
-            delete_remote_model_files(row.local_dir)
+            delete_remote_model_files(model_id=row.id, model_class=row.model_class.value)
         except Exception as exc:
             log.warning("Failed to remove model dir on model-server %s: %s", row.local_dir, exc)
     return delete_catalog_row(model_id)

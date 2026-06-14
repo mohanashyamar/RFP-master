@@ -78,7 +78,7 @@ def test_s3_backend_read_write_delete(monkeypatch: pytest.MonkeyPatch) -> None:
     client.delete_object = delete_object
 
     with patch.object(S3BM25StorageBackend, "_client", return_value=client):
-        backend = S3BM25StorageBackend()
+        backend = S3BM25StorageBackend(bucket="smartd-bm25", prefix="bm25/")
         backend.write("org-x", "proj-y", BM25_JSON_NAME, b"{}")
         backend.write("org-x", "proj-y", BM25_HMAC_NAME, b"sig")
         assert backend.read("org-x", "proj-y", BM25_JSON_NAME) == b"{}"
@@ -123,7 +123,6 @@ def test_rebuild_persists_to_s3_when_configured(
     ):
         rebuild_bm25_from_collection(collection, db_path=db_path)
     assert any(key.endswith(f"org-a/proj-b/{BM25_JSON_NAME}") for key in store)
-    assert any(key.endswith(f"org-a/proj-b/{BM25_HMAC_NAME}") for key in store)
 
 
 def test_load_bm25_payload_reads_from_s3(

@@ -87,10 +87,19 @@ def project_index_block(
         "org_scoped": True,
     }
     backend = provider.lower()
+    from local_rag.db.vector_db_catalog_resolve import resolve_active_vector_db_config
+
+    catalog_row = resolve_active_vector_db_config(org_id)
+    if catalog_row is not None:
+        backend = catalog_row.db_type.value
+        block["backend"] = backend
     if backend == "pgvector":
+        table = "kb_chunks"
+        if catalog_row is not None:
+            table = str(catalog_row.extra_config.get("table") or table)
         block["connection"] = {
             "dsn_env": "PGVECTOR_DSN",
-            "table": "kb_chunks",
+            "table": table,
         }
     elif backend == "qdrant":
         block["connection"] = {

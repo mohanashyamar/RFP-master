@@ -38,13 +38,17 @@ _active_fingerprint: str = ""
 
 
 def _backend_fingerprint(index_config: dict[str, Any] | None, name: str) -> str:
+    from local_rag.db.vector_db_catalog_resolve import resolve_active_vector_db_config
     from local_rag.org.context import get_active_org_id
 
     cfg = index_config or {}
     org_id = (get_active_org_id() or "").strip()
+    catalog = resolve_active_vector_db_config(org_id or None)
+    catalog_id = catalog.id if catalog is not None else ""
     return "|".join([
         name,
         org_id,
+        catalog_id,
         str(cfg.get("path", "")),
         str(cfg.get("collection", "")),
         str(cfg.get("embedding_model", "")),

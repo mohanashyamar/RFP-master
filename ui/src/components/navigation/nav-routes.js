@@ -45,6 +45,7 @@ export const TENANT_ROUTES = buildTenantRoutes('')
 export const VENDOR_ROUTES = {
   home: '/admin',
   models: '/admin/models',
+  vectorDb: '/admin/vector-db',
   platform: '/admin/platform',
   audit: '/admin/audit',
   onboarding: '/onboarding',

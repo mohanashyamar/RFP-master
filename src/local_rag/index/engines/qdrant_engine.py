@@ -22,15 +22,21 @@ from local_rag.logger import log
 from local_rag.org.isolation import OrgIsolationError
 
 
-def _qdrant_url() -> str:
+def _qdrant_url(*, org_id: str | None = None) -> str:
+    from local_rag.db.vector_db_catalog_resolve import resolve_qdrant_url_from_catalog
+
+    catalog_url = resolve_qdrant_url_from_catalog(org_id)
+    if catalog_url:
+        return catalog_url
     return os.getenv("QDRANT_URL", "").strip()
 
 
 class QdrantEngine(VectorEngine):
     """Qdrant client adapter with mandatory org_id payload filtering."""
 
-    def __init__(self, *, url: str | None = None) -> None:
-        self._url = url or _qdrant_url()
+    def __init__(self, *, url: str | None = None, org_id: str | None = None) -> None:
+        self._org_id = (org_id or "").strip() or None
+        self._url = url or _qdrant_url(org_id=self._org_id)
         self._client: Any = None
 
     def _client_instance(self) -> Any:
@@ -38,7 +44,7 @@ class QdrantEngine(VectorEngine):
             return self._client
         if not self._url:
             raise RuntimeError("QDRANT_URL is required for Qdrant backend")
-        self._client = build_qdrant_client(url=self._url)
+        self._client = build_qdrant_client(url=self._url, org_id=self._org_id)
         return self._client
 
     def is_ready(self) -> bool:

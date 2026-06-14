@@ -8,19 +8,24 @@ from typing import Any
 from local_rag.index.filters import IndexFilter, org_id_from_index_filter
 
 
-def qdrant_api_key() -> str | None:
+def qdrant_api_key(*, org_id: str | None = None) -> str | None:
+    from local_rag.db.vector_db_catalog_resolve import resolve_qdrant_api_key_from_catalog
+
+    catalog_key = resolve_qdrant_api_key_from_catalog(org_id)
+    if catalog_key:
+        return catalog_key
     key = os.getenv("QDRANT_API_KEY", "").strip()
     return key or None
 
 
-def build_qdrant_client(*, url: str) -> Any:
+def build_qdrant_client(*, url: str, org_id: str | None = None) -> Any:
     if not url:
         raise RuntimeError("QDRANT_URL is required for Qdrant backend")
     try:
         from qdrant_client import QdrantClient
     except ImportError as exc:
         raise RuntimeError("qdrant-client package is required for Qdrant backend") from exc
-    api_key = qdrant_api_key()
+    api_key = qdrant_api_key(org_id=org_id)
     kwargs: dict[str, Any] = {"url": url, "timeout": 30.0}
     if api_key:
         kwargs["api_key"] = api_key

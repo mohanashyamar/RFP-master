@@ -6,7 +6,9 @@ import os
 import shutil
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 
+from catalog_paths import catalog_storage_path, resolve_catalog_dir
 from tqdm.auto import tqdm
 
 _IGNORE_PATTERNS = ["*.msgpack", "flax_model*", "tf_model*", "**/onnx/**"]
@@ -76,9 +78,9 @@ def start_catalog_download(model_id: str, repo_id: str, local_dir: str) -> bool:
     """Start a background download. Returns False if one is already active for model_id."""
     mid = model_id.strip()
     repo = repo_id.strip()
-    target = local_dir.strip()
-    if not mid or not repo or not target:
-        raise ValueError("model_id, repo_id, and local_dir are required.")
+    target = str(resolve_catalog_dir(local_dir))
+    if not mid or not repo:
+        raise ValueError("model_id and repo_id are required.")
     with _jobs_lock:
         existing = _jobs.get(mid)
         if existing is not None and existing.status in {"pending", "running"}:
@@ -115,10 +117,13 @@ def is_catalog_download_running(model_id: str) -> bool:
     return job is not None and job.status in {"pending", "running"}
 
 
-def remove_catalog_model_dir(local_dir: str) -> None:
-    path = local_dir.strip()
-    if not path:
-        return
-    if not os.path.isdir(path):
+def delete_catalog_storage(model_id: str, model_class: str) -> None:
+    target = catalog_storage_path(model_id, model_class)
+    if target.is_dir():
+        shutil.rmtree(target)
+
+
+def remove_catalog_model_dir(path: Path) -> None:
+    if not path.is_dir():
         return
     shutil.rmtree(path)

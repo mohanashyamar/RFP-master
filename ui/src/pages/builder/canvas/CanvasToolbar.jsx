@@ -14,6 +14,12 @@ export const CanvasToolbar = ({
   onFitView,
   onAutoLayout,
   onResetLayout,
+  onExportPng,
+  onExportSvg,
+  onOpenShortcuts,
+  selectedCount = 0,
+  onBulkDelete,
+  readOnly = false,
   helpOpen,
   onHelpOpenChange,
 }) => {
@@ -72,6 +78,44 @@ export const CanvasToolbar = ({
         >
           +
         </button>
+        {onExportPng && (
+          <button
+            type="button"
+            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 border-r border-slate-200"
+            onClick={onExportPng}
+          >
+            PNG
+          </button>
+        )}
+        {onExportSvg && (
+          <button
+            type="button"
+            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 border-r border-slate-200"
+            onClick={onExportSvg}
+          >
+            SVG
+          </button>
+        )}
+        {onOpenShortcuts && (
+          <button
+            type="button"
+            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 border-r border-slate-200"
+            onClick={onOpenShortcuts}
+            title="Keyboard shortcuts (?)"
+          >
+            ?
+          </button>
+        )}
+        {!readOnly && selectedCount > 1 && onBulkDelete && (
+          <button
+            type="button"
+            className="px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 border-r border-slate-200"
+            onClick={onBulkDelete}
+            title={`Delete ${selectedCount} selected nodes`}
+          >
+            Delete ({selectedCount})
+          </button>
+        )}
         <button
           type="button"
           className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 border-r border-slate-200"
@@ -90,6 +134,7 @@ export const CanvasToolbar = ({
           type="button"
           className="px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 border-r border-slate-200"
           onClick={onResetLayout}
+          title="Restore last saved node positions from this browser"
         >
           Reset layout
         </button>
@@ -113,6 +158,12 @@ CanvasToolbar.propTypes = {
   onFitView: PropTypes.func.isRequired,
   onAutoLayout: PropTypes.func.isRequired,
   onResetLayout: PropTypes.func.isRequired,
+  onExportPng: PropTypes.func,
+  onExportSvg: PropTypes.func,
+  onOpenShortcuts: PropTypes.func,
+  selectedCount: PropTypes.number,
+  onBulkDelete: PropTypes.func,
+  readOnly: PropTypes.bool,
   helpOpen: PropTypes.bool.isRequired,
   onHelpOpenChange: PropTypes.func.isRequired,
 }

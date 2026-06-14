@@ -43,7 +43,17 @@ if (-not $SkipTests) {
     if ($StrictTests) { $coverageArgs += "-StrictTests" }
     & "$PSScriptRoot\run-coverage.ps1" @coverageArgs
 } else {
-    Write-Warning "Skipping pytest coverage (-SkipTests). SonarQube coverage metrics will be stale or empty."
+    Write-Warning "Skipping pytest coverage (-SkipTests). Coverage and xUnit reports will not be imported."
+    foreach ($staleReport in @(
+            (Join-Path $repoRoot "coverage.xml"),
+            (Join-Path $repoRoot "pytest-report.xml"),
+            (Join-Path $repoRoot ".coverage")
+        )) {
+        if (Test-Path $staleReport) {
+            Remove-Item -Force $staleReport
+            Write-Host "Removed stale report: $staleReport"
+        }
+    }
 }
 if ($UseDocker) {
     Write-Warning "Avoid running Docker and native scans in parallel; a long Docker run can upload an older analysis timestamp and fail validation."
@@ -52,9 +62,17 @@ if ($UseDocker) {
         $dockerHostUrl = $dockerHostUrl -replace 'localhost', 'host.docker.internal' -replace '127\.0\.0\.1', 'host.docker.internal'
     }
     Write-Host "Running scan via Docker sonar-scanner-cli ($dockerHostUrl)..."
-    docker run --rm `
-        -e "SONAR_HOST_URL=$dockerHostUrl" `
-        -e "SONAR_TOKEN=$($env['SONAR_TOKEN'])" `
+    $dockerEnv = @(
+        "-e", "SONAR_HOST_URL=$dockerHostUrl",
+        "-e", "SONAR_TOKEN=$($env['SONAR_TOKEN'])"
+    )
+    if ($SkipTests) {
+        $dockerEnv += @(
+            "-e", "SONAR_PYTHON_COVERAGE_REPORTPATHS=",
+            "-e", "SONAR_PYTHON_XUNIT_REPORTPATH="
+        )
+    }
+    docker run --rm @dockerEnv `
         -v "${repoRoot}:/usr/src" `
         sonarsource/sonar-scanner-cli:latest
     if ($LASTEXITCODE -ne 0) { throw "sonar-scanner-cli exited with code $LASTEXITCODE" }
@@ -73,12 +91,20 @@ Install one of:
     Write-Host "Running scan via $scanner ..."
     Push-Location $repoRoot
     try {
+        $scannerArgs = @(
+            "-Dsonar.host.url=$($env['SONAR_HOST_URL'])",
+            "-Dsonar.token=$($env['SONAR_TOKEN'])",
+            "-Dsonar.projectKey=$($env['SONAR_PROJECT_KEY'])"
+        )
+        if ($SkipTests) {
+            # Avoid importing stale Cobertura/xUnit artifacts when pytest did not run.
+            $scannerArgs += @(
+                "-Dsonar.python.coverage.reportPaths=",
+                "-Dsonar.python.xunit.reportPath="
+            )
+        }
         $proc = Start-Process -FilePath $scanner `
-            -ArgumentList @(
-                "-Dsonar.host.url=$($env['SONAR_HOST_URL'])",
-                "-Dsonar.token=$($env['SONAR_TOKEN'])",
-                "-Dsonar.projectKey=$($env['SONAR_PROJECT_KEY'])"
-            ) `
+            -ArgumentList $scannerArgs `
             -NoNewWindow -Wait -PassThru
         if ($proc.ExitCode -ne 0) { throw "sonar-scanner exited with code $($proc.ExitCode)" }
     } finally {

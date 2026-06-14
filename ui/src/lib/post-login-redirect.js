@@ -21,6 +21,9 @@ export const resolvePostLoginDestination = (profile, preferredOrgId = '') => {
   if (profile?.must_change_password) {
     return { path: '/change-password' }
   }
+  if (profile?.mfa_enrollment_required) {
+    return { path: '/enroll-mfa' }
+  }
   if (profile?.is_platform_admin) {
     return { path: '/admin' }
   }

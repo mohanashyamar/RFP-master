@@ -127,9 +127,9 @@ def test_worker_process_job_sets_org_from_queue_record(monkeypatch) -> None:
         def to_dict(self) -> dict:
             return {"status": "done", "logs": []}
 
-    def _fake_run_ingest_job(**kwargs) -> None:
+    def _fake_run_ingest_job(request) -> None:
         captured["active_org"] = get_active_org_id()
-        captured["org_id_kwarg"] = kwargs.get("org_id")
+        captured["org_id_kwarg"] = request.org_id
 
     try:
         monkeypatch.setattr(ingest_worker, "_requeue_when_embedding_unavailable", lambda *_a, **_k: False)
@@ -269,10 +269,13 @@ def test_build_database_resets_org_context_after_run(tmp_path: Path) -> None:
 
 def test_execute_ingest_pipeline_populates_result_org_fields() -> None:
     from local_rag.ingest.build_db_flow import execute_ingest_pipeline
+    from local_rag.ingest.build_db_run import IngestRunStats
     from local_rag.ingest.types import IngestResult
 
     token = set_active_org_id("org-a")
     try:
+        mock_stats = IngestRunStats()
+        mock_stats.added = 1
         with (
             patch(
                 "local_rag.ingest.build_db_flow.open_ingest_collection",
@@ -280,13 +283,7 @@ def test_execute_ingest_pipeline_populates_result_org_fields() -> None:
             ),
             patch(
                 "local_rag.ingest.build_db_flow._ingest_into_collection",
-                return_value=(type("Stats", (), {
-                    "added": 1,
-                    "deleted": 0,
-                    "unchanged": 0,
-                    "quarantined": 0,
-                    "errors": [],
-                })(), "2026-01-01T00:00:00Z", True, 0.0),
+                return_value=(mock_stats, "2026-01-01T00:00:00Z", True, 0.0),
             ),
             patch(
                 "local_rag.ingest.build_db_flow.resolve_ingest_backend_name",

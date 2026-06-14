@@ -10,11 +10,11 @@ import threading
 import time
 import uuid
 
+from api.jobs.ingest_webhook_retry import deliver_retry, parse_retry_raw, retry_is_due
+from local_rag.db.org_webhook_config_resolve import resolve_webhook_delivery_policy
 from local_rag.logger import log
 
 INGEST_WEBHOOK_RETRY_KEY = "ingest:webhook:retry"
-_MAX_ATTEMPTS = 3
-_BACKOFF_SECONDS = (5, 30, 120)
 _MEMORY_WEBHOOK_RETRY: list[dict[str, object]] = []
 _MEMORY_WEBHOOK_RETRY_LOCK = threading.Lock()
 
@@ -35,65 +35,83 @@ def _redis_available() -> bool:
     return bool(os.getenv("REDIS_URL", "").strip())
 
 
-def _webhook_secret() -> bytes:
-    return os.getenv("INGEST_WEBHOOK_SECRET", "").strip().encode("utf-8")
-
-
-def sign_webhook_payload(payload_bytes: bytes) -> str:
-    secret = _webhook_secret()
+def sign_webhook_payload(payload_bytes: bytes, *, org_id: str | None = None) -> str:
+    policy = resolve_webhook_delivery_policy(org_id)
+    secret = policy.secret
     if not secret:
         return ""
     digest = hmac.new(secret, payload_bytes, hashlib.sha256).hexdigest()
     return f"sha256={digest}"
 
 
-def _post_webhook(url: str, body: dict[str, object]) -> None:
+def _post_webhook(url: str, body: dict[str, object], *, org_id: str | None = None) -> None:
     import httpx
 
     payload_bytes = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
     headers = {"Content-Type": "application/json"}
-    signature = sign_webhook_payload(payload_bytes)
+    signature = sign_webhook_payload(payload_bytes, org_id=org_id)
     if signature:
         headers["X-Ingest-Signature"] = signature
-    timeout = float(os.getenv("INGEST_WEBHOOK_TIMEOUT_SECONDS", "10") or "10")
-    with httpx.Client(timeout=timeout) as client:
+    policy = resolve_webhook_delivery_policy(org_id)
+    with httpx.Client(timeout=policy.timeout_seconds) as client:
         response = client.post(url, content=payload_bytes, headers=headers)
         response.raise_for_status()
 
 
-def _retry_entry(*, url: str, body: dict[str, object], attempt: int) -> str:
+def _retry_entry(
+    *,
+    url: str,
+    body: dict[str, object],
+    attempt: int,
+    org_id: str | None,
+) -> str:
+    policy = resolve_webhook_delivery_policy(org_id)
+    backoff = policy.backoff_seconds
+    delay = backoff[min(attempt - 1, len(backoff) - 1)]
     return json.dumps(
         {
             "id": uuid.uuid4().hex,
             "url": url,
             "body": body,
             "attempt": attempt,
-            "next_at": time.time() + _BACKOFF_SECONDS[min(attempt, len(_BACKOFF_SECONDS) - 1)],
+            "org_id": (org_id or "").strip() or None,
+            "next_at": time.time() + delay,
         }
     )
 
 
-def enqueue_ingest_webhook(*, url: str, body: dict[str, object]) -> None:
+def enqueue_ingest_webhook(*, url: str, body: dict[str, object], org_id: str | None = None) -> None:
     target = (url or "").strip()
     if not target:
         return
+    policy = resolve_webhook_delivery_policy(org_id)
     try:
-        _post_webhook(target, body)
-        log.info("Ingest webhook delivered url=%s job_id=%s", target, body.get("job_id"))
+        _post_webhook(target, body, org_id=org_id)
+        log.info("Ingest webhook delivered url=%s job_id=%s org=%s", target, body.get("job_id"), org_id)
         return
     except Exception as exc:
-        log.warning("Ingest webhook delivery failed url=%s error=%s", target, exc)
+        log.warning("Ingest webhook delivery failed url=%s org=%s error=%s", target, org_id, exc)
+    backoff = policy.backoff_seconds
     if not _redis_available():
         with _MEMORY_WEBHOOK_RETRY_LOCK:
             _MEMORY_WEBHOOK_RETRY.append(
-                {"url": target, "body": body, "attempt": 1, "next_at": time.time() + _BACKOFF_SECONDS[0]},
+                {
+                    "url": target,
+                    "body": body,
+                    "attempt": 1,
+                    "org_id": (org_id or "").strip() or None,
+                    "next_at": time.time() + backoff[0],
+                },
             )
         from local_rag.telemetry.metrics import record_ingest_webhook_retry
 
         record_ingest_webhook_retry()
         return
     client = _redis_client()
-    client.lpush(INGEST_WEBHOOK_RETRY_KEY, _retry_entry(url=target, body=body, attempt=1))
+    client.lpush(
+        INGEST_WEBHOOK_RETRY_KEY,
+        _retry_entry(url=target, body=body, attempt=1, org_id=org_id),
+    )
     from local_rag.telemetry.metrics import record_ingest_webhook_retry
 
     record_ingest_webhook_retry()
@@ -107,26 +125,21 @@ def process_webhook_retries(*, limit: int = 20) -> int:
     processed = 0
     now = time.time()
     for raw in raw_items:
-        try:
-            entry = json.loads(raw)
-        except json.JSONDecodeError:
+        entry = parse_retry_raw(raw)
+        if entry is None:
             client.lrem(INGEST_WEBHOOK_RETRY_KEY, 1, raw)
             continue
-        if float(entry.get("next_at") or 0) > now:
+        if not retry_is_due(entry, now):
             continue
-        url = str(entry.get("url") or "")
-        body = dict(entry.get("body") or {})
-        attempt = int(entry.get("attempt") or 1)
-        client.lrem(INGEST_WEBHOOK_RETRY_KEY, 1, raw)
-        try:
-            _post_webhook(url, body)
-            log.info("Ingest webhook retry succeeded url=%s attempt=%d", url, attempt)
-        except Exception as exc:
-            log.warning("Ingest webhook retry failed url=%s attempt=%d error=%s", url, attempt, exc)
-            if attempt < _MAX_ATTEMPTS:
-                client.lpush(
-                    INGEST_WEBHOOK_RETRY_KEY,
-                    _retry_entry(url=url, body=body, attempt=attempt + 1),
-                )
+        deliver_retry(
+            client,
+            retry_key=INGEST_WEBHOOK_RETRY_KEY,
+            raw=raw,
+            entry=entry,
+            post_webhook=_post_webhook,
+            retry_entry_builder=_retry_entry,
+            resolve_policy=resolve_webhook_delivery_policy,
+            log=log,
+        )
         processed += 1
     return processed

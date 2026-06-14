@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
@@ -12,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from api.middleware.api_key import ApiKeyMiddleware
 from api.routes import auth as auth_routes
+from local_rag.db.org_security_config_types import OrgSecurityConfigRow
 from local_rag.security.jwt_auth import create_access_token
 from local_rag.security.user_scope_cache import UserScopeSnapshot
 from local_rag.security.user_store import OrgGrant
@@ -88,13 +91,38 @@ def _org_grants(*org_ids: str) -> list[OrgGrant]:
     return [OrgGrant(org_id=org_id) for org_id in org_ids]
 
 
+@contextmanager
+def _postgres_unavailable():
+    raise RuntimeError("Postgres unavailable in auth route unit tests")
+    yield  # pragma: no cover
+
+
 @pytest.fixture
-def auth_env(monkeypatch: pytest.MonkeyPatch) -> None:
+def auth_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("PROJECT_STORE", "postgres")
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@localhost/db")
     monkeypatch.setenv("JWT_SECRET_KEY", "t" * 32)
     monkeypatch.setenv("JWT_ACCESS_EXPIRE_MINUTES", "15")
     monkeypatch.setenv("AUTH_LOGIN_RATE_LIMIT_ENABLED", "0")
+    monkeypatch.setattr("local_rag.config.reload_runtime_config", lambda: None)
+    monkeypatch.setattr("local_rag.db.postgres.get_postgres_connection", _postgres_unavailable)
+    monkeypatch.setattr(
+        "local_rag.security.org_security_policy.resolve_org_security_policy",
+        lambda org_id=None: OrgSecurityConfigRow(org_id=(org_id or "default")),
+    )
+    monkeypatch.setattr("local_rag.security.auth_policy.get_user_org_grants", lambda user_id: [])
+    monkeypatch.setattr("local_rag.security.user_mfa_store.is_user_mfa_verified", lambda user_id: False)
+    monkeypatch.setattr(
+        "local_rag.security.user_mfa_store.verify_user_mfa_code",
+        lambda user_id, code: True,
+    )
+    monkeypatch.setattr("local_rag.db.audit.audit_login", lambda **kwargs: None)
+    monkeypatch.setattr("local_rag.db.audit.audit_logout", lambda **kwargs: None)
+    monkeypatch.setattr("local_rag.security.sso_policy.get_org_sso_config", lambda org_id: None)
+    yield
+    from local_rag.db.postgres import close_postgres_pool
+
+    close_postgres_pool()
 
 
 def test_login_returns_tokens(auth_env: None) -> None:
@@ -239,6 +267,7 @@ def test_me_returns_profile(auth_env: None) -> None:
     with (
         patch("api.deps.auth.get_user_by_id", return_value=user),
         patch("api.middleware.api_key.get_user_by_id", return_value=user),
+        patch("api.routes.auth.get_user_by_id", return_value=user),
         patch("api.deps.auth.get_user_org_grants", return_value=_org_grants("org-a")),
         patch("api.deps.auth.load_user_scope_snapshot", return_value=snapshot),
         patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),
@@ -457,6 +486,7 @@ def test_me_returns_multi_org_grants(auth_env: None) -> None:
     with (
         patch("api.deps.auth.get_user_by_id", return_value=user),
         patch("api.middleware.api_key.get_user_by_id", return_value=user),
+        patch("api.routes.auth.get_user_by_id", return_value=user),
         patch("api.deps.auth.get_user_org_grants", return_value=_org_grants("acme", "beta")),
         patch("api.deps.auth.load_user_scope_snapshot", return_value=snapshot),
         patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),

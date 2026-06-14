@@ -74,6 +74,76 @@ def _bootstrap_retrieval_engine(
     app.state.retrieval_engine = retrieval_engine
 
 
+async def _run_api_startup(
+    app: FastAPI,
+    *,
+    rag_app: RAGApp | None,
+    retrieval_engine: RetrievalEngine | None,
+    on_startup: Callable[[], None] | None,
+    title: str,
+) -> None:
+    log.info("=" * 55)
+    log.info("  %s — starting up", title)
+    log.info("=" * 55)
+    _bootstrap_retrieval_engine(app, rag_app, retrieval_engine)
+    from local_rag.db.alembic_runner import run_alembic_upgrade, run_pgvector_alembic_upgrade
+    from local_rag.db.postgres import init_postgres_at_startup
+    from local_rag.db.pgvector_pool import init_pgvector_at_startup
+
+    run_alembic_upgrade()
+    run_pgvector_alembic_upgrade()
+    init_postgres_at_startup()
+    init_pgvector_at_startup()
+    from local_rag.db.postgres_async import init_async_postgres_at_startup
+    from local_rag.db.pgvector_pool_async import init_async_pgvector_at_startup
+
+    await init_async_postgres_at_startup()
+    await init_async_pgvector_at_startup()
+    from local_rag.security.identity_env import validate_identity_environment
+
+    validate_identity_environment()
+    from local_rag.runtime.security_flags import log_insecure_api_warning_if_enabled
+    from local_rag.security.api_key_registry import warn_platform_scoped_api_keys
+
+    log_insecure_api_warning_if_enabled()
+    warn_platform_scoped_api_keys()
+    from local_rag.security.bootstrap_policy import maybe_ensure_bootstrap_users
+
+    maybe_ensure_bootstrap_users()
+    from local_rag.vectorstore.chroma_client import ensure_workspace_orgs_chroma
+
+    ensured = ensure_workspace_orgs_chroma()
+    if ensured:
+        log.info("[chroma] ensured tenants for workspace orgs: %s", ", ".join(ensured))
+    if on_startup is not None:
+        on_startup()
+    log.info("All models loaded. API is ready.")
+
+
+async def _run_api_shutdown(
+    *,
+    rag_app: RAGApp | None,
+    retrieval_engine: RetrievalEngine | None,
+    on_shutdown: Callable[[], None] | None,
+    title: str,
+) -> None:
+    from local_rag.db.postgres import close_postgres_pool
+    from local_rag.db.pgvector_pool import close_pgvector_pool
+    from local_rag.db.postgres_async import close_async_postgres_pool
+    from local_rag.db.pgvector_pool_async import close_async_pgvector_pool
+
+    close_postgres_pool()
+    close_pgvector_pool()
+    await close_async_postgres_pool()
+    await close_async_pgvector_pool()
+    if on_shutdown is not None:
+        on_shutdown()
+    if retrieval_engine is None:
+        assert rag_app is not None
+        rag_app.shutdown()
+    log.info("%s shutting down.", title)
+
+
 def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -> None:
     application.add_middleware(_api_key_middleware_class())
     application.add_middleware(RateLimitMiddleware)
@@ -130,54 +200,20 @@ def create_api_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        log.info("=" * 55)
-        log.info("  %s — starting up", title)
-        log.info("=" * 55)
-        _bootstrap_retrieval_engine(app, rag_app, retrieval_engine)
-        from local_rag.db.alembic_runner import run_alembic_upgrade, run_pgvector_alembic_upgrade
-        from local_rag.db.postgres import close_postgres_pool, init_postgres_at_startup
-        from local_rag.db.pgvector_pool import close_pgvector_pool, init_pgvector_at_startup
-
-        run_alembic_upgrade()
-        run_pgvector_alembic_upgrade()
-        init_postgres_at_startup()
-        init_pgvector_at_startup()
-        from local_rag.db.postgres_async import close_async_postgres_pool, init_async_postgres_at_startup
-        from local_rag.db.pgvector_pool_async import close_async_pgvector_pool, init_async_pgvector_at_startup
-
-        await init_async_postgres_at_startup()
-        await init_async_pgvector_at_startup()
-        from local_rag.security.identity_env import validate_identity_environment
-
-        validate_identity_environment()
-        from local_rag.runtime.security_flags import log_insecure_api_warning_if_enabled
-        from local_rag.security.api_key_registry import warn_platform_scoped_api_keys
-
-        log_insecure_api_warning_if_enabled()
-        warn_platform_scoped_api_keys()
-        from local_rag.security.bootstrap_policy import maybe_ensure_bootstrap_users
-
-        maybe_ensure_bootstrap_users()
-        from local_rag.vectorstore.chroma_client import (
-            ensure_workspace_orgs_chroma,
+        await _run_api_startup(
+            app,
+            rag_app=rag_app,
+            retrieval_engine=retrieval_engine,
+            on_startup=on_startup,
+            title=title,
         )
-
-        ensured = ensure_workspace_orgs_chroma()
-        if ensured:
-            log.info("[chroma] ensured tenants for workspace orgs: %s", ", ".join(ensured))
-        if on_startup is not None:
-            on_startup()
-        log.info("All models loaded. API is ready.")
         yield
-        close_postgres_pool()
-        close_pgvector_pool()
-        await close_async_postgres_pool()
-        await close_async_pgvector_pool()
-        if on_shutdown is not None:
-            on_shutdown()
-        if retrieval_engine is None:
-            rag_app.shutdown()
-        log.info("%s shutting down.", title)
+        await _run_api_shutdown(
+            rag_app=rag_app,
+            retrieval_engine=retrieval_engine,
+            on_shutdown=on_shutdown,
+            title=title,
+        )
 
     dev_mode = is_dev_mode()
     application = FastAPI(

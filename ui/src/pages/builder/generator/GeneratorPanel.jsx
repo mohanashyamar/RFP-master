@@ -22,10 +22,13 @@ const DEFAULT_USER_TEMPLATE = '{{context}}\n\nQuestion: {{question}}'
 const DEFAULT_SYSTEM =
   'You are an expert assistant. Use ONLY the provided reference materials. Do not invent facts. Answer clearly and concisely.'
 
-export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
+export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideContextProfile = false }) => {
   const { activeOrgId } = useOrg()
   const gen = blocks?.generator || {}
   const prompts = gen.prompts || {}
+  const onPath = design ? generatorOnPipelinePath(design) : true
+  const intentEnabled = Boolean(gen.enabled)
+  const generationActive = design ? resolveGenerationEnabled(design) : intentEnabled
   const [chatModels, setChatModels] = useState([])
   const [credentials, setCredentials] = useState([])
   const [testQuestion, setTestQuestion] = useState('')
@@ -162,10 +165,30 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
 
   return (
     <div className="space-y-3">
+      <div
+        className={`text-xs rounded-lg px-3 py-2 border ${
+          generationActive
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            : 'bg-slate-50 border-slate-200 text-slate-700'
+        }`}
+        role="status"
+      >
+        {generationActive
+          ? 'Generation is active — wired on canvas and enabled below.'
+          : !onPath
+            ? 'Wire Search → Generator → Connect on the canvas, then enable generation.'
+            : 'Generation is off — enable below to synthesize answers after search.'}
+      </div>
       <label className="flex items-center gap-2">
         <input
           type="checkbox"
-          checked={Boolean(gen.enabled)}
+          checked={intentEnabled}
+          disabled={!onPath}
+          title={
+            !onPath
+              ? 'Connect the Generator block on the pipeline canvas first'
+              : undefined
+          }
           onChange={(e) => {
             const enabled = e.target.checked
             const patch = { enabled }
@@ -242,17 +265,23 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
           onChange={(e) => updateGenerator({ max_output_tokens: Number(e.target.value) })}
         />
       </label>
-      <label className="block">
-        <span className="block">Context profile</span>
-        <select
-          className="mt-1 w-full border rounded px-2 py-1"
-          value={gen.context_profile || DEFAULT_CONTEXT_PROFILE}
-          onChange={(e) => updateGenerator({ context_profile: e.target.value })}
-        >
-          <option value="default">Generic (default)</option>
-          <option value="proposals">Proposals / questionnaires (example)</option>
-        </select>
-      </label>
+      {!hideContextProfile && (
+        <label className="block">
+          <span className="block">Context profile</span>
+          <select
+            className="mt-1 w-full border rounded px-2 py-1"
+            value={gen.context_profile || DEFAULT_CONTEXT_PROFILE}
+            onChange={(e) => updateGenerator({ context_profile: e.target.value })}
+          >
+            <option value="default">Generic (default)</option>
+            <option value="proposals">Proposals / questionnaires (example)</option>
+          </select>
+          <p className="text-xs text-slate-500 mt-1">
+            Shapes how retrieved chunks are grouped in the prompt. Use proposals for RFP/Q&A documents
+            with question anchors.
+          </p>
+        </label>
+      )}
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium text-slate-700">Prompts</span>
         <div className="flex items-center gap-2">
@@ -326,9 +355,9 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign }) => {
           onChange={(e) => updatePrompts({ user_template: e.target.value })}
         />
       </label>
-      <button type="button" className="px-2 py-1 text-xs border rounded" onClick={handleSavePrompts}>
-        Save prompts
-      </button>
+      <p className="text-xs text-slate-500">
+        Prompts are saved with Save on the pipeline toolbar above.
+      </p>
       {(templateMessage || templateError) && (
         <p className={`text-xs rounded p-2 ${templateError ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
           {templateError || templateMessage}
@@ -442,4 +471,6 @@ GeneratorPanel.propTypes = {
   projectId: PropTypes.string,
   blocks: blocksPropType,
   setDesign: PropTypes.func.isRequired,
+  design: PropTypes.object,
+  hideContextProfile: PropTypes.bool,
 }

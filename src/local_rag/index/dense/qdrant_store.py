@@ -22,7 +22,12 @@ from local_rag.org.isolation import OrgIsolationError
 from local_rag.runtime_config.access import active_rag_config
 
 
-def _qdrant_url() -> str:
+def _qdrant_url(*, org_id: str | None = None) -> str:
+    from local_rag.db.vector_db_catalog_resolve import resolve_qdrant_url_from_catalog
+
+    catalog_url = resolve_qdrant_url_from_catalog(org_id)
+    if catalog_url:
+        return catalog_url
     from local_rag.runtime_config.state import get_request_manifest
 
     manifest = get_request_manifest()
@@ -36,7 +41,12 @@ def _qdrant_url() -> str:
     return os.getenv("QDRANT_URL", "").strip()
 
 
-def _collection_name() -> str:
+def _collection_name(*, org_id: str | None = None) -> str:
+    from local_rag.db.vector_db_catalog_resolve import resolve_qdrant_collection_from_catalog
+
+    catalog_collection = resolve_qdrant_collection_from_catalog(org_id)
+    if catalog_collection:
+        return catalog_collection
     cfg = active_rag_config()
     from local_rag.runtime_config.state import get_request_manifest
 
@@ -58,14 +68,30 @@ class QdrantDenseStore:
         self._client: Any = None
 
     @classmethod
-    def from_runtime_config(cls) -> QdrantDenseStore:
+    def from_runtime_config(cls, *, catalog_row=None) -> QdrantDenseStore:
+        from local_rag.org.context import get_active_org_id
+
+        oid = get_active_org_id()
         cfg = active_rag_config()
-        return cls(url=_qdrant_url(), collection=_collection_name(), embedding_model=cfg.models.embedding_model)
+        if catalog_row is not None:
+            url = (catalog_row.endpoint or "").strip() or _qdrant_url(org_id=oid)
+            collection = (catalog_row.collection_name or "").strip() or _collection_name(org_id=oid)
+            store = cls(url=url, collection=collection, embedding_model=cfg.models.embedding_model)
+            store._catalog_org_id = oid
+            return store
+        return cls(
+            url=_qdrant_url(org_id=oid),
+            collection=_collection_name(org_id=oid),
+            embedding_model=cfg.models.embedding_model,
+        )
 
     def _client_instance(self) -> Any:
         if self._client is not None:
             return self._client
-        self._client = build_qdrant_client(url=self._url)
+        from local_rag.org.context import get_active_org_id
+
+        oid = getattr(self, "_catalog_org_id", None) or get_active_org_id()
+        self._client = build_qdrant_client(url=self._url, org_id=oid)
         return self._client
 
     def _embedding_provider(self):
@@ -226,6 +252,20 @@ class QdrantDenseStore:
                     ]
                 )
             ),
+        )
+        after = self.count(org_id=oid)
+        return max(0, before - after)
+
+    def wipe_collection(self, *, org_id: str | None = None) -> int:
+        """Delete all points for the active collection and org scope."""
+        oid = resolve_qdrant_org_id(org_id=org_id, operation="wipe_collection")
+        from qdrant_client.http import models
+
+        before = self.count(org_id=oid)
+        client = self._client_instance()
+        client.delete(
+            collection_name=self._collection,
+            points_selector=models.FilterSelector(filter=org_scroll_filter(oid)),
         )
         after = self.count(org_id=oid)
         return max(0, before - after)
