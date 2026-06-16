@@ -15,7 +15,7 @@ kind: Deployment
 metadata:
   name: smartd-mcp
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       app: smartd-mcp
@@ -69,10 +69,14 @@ spec:
               value: "8000"
             - name: REDIS_URL
               value: redis://redis:6379/0
-            - name: MODEL_SERVER_EMBED_URL
-              value: http://bge:8002
-            - name: MODEL_SERVER_RERANK_URL
-              value: http://bge:8002
+            - name: MODEL_SERVER_EMBED_HOST
+              value: bge
+            - name: MODEL_SERVER_EMBED_PORT
+              value: "8002"
+            - name: MODEL_SERVER_RERANK_HOST
+              value: bge
+            - name: MODEL_SERVER_RERANK_PORT
+              value: "8002"
             - name: HF_OFFLINE
               value: "true"
             - name: PROJECT_STORE
@@ -92,11 +96,6 @@ spec:
                 secretKeyRef:
                   name: smartd-identity
                   key: PGVECTOR_DSN
-            - name: SMARTD_API_KEYS
-              valueFrom:
-                secretKeyRef:
-                  name: smartd-identity
-                  key: SMARTD_API_KEYS
             - name: MCP_HOST
               value: "0.0.0.0"
             - name: MCP_PORT

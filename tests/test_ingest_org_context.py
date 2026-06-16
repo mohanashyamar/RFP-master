@@ -268,7 +268,7 @@ def test_build_database_resets_org_context_after_run(tmp_path: Path) -> None:
 
 
 def test_execute_ingest_pipeline_populates_result_org_fields() -> None:
-    from local_rag.ingest.build_db_flow import execute_ingest_pipeline
+    from local_rag.ingest.build_db_flow import IngestPipelineOptions, execute_ingest_pipeline
     from local_rag.ingest.build_db_run import IngestRunStats
     from local_rag.ingest.types import IngestResult
 
@@ -291,15 +291,17 @@ def test_execute_ingest_pipeline_populates_result_org_fields() -> None:
             ),
         ):
             result = execute_ingest_pipeline(
-                all_files=[],
-                clean_first=False,
-                dry_run=True,
-                effective_sweep=False,
-                project_id="lib-a",
-                roots=None,
-                cancel_token=None,
-                setup_errors=[],
-                started=0.0,
+                IngestPipelineOptions(
+                    all_files=[],
+                    clean_first=False,
+                    dry_run=True,
+                    effective_sweep=False,
+                    project_id="lib-a",
+                    roots=None,
+                    cancel_token=None,
+                    setup_errors=[],
+                    started=0.0,
+                ),
                 embedding_fn=object(),
                 cfg=object(),
                 emit_progress=lambda *_args: None,
@@ -312,21 +314,23 @@ def test_execute_ingest_pipeline_populates_result_org_fields() -> None:
 
 
 def test_clean_first_without_project_id_raises() -> None:
-    from local_rag.ingest.build_db_flow import execute_ingest_pipeline
+    from local_rag.ingest.build_db_flow import IngestPipelineOptions, execute_ingest_pipeline
 
     token = set_active_org_id("org-a")
     try:
         with pytest.raises(OrgIsolationError, match="project_id is required when clean_first"):
             execute_ingest_pipeline(
-                all_files=[],
-                clean_first=True,
-                dry_run=False,
-                effective_sweep=False,
-                project_id=None,
-                roots=None,
-                cancel_token=None,
-                setup_errors=[],
-                started=0.0,
+                IngestPipelineOptions(
+                    all_files=[],
+                    clean_first=True,
+                    dry_run=False,
+                    effective_sweep=False,
+                    project_id=None,
+                    roots=None,
+                    cancel_token=None,
+                    setup_errors=[],
+                    started=0.0,
+                ),
                 embedding_fn=object(),
                 cfg=object(),
                 emit_progress=lambda *_args: None,

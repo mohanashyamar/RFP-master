@@ -12,6 +12,23 @@ import pytest
 from local_rag.workspace.org import create_organization
 
 
+
+
+@pytest.fixture(autouse=True)
+def _bind_mcp_tool_auth():
+    """Tool handlers require RBAC context when secure mode is enabled."""
+    from local_rag.security.api_key_registry import (
+        bind_request_api_key_org_roles,
+        bind_request_api_key_scope,
+    )
+
+    bind_request_api_key_scope(frozenset({"org-a", "org-b"}))
+    bind_request_api_key_org_roles({})
+    yield
+    bind_request_api_key_scope(None)
+    bind_request_api_key_org_roles(None)
+
+
 @pytest.fixture
 def multi_org_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     projects = tmp_path / "projects"
@@ -233,7 +250,18 @@ def test_concurrent_search_org_knowledge_isolation(
     monkeypatch.setattr(server, "run_org_search", _fake_run)
 
     def _call(org_id: str) -> str:
-        return server.search_org_knowledge(org_id, "concurrent query")
+        from local_rag.security.api_key_registry import (
+            bind_request_api_key_org_roles,
+            bind_request_api_key_scope,
+        )
+
+        bind_request_api_key_scope(frozenset({"org-a", "org-b"}))
+        bind_request_api_key_org_roles({})
+        try:
+            return server.search_org_knowledge(org_id, "concurrent query")
+        finally:
+            bind_request_api_key_scope(None)
+            bind_request_api_key_org_roles(None)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         futures = [

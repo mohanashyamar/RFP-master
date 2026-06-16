@@ -56,18 +56,20 @@ if (-not $databaseUrl) {
 $pgvectorDsn = Get-DotEnvValue "PGVECTOR_DSN"
 if (-not $pgvectorDsn) { $pgvectorDsn = $databaseUrl }
 $apiKeys = Get-DotEnvValue "SMARTD_API_KEYS"
-if (-not $apiKeys) { $apiKeys = '{"mcp-local":["*"]}' }
 
 $secretEnv = Join-Path $Root "k8s\identity.secret.env"
-@(
+$secretLines = @(
     "JWT_SECRET_KEY=$jwtSecret"
     "DATABASE_URL=$databaseUrl"
     "PGVECTOR_DSN=$pgvectorDsn"
     "POSTGRES_USER=$postgresUser"
     "POSTGRES_PASSWORD=$postgresPassword"
     "POSTGRES_DB=$postgresDb"
-    "SMARTD_API_KEYS=$apiKeys"
-) | Set-Content -Path $secretEnv -Encoding utf8
+)
+if ($apiKeys) {
+    $secretLines += "SMARTD_API_KEYS=$apiKeys"
+}
+$secretLines | Set-Content -Path $secretEnv -Encoding utf8
 Write-Host "Wrote $secretEnv (used by kustomize secretGenerator)."
 
 $kubectlArgs = @(
@@ -78,10 +80,12 @@ $kubectlArgs = @(
     "--from-literal=PGVECTOR_DSN=$pgvectorDsn",
     "--from-literal=POSTGRES_USER=$postgresUser",
     "--from-literal=POSTGRES_PASSWORD=$postgresPassword",
-    "--from-literal=POSTGRES_DB=$postgresDb",
-    "--from-literal=SMARTD_API_KEYS=$apiKeys",
-    "--dry-run=client", "-o", "yaml"
+    "--from-literal=POSTGRES_DB=$postgresDb"
 )
+if ($apiKeys) {
+    $kubectlArgs += "--from-literal=SMARTD_API_KEYS=$apiKeys"
+}
+$kubectlArgs += @("--dry-run=client", "-o", "yaml")
 
 $yaml = & kubectl @kubectlArgs
 if ($LASTEXITCODE -ne 0) {

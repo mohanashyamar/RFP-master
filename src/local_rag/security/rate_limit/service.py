@@ -131,7 +131,7 @@ async def check_rate_limit_async(
 ) -> RateLimitResult:
     from local_rag.db.redis_client import get_async_redis_client
 
-    async_client = await get_async_redis_client()
+    async_client = get_async_redis_client()
     return await _evaluate_rate_limit_async(
         kind=kind,
         bucket_key=bucket_key,

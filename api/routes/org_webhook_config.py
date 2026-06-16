@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from api.deps.org_request import require_org_path_admin, require_org_path_reader
+from api.openapi_responses import RESPONSE_ORG_POSTGRES
 from api.services import org_webhook_config_service as webhook_svc
 
 router = APIRouter(prefix="/api/organizations", tags=["organizations", "webhooks"])
@@ -38,7 +39,7 @@ def _handle_value_error(exc: ValueError) -> None:
     raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/{org_id}/webhook")
+@router.get("/{org_id}/webhook", responses=RESPONSE_ORG_POSTGRES)
 async def get_org_webhook(
     org_id: Annotated[str, Depends(require_org_path_reader)],
 ) -> dict[str, Any]:
@@ -46,7 +47,7 @@ async def get_org_webhook(
     return await asyncio.to_thread(webhook_svc.get_org_webhook, org_id)
 
 
-@router.put("/{org_id}/webhook")
+@router.put("/{org_id}/webhook", responses=RESPONSE_ORG_POSTGRES)
 async def put_org_webhook(
     org_id: Annotated[str, Depends(require_org_path_admin)],
     body: OrgWebhookPutRequest,
@@ -68,7 +69,7 @@ async def put_org_webhook(
         _handle_value_error(exc)
 
 
-@router.delete("/{org_id}/webhook")
+@router.delete("/{org_id}/webhook", responses=RESPONSE_ORG_POSTGRES)
 async def delete_org_webhook(
     org_id: Annotated[str, Depends(require_org_path_admin)],
 ) -> dict[str, Any]:
@@ -76,7 +77,7 @@ async def delete_org_webhook(
     return await asyncio.to_thread(webhook_svc.delete_org_webhook, org_id)
 
 
-@router.post("/{org_id}/webhook/test")
+@router.post("/{org_id}/webhook/test", responses=RESPONSE_ORG_POSTGRES)
 async def test_org_webhook(
     org_id: Annotated[str, Depends(require_org_path_admin)],
 ) -> dict[str, Any]:

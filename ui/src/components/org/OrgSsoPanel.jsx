@@ -112,7 +112,7 @@ export const OrgSsoPanel = ({ orgId, readOnly }) => {
 
   const authorizeUrl =
     config.enabled && config.authorize_path
-      ? `${window.location.origin.replace(':3000', ':8000')}${config.authorize_path}`
+      ? `${globalThis.location.origin.replace(':3000', ':8000')}${config.authorize_path}`
       : null
 
   return (
@@ -132,7 +132,7 @@ export const OrgSsoPanel = ({ orgId, readOnly }) => {
         </p>
       )}
       <label className="block text-xs font-medium text-slate-700">
-        Provider
+        <span className="block">Provider</span>
         <select
           value={provider}
           disabled={readOnly || busy}
@@ -150,7 +150,7 @@ export const OrgSsoPanel = ({ orgId, readOnly }) => {
           disabled={readOnly || busy}
           onChange={(e) => setEnabled(e.target.checked)}
         />
-        Enable SSO
+        <span>Enable SSO</span>
       </label>
       <label className="flex items-center gap-2 text-sm text-slate-700">
         <input
@@ -159,12 +159,12 @@ export const OrgSsoPanel = ({ orgId, readOnly }) => {
           disabled={readOnly || busy}
           onChange={(e) => setForceSso(e.target.checked)}
         />
-        Require SSO (block org password login)
+        <span>Require SSO (block org password login)</span>
       </label>
       {provider === 'oidc' ? (
         <>
           <label className="block text-xs font-medium text-slate-700">
-            Discovery URL
+            <span className="block">Discovery URL</span>
             <input
               value={discoveryUrl}
               disabled={readOnly || busy}
@@ -174,7 +174,7 @@ export const OrgSsoPanel = ({ orgId, readOnly }) => {
             />
           </label>
           <label className="block text-xs font-medium text-slate-700">
-            Client ID
+            <span className="block">Client ID</span>
             <input
               value={clientId}
               disabled={readOnly || busy}
@@ -183,7 +183,7 @@ export const OrgSsoPanel = ({ orgId, readOnly }) => {
             />
           </label>
           <label className="block text-xs font-medium text-slate-700">
-            Client secret
+            <span className="block">Client secret</span>
             <input
               type="password"
               value={clientSecret}
@@ -197,7 +197,7 @@ export const OrgSsoPanel = ({ orgId, readOnly }) => {
       ) : (
         <>
           <label className="block text-xs font-medium text-slate-700">
-            IdP metadata URL
+            <span className="block">IdP metadata URL</span>
             <input
               value={samlMetadataUrl}
               disabled={readOnly || busy}
@@ -207,7 +207,7 @@ export const OrgSsoPanel = ({ orgId, readOnly }) => {
             />
           </label>
           <label className="block text-xs font-medium text-slate-700">
-            SP entity ID (optional)
+            <span className="block">SP entity ID (optional)</span>
             <input
               value={samlEntityId}
               disabled={readOnly || busy}

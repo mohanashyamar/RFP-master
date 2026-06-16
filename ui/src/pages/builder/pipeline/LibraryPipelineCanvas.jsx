@@ -28,7 +28,6 @@ import { StudioCanvasToolbar } from '../canvas/studio/StudioCanvasToolbar'
 import { StudioBreadcrumb } from '../canvas/studio/StudioBreadcrumb'
 import { useCanvasDirtyState } from '../canvas/studio/useCanvasDirtyState'
 import { useCanvasHistory } from '../canvas/studio/useCanvasHistory'
-import { isEditableTarget } from '../../../lib/keyboard-guards'
 import { DesignConflictModal } from '../DesignConflictModal'
 import { DesignHistoryDrawer } from '../DesignHistoryDrawer'
 import { isDesignVersionConflict, parseDesignConflict } from '../design-version-conflict'
@@ -41,10 +40,7 @@ import { PipelineNodePalette } from './PipelineNodePalette'
 import { PipelineBlockNode } from './nodes/PipelineBlockNode'
 import { PipelineBlockContextMenu } from './PipelineBlockContextMenu'
 import { getPipelineEdgeError, isValidPipelineConnection } from './pipeline-blocks'
-import {
-  copyPipelineCanvasSelection,
-  pastePipelineCanvasPositions,
-} from './pipeline-canvas-clipboard'
+import { handlePipelineCanvasKeyDown } from './pipelineCanvasKeyboard'
 import {
   buildPipelineEdges,
   buildPipelineNodes,
@@ -257,58 +253,24 @@ export const LibraryPipelineCanvas = ({
 
   useEffect(() => {
     const onKeyDown = (event) => {
-      if (isEditableTarget(event.target)) return
-      const mod = event.metaKey || event.ctrlKey
-      if (mod && event.key === 's') {
-        event.preventDefault()
-        handleSave()
-        return
-      }
-      if (mod && event.key === 'z' && !event.shiftKey) {
-        event.preventDefault()
-        handleUndo()
-        return
-      }
-      if (mod && (event.key === 'y' || (event.key === 'z' && event.shiftKey))) {
-        event.preventDefault()
-        handleRedo()
-        return
-      }
-      if (mod && event.key.toLowerCase() === 'k') {
-        event.preventDefault()
-        setSpotlightOpen(true)
-        return
-      }
-      if (mod && event.key === 'c') {
-        const clip = copyPipelineCanvasSelection(nodes)
-        if (clip) {
-          event.preventDefault()
-          clipboardRef.current = clip
-          toast.success('Copied node layout.')
-        }
-        return
-      }
-      if (mod && event.key === 'v') {
-        if (clipboardRef.current) {
-          event.preventDefault()
-          takeSnapshot(historyState())
-          pastePipelineCanvasPositions(clipboardRef.current, nodes, setNodes)
-        }
-        return
-      }
-      if (mod && event.shiftKey && event.key.toLowerCase() === 'f') {
-        event.preventDefault()
-        handleFitView()
-        return
-      }
-      if (event.key === '?' && !mod) {
-        event.preventDefault()
-        setShortcutsOpen(true)
-      }
+      handlePipelineCanvasKeyDown(event, {
+        handleSave,
+        handleUndo,
+        handleRedo,
+        setSpotlightOpen,
+        setShortcutsOpen,
+        nodes,
+        setNodes,
+        takeSnapshot,
+        historyState,
+        clipboardRef,
+        toast,
+        handleFitView,
+      })
     }
     globalThis.addEventListener('keydown', onKeyDown)
     return () => globalThis.removeEventListener('keydown', onKeyDown)
-  }, [handleSave, handleUndo, handleRedo, nodes, setNodes, takeSnapshot, historyState])
+  }, [handleSave, handleUndo, handleRedo, nodes, setNodes, takeSnapshot, historyState, handleFitView])
 
   const onNodeContextMenu = useCallback((event, node) => {
     event.preventDefault()
@@ -493,10 +455,10 @@ export const LibraryPipelineCanvas = ({
       }
       const canvas = serializePipelineCanvas(result.nodes, result.edges)
       setDesign((d) => {
-        const nextBlocks = { ...(d.blocks || {}) }
+        const nextBlocks = { ...d.blocks }
         if (result.blockPatches) {
           Object.entries(result.blockPatches).forEach(([bid, patch]) => {
-            nextBlocks[bid] = { ...(nextBlocks[bid] || {}), ...patch }
+            nextBlocks[bid] = { ...nextBlocks[bid], ...patch }
           })
         }
         return { ...d, canvas, blocks: nextBlocks }

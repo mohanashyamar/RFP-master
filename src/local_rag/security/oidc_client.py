@@ -147,29 +147,43 @@ def exchange_oidc_code(row: OrgSsoConfigRow, *, code: str) -> dict[str, Any]:
     return token_payload
 
 
+_EMAIL_CLAIM_KEYS = ("email", "preferred_username", "upn")
+
+
+def _email_from_claim_dict(claims: dict[str, Any]) -> str | None:
+    for key in _EMAIL_CLAIM_KEYS:
+        value = str(claims.get(key) or "").strip()
+        if "@" in value:
+            return value.lower()
+    return None
+
+
+def _email_from_userinfo(access_token: str, discovery: OidcDiscovery) -> str | None:
+    if not access_token or not discovery.userinfo_endpoint:
+        return None
+    with httpx.Client(timeout=15.0) as client:
+        response = client.get(
+            discovery.userinfo_endpoint,
+            headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
+        )
+        response.raise_for_status()
+        profile = response.json()
+    if not isinstance(profile, dict):
+        return None
+    return _email_from_claim_dict(profile)
+
+
 def resolve_oidc_email(token_payload: dict[str, Any], row: OrgSsoConfigRow) -> str:
     id_token = str(token_payload.get("id_token") or "").strip()
     if id_token:
-        claims = _decode_unverified_jwt_payload(id_token)
-        for key in ("email", "preferred_username", "upn"):
-            value = str(claims.get(key) or "").strip()
-            if "@" in value:
-                return value.lower()
+        email = _email_from_claim_dict(_decode_unverified_jwt_payload(id_token))
+        if email:
+            return email
     access_token = str(token_payload.get("access_token") or "").strip()
     discovery = fetch_oidc_discovery(str(row.discovery_url or ""))
-    if access_token and discovery.userinfo_endpoint:
-        with httpx.Client(timeout=15.0) as client:
-            response = client.get(
-                discovery.userinfo_endpoint,
-                headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
-            )
-            response.raise_for_status()
-            profile = response.json()
-        if isinstance(profile, dict):
-            for key in ("email", "preferred_username", "upn"):
-                value = str(profile.get(key) or "").strip()
-                if "@" in value:
-                    return value.lower()
+    email = _email_from_userinfo(access_token, discovery)
+    if email:
+        return email
     raise ValueError("OIDC response did not include an email address.")
 
 
@@ -204,7 +218,7 @@ def _decode_unverified_jwt_payload(token: str) -> dict[str, Any]:
     try:
         raw = base64.urlsafe_b64decode(payload + padding)
         parsed = json.loads(raw.decode("utf-8"))
-    except (ValueError, json.JSONDecodeError):
+    except json.JSONDecodeError:
         return {}
     return dict(parsed) if isinstance(parsed, dict) else {}
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Sequence
 
 
 class ModelClass(StrEnum):
@@ -71,6 +71,55 @@ class ModelNotFoundError(ModelCatalogError):
 
 class ModelNotReadyError(ModelCatalogError):
     """Raised when no active model is available for runtime use."""
+
+
+@dataclass
+class CatalogRowInsert:
+    repo_id: str
+    display_name: str
+    model_class: ModelClass
+    status: ModelStatus = ModelStatus.PENDING
+    org_id: str | None = None
+    local_dir: str | None = None
+    base_url: str | None = None
+    api_key_plain: str | None = None
+    provider_tag: str | None = None
+    embedding_dim: int | None = None
+    max_tokens: int | None = None
+    query_style: str | None = "plain"
+    embedding_family: str | None = None
+    tags: Sequence[str] | None = None
+    cloud_inference_provider: str | None = None
+    cloud_model_id: str | None = None
+    compatible_rerankers: Sequence[str] | None = None
+    endpoint: str | None = None
+    recommended_chunk_tokens: int | None = None
+    recommended_overlap_tokens: int | None = None
+    rerank_passage_tokens: int | None = None
+    min_recommended_ram_gb: float | None = None
+    block_on_insufficient_hardware: bool = False
+    tier: str = "curated"
+    provider: str = "local"
+    role: str = "embedding"
+    download_pct: int = 0
+
+
+@dataclass
+class CatalogProvisionRequest:
+    repo_id: str
+    model_class: ModelClass
+    display_name: str | None = None
+    embedding_dim: int | None = None
+    max_tokens: int | None = None
+    query_style: str | None = None
+    embedding_family: str | None = None
+    tags: list[str] | None = None
+    base_url: str | None = None
+    api_key: str | None = None
+    provider_tag: str | None = None
+    cloud_inference_provider: str | None = None
+    cloud_model_id: str | None = None
+    endpoint: str | None = None
 
 
 def row_to_model_spec_dict(row: ModelCatalogRow) -> dict[str, Any]:

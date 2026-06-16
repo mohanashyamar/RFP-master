@@ -13,8 +13,12 @@ from api.errors import ErrorCode, problem_detail, raise_from_exception
 from api.services import model_catalog_service as catalog_svc
 from local_rag.db.model_catalog_store import is_model_catalog_enabled
 from local_rag.db.model_catalog_store_async import get_catalog_row_by_id_async
-from local_rag.db.model_catalog_types import ModelCatalogError, ModelClass, ModelStatus
+from local_rag.db.model_catalog_types import CatalogProvisionRequest, ModelCatalogError, ModelClass, ModelStatus
 from api.workers.model_download_worker import enqueue_model_download, is_download_running
+from api.openapi_responses import RESPONSE_MODEL_CATALOG, RESPONSE_MODEL_CATALOG_PUBLIC
+
+_MODEL_NOT_FOUND_DETAIL = "Model not found."
+
 
 admin_router = APIRouter(prefix="/api/admin/models", tags=["model-catalog-admin"])
 public_router = APIRouter(prefix="/api/models", tags=["model-catalog"])
@@ -58,15 +62,15 @@ def _catalog_error(exc: Exception) -> None:
     raise_from_exception(exc)
 
 
-@admin_router.get("/search-hub")
-@admin_router.get("/hub/search")
+@admin_router.get("/search-hub", responses=RESPONSE_MODEL_CATALOG)
+@admin_router.get("/hub/search", responses=RESPONSE_MODEL_CATALOG)
 async def search_hub(
     _: Annotated[None, Depends(require_platform_admin)],
-    query: str = Query("", alias="query"),
-    q: str = Query("", alias="q"),
-    task: str | None = Query(default=None),
-    model_class: ModelClass | None = Query(default=None, alias="class"),
-    limit: int = Query(default=20, ge=1, le=50),
+    query: Annotated[str, Query(alias="query")] = "",
+    q: Annotated[str, Query(alias="q")] = "",
+    task: Annotated[str | None, Query()] = None,
+    model_class: Annotated[ModelClass | None, Query(alias="class")] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
 ) -> dict[str, Any]:
     _require_catalog_db()
     search_text = (query or q).strip()
@@ -87,11 +91,11 @@ async def search_hub(
     return {"models": models, "query": search_text, "task": hub_task}
 
 
-@admin_router.get("")
+@admin_router.get("", responses=RESPONSE_MODEL_CATALOG)
 async def list_admin_catalog(
     _: Annotated[None, Depends(require_platform_admin)],
-    status_filter: ModelStatus | None = Query(default=None, alias="status"),
-    model_class: ModelClass | None = Query(default=None, alias="class"),
+    status_filter: Annotated[ModelStatus | None, Query(alias="status")] = None,
+    model_class: Annotated[ModelClass | None, Query(alias="class")] = None,
 ) -> dict[str, Any]:
     _require_catalog_db()
     models = await asyncio.to_thread(
@@ -102,16 +106,15 @@ async def list_admin_catalog(
     return {"models": models}
 
 
-@admin_router.post("/provision", status_code=status.HTTP_202_ACCEPTED)
-@admin_router.post("", status_code=status.HTTP_202_ACCEPTED)
+@admin_router.post("/provision", status_code=status.HTTP_202_ACCEPTED, responses=RESPONSE_MODEL_CATALOG)
+@admin_router.post("", status_code=status.HTTP_202_ACCEPTED, responses=RESPONSE_MODEL_CATALOG)
 async def provision_model(
     body: ModelProvisionRequest,
     _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, Any]:
     _require_catalog_db()
     try:
-        row = await asyncio.to_thread(
-            catalog_svc.provision_catalog_model,
+        provision_request = CatalogProvisionRequest(
             repo_id=body.repo_id,
             display_name=body.display_name,
             model_class=body.model_class,
@@ -127,6 +130,7 @@ async def provision_model(
             cloud_model_id=body.cloud_model_id,
             endpoint=body.endpoint,
         )
+        row = await asyncio.to_thread(catalog_svc.provision_catalog_model, provision_request)
     except Exception as exc:
         _catalog_error(exc)
     if catalog_svc.should_start_catalog_download(row, start_download=body.start_download):
@@ -136,7 +140,7 @@ async def provision_model(
     return payload
 
 
-@admin_router.post("/{model_id}/download", status_code=status.HTTP_202_ACCEPTED)
+@admin_router.post("/{model_id}/download", status_code=status.HTTP_202_ACCEPTED, responses=RESPONSE_MODEL_CATALOG)
 async def trigger_download(
     model_id: str,
     _: Annotated[None, Depends(require_platform_admin)],
@@ -146,7 +150,7 @@ async def trigger_download(
     if row is None:
         raise HTTPException(
             status_code=404,
-            detail=problem_detail(code=ErrorCode.NOT_FOUND, detail="Model not found."),
+            detail=problem_detail(code=ErrorCode.NOT_FOUND, detail=_MODEL_NOT_FOUND_DETAIL),
         )
     if not row.local_dir:
         raise HTTPException(
@@ -161,7 +165,7 @@ async def trigger_download(
     return {"status": "accepted", "progress": progress}
 
 
-@admin_router.get("/status")
+@admin_router.get("/status", responses=RESPONSE_MODEL_CATALOG)
 async def download_status_bulk(
     _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, Any]:
@@ -169,7 +173,7 @@ async def download_status_bulk(
     return await asyncio.to_thread(catalog_svc.bulk_download_status)
 
 
-@admin_router.get("/{model_id}/progress")
+@admin_router.get("/{model_id}/progress", responses=RESPONSE_MODEL_CATALOG)
 async def download_progress(
     model_id: str,
     _: Annotated[None, Depends(require_platform_admin)],
@@ -179,13 +183,13 @@ async def download_progress(
     if progress is None:
         raise HTTPException(
             status_code=404,
-            detail=problem_detail(code=ErrorCode.NOT_FOUND, detail="Model not found."),
+            detail=problem_detail(code=ErrorCode.NOT_FOUND, detail=_MODEL_NOT_FOUND_DETAIL),
         )
     progress["download_running"] = is_download_running(model_id)
     return progress
 
 
-@admin_router.patch("/{model_id}/activate")
+@admin_router.patch("/{model_id}/activate", responses=RESPONSE_MODEL_CATALOG)
 async def activate_catalog_model(
     model_id: str,
     _: Annotated[None, Depends(require_platform_admin)],
@@ -198,12 +202,12 @@ async def activate_catalog_model(
     if row is None:
         raise HTTPException(
             status_code=404,
-            detail=problem_detail(code=ErrorCode.NOT_FOUND, detail="Model not found."),
+            detail=problem_detail(code=ErrorCode.NOT_FOUND, detail=_MODEL_NOT_FOUND_DETAIL),
         )
     return catalog_svc.admin_row_payload(row)
 
 
-@admin_router.patch("/{model_id}/deactivate")
+@admin_router.patch("/{model_id}/deactivate", responses=RESPONSE_MODEL_CATALOG)
 async def deactivate_catalog_model(
     model_id: str,
     _: Annotated[None, Depends(require_platform_admin)],
@@ -213,16 +217,16 @@ async def deactivate_catalog_model(
     if row is None:
         raise HTTPException(
             status_code=404,
-            detail=problem_detail(code=ErrorCode.NOT_FOUND, detail="Model not found."),
+            detail=problem_detail(code=ErrorCode.NOT_FOUND, detail=_MODEL_NOT_FOUND_DETAIL),
         )
     return catalog_svc.admin_row_payload(row)
 
 
-@admin_router.delete("/{model_id}")
+@admin_router.delete("/{model_id}", responses=RESPONSE_MODEL_CATALOG)
 async def delete_catalog_model(
     model_id: str,
     _: Annotated[None, Depends(require_platform_admin)],
-    delete_files: bool = Query(default=False),
+    delete_files: Annotated[bool, Query()] = False,
 ) -> dict[str, Any]:
     _require_catalog_db()
     try:
@@ -237,14 +241,14 @@ async def delete_catalog_model(
     if not removed:
         raise HTTPException(
             status_code=404,
-            detail=problem_detail(code=ErrorCode.NOT_FOUND, detail="Model not found."),
+            detail=problem_detail(code=ErrorCode.NOT_FOUND, detail=_MODEL_NOT_FOUND_DETAIL),
         )
     return {"deleted": True, "id": model_id}
 
 
-@public_router.get("/active")
+@public_router.get("/active", responses=RESPONSE_MODEL_CATALOG_PUBLIC)
 async def list_active_models(
-    model_class: str | None = Query(default=None, alias="class"),
+    model_class: Annotated[str | None, Query(alias="class")] = None,
     x_org_id: Annotated[str | None, Header(alias="X-Org-Id")] = None,
 ) -> dict[str, Any]:
     _require_catalog_db()

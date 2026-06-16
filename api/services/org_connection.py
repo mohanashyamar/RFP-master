@@ -60,7 +60,51 @@ def _effective_api_base(api_base: str) -> str:
     return resolve_api_public_url().rstrip("/")
 
 
-def build_org_connection_details(org_id: str, *, api_base: str = "") -> dict[str, Any]:
+def _personal_mcp_key_details(
+    org_id: str,
+    user_id: str,
+) -> tuple[str, str | None, int | None, str | None]:
+    from local_rag.db.postgres import is_postgres_store_enabled
+    from local_rag.security.api_key_cache import invalidate_api_key_cache
+    from local_rag.security.personal_api_keys import get_or_create_active_personal_key
+
+    api_key_placeholder = "<SMARTD_API_KEY>"
+    personal_mcp_key_note: str | None = None
+    personal_mcp_key_id: int | None = None
+    personal_mcp_key_secret: str | None = None
+    if not is_postgres_store_enabled():
+        return api_key_placeholder, personal_mcp_key_note, personal_mcp_key_id, personal_mcp_key_secret
+    key_id, secret, created = get_or_create_active_personal_key(org_id, user_id=user_id)
+    personal_mcp_key_id = key_id
+    if created and secret:
+        invalidate_api_key_cache()
+        api_key_placeholder = secret
+        personal_mcp_key_secret = secret
+        personal_mcp_key_note = (
+            "Personal MCP API key created. Copy the snippets now — the secret is shown once."
+        )
+    else:
+        personal_mcp_key_note = (
+            "Using your existing personal MCP key. Create or rotate keys under My MCP keys."
+        )
+    return api_key_placeholder, personal_mcp_key_note, personal_mcp_key_id, personal_mcp_key_secret
+
+
+def _chroma_collection_summary(collections: list[dict[str, str]]) -> str:
+    chroma_collections = [c.get("chroma_collection", "") for c in collections if c.get("chroma_collection")]
+    if len(chroma_collections) == 1:
+        return chroma_collections[0]
+    if chroma_collections:
+        return f"(per-project, {len(chroma_collections)} collections)"
+    return "(no collections)"
+
+
+def build_org_connection_details(
+    org_id: str,
+    *,
+    api_base: str = "",
+    user_id: str | None = None,
+) -> dict[str, Any]:
     """Structured connection info for Dashboard copy panels."""
     manifest = load_workspace()
     record = manifest.organization_by_id(org_id)
@@ -69,7 +113,23 @@ def build_org_connection_details(org_id: str, *, api_base: str = "") -> dict[str
     project_ids = project_ids_for_org(org_id)
     collections = _org_collections(org_id)
     root_node_id = _org_root_node_id(org_id)
-    mcp_cursor_snippet = build_org_mcp_snippet(org_id, display_name=record.display_name)
+    api_key_placeholder = "<SMARTD_API_KEY>"
+    personal_mcp_key_note: str | None = None
+    personal_mcp_key_id: int | None = None
+    personal_mcp_key_secret: str | None = None
+    uid = (user_id or "").strip()
+    if uid:
+        (
+            api_key_placeholder,
+            personal_mcp_key_note,
+            personal_mcp_key_id,
+            personal_mcp_key_secret,
+        ) = _personal_mcp_key_details(org_id, uid)
+    mcp_cursor_snippet = build_org_mcp_snippet(
+        org_id,
+        display_name=record.display_name,
+        api_key_placeholder=api_key_placeholder,
+    )
     mcp_claude_snippet = build_claude_desktop_mcp_snippet(org_id)
     mcp_server_key = mcp_cursor_snippet["mcp_server_key"]
     mcp_claude_server_key = mcp_claude_snippet["mcp_server_key"]
@@ -94,17 +154,12 @@ def build_org_connection_details(org_id: str, *, api_base: str = "") -> dict[str
     tool_example = (
         f'search_org_knowledge(org_id="{org_id}", query="your question", max_results=5)'
     )
-    generate_example = (
-        f'generate_org_answer(org_id="{org_id}", question="your question", max_results=5)'
+    multi_search_example = (
+        f'search_org_knowledge(org_id="{org_id}", query="alternate phrasing", max_results=5)'
     )
+    chroma_summary = _chroma_collection_summary(collections)
     chroma_collections = [c.get("chroma_collection", "") for c in collections if c.get("chroma_collection")]
-    if len(chroma_collections) == 1:
-        chroma_summary = chroma_collections[0]
-    elif chroma_collections:
-        chroma_summary = f"(per-project, {len(chroma_collections)} collections)"
-    else:
-        chroma_summary = "(no collections)"
-    return {
+    payload: dict[str, Any] = {
         "org_id": org_id,
         "display_name": record.display_name,
         "chroma_collection": chroma_summary,
@@ -117,7 +172,7 @@ def build_org_connection_details(org_id: str, *, api_base: str = "") -> dict[str
         "mcp_server_key": mcp_server_key,
         "mcp_claude_server_key": mcp_claude_server_key,
         "mcp_tool_example": tool_example,
-        "mcp_generate_example": generate_example,
+        "mcp_generate_example": multi_search_example,
         "api": {
             "search": search_path,
             "generate": generate_path,
@@ -133,3 +188,10 @@ def build_org_connection_details(org_id: str, *, api_base: str = "") -> dict[str
         "mcp_claude_snippet": mcp_claude_snippet,
         "mcp_claude_snippet_text": mcp_claude_text,
     }
+    if personal_mcp_key_note:
+        payload["personal_mcp_key_note"] = personal_mcp_key_note
+    if personal_mcp_key_id is not None:
+        payload["personal_mcp_key_id"] = personal_mcp_key_id
+    if personal_mcp_key_secret:
+        payload["personal_mcp_key_secret"] = personal_mcp_key_secret
+    return payload

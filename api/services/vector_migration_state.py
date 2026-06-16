@@ -34,13 +34,13 @@ def _redis_client():
     return get_redis_client()
 
 
-async def _async_redis_client():
+def _async_redis_client():
     from local_rag.db.redis_client import get_async_redis_client
 
     url = os.getenv("REDIS_URL", "").strip()
     if not url:
         return None
-    return await get_async_redis_client()
+    return get_async_redis_client()
 
 
 def _redis_available() -> bool:
@@ -115,7 +115,7 @@ async def put_progress_async(progress: MigrationProgress) -> None:
     payload = _store_progress_local(progress)
     if not _redis_available():
         return
-    client = await _async_redis_client()
+    client = _async_redis_client()
     if client is None:
         return
     await client.set(_progress_key(progress.job_id), json.dumps(payload), ex=_redis_ttl())
@@ -142,7 +142,7 @@ async def get_progress_async(job_id: str) -> dict[str, Any] | None:
     if not jid:
         return None
     if _redis_available():
-        client = await _async_redis_client()
+        client = _async_redis_client()
         if client is not None:
             raw = await client.get(_progress_key(jid))
             if raw:

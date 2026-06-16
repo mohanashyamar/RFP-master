@@ -26,7 +26,7 @@ from api.services.vector_migration_state import (
 )
 from local_rag.index.vector_engine import get_vector_engine, resolve_active_vector_backend
 from local_rag.logger import log
-from api.openapi_responses import RESPONSE_409, RESPONSE_422, merge_responses
+from api.openapi_responses import RESPONSE_403, RESPONSE_404, RESPONSE_409, RESPONSE_422, merge_responses
 
 router = APIRouter(prefix="/api/database", tags=["database-migration"])
 
@@ -134,13 +134,10 @@ async def switch_vector_backend(body: BackendSwitchRequest) -> BackendSwitchResp
     )
 
 
-@router.get("/migration/status")
-async def migration_status(
-    job_id: Annotated[str, Query(min_length=1)],
-    org_id: Annotated[str, Query(min_length=1)],
-) -> dict[str, Any]:
-    require_org_reader(org_id)
-    assert_caller_may_access_org(org_id)
+_TERMINAL_MIGRATION_STATUSES = frozenset({"COMPLETE", "FAILED"})
+
+
+def _require_migration_job_for_org(job_id: str, org_id: str) -> dict[str, Any]:
     progress = get_progress(job_id)
     if progress is None:
         raise HTTPException(status_code=404, detail="Migration job not found")
@@ -149,42 +146,55 @@ async def migration_status(
     return progress
 
 
-@router.get("/migration/stream")
+def _is_terminal_migration_status(status: str) -> bool:
+    return status in _TERMINAL_MIGRATION_STATUSES
+
+
+async def _migration_progress_event_stream(
+    job_id: str,
+    queue: Any,
+    initial_progress: dict[str, Any],
+):
+    try:
+        while True:
+            try:
+                payload = await asyncio.wait_for(queue.get(), timeout=30.0)
+            except asyncio.TimeoutError:
+                heartbeat = get_progress(job_id) or initial_progress
+                yield f"data: {json.dumps(heartbeat)}\n\n"
+                if _is_terminal_migration_status(str(heartbeat.get("status") or "")):
+                    break
+                continue
+            yield f"data: {json.dumps(payload)}\n\n"
+            if _is_terminal_migration_status(str(payload.get("status") or "")):
+                break
+    finally:
+        clear_subscription(job_id)
+
+
+@router.get("/migration/status", responses=merge_responses(RESPONSE_403, RESPONSE_404))
+async def migration_status(
+    job_id: Annotated[str, Query(min_length=1)],
+    org_id: Annotated[str, Query(min_length=1)],
+) -> dict[str, Any]:
+    require_org_reader(org_id)
+    assert_caller_may_access_org(org_id)
+    return _require_migration_job_for_org(job_id, org_id)
+
+
+@router.get("/migration/stream", responses=merge_responses(RESPONSE_403, RESPONSE_404))
 async def migration_stream(
     job_id: Annotated[str, Query(min_length=1)],
     org_id: Annotated[str, Query(min_length=1)],
 ) -> StreamingResponse:
     require_org_reader(org_id)
     assert_caller_may_access_org(org_id)
-    progress = get_progress(job_id)
-    if progress is None:
-        raise HTTPException(status_code=404, detail="Migration job not found")
-    if progress.get("org_id") != org_id:
-        raise HTTPException(status_code=403, detail="Job does not belong to this organization")
+    progress = _require_migration_job_for_org(job_id, org_id)
 
     queue = subscribe_progress(job_id)
 
-    async def event_generator():
-        try:
-            while True:
-                try:
-                    payload = await asyncio.wait_for(queue.get(), timeout=30.0)
-                except asyncio.TimeoutError:
-                    heartbeat = get_progress(job_id) or progress
-                    yield f"data: {json.dumps(heartbeat)}\n\n"
-                    status = str(heartbeat.get("status") or "")
-                    if status in {"COMPLETE", "FAILED"}:
-                        break
-                    continue
-                yield f"data: {json.dumps(payload)}\n\n"
-                status = str(payload.get("status") or "")
-                if status in {"COMPLETE", "FAILED"}:
-                    break
-        finally:
-            clear_subscription(job_id)
-
     return StreamingResponse(
-        event_generator(),
+        _migration_progress_event_stream(job_id, queue, progress),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from api.deps.admin import require_platform_admin
 from api.errors import ErrorCode, problem_detail
-from api.openapi_responses import RESPONSE_503
+from api.openapi_responses import RESPONSE_404, RESPONSE_503
 from local_rag.logger import log
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -144,7 +144,7 @@ def list_ingest_dlq_admin(
     return {"items": list_dlq_entries(limit=capped, org_id=org_id)}
 
 
-@router.post("/ingest/dlq/{job_id}/requeue")
+@router.post("/ingest/dlq/{job_id}/requeue", responses=RESPONSE_404)
 def requeue_ingest_dlq_admin(
     job_id: str,
     _: Annotated[None, Depends(require_platform_admin)],

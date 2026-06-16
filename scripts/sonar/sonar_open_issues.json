@@ -1,0 +1,1889 @@
+﻿{
+    "exportedAt":  "2026-06-14T19:53:48.1345058Z",
+    "projectKey":  "rfp-master",
+    "sonarHost":  "http://localhost:9005",
+    "totalOpen":  188,
+    "issueCount":  188,
+    "issues":  [
+                   {
+                       "key":  "b295186a-228b-4d47-a2ce-1baea34cd532",
+                       "rule":  "python:S6796",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/db/org_config_patch.py",
+                       "line":  10,
+                       "message":  "Use a generic type parameter for this function instead of a \"TypeVar\".",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "89acb91f-f519-42a4-a50a-7ca902ca1b56",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/auth_sso.py",
+                       "line":  60,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "5b475885-359d-47ca-b7c5-9db2f7b5be17",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/auth_sso.py",
+                       "line":  67,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "2f8abac2-a1ce-4ec3-8440-09979d8b4c3f",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/auth_sso.py",
+                       "line":  74,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "37c5b5df-2ebd-4907-a780-bda439d98310",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/auth_sso.py",
+                       "line":  76,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "f36cecd4-69e8-4961-a1da-d44e81d31d48",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/auth_sso.py",
+                       "line":  93,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "d31c029d-fd33-4686-9535-e5a7f997fee6",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/auth_sso.py",
+                       "line":  127,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "7cd7b510-4833-47eb-8333-19232b111b73",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/auth_sso.py",
+                       "line":  159,
+                       "message":  "Document this HTTPException with status code 401 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "c42589e0-e670-4a2d-b6f8-929d3d1943a8",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/auth_sso.py",
+                       "line":  167,
+                       "message":  "Document this HTTPException with status code 401 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "58ee8d83-8782-4f32-9197-99ff41340e04",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/auth_sso.py",
+                       "line":  173,
+                       "message":  "Document this HTTPException with status code 401 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "5c789d2c-9d38-4872-8a6e-fa1e6c99abfe",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/builder.py",
+                       "line":  554,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "5bc9e419-7337-4556-b3bb-9e0615dfef15",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_audit_retention.py",
+                       "line":  28,
+                       "message":  "Document this HTTPException with status code 501 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "715e71a8-93e7-4115-bd99-78d915f11c4d",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_ingest_config.py",
+                       "line":  35,
+                       "message":  "Document this HTTPException with status code 501 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "76ab021f-a41f-4983-9e69-420b5fe140d1",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_ingest_config.py",
+                       "line":  42,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "d28a06e0-c49a-45a8-9add-6b547f8f304d",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_rate_limits.py",
+                       "line":  31,
+                       "message":  "Document this HTTPException with status code 501 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "08a9d633-8e56-4714-9ec2-c7809d85fbaa",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_retrieval_config.py",
+                       "line":  26,
+                       "message":  "Document this HTTPException with status code 501 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "754878dc-c8a9-4bcc-be1a-03c4cd3daab8",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_retrieval_config.py",
+                       "line":  33,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "7c3aeb1a-694d-4a6e-9856-9f9cf2998155",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_security_config.py",
+                       "line":  35,
+                       "message":  "Document this HTTPException with status code 501 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "5d250f4c-7c13-44a7-bff2-22f2f9a2949d",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_sso_config.py",
+                       "line":  33,
+                       "message":  "Document this HTTPException with status code 501 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "3d4fe37c-182d-4b4d-9141-ae27657ff150",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_sso_config.py",
+                       "line":  40,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "8438fde1-5218-4278-adf8-2de93b0ddba8",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_telemetry_config.py",
+                       "line":  29,
+                       "message":  "Document this HTTPException with status code 501 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "eaf980fc-d1c2-456d-a58c-d215bea61fa7",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_telemetry_config.py",
+                       "line":  36,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "0fb1a47d-30ac-4266-9b70-9e1d6c3b38ba",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_vector_db.py",
+                       "line":  127,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "2cb42618-9104-4887-b45d-aa3f4018f062",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_webhook_config.py",
+                       "line":  31,
+                       "message":  "Document this HTTPException with status code 501 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "07cfdc11-890e-4a15-87b9-3b4bbbd3e28d",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_webhook_config.py",
+                       "line":  38,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "1b39426a-3981-4bd9-9b3c-f151662075a0",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:docker/model-server/app.py",
+                       "line":  145,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "f83ea2ce-77f6-4b24-a0c5-05fa84ac0454",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:docker/model-server/app.py",
+                       "line":  169,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "eda238c9-c31b-47d4-945e-7bda69fb90ed",
+                       "rule":  "python:S1192",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/db/org_connector_catalog_store.py",
+                       "line":  158,
+                       "message":  "Define a constant instead of duplicating this literal \"Connector not found.\" 3 times.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "e5880874-d64a-40ac-a0ea-b68cd4cf5ee5",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/design/pipeline_compile.py",
+                       "line":  64,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 16 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "f51a7098-2a96-43a1-9302-c7ffb34d5aa4",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/project/loader_retrieval_env.py",
+                       "line":  27,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 18 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "9087c660-abb5-4b1c-8b59-0186a0d8dba0",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/security/oidc_client.py",
+                       "line":  150,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 22 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "e0ce28bf-a864-4d35-9537-00fccb45b56b",
+                       "rule":  "python:S5713",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/security/oidc_client.py",
+                       "line":  207,
+                       "message":  "Remove this redundant Exception class; it derives from another which is already caught.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "2e37fe88-e5db-4e0f-8f45-fa244a17f33a",
+                       "rule":  "python:S5685",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/security/org_security_policy.py",
+                       "line":  33,
+                       "message":  "Move this assignment out of the argument list; \":=\" operator is confusing in this context.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "c12f89e5-b7a3-443e-925f-d0b08aa5abee",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/AdminOrgStoragePanel.jsx",
+                       "line":  98,
+                       "message":  "Ambiguous spacing before next element select",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "380ed6cb-cf22-4513-883b-20efde5b3ba6",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/AdminOrgStoragePanel.jsx",
+                       "line":  111,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "a8bc5301-e7ba-4b28-a9fd-b518f01372c5",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/AdminOrgStoragePanel.jsx",
+                       "line":  120,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "916de8d0-8f13-4a4b-b3e3-6614a7aa3cbf",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/AdminOrgStoragePanel.jsx",
+                       "line":  129,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "77331add-1faf-4220-b33e-eecf632dcfc9",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/AdminOrgStoragePanel.jsx",
+                       "line":  138,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "c7141c4c-6684-4501-aefd-9fb771c1130b",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/AdminOrgStoragePanel.jsx",
+                       "line":  148,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "ede5338d-dadf-47a1-b655-18f51241d0a6",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgApiKeysPanel.jsx",
+                       "line":  110,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "33d0f7bf-55ec-4b70-9d1f-9d33921b9617",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgApiKeysPanel.jsx",
+                       "line":  121,
+                       "message":  "Ambiguous spacing before next element select",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "cc6b669a-b5d2-455d-8f5e-c1e00da22a29",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgAuditRetentionPanel.jsx",
+                       "line":  82,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "73aaee39-b46e-4a58-9c6b-22e5c6b1ccf1",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgConnectorsPanel.jsx",
+                       "line":  200,
+                       "message":  "Ambiguous spacing before next element select",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "c0759eb9-15f3-40b7-b777-582a267a5a99",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgConnectorsPanel.jsx",
+                       "line":  214,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "ecb1ffb0-d13f-4458-96de-bc01a7be1b35",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgConnectorsPanel.jsx",
+                       "line":  223,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "5955b931-1bde-4a90-9a27-61009f16ce15",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgConnectorsPanel.jsx",
+                       "line":  234,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "53e4dc12-868b-46d1-95fd-f639c89d5d17",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgConnectorsPanel.jsx",
+                       "line":  242,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "eaa78ea9-dd22-43db-829f-ddb44325ac73",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgConnectorsPanel.jsx",
+                       "line":  250,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "a45c8229-2e8b-489f-9cec-080e17bbe0c2",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgConnectorsPanel.jsx",
+                       "line":  258,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "d5c3b0ec-2b9a-4b8c-9a20-469a4a3e85c5",
+                       "rule":  "javascript:S7764",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgSsoPanel.jsx",
+                       "line":  115,
+                       "message":  "Prefer `globalThis` over `window`.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "a5cc3959-3189-4eb3-b7c0-6e6efcb713fb",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgSsoPanel.jsx",
+                       "line":  136,
+                       "message":  "Ambiguous spacing before next element select",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "c8713ad6-f03a-484f-a936-cd63dd39f6e9",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgSsoPanel.jsx",
+                       "line":  152,
+                       "message":  "Ambiguous spacing after previous element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "59c09c24-94a6-401c-a05b-0f82cf3d4435",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgSsoPanel.jsx",
+                       "line":  161,
+                       "message":  "Ambiguous spacing after previous element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "3397c0fc-a3da-4b71-9d52-a6a912c48c12",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgSsoPanel.jsx",
+                       "line":  168,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "00a3be9c-c53e-41af-a614-4bf6285f506b",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgSsoPanel.jsx",
+                       "line":  178,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "2c6723e7-3d18-4c3d-96ba-17b0062427d7",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgSsoPanel.jsx",
+                       "line":  187,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "d17bca8d-6ba0-4439-b27d-edacaf4da795",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgSsoPanel.jsx",
+                       "line":  201,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "43777297-2ca9-4a4a-9674-fc1332e5892b",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgSsoPanel.jsx",
+                       "line":  211,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "0c89a200-6043-4e19-bb21-8429c4d34ce7",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgTelemetryPanel.jsx",
+                       "line":  96,
+                       "message":  "Ambiguous spacing after previous element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "a814af60-08d3-4323-a2ec-9a4a42a5a2ad",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgTelemetryPanel.jsx",
+                       "line":  101,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "6df73a19-63e5-4655-b0cb-63fc57cf98f5",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgTelemetryPanel.jsx",
+                       "line":  112,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "2cf712dd-0c38-4bb9-bb93-a422ead578d1",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgTelemetryPanel.jsx",
+                       "line":  123,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "98353e23-094e-41cd-8cb7-03c76447a02a",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgTelemetryPanel.jsx",
+                       "line":  133,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "e5542a75-ae38-4d06-9339-1a9f230140dc",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/org/OrgWebhookPanel.jsx",
+                       "line":  132,
+                       "message":  "Ambiguous spacing after previous element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "98c9863c-2398-49df-a297-d548bb4ccc53",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/vector-db/OrgVectorDbPanel.jsx",
+                       "line":  197,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "8af4b025-f2fe-46af-bc39-403e05558fb1",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/vector-db/OrgVectorDbPanel.jsx",
+                       "line":  214,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "d89933a4-001a-4c2d-b8e3-d2e3a408f1cd",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/vector-db/OrgVectorDbPanel.jsx",
+                       "line":  231,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "bc001cce-90fc-4c1a-b2de-e607d7c98016",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/vector-db/OrgVectorDbPanel.jsx",
+                       "line":  292,
+                       "message":  "Ambiguous spacing before next element select",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "08184355-7a26-4936-b9d7-bcc7b2b6e72e",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/vector-db/OrgVectorDbPanel.jsx",
+                       "line":  305,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "a25910d8-6682-438c-be0c-356ad08ab73b",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/vector-db/OrgVectorDbPanel.jsx",
+                       "line":  317,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "09ba783f-aac9-48ea-8487-40417abdc371",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/vector-db/OrgVectorDbPanel.jsx",
+                       "line":  329,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "d1ab4bee-dd93-4da2-aad4-d49873e802c2",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/vector-db/OrgVectorDbPanel.jsx",
+                       "line":  341,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "c32312af-ee40-49fc-a91f-5677d9f930a9",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/vector-db/OrgVectorDbPanel.jsx",
+                       "line":  353,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "6a28be55-036b-4428-a638-326a6eba4efc",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/vector-db/OrgVectorDbPanel.jsx",
+                       "line":  364,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "04a67947-f240-4651-aee9-81dc80360c2b",
+                       "rule":  "javascript:S6774",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/TemplatesPage.jsx",
+                       "line":  46,
+                       "message":  "\u0027embedded\u0027 is missing in props validation",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "3d80a8db-d7ed-42fc-a844-3d9341f246cf",
+                       "rule":  "javascript:S6774",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/TemplatesPage.jsx",
+                       "line":  46,
+                       "message":  "\u0027onDirtyChange\u0027 is missing in props validation",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "09ac8b29-2b8d-4629-9bbc-f7f5d18cd877",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/admin/VendorVectorDbPanel.jsx",
+                       "line":  125,
+                       "message":  "Ambiguous spacing before next element select",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "6718dd81-63f3-4fc1-a6eb-dbf0807a871e",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/admin/VendorVectorDbPanel.jsx",
+                       "line":  138,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "0f91beda-93c6-49e5-8792-97727e57aed1",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/admin/VendorVectorDbPanel.jsx",
+                       "line":  150,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "40b507dc-60a5-4eae-a137-0628204f190a",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/admin/VendorVectorDbPanel.jsx",
+                       "line":  162,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "75cb465e-c7bd-4f1e-b3d2-7ae112d71827",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/admin/VendorVectorDbPanel.jsx",
+                       "line":  174,
+                       "message":  "Ambiguous spacing before next element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "2db24d98-a897-45a6-9948-8fe92d5d2d7a",
+                       "rule":  "javascript:S6772",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/admin/VendorVectorDbPanel.jsx",
+                       "line":  189,
+                       "message":  "Ambiguous spacing after previous element input",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "e36c6cb8-fdcf-4300-9357-147acf5f91e7",
+                       "rule":  "javascript:S6819",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/DesignHistoryDrawer.jsx",
+                       "line":  59,
+                       "message":  "Use \u003cdialog\u003e instead of the \"dialog\" role to ensure accessibility across all devices.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "39fae56d-1d01-4956-a23d-d58f09d1bf4e",
+                       "rule":  "javascript:S6653",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/LibrariesList.jsx",
+                       "line":  44,
+                       "message":  "Use \u0027Object.hasOwn()\u0027 instead of \u0027Object.prototype.hasOwnProperty.call()\u0027.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "4d54b5f6-471a-48af-8345-316a99aeff01",
+                       "rule":  "javascript:S3358",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/LibrariesList.jsx",
+                       "line":  102,
+                       "message":  "Extract this nested ternary operation into an independent statement.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "b2f436c1-b605-4596-9042-7124b7e6b265",
+                       "rule":  "javascript:S6819",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/canvas/CanvasShortcutsDialog.jsx",
+                       "line":  8,
+                       "message":  "Use \u003cdialog\u003e instead of the \"dialog\" role to ensure accessibility across all devices.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "fe98a1ee-d4a4-46c0-bacc-2033d4b847c3",
+                       "rule":  "javascript:S6819",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/canvas/CanvasSpotlight.jsx",
+                       "line":  66,
+                       "message":  "Use \u003cdialog\u003e instead of the \"dialog\" role to ensure accessibility across all devices.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "51120108-0cc7-429e-bb5c-1b02d7ce3a79",
+                       "rule":  "javascript:S6774",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/canvas/PlatformSidePanels.jsx",
+                       "line":  26,
+                       "message":  "\u0027embedded\u0027 is missing in props validation",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "7216ddd9-ce34-42ca-917a-d27a7aeef41a",
+                       "rule":  "javascript:S7735",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/canvas/structure-hierarchy-snapshot.js",
+                       "line":  32,
+                       "message":  "Unexpected negated condition.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "af0b378d-e131-4f78-9df3-9f84780f398c",
+                       "rule":  "javascript:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/canvas/useStructureCanvasKeyboard.js",
+                       "line":  25,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 24 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "d3d8aaa7-861b-40c3-a254-94f241c5c59e",
+                       "rule":  "javascript:S6819",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/generator/GeneratorPanel.jsx",
+                       "line":  168,
+                       "message":  "Use \u003coutput\u003e instead of the \"status\" role to ensure accessibility across all devices.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "4580b841-fb05-402f-b215-79cfd16150ed",
+                       "rule":  "javascript:S7735",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/generator/GeneratorPanel.jsx",
+                       "line":  178,
+                       "message":  "Unexpected negated condition.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "eca5433b-3de7-41a5-8776-932708c4e3c3",
+                       "rule":  "javascript:S3358",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/generator/GeneratorPanel.jsx",
+                       "line":  178,
+                       "message":  "Extract this nested ternary operation into an independent statement.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "9bbe8cec-fed2-450a-b379-176cdb81836c",
+                       "rule":  "javascript:S7735",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/generator/GeneratorPanel.jsx",
+                       "line":  188,
+                       "message":  "Unexpected negated condition.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "540b305f-d2be-4572-b549-513d38b397dd",
+                       "rule":  "javascript:S6819",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/library-tab-pages.jsx",
+                       "line":  26,
+                       "message":  "Use \u003coutput\u003e instead of the \"status\" role to ensure accessibility across all devices.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "f080a3dd-e25c-46b2-9e5c-5d17f46ca50c",
+                       "rule":  "javascript:S1126",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/pipeline/BlockSchemaFields.jsx",
+                       "line":  45,
+                       "message":  "Replace this if-then-else flow by a single return statement.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "452f07a3-d71a-4727-893f-b05d6a6d4425",
+                       "rule":  "javascript:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/pipeline/LibraryPipelineCanvas.jsx",
+                       "line":  259,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 22 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "b73ab276-3335-4831-8ed9-72eee5e7f2d0",
+                       "rule":  "javascript:S7744",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/pipeline/LibraryPipelineCanvas.jsx",
+                       "line":  496,
+                       "message":  "The empty object is useless.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "5b423771-cc63-4169-ba72-36942efadd94",
+                       "rule":  "javascript:S7744",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/pipeline/LibraryPipelineCanvas.jsx",
+                       "line":  499,
+                       "message":  "The empty object is useless.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "9a9c2f7a-45da-4ea4-944a-3eb10ef0c877",
+                       "rule":  "javascript:S7763",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/pipeline/pipeline-blocks.js",
+                       "line":  52,
+                       "message":  "Use `exportâ¦from` to re-export `getBlockPortTypes`.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "bbb36705-c777-4da4-ba1e-36b1c129d319",
+                       "rule":  "javascript:S7763",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/pipeline/pipeline-blocks.js",
+                       "line":  52,
+                       "message":  "Use `exportâ¦from` to re-export `PORT_TYPES`.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "1cd39791-9d85-4249-b4ca-0e97fd45d4cd",
+                       "rule":  "javascript:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/pipeline/pipeline-blocks.js",
+                       "line":  54,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 30 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "4c04e37b-9f1e-4d3a-ad28-794635b0357a",
+                       "rule":  "javascript:S6582",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/builder/pipeline/pipeline-palette-catalog.js",
+                       "line":  46,
+                       "message":  "Prefer using an optional chain expression instead, as it\u0027s more concise and easier to read.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "dc8249b2-7b32-4bad-8b9a-f2937192015f",
+                       "rule":  "python:S7503",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/db/redis_client.py",
+                       "line":  32,
+                       "message":  "Use asynchronous features in this function or remove the `async` keyword.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "6073d766-e7df-46f2-ae86-df147cb91b95",
+                       "rule":  "python:S1192",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/index/bm25_object_storage.py",
+                       "line":  224,
+                       "message":  "Define a constant instead of duplicating this literal \"bm25_corpus.json.tmp\" 4 times.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "4847d3e3-5298-4c93-8d3e-4e4b879fbe0b",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/index/dense/qdrant_store.py",
+                       "line":  150,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 17 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "0a8c5f0b-5ce7-478a-ad19-53ad4ceb90e4",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/build_db_flow.py",
+                       "line":  186,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 17 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "e4184b7f-91c4-4be5-a1a3-5af8315d8760",
+                       "rule":  "python:S107",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/build_db_flow.py",
+                       "line":  334,
+                       "message":  "Function \"_ingest_into_collection\" has 14 parameters, which is greater than the 13 authorized.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "bc272a9d-f03b-451b-8068-2da49dd59ebe",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/build_db_flow.py",
+                       "line":  407,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 20 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "790d78ef-715b-4fb7-9c92-8547941674dc",
+                       "rule":  "python:S107",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/build_db_flow.py",
+                       "line":  408,
+                       "message":  "Function \"execute_ingest_pipeline\" has 14 parameters, which is greater than the 13 authorized.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "0ed737fa-a19a-4530-a3f0-796363448ca9",
+                       "rule":  "python:S1066",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/build_db_run.py",
+                       "line":  130,
+                       "message":  "Merge this if statement with the enclosing one.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "0a2b45fa-c7cb-4d6c-b13f-fae5be36134a",
+                       "rule":  "python:S1192",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/build_db_run.py",
+                       "line":  259,
+                       "message":  "Define a constant instead of duplicating this literal \"api:ingest\" 4 times.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "a06b8e0c-1930-4a90-a229-7834b4a998b9",
+                       "rule":  "python:S107",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/build_db_run.py",
+                       "line":  353,
+                       "message":  "Function \"_ingest_worker_result\" has 15 parameters, which is greater than the 13 authorized.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "e2aa18ad-23de-454c-a129-e6febdad1a50",
+                       "rule":  "python:S107",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/build_db_run.py",
+                       "line":  428,
+                       "message":  "Function \"_run_staged_file_ingest_sequential\" has 15 parameters, which is greater than the 13 authorized.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "a0bd6b27-6f27-4602-aa1f-0f59071ea2fe",
+                       "rule":  "python:S107",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/build_db_run.py",
+                       "line":  514,
+                       "message":  "Function \"_run_staged_parse_pool\" has 17 parameters, which is greater than the 13 authorized.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "d22a307b-ffe5-4a00-8b1b-0b8e2799da35",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/dimension_guard.py",
+                       "line":  56,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 25 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "6a31af2b-98a1-47cc-a868-00dd966aae4d",
+                       "rule":  "python:S5869",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/logger.py",
+                       "line":  164,
+                       "message":  "Remove duplicates in this character class.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "5cd0ef73-8546-469d-b11c-7a5e473dd687",
+                       "rule":  "javascript:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/context/OrgContext.jsx",
+                       "line":  68,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 16 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "09ccba79-135e-42d1-8b01-8dbba21c89bd",
+                       "rule":  "javascript:S6819",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/pages/dashboard/OrgConnectionDetails.jsx",
+                       "line":  142,
+                       "message":  "Use \u003coutput\u003e instead of the \"status\" role to ensure accessibility across all devices.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "8139e9f2-7ce6-4f6b-b68c-15d6c4fae958",
+                       "rule":  "javascript:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/studio/api-errors.js",
+                       "line":  15,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "4bc72277-d5c6-45f9-9de7-745c5bc28fb5",
+                       "rule":  "javascript:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/studio/stream-generate.js",
+                       "line":  37,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 19 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "18b81ada-7857-485b-ab93-418d12c37651",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/database_migration.py",
+                       "line":  146,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "d65ea38a-6fe8-43ab-aaca-464ff78bf315",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/database_migration.py",
+                       "line":  148,
+                       "message":  "Document this HTTPException with status code 403 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "c0280014-c3cb-4b97-a92c-5abd296bd653",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/database_migration.py",
+                       "line":  153,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 17 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "b582c2f0-8c44-42e3-9170-0b383808e23f",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/database_migration.py",
+                       "line":  161,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "c16e50b4-fcab-4f6a-b83e-15ba83a893ea",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/database_migration.py",
+                       "line":  163,
+                       "message":  "Document this HTTPException with status code 403 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "3596c4ba-717b-42f4-9fb9-eb767bbf083e",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  43,
+                       "message":  "Document this HTTPException with status code 503 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "5d203c62-8fdb-49be-b6aa-9b27f85bc579",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  65,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "9834d00c-777c-47e7-8ee5-c17cb97dfab0",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  66,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "03dd27e2-dfcb-4e25-ad77-f66b922cb749",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  67,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "1d8c6ca4-fd45-40e7-b2ca-920e56ab9b0b",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  68,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "c6103d60-ea08-45cc-b489-41ccc2f301e6",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  69,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "0361be45-3195-4f50-996a-6e4ff2a21a3e",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  74,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "163d27ac-b06d-4bf9-9759-7d9f282f194e",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  93,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "7ef7032b-f093-4071-9ce8-92f465be5be4",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  94,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "57901af3-4cb2-491b-af6e-d8e34b7c1fe8",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  147,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "0786f6b4-a2cf-464e-88ba-75a9d871e76a",
+                       "rule":  "python:S1192",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  149,
+                       "message":  "Define a constant instead of duplicating this literal \"Model not found.\" 5 times.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "9f5f05b9-7894-4af6-8d39-e0ce5ca200c2",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  152,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "9588b94c-c675-4562-a06e-c9ad03f7b1ac",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  180,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "39bcc9ec-e996-4967-a0e5-d4411e86c1b5",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  199,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "2fac7bb4-86d0-431f-b359-922d24d8bf79",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  214,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "fe62b7a8-ff22-436f-b838-057ff8d58fda",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  225,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "ba03fc87-0abf-440e-b727-bf31db032120",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  238,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "60c97c83-1641-46aa-a84a-4d3d2b4ce8c6",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  247,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "d220df92-6964-4c54-91b0-eb7261e5ce41",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/model_catalog.py",
+                       "line":  255,
+                       "message":  "Document this HTTPException with status code 400 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "db684a49-6138-43b6-b8b8-86c10b56a7e5",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_ingest_ops.py",
+                       "line":  54,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "379e9eb7-1c4b-4f71-8c6a-b5a0c21057a2",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/org_model_catalog.py",
+                       "line":  86,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "ff6b3dfc-1520-4551-8fb4-e58b0bf2be63",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/services/ingest_start.py",
+                       "line":  226,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 41 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "7afa0143-4106-4ce5-a821-6c14d6b29eb1",
+                       "rule":  "python:S107",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/services/ingest_start.py",
+                       "line":  227,
+                       "message":  "Function \"dispatch_project_ingest_start\" has 17 parameters, which is greater than the 13 authorized.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "f7830edd-c958-46bb-a7a1-984e80ee5d89",
+                       "rule":  "python:S107",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/services/model_catalog_service.py",
+                       "line":  104,
+                       "message":  "Function \"provision_catalog_model\" has 14 parameters, which is greater than the 13 authorized.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "2385d634-6d94-4256-9643-5359ff994b97",
+                       "rule":  "python:S1481",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/services/vector_migration.py",
+                       "line":  152,
+                       "message":  "Replace the unused local variable \"ids\" with \"_\".",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "1ca0f38e-9020-4b5f-a931-9b932e0a29ef",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:docker/model-server/app.py",
+                       "line":  153,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "0bf6cf2a-a021-42fe-8b4a-8c00292e5f1f",
+                       "rule":  "python:S8392",
+                       "severity":  "BLOCKER",
+                       "type":  "VULNERABILITY",
+                       "component":  "rfp-master:docker/model-server/app.py",
+                       "line":  173,
+                       "message":  "Avoid binding the application to all network interfaces.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "c883328e-1e7d-41ca-bdc4-d9175ca13d1b",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/db/model_catalog_store.py",
+                       "line":  56,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 23 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "98f8f985-16f2-4d3c-9d06-96b5dda538ee",
+                       "rule":  "python:S1192",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/db/model_catalog_store.py",
+                       "line":  155,
+                       "message":  "Define a constant instead of duplicating this literal \"status = %s\" 3 times.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "3336d63f-625d-463a-80fa-6773708d9e41",
+                       "rule":  "python:S8517",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/db/model_catalog_store.py",
+                       "line":  273,
+                       "message":  "Use \"max()\" instead of sorting to find this value.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "70c4814e-56bf-4aa4-8cbb-38beade61ed2",
+                       "rule":  "python:S107",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/db/model_catalog_store.py",
+                       "line":  284,
+                       "message":  "Function \"insert_catalog_row\" has 27 parameters, which is greater than the 13 authorized.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "3970b9d6-cdb6-49bd-9682-f53d0216db44",
+                       "rule":  "python:S1066",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/db/model_catalog_store.py",
+                       "line":  322,
+                       "message":  "Merge this if statement with the enclosing one.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "1fee8c6f-a39c-4bb8-bd62-6e6bd79bd323",
+                       "rule":  "python:S6796",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/index/engines/_helpers.py",
+                       "line":  85,
+                       "message":  "Use a generic type parameter for this function instead of a \"TypeVar\".",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "340ce518-1b49-480d-b773-58d562181753",
+                       "rule":  "python:S1192",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/index/engines/pgvector_engine.py",
+                       "line":  71,
+                       "message":  "Define a constant instead of duplicating this literal \"collection_name is required\" 3 times.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "56adcfa7-13b8-4e3f-abe8-a558678b03de",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/index/engines/pgvector_engine.py",
+                       "line":  90,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 25 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "163b137d-daea-4279-a042-dae76b481760",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/index/engines/pgvector_engine.py",
+                       "line":  252,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 16 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "0bc8d6a3-8dcc-4fa6-91c4-4259fc51a855",
+                       "rule":  "python:S1066",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/build_db_stream.py",
+                       "line":  74,
+                       "message":  "Merge this if statement with the enclosing one.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "8487f3e9-1962-42c5-b617-b24477289b92",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/incremental_stream.py",
+                       "line":  98,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 21 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "5e17bafa-92dd-47d9-9d75-d211ac2d97dd",
+                       "rule":  "javascript:S6819",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/ReindexRequiredBanner.jsx",
+                       "line":  6,
+                       "message":  "Use \u003coutput\u003e instead of the \"status\" role to ensure accessibility across all devices.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "51aad4c3-d37f-4ac4-8b56-16d936afa493",
+                       "rule":  "python:S8415",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/admin_ops.py",
+                       "line":  157,
+                       "message":  "Document this HTTPException with status code 404 in the \"responses\" parameter.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "23e1b17f-df15-44ba-a89c-0b2d93a0873d",
+                       "rule":  "javascript:S1874",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/ProductOnboarding.jsx",
+                       "line":  3,
+                       "message":  "\u0027PRODUCT_ONBOARDING_STEPS\u0027 is deprecated.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "8e4a6138-04d1-44e1-85fa-d5706d2776cf",
+                       "rule":  "javascript:S1874",
+                       "severity":  "MINOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:ui/src/components/ProductOnboarding.jsx",
+                       "line":  52,
+                       "message":  "\u0027PRODUCT_ONBOARDING_STEPS\u0027 is deprecated.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "eb78526f-8832-47e8-ab77-f3937938c80a",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/admin_audit.py",
+                       "line":  21,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "541fd8f6-782c-40e6-b35e-5444301d6a8b",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/admin_audit.py",
+                       "line":  22,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "da5b00be-65ad-4d74-be72-8b159a75899e",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/admin_audit.py",
+                       "line":  23,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "9877507e-2599-4ef3-b38f-9dd666d41eea",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/admin_audit.py",
+                       "line":  24,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "cebc24a3-2997-4f53-8104-4058b4e17261",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/admin_audit.py",
+                       "line":  25,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "8a428fc5-11cf-4479-b8c7-b7870fbe4d80",
+                       "rule":  "python:S8410",
+                       "severity":  "BLOCKER",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:api/routes/admin_audit.py",
+                       "line":  26,
+                       "message":  "Use \"Annotated\" type hints for FastAPI dependency injection",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "54715027-5718-46a2-ad29-cc5c90b26445",
+                       "rule":  "docker:S8431",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:docker/model-server/Dockerfile.embed",
+                       "line":  3,
+                       "message":  "Use either the version tag or the digest for the image instead of both.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "2b652924-3589-486d-aaf9-bf78fc42c337",
+                       "rule":  "docker:S8431",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:docker/model-server/Dockerfile.rerank",
+                       "line":  3,
+                       "message":  "Use either the version tag or the digest for the image instead of both.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "129eeadc-1b43-41da-a495-b59473a4b45c",
+                       "rule":  "python:S8392",
+                       "severity":  "BLOCKER",
+                       "type":  "VULNERABILITY",
+                       "component":  "rfp-master:docker/model-server/embed_app.py",
+                       "line":  84,
+                       "message":  "Avoid binding the application to all network interfaces.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "45a47dd8-3826-4335-8aa5-6e1d88cf97a6",
+                       "rule":  "python:S8392",
+                       "severity":  "BLOCKER",
+                       "type":  "VULNERABILITY",
+                       "component":  "rfp-master:docker/model-server/rerank_app.py",
+                       "line":  92,
+                       "message":  "Avoid binding the application to all network interfaces.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "b4f61e89-3651-4077-b8c4-0c810eae23d8",
+                       "rule":  "python:S5886",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/ingest/tabular/shape_routing.py",
+                       "line":  80,
+                       "message":  "Return a value of type \"ShapeReport\" instead of \"DataclassInstance\" or update function \"_attach_two_zone_table_shape\" type hint.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "a6603882-d144-4718-8c46-9603ad933dea",
+                       "rule":  "docker:S8431",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:docker/model-server/Dockerfile",
+                       "line":  5,
+                       "message":  "Use either the version tag or the digest for the image instead of both.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "5402a47c-280d-4d50-8ec2-38ccd7fb3cea",
+                       "rule":  "docker:S8431",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:docker/model-server/bge/Dockerfile",
+                       "line":  4,
+                       "message":  "Use either the version tag or the digest for the image instead of both.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "d1919184-8af2-4542-8e8d-493cd3fb0d3b",
+                       "rule":  "docker:S8431",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:docker/model-server/jina/Dockerfile",
+                       "line":  4,
+                       "message":  "Use either the version tag or the digest for the image instead of both.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "25180a1b-ac40-4f62-aaea-375e33ac0508",
+                       "rule":  "docker:S8431",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:docker/api/Dockerfile",
+                       "line":  4,
+                       "message":  "Use either the version tag or the digest for the image instead of both.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "3bf1029a-139b-47b0-b112-fd429daf0441",
+                       "rule":  "python:S3776",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:scripts/check_kernel_imports.py",
+                       "line":  23,
+                       "message":  "Refactor this function to reduce its Cognitive Complexity from 18 to the 15 allowed.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "372d07e5-1581-4886-aaa0-bee6bdb6e3ff",
+                       "rule":  "python:S6796",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:services/mcp_gateway/async_bridge.py",
+                       "line":  13,
+                       "message":  "Use a generic type parameter for this function instead of a \"TypeVar\".",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "ccc196da-1c14-4cbf-a203-95ffacbdd42a",
+                       "rule":  "python:S5890",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/core/context.py",
+                       "line":  28,
+                       "message":  "Assign to \"updated\" a value of type \"RAGContext\" instead of \"DataclassInstance\" or update its type hint.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "28de9eea-145b-45e4-8101-42a24dd39532",
+                       "rule":  "python:S5886",
+                       "severity":  "MAJOR",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/core/context.py",
+                       "line":  29,
+                       "message":  "Return a value of type \"RAGContext\" instead of \"DataclassInstance\" or update function \"copy_with\" type hint.",
+                       "status":  "OPEN"
+                   },
+                   {
+                       "key":  "1b50fc96-1120-4bab-b9ed-732709f5d2f5",
+                       "rule":  "python:S2638",
+                       "severity":  "CRITICAL",
+                       "type":  "CODE_SMELL",
+                       "component":  "rfp-master:src/local_rag/core/app.py",
+                       "line":  95,
+                       "message":  "Change this method signature to accept the same arguments as the method it overrides.",
+                       "status":  "OPEN"
+                   }
+               ]
+}

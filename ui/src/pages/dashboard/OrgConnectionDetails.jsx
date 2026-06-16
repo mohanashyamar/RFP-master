@@ -133,15 +133,25 @@ export const OrgConnectionDetails = ({
             Start the org before querying. Add <code className="text-[10px]">X-API-Key</code> if configured.
           </p>
           {isLoading && <p className="text-xs text-slate-500">Loading connection details…</p>}
+          {data?.personal_mcp_key_note && (
+            <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+              {data.personal_mcp_key_note}
+            </p>
+          )}
+          {data?.personal_mcp_key_secret && (
+            <div className="text-xs bg-slate-900 text-slate-100 rounded-lg px-3 py-2 font-mono break-all">
+              {data.personal_mcp_key_secret}
+            </div>
+          )}
           {isError && (
             <p className="text-xs text-red-700" role="alert">
               {error?.message || 'Could not load connection details.'}
             </p>
           )}
           {data?.unavailable && (
-            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1" role="status">
+            <output className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 block">
               {data.message || 'Connection details are not available.'}
-            </p>
+            </output>
           )}
           {usedFallback && !data?.unavailable && (
             <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">

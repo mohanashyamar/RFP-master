@@ -21,6 +21,21 @@ MODEL_SERVER_REGISTRY: dict[str, dict[str, str]] = {
     "model-server-jina": {"url_env": "MODEL_SERVER_JINA_URL", "capabilities_path": "/capabilities"},
 }
 
+_SERVER_HOST_PORT: dict[str, tuple[str, str, str]] = {
+    "embed-server": ("MODEL_SERVER_EMBED_HOST", "MODEL_SERVER_EMBED_PORT", "8002"),
+    "rerank-server": ("MODEL_SERVER_RERANK_HOST", "MODEL_SERVER_RERANK_PORT", "8002"),
+    "bge": ("MODEL_SERVER_EMBED_HOST", "MODEL_SERVER_EMBED_PORT", "8002"),
+}
+
+
+def _server_url_from_host_port(host_env: str, port_env: str, *, default_port: str) -> str:
+    host = os.getenv(host_env, "").strip()
+    if not host:
+        return ""
+    port = os.getenv(port_env, "").strip() or default_port
+    scheme = os.getenv("MODEL_SERVER_SCHEME", "http").strip() or "http"
+    return f"{scheme}://{host}:{port}"
+
 
 def list_known_server_ids() -> list[str]:
     return sorted(MODEL_SERVER_REGISTRY.keys())
@@ -58,6 +73,15 @@ def resolve_server_url(server_id: str) -> str:
         value = os.getenv(key, "").strip()
         if value:
             return value
+    host_port = _SERVER_HOST_PORT.get(sid_lower)
+    if host_port is not None:
+        built = _server_url_from_host_port(
+            host_port[0],
+            host_port[1],
+            default_port=host_port[2],
+        )
+        if built:
+            return built
     return _COMPOSE_DEFAULT_URLS.get(sid_lower, "")
 
 
@@ -65,6 +89,7 @@ def resolve_embedding_server_url(model_id: str) -> str:
     direct = (
         os.getenv("EMBEDDING_SERVER_URL", "").strip()
         or os.getenv("MODEL_SERVER_EMBED_URL", "").strip()
+        or _server_url_from_host_port("MODEL_SERVER_EMBED_HOST", "MODEL_SERVER_EMBED_PORT", default_port="8002")
     )
     if direct:
         return direct
@@ -75,6 +100,7 @@ def resolve_reranker_server_url(model_id: str) -> str:
     direct = (
         os.getenv("RERANKER_SERVER_URL", "").strip()
         or os.getenv("MODEL_SERVER_RERANK_URL", "").strip()
+        or _server_url_from_host_port("MODEL_SERVER_RERANK_HOST", "MODEL_SERVER_RERANK_PORT", default_port="8002")
     )
     if direct:
         return direct

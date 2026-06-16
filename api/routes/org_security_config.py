@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from api.deps.admin import require_platform_admin
 from api.deps.org_request import require_org_path_admin, require_org_path_reader
+from api.openapi_responses import RESPONSE_ORG_POSTGRES
 from api.services import org_security_config_service as security_svc
 
 router = APIRouter(prefix="/api/organizations", tags=["organizations", "security"])
@@ -38,7 +39,7 @@ def _require_postgres() -> None:
         )
 
 
-@router.get("/{org_id}/security")
+@router.get("/{org_id}/security", responses=RESPONSE_ORG_POSTGRES)
 async def get_org_security(
     org_id: Annotated[str, Depends(require_org_path_reader)],
 ) -> dict[str, Any]:
@@ -46,7 +47,7 @@ async def get_org_security(
     return await asyncio.to_thread(security_svc.get_org_security, org_id)
 
 
-@router.patch("/{org_id}/security")
+@router.patch("/{org_id}/security", responses=RESPONSE_ORG_POSTGRES)
 async def patch_org_security(
     org_id: Annotated[str, Depends(require_org_path_admin)],
     body: OrgSecurityPatchRequest,
@@ -67,7 +68,7 @@ async def patch_org_security(
     )
 
 
-@admin_router.get("/{org_id}/security")
+@admin_router.get("/{org_id}/security", responses=RESPONSE_ORG_POSTGRES)
 async def admin_get_org_security(
     org_id: str,
     _: Annotated[None, Depends(require_platform_admin)],
@@ -76,7 +77,7 @@ async def admin_get_org_security(
     return await asyncio.to_thread(security_svc.get_org_security, org_id)
 
 
-@admin_router.patch("/{org_id}/security")
+@admin_router.patch("/{org_id}/security", responses=RESPONSE_ORG_POSTGRES)
 async def admin_patch_org_security(
     org_id: str,
     body: OrgSecurityPatchRequest,

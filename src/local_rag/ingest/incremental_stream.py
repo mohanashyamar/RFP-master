@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 from local_rag.ingest.chunking_stream import stream_window_size
@@ -95,6 +96,92 @@ def _flush_add_window(
     return len(ids)
 
 
+@dataclass
+class _IncrementalDrainContext:
+    pending: list[dict]
+    window: int
+    source_name: str
+    errors: list[str]
+    old_hash_to_ids: dict[str, list[str]]
+    hash_counts: Counter[str]
+    collection: object
+    embedding_fn: object
+    file_type: str
+    doc_hash: str
+    ingested_at: str
+    scope_fields: dict
+    batch_add: object
+    cancel_check: Callable[[], None] | None
+    dry_run: bool
+    added_ids: list[str]
+
+
+def _drain_incremental_pending(ctx: _IncrementalDrainContext, *, force: bool) -> int:
+    if not ctx.pending:
+        return 0
+    if not force and len(ctx.pending) < ctx.window:
+        return 0
+    filtered, hash_error = _filter_valid_chunks(ctx.pending, ctx.source_name)
+    if hash_error:
+        ctx.errors.append(hash_error)
+    filtered = _enforce_chunk_token_cap(filtered, ctx.source_name)
+    to_add = [
+        item
+        for item in filtered
+        if _chunk_needs_add(item, old_hash_to_ids=ctx.old_hash_to_ids, hash_counts=ctx.hash_counts)
+    ]
+    added = _flush_add_window(
+        ctx.collection,
+        ctx.embedding_fn,
+        to_add=to_add,
+        source_name=ctx.source_name,
+        file_type=ctx.file_type,
+        doc_hash=ctx.doc_hash,
+        ingested_at=ctx.ingested_at,
+        scope_fields=ctx.scope_fields,
+        batch_add=ctx.batch_add,
+        cancel_check=ctx.cancel_check,
+        dry_run=ctx.dry_run,
+        added_ids=ctx.added_ids,
+    )
+    ctx.pending.clear()
+    return added
+
+
+def _commit_streaming_deletes(
+    collection,
+    embedding_fn,
+    *,
+    source_name: str,
+    ids_to_delete: list[str],
+    batch_add,
+    cancel_check: Callable[[], None] | None,
+) -> None:
+    dense_store = _resolve_dense_store(collection, embedding_fn)
+    if dense_store is not None:
+        commit_incremental_dense_writes(
+            dense_store,
+            source_name=source_name,
+            ids_to_delete=ids_to_delete,
+            new_ids=[],
+            embed_texts=[],
+            metas=[],
+            cancel_check=cancel_check,
+        )
+        return
+    commit_incremental_writes(
+        collection,
+        embedding_fn,
+        source_name=source_name,
+        ids_to_delete=ids_to_delete,
+        new_ids=[],
+        embed_texts=[],
+        metas=[],
+        batch_add=batch_add,
+        cancel_check=cancel_check,
+    )
+
+
 def apply_incremental_ingest_streaming(
     collection,
     embedding_fn,
@@ -137,45 +224,32 @@ def apply_incremental_ingest_streaming(
         project_id=scope_fields.get("project_id"),
     )
     old_hash_to_ids = _build_hash_to_ids(existing_ids, existing_metas)
-
-    def _drain_pending(*, force: bool) -> None:
-        nonlocal added_total, pending
-        if not pending:
-            return
-        if not force and len(pending) < window:
-            return
-        filtered, hash_error = _filter_valid_chunks(pending, source_name)
-        if hash_error:
-            errors.append(hash_error)
-        filtered = _enforce_chunk_token_cap(filtered, source_name)
-        to_add = [
-            item
-            for item in filtered
-            if _chunk_needs_add(item, old_hash_to_ids=old_hash_to_ids, hash_counts=hash_counts)
-        ]
-        added_total += _flush_add_window(
-            collection,
-            embedding_fn,
-            to_add=to_add,
-            source_name=source_name,
-            file_type=file_type,
-            doc_hash=doc_hash,
-            ingested_at=ingested_at,
-            scope_fields=scope_fields,
-            batch_add=batch_add,
-            cancel_check=cancel_check,
-            dry_run=dry_run,
-            added_ids=added_ids,
-        )
-        pending.clear()
+    drain_ctx = _IncrementalDrainContext(
+        pending=pending,
+        window=window,
+        source_name=source_name,
+        errors=errors,
+        old_hash_to_ids=old_hash_to_ids,
+        hash_counts=hash_counts,
+        collection=collection,
+        embedding_fn=embedding_fn,
+        file_type=file_type,
+        doc_hash=doc_hash,
+        ingested_at=ingested_at,
+        scope_fields=scope_fields,
+        batch_add=batch_add,
+        cancel_check=cancel_check,
+        dry_run=dry_run,
+        added_ids=added_ids,
+    )
 
     for chunk in chunk_iter:
         parsed_total += 1
         pending.append(chunk)
         if cancel_check is not None:
             cancel_check()
-        _drain_pending(force=False)
-    _drain_pending(force=True)
+        added_total += _drain_incremental_pending(drain_ctx, force=False)
+    added_total += _drain_incremental_pending(drain_ctx, force=True)
 
     ids_to_delete = _ids_to_delete_for_hash_delta(old_hash_to_ids, hash_counts)
     unchanged = _unchanged_chunk_count(old_hash_to_ids, hash_counts)
@@ -189,27 +263,12 @@ def apply_incremental_ingest_streaming(
         return added_total, len(ids_to_delete), max(0, unchanged), added_ids, ids_to_delete, errors
 
     if ids_to_delete:
-        dense_store = _resolve_dense_store(collection, embedding_fn)
-        if dense_store is not None:
-            commit_incremental_dense_writes(
-                dense_store,
-                source_name=source_name,
-                ids_to_delete=ids_to_delete,
-                new_ids=[],
-                embed_texts=[],
-                metas=[],
-                cancel_check=cancel_check,
-            )
-        else:
-            commit_incremental_writes(
-                collection,
-                embedding_fn,
-                source_name=source_name,
-                ids_to_delete=ids_to_delete,
-                new_ids=[],
-                embed_texts=[],
-                metas=[],
-                batch_add=batch_add,
-                cancel_check=cancel_check,
-            )
+        _commit_streaming_deletes(
+            collection,
+            embedding_fn,
+            source_name=source_name,
+            ids_to_delete=ids_to_delete,
+            batch_add=batch_add,
+            cancel_check=cancel_check,
+        )
     return added_total, len(ids_to_delete), max(0, unchanged), added_ids, ids_to_delete, errors

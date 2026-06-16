@@ -109,6 +109,37 @@ def log_retrieval_event(
 ) -> None:
     if not _audit_enabled():
         return
+    extra_data = dict(extra or {})
+    org_id = str(extra_data.get("org_id") or "").strip()
+    if not org_id:
+        from local_rag.org.context import get_active_org_id
+
+        org_id = (get_active_org_id() or "").strip()
+    from local_rag.db.postgres import is_postgres_store_enabled
+
+    if is_postgres_store_enabled():
+        if not org_id:
+            log.warning("[audit] Retrieval audit skipped: org_id required when PROJECT_STORE=postgres")
+            return
+        from local_rag.db.audit import audit_log, query_text_hash
+
+        metadata: dict[str, Any] = {
+            "tool": tool,
+            "query_hash": query_text_hash(query),
+            "status": status,
+            "result_count": result_count,
+            "sources": sorted({s for s in sources if s}),
+            "top_score": round(float(top_score), 4) if top_score is not None else None,
+        }
+        metadata.update({k: v for k, v in extra_data.items() if k != "org_id"})
+        audit_log(
+            action="retrieval_event",
+            org_id=org_id,
+            resource_type="retrieval",
+            resource_id=query_text_hash(query),
+            metadata=metadata,
+        )
+        return
     _maybe_rotate_audit_log()
     entry: dict[str, Any] = {
         "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

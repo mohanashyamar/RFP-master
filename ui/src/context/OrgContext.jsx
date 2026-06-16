@@ -20,6 +20,40 @@ import { listOrganizations } from '../studio/org-api'
 
 const OrgContext = createContext(null)
 
+const shouldRetryOrganizationQuery = (failureCount, err) => {
+  if (err instanceof ApiHttpError && err.isAuthError) return false
+  return failureCount < 1
+}
+
+const syncActiveOrgFromRoute = (
+  routeOrgId,
+  activeOrgId,
+  lastSyncedRouteOrgRef,
+  userSelectedOrgRef,
+  invalidateOrgScopedQueries,
+) => {
+  if (lastSyncedRouteOrgRef.current !== null && lastSyncedRouteOrgRef.current !== routeOrgId) {
+    invalidateOrgScopedQueries().catch(() => {})
+  }
+  lastSyncedRouteOrgRef.current = routeOrgId
+  userSelectedOrgRef.current = routeOrgId
+  setActiveOrgIdCache(routeOrgId)
+  return routeOrgId === activeOrgId ? activeOrgId : routeOrgId
+}
+
+const resolveActiveOrgWithoutRoute = (organizations, activeOrgId, userSelectedOrgRef) => {
+  if (!organizations.length) return null
+  const pending = userSelectedOrgRef.current
+  if (pending && pending === activeOrgId && !organizations.some((o) => o.id === pending)) {
+    return activeOrgId
+  }
+  if (pending && organizations.some((o) => o.id === pending)) {
+    userSelectedOrgRef.current = ''
+  }
+  const exists = activeOrgId && organizations.some((o) => o.id === activeOrgId)
+  return exists ? activeOrgId : organizations[0].id
+}
+
 export const OrgProvider = ({ children }) => {
   const location = useLocation()
   const queryClient = useQueryClient()
@@ -41,10 +75,7 @@ export const OrgProvider = ({ children }) => {
     queryFn: listOrganizations,
     refetchInterval: 10_000,
     enabled: isAuthenticated,
-    retry: (failureCount, err) => {
-      if (err instanceof ApiHttpError && err.isAuthError) return false
-      return failureCount < 1
-    },
+    retry: shouldRetryOrganizationQuery,
   })
 
   useEffect(() => {
@@ -67,27 +98,19 @@ export const OrgProvider = ({ children }) => {
 
   useLayoutEffect(() => {
     if (routeOrgId) {
-      if (lastSyncedRouteOrgRef.current !== null && lastSyncedRouteOrgRef.current !== routeOrgId) {
-        invalidateOrgScopedQueries().catch(() => {})
-      }
-      lastSyncedRouteOrgRef.current = routeOrgId
-      userSelectedOrgRef.current = routeOrgId
-      setActiveOrgIdCache(routeOrgId)
-      if (routeOrgId !== activeOrgId) {
-        setActiveOrgId(routeOrgId)
+      const next = syncActiveOrgFromRoute(
+        routeOrgId,
+        activeOrgId,
+        lastSyncedRouteOrgRef,
+        userSelectedOrgRef,
+        invalidateOrgScopedQueries,
+      )
+      if (next !== activeOrgId) {
+        setActiveOrgId(next)
       }
       return
     }
-    if (!organizations.length) return
-    const pending = userSelectedOrgRef.current
-    if (pending && pending === activeOrgId && !organizations.some((o) => o.id === pending)) {
-      return
-    }
-    if (pending && organizations.some((o) => o.id === pending)) {
-      userSelectedOrgRef.current = ''
-    }
-    const exists = activeOrgId && organizations.some((o) => o.id === activeOrgId)
-    const next = exists ? activeOrgId : organizations[0].id
+    const next = resolveActiveOrgWithoutRoute(organizations, activeOrgId, userSelectedOrgRef)
     if (!next) return
     if (next !== getActiveOrgId()) {
       setActiveOrgIdCache(next)

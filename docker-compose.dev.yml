@@ -56,6 +56,7 @@ services:
       <<: *dev-watch-env
     volumes:
       - ./docker/model-server/common.py:/app/common.py
+      - ./docker/model-server/catalog_paths.py:/app/catalog_paths.py
       - ./docker/model-server/app.py:/app/app.py
       - ./docker/model-server/catalog_download.py:/app/catalog_download.py
       - ./models:/models
@@ -150,6 +151,11 @@ services:
     image: node:20-alpine
     pull_policy: always
     build: !reset null
+    depends_on:
+      api:
+        condition: service_started
+      mcp-gateway:
+        condition: service_healthy
     working_dir: /ui
     command: ["sh", "-c", "npm install --prefer-offline && npx vite --host 0.0.0.0 --port 8080"]
     environment:

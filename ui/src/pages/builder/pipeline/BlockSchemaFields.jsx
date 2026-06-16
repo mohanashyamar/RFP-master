@@ -41,12 +41,9 @@ export const BlockSchemaFields = ({
     onPatch({ [field.key]: value })
   }
 
-  const isOptionDisabled = (field, optionValue) => {
-    if (field.key === 'variant_mode' && optionValue === 'hyde' && !llmConfigured) {
-      return true
-    }
-    return false
-  }
+  const isOptionDisabled = (field, optionValue) => (
+    field.key === 'variant_mode' && optionValue === 'hyde' && !llmConfigured
+  )
 
   if (!coreFields.length && !advancedFields.length) return null
 

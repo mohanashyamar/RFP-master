@@ -14,13 +14,20 @@ import { useOrg } from '../../../context/OrgContext'
 import { savePromptTemplate } from '../../../studio/templates-api'
 import { slugFromLabel, validateTemplateId } from '../../../lib/template-form'
 import { readTemplateDragId } from '../../../lib/product-storage-keys.js'
+import { GeneratorBehaviorProfileSection } from './GeneratorBehaviorProfileSection'
+import {
+  generatorOnPipelinePath,
+  resolveGenerationEnabled,
+} from '../pipeline/pipeline-generation'
 
 const DEFAULT_CONTEXT_PROFILE = 'default'
 
 const DEFAULT_USER_TEMPLATE = '{{context}}\n\nQuestion: {{question}}'
 
 const DEFAULT_SYSTEM =
-  'You are an expert assistant. Use ONLY the provided reference materials. Do not invent facts. Answer clearly and concisely.'
+  'You are a helpful assistant. Use ONLY the provided reference materials.\n' +
+  'Do not invent facts. If the materials do not support an answer, say so briefly.\n' +
+  'Write clear, concise prose in 2–4 short paragraphs unless the user asks for a list.'
 
 export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideContextProfile = false }) => {
   const { activeOrgId } = useOrg()
@@ -42,6 +49,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
   const [saveTemplateBusy, setSaveTemplateBusy] = useState(false)
   const [templateMessage, setTemplateMessage] = useState('')
   const [templateError, setTemplateError] = useState('')
+  const [hasPromptOverrideFiles, setHasPromptOverrideFiles] = useState(false)
 
   const updateGenerator = (patch) => {
     setDesign((d) => ({
@@ -70,7 +78,8 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
       getLibraryPrompts(projectId)
         .then((r) => {
           const p = r.prompts || {}
-          if (p.answer_system || p.user_template) {
+          setHasPromptOverrideFiles(Boolean(p.has_prompt_override_files))
+          if (p.answer_system || p.user_template || p.behavior_profile_id || p.mcp_instructions) {
             setDesign((d) => ({
               ...d,
               blocks: {
@@ -81,6 +90,9 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
                     answer_system: p.answer_system || d.blocks?.generator?.prompts?.answer_system,
                     user_template: p.user_template || d.blocks?.generator?.prompts?.user_template,
                   },
+                  mcp_instructions: p.mcp_instructions || d.blocks?.generator?.mcp_instructions || '',
+                  behavior_profile_id:
+                    p.behavior_profile_id || d.blocks?.generator?.behavior_profile_id || '',
                 },
               },
             }))
@@ -95,6 +107,8 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
     await saveLibraryPrompts(projectId, {
       answer_system: prompts.answer_system || DEFAULT_SYSTEM,
       user_template: prompts.user_template || DEFAULT_USER_TEMPLATE,
+      mcp_instructions: gen.mcp_instructions || '',
+      behavior_profile_id: gen.behavior_profile_id || '',
     })
   }
 
@@ -151,6 +165,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
         domain: 'general',
         answer_system: prompts.answer_system || DEFAULT_SYSTEM,
         user_template: prompts.user_template || DEFAULT_USER_TEMPLATE,
+        mcp_instructions: gen.mcp_instructions || '',
       })
       setTemplateMessage(`Template saved: ${resolvedId}`)
       setSaveDialogOpen(false)
@@ -163,31 +178,28 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
     }
   }
 
+  const generationStatusMessage = resolveGenerationStatusMessage(generationActive, onPath)
+
   return (
     <div className="space-y-3">
-      <div
-        className={`text-xs rounded-lg px-3 py-2 border ${
+      <output
+        className={`text-xs rounded-lg px-3 py-2 border block ${
           generationActive
             ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
             : 'bg-slate-50 border-slate-200 text-slate-700'
         }`}
-        role="status"
       >
-        {generationActive
-          ? 'Generation is active — wired on canvas and enabled below.'
-          : !onPath
-            ? 'Wire Search → Generator → Connect on the canvas, then enable generation.'
-            : 'Generation is off — enable below to synthesize answers after search.'}
-      </div>
+        {generationStatusMessage}
+      </output>
       <label className="flex items-center gap-2">
         <input
           type="checkbox"
           checked={intentEnabled}
           disabled={!onPath}
           title={
-            !onPath
-              ? 'Connect the Generator block on the pipeline canvas first'
-              : undefined
+            onPath
+              ? undefined
+              : 'Connect the Generator block on the pipeline canvas first'
           }
           onChange={(e) => {
             const enabled = e.target.checked
@@ -282,6 +294,16 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
           </p>
         </label>
       )}
+      <GeneratorBehaviorProfileSection
+        projectId={projectId}
+        behaviorProfileId={gen.behavior_profile_id || ''}
+        hasPromptOverrideFiles={hasPromptOverrideFiles}
+        onLinked={(profileId) => updateGenerator({ behavior_profile_id: profileId })}
+        onOverridesCleared={() => {
+          setHasPromptOverrideFiles(false)
+          updatePrompts({ answer_system: '', user_template: DEFAULT_USER_TEMPLATE })
+        }}
+      />
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium text-slate-700">Prompts</span>
         <div className="flex items-center gap-2">
@@ -353,6 +375,16 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
           className="mt-1 w-full border rounded px-2 py-1 font-mono text-xs"
           value={prompts.user_template || DEFAULT_USER_TEMPLATE}
           onChange={(e) => updatePrompts({ user_template: e.target.value })}
+        />
+      </label>
+      <label className="block">
+        <span className="block">AI Assistant Instructions (Cursor / Claude Desktop)</span>
+        <textarea
+          rows={3}
+          className="mt-1 w-full border rounded px-2 py-1 text-xs"
+          value={gen.mcp_instructions || ''}
+          onChange={(e) => updateGenerator({ mcp_instructions: e.target.value })}
+          placeholder="Instructions sent when your team searches the knowledge base from Cursor or Claude Desktop."
         />
       </label>
       <p className="text-xs text-slate-500">
@@ -447,6 +479,16 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
   )
 }
 
+const resolveGenerationStatusMessage = (isActive, isOnPath) => {
+  if (isActive) {
+    return 'Generation is active — wired on canvas and enabled below.'
+  }
+  if (isOnPath) {
+    return 'Generation is off — enable below to synthesize answers after search.'
+  }
+  return 'Wire Search → Generator → Connect on the canvas, then enable generation.'
+}
+
 const generatorPromptsPropType = PropTypes.shape({
   answer_system: PropTypes.string,
   user_template: PropTypes.string,
@@ -460,6 +502,7 @@ const generatorBlockPropType = PropTypes.shape({
   max_output_tokens: PropTypes.number,
   context_profile: PropTypes.string,
   template_id: PropTypes.string,
+  behavior_profile_id: PropTypes.string,
   prompts: generatorPromptsPropType,
 })
 

@@ -51,7 +51,17 @@ def test_networkpolicy_ingress_from_nginx() -> None:
     text = (K8S / "networkpolicy.yaml").read_text(encoding="utf-8")
     assert "name: allow-ingress-nginx-to-api" in text
     assert "name: allow-ingress-nginx-to-ui" in text
+    assert "name: allow-ingress-nginx-to-mcp" in text
     assert "ingress-nginx" in text
+
+
+def test_networkpolicy_mcp_ingress_restricted() -> None:
+    text = (K8S / "networkpolicy.yaml").read_text(encoding="utf-8")
+    assert "name: allow-ui-to-mcp-ingress" in text
+    assert "name: allow-smartd-api-to-mcp-ingress" in text
+    mcp_api_section = text.split("name: allow-smartd-api-to-mcp-ingress", 1)[1].split("---", 1)[0]
+    assert "app: smartd-api" in mcp_api_section
+    assert "port: 8081" in mcp_api_section
 
 
 def test_networkpolicy_redis_allows_keda() -> None:

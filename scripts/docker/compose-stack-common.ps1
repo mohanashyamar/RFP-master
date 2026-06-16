@@ -89,7 +89,7 @@ function Show-SmartdModelCacheHint {
 }
 
 function Get-SmartdComposeEnvFileArgs {
-    $envFiles = @()
+    $envFiles = @("--env-file", "versions.env")
     if (Test-Path (Join-Path $SmartdRoot ".env")) { $envFiles += "--env-file", ".env" }
     if (Test-Path (Join-Path $SmartdRoot ".env.local")) { $envFiles += "--env-file", ".env.local" }
     return $envFiles

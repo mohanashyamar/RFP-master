@@ -15,6 +15,40 @@ from local_rag.db.workspace_persist import (
 from local_rag.workspace.schema import WorkspaceManifest
 
 
+def _ensure_manifest_organizations(conn, manifest: WorkspaceManifest) -> None:
+    """FK workspace_nodes.org_id → organizations requires rows before node insert."""
+    seen: set[str] = set()
+    for record in manifest.organizations:
+        oid = (record.id or "").strip()
+        if not oid or oid in seen:
+            continue
+        seen.add(oid)
+        label = (record.display_name or oid).strip() or oid
+        conn.execute(
+            """
+            INSERT INTO organizations (org_id, display_name, is_active)
+            VALUES (%s, %s, true)
+            ON CONFLICT (org_id) DO UPDATE
+            SET display_name = EXCLUDED.display_name
+            WHERE organizations.is_active = true
+            """,
+            (oid, label),
+        )
+    for node in manifest.nodes:
+        oid = (node.org_id or "").strip()
+        if not oid or oid in seen:
+            continue
+        seen.add(oid)
+        conn.execute(
+            """
+            INSERT INTO organizations (org_id, display_name, is_active)
+            VALUES (%s, %s, true)
+            ON CONFLICT (org_id) DO NOTHING
+            """,
+            (oid, oid),
+        )
+
+
 class PostgresWorkspaceStore:
     def load(self, *, create_if_missing: bool = True) -> WorkspaceManifest:
         with get_postgres_connection(bypass_rls=True) as conn:
@@ -79,6 +113,7 @@ class PostgresWorkspaceStore:
                     (slim,),
                 ).fetchone()
                 new_version = int(row[0])
+            _ensure_manifest_organizations(conn, manifest)
             replace_nodes(conn, manifest.nodes)
             replace_stale_projects(conn, manifest.metadata_stale_projects)
             conn.commit()

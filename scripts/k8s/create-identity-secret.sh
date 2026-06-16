@@ -38,7 +38,7 @@ fi
 PGVECTOR_DSN="$(get_env PGVECTOR_DSN)"
 PGVECTOR_DSN="${PGVECTOR_DSN:-$DATABASE_URL}"
 SMARTD_API_KEYS="$(get_env SMARTD_API_KEYS)"
-SMARTD_API_KEYS="${SMARTD_API_KEYS:-{\"mcp-local\":[\"*\"]}}"
+# Optional: imported to Postgres on API startup when set (local/docker bootstrap).
 
 SECRET_ENV="${ROOT}/k8s/identity.secret.env"
 mkdir -p "$(dirname "$SECRET_ENV")"
@@ -49,8 +49,10 @@ PGVECTOR_DSN=${PGVECTOR_DSN}
 POSTGRES_USER=${POSTGRES_USER}
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
 POSTGRES_DB=${POSTGRES_DB}
-SMARTD_API_KEYS=${SMARTD_API_KEYS}
 EOF
+if [[ -n "$SMARTD_API_KEYS" ]]; then
+  echo "SMARTD_API_KEYS=${SMARTD_API_KEYS}" >> "$SECRET_ENV"
+fi
 chmod 600 "$SECRET_ENV"
 echo "Wrote ${SECRET_ENV} (used by kustomize secretGenerator)."
 
@@ -63,7 +65,11 @@ ARGS=(
   --from-literal="POSTGRES_USER=${POSTGRES_USER}"
   --from-literal="POSTGRES_PASSWORD=${POSTGRES_PASSWORD}"
   --from-literal="POSTGRES_DB=${POSTGRES_DB}"
-  --from-literal="SMARTD_API_KEYS=${SMARTD_API_KEYS}"
+)
+if [[ -n "$SMARTD_API_KEYS" ]]; then
+  ARGS+=(--from-literal="SMARTD_API_KEYS=${SMARTD_API_KEYS}")
+fi
+ARGS+=(
   --dry-run=client -o yaml
 )
 

@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import os
 from typing import Any
 
 from local_rag.logger import log
 from local_rag.security.api_key_hash import hash_api_key_secret
+
+_ENV_API_KEYS_MIGRATION = "env_api_keys_v1"
 
 
 def _table_has_column(conn: Any, table: str, column: str) -> bool:
@@ -57,6 +61,123 @@ def migrate_legacy_api_keys(conn: Any) -> None:
         if row is not None:
             sync_api_key_orgs(conn, int(row[0]), org_ids, wildcard=wildcard)
     log.info("[db] migration done name=migrate_legacy_api_keys rows=%d", len(rows))
+
+
+def _env_api_keys_migration_done(conn: Any) -> bool:
+    loaded = _load_workspace_manifest_payload(conn)
+    if loaded is None:
+        return False
+    manifest_payload, _version = loaded
+    migrations = manifest_payload.get("_app_migrations")
+    return isinstance(migrations, list) and _ENV_API_KEYS_MIGRATION in migrations
+
+
+def _mark_env_api_keys_migration_done(conn: Any) -> None:
+    loaded = _load_workspace_manifest_payload(conn)
+    if loaded is None:
+        conn.execute(
+            """
+            INSERT INTO workspace_manifest (id, manifest, version)
+            VALUES (1, %s::jsonb, 1)
+            ON CONFLICT (id) DO UPDATE
+            SET manifest = EXCLUDED.manifest
+            """,
+            (json.dumps({"_app_migrations": [_ENV_API_KEYS_MIGRATION]}),),
+        )
+        return
+    manifest_payload, version = loaded
+    migrations = list(manifest_payload.get("_app_migrations") or [])
+    if _ENV_API_KEYS_MIGRATION in migrations:
+        return
+    migrations.append(_ENV_API_KEYS_MIGRATION)
+    manifest_payload["_app_migrations"] = migrations
+    conn.execute(
+        """
+        UPDATE workspace_manifest
+        SET manifest = %s::jsonb, version = %s
+        WHERE id = 1
+        """,
+        (json.dumps(manifest_payload), version),
+    )
+
+
+def _import_env_api_key(
+    conn: Any,
+    *,
+    secret: str,
+    wildcard: bool,
+    org_ids: list[str],
+    org_roles: dict[str, str],
+    label: str,
+) -> bool:
+    from local_rag.db.organization_store import sync_api_key_orgs
+
+    key_hash = hash_api_key_secret(secret)
+    row = conn.execute(
+        """
+        INSERT INTO api_keys (key_hash, org_scope_wildcard, label)
+        VALUES (%s, %s, %s)
+        ON CONFLICT (key_hash) DO NOTHING
+        RETURNING id
+        """,
+        (key_hash, wildcard, label),
+    ).fetchone()
+    if row is None:
+        existing = conn.execute(
+            "SELECT id FROM api_keys WHERE key_hash = %s",
+            (key_hash,),
+        ).fetchone()
+        if existing is None:
+            return False
+        key_id = int(existing[0])
+    else:
+        key_id = int(row[0])
+    sync_api_key_orgs(conn, key_id, org_ids, wildcard=wildcard, org_roles=org_roles or None)
+    return True
+
+
+def migrate_env_api_keys_to_postgres(conn: Any) -> None:
+    """Import SMARTD_API_KEYS / SMARTD_API_KEY env entries into Postgres once."""
+    if _env_api_keys_migration_done(conn):
+        return
+    raw = os.getenv("SMARTD_API_KEYS", "").strip()
+    legacy = os.getenv("SMARTD_API_KEY", "").strip()
+    if not raw and not legacy:
+        return
+    log.info("[db] migration started name=migrate_env_api_keys_to_postgres")
+    from local_rag.security.api_key_registry import _parse_scoped_keys
+
+    imported = 0
+    seen_secrets: set[str] = set()
+    if raw:
+        registry, role_maps = _parse_scoped_keys(raw)
+        for secret, scope in registry.items():
+            wildcard = "*" in scope
+            org_ids = sorted(oid for oid in scope if oid != "*")
+            if _import_env_api_key(
+                conn,
+                secret=secret,
+                wildcard=wildcard,
+                org_ids=org_ids,
+                org_roles=role_maps.get(secret, {}),
+                label="env-import",
+            ):
+                imported += 1
+            seen_secrets.add(secret)
+    if legacy and legacy not in seen_secrets and _import_env_api_key(
+        conn,
+        secret=legacy,
+        wildcard=True,
+        org_ids=[],
+        org_roles={},
+        label="env-import-legacy",
+    ):
+        imported += 1
+    _mark_env_api_keys_migration_done(conn)
+    log.info(
+        "[db] migration done name=migrate_env_api_keys_to_postgres imported=%d",
+        imported,
+    )
 
 
 def _ensure_workspace_version_column(conn: Any) -> None:

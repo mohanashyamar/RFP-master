@@ -141,6 +141,46 @@ export const deleteOrgRetrievalConfig = (orgId) =>
     method: 'DELETE',
   })
 
+export const getOrgPromptConfig = (orgId) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/prompt-config`)
+
+export const patchOrgPromptConfig = (orgId, body) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/prompt-config`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+
+export const deleteOrgPromptConfig = (orgId) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/prompt-config`, {
+    method: 'DELETE',
+  })
+
+export const listOrgCollectionPrompts = (orgId) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/collection-prompts`)
+
+export const putOrgCollectionPrompt = (orgId, corpusType, body) =>
+  requestJson(
+    `/api/organizations/${encodeURIComponent(orgId)}/collection-prompts/${encodeURIComponent(corpusType)}`,
+    { method: 'PUT', body: JSON.stringify(body) },
+  )
+
+export const deleteOrgCollectionPrompt = (orgId, corpusType) =>
+  requestJson(
+    `/api/organizations/${encodeURIComponent(orgId)}/collection-prompts/${encodeURIComponent(corpusType)}`,
+    { method: 'DELETE' },
+  )
+
+export const listOrgBehaviorProfiles = () => requestJson('/api/prompt-templates')
+
+export const getOrgBehaviorProfile = (profileId) =>
+  requestJson(`/api/prompt-templates/${encodeURIComponent(profileId)}`)
+
+export const saveOrgBehaviorProfile = (body) =>
+  requestJson('/api/prompt-templates', { method: 'POST', body: JSON.stringify(body) })
+
+export const deleteOrgBehaviorProfile = (profileId) =>
+  requestJson(`/api/prompt-templates/${encodeURIComponent(profileId)}`, { method: 'DELETE' })
+
 export const listOrgRoles = (orgId) =>
   requestJson(`/api/organizations/${encodeURIComponent(orgId)}/roles`)
 
@@ -176,5 +216,24 @@ export const patchOrgAuditRetention = (orgId, body) =>
 
 export const purgeOrgAuditRetention = (orgId) =>
   requestJson(`/api/organizations/${encodeURIComponent(orgId)}/audit-retention/purge`, {
+    method: 'POST',
+  })
+
+export const listMyMcpApiKeys = (orgId) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/my-api-keys`)
+
+export const createMyMcpApiKey = (orgId, body = {}) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/my-api-keys`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+
+export const revokeMyMcpApiKey = (orgId, keyId) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/my-api-keys/${keyId}`, {
+    method: 'DELETE',
+  })
+
+export const rotateMyMcpApiKey = (orgId, keyId) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/my-api-keys/${keyId}/rotate`, {
     method: 'POST',
   })

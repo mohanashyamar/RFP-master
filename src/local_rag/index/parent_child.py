@@ -57,6 +57,7 @@ def search_result_from_stored_hit(
         chunk_id=chunk_id,
         section_id=section_id,
         project_id=str(meta.get("project_id") or ""),
+        corpus_type=str(meta.get("corpus_type") or ""),
         access_mode=str(meta.get("access_mode") or "open"),
         access_read=str(meta.get("access_read") or ""),
         pii_detected=str(meta.get("pii_detected") or ""),

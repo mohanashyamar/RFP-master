@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from common import (
     default_rerank_id,
+    listen_host,
     listen_port,
     log_model_load_context,
     preload_enabled,
@@ -89,4 +90,4 @@ def rerank(req: RerankRequest) -> dict:
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=listen_port("8003"))
+    uvicorn.run(app, host=listen_host(), port=listen_port("8003"))

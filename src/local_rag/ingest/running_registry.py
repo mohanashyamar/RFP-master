@@ -29,17 +29,22 @@ def _lock_path_for_project(project_id: str) -> Path | None:
 
 
 def _is_pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    proc_path = Path(f"/proc/{pid}")
+    if proc_path.is_dir():
+        return True
+    if os.name != "nt":
+        return False
     try:
         os.kill(pid, 0)
-        return True
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True   # process exists; we lack permission to signal it
+        return True
     except OSError:
         return False
-    except Exception:
-        return True   # unknown — assume alive
+    return True
 
 
 def _file_lock_owner(lock_path: Path) -> int | None:

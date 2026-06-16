@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "sonarqube": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "-e",
+        "SONARQUBE_URL",
+        "-e",
+        "SONARQUBE_TOKEN",
+        "-e",
+        "SONARQUBE_IDE_PORT",
+        "mcp/sonarqube"
+      ],
+      "env": {
+        "SONARQUBE_URL": "http://host.docker.internal:9005",
+        "SONARQUBE_TOKEN": "<user-token-from-.env.sonar>",
+        "SONARQUBE_IDE_PORT": "64120"
+      }
+    }
+  }
+}

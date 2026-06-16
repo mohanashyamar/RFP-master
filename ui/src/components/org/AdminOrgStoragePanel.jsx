@@ -94,7 +94,7 @@ export const AdminOrgStoragePanel = ({ orgId }) => {
       {error && <p className="text-xs text-red-700">{error}</p>}
       {message && <p className="text-xs text-emerald-700">{message}</p>}
       <label className="block text-xs text-slate-600">
-        Backend
+        <span className="block">Backend</span>
         <select
           value={storageBackend}
           onChange={(e) => setStorageBackend(e.target.value)}
@@ -107,7 +107,7 @@ export const AdminOrgStoragePanel = ({ orgId }) => {
       {storageBackend === 's3' && (
         <>
           <label className="block text-xs text-slate-600">
-            Bucket
+            <span className="block">Bucket</span>
             <input
               type="text"
               value={bucketName}
@@ -116,7 +116,7 @@ export const AdminOrgStoragePanel = ({ orgId }) => {
             />
           </label>
           <label className="block text-xs text-slate-600">
-            Prefix
+            <span className="block">Prefix</span>
             <input
               type="text"
               value={prefix}
@@ -125,7 +125,7 @@ export const AdminOrgStoragePanel = ({ orgId }) => {
             />
           </label>
           <label className="block text-xs text-slate-600">
-            Endpoint URL (optional)
+            <span className="block">Endpoint URL (optional)</span>
             <input
               type="text"
               value={endpointUrl}
@@ -134,7 +134,7 @@ export const AdminOrgStoragePanel = ({ orgId }) => {
             />
           </label>
           <label className="block text-xs text-slate-600">
-            Access key ID
+            <span className="block">Access key ID</span>
             <input
               type="text"
               value={accessKeyId}
@@ -144,7 +144,7 @@ export const AdminOrgStoragePanel = ({ orgId }) => {
             />
           </label>
           <label className="block text-xs text-slate-600">
-            Secret access key
+            <span className="block">Secret access key</span>
             <input
               type="password"
               value={secretAccessKey}

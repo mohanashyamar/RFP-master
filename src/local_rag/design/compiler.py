@@ -66,6 +66,9 @@ def _generator_to_manifest(gen_block: dict[str, Any]) -> dict[str, Any]:
         "context_profile": str(
             gen_block.get("context_profile", DEFAULT_CONTEXT_PROFILE) or DEFAULT_CONTEXT_PROFILE
         ).strip().lower(),
+        "template_id": str(gen_block.get("template_id", "") or "").strip(),
+        "behavior_profile_id": str(gen_block.get("behavior_profile_id", "") or "").strip(),
+        "mcp_instructions": str(gen_block.get("mcp_instructions", "") or ""),
         "prompts": {
             "answer_system": str(prompts.get("answer_system", "") or ""),
             "user_template": str(

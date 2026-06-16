@@ -23,6 +23,7 @@ class SearchResult:
     chunk_id: str = ""
     section_id: str = ""
     project_id: str = ""
+    corpus_type: str = ""
     access_mode: str = "open"
     access_read: str = ""
     pii_detected: str = ""

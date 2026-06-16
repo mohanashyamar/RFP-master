@@ -11,6 +11,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from api.errors import ErrorCode, problem_detail
+from api.openapi_responses import RESPONSE_400, RESPONSE_401, RESPONSE_404, merge_responses
 from api.routes.auth import TokenResponse, _ensure_identity_ready, _issue_token_pair
 from local_rag.db.org_sso_config_store import get_org_sso_config
 from local_rag.db.org_sso_config_types import SSO_PROVIDER_OIDC, SSO_PROVIDER_SAML
@@ -51,7 +52,7 @@ def sso_status(org_id: str) -> dict[str, Any]:
     return {"org_id": oid, "enabled": org_sso_enabled(oid)}
 
 
-@router.get("/{org_id}/authorize")
+@router.get("/{org_id}/authorize", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 def sso_authorize(org_id: str) -> RedirectResponse:
     _ensure_identity_ready()
     oid = str(org_id or "").strip().lower()
@@ -76,7 +77,7 @@ def sso_authorize(org_id: str) -> RedirectResponse:
     raise HTTPException(status_code=400, detail=f"Unsupported SSO provider: {row.provider}")
 
 
-@router.get("/callback")
+@router.get("/callback", responses=RESPONSE_400)
 def sso_callback(
     request: Request,
     code: Annotated[str | None, Query()] = None,
@@ -117,7 +118,7 @@ def sso_callback(
         )
 
 
-@router.post("/saml/acs")
+@router.post("/saml/acs", responses=RESPONSE_400)
 async def saml_acs(request: Request) -> RedirectResponse:
     _ensure_identity_ready()
     form = await request.form()
@@ -150,7 +151,7 @@ async def saml_acs(request: Request) -> RedirectResponse:
         )
 
 
-@router.post("/exchange")
+@router.post("/exchange", responses=RESPONSE_401)
 def sso_exchange(body: SsoExchangeRequest) -> TokenResponse:
     _ensure_identity_ready()
     try:

@@ -130,10 +130,11 @@ export const OrgWebhookPanel = ({ orgId, readOnly }) => {
           disabled={readOnly || panelBusy}
           onChange={(e) => setEnabled(e.target.checked)}
         />
+        {' '}
         Enable webhooks for this organization
       </label>
       <label className="block text-xs text-slate-600 space-y-1">
-        <span>Default webhook URL (https)</span>
+        <span className="block">Default webhook URL (https)</span>
         <input
           type="url"
           disabled={readOnly || panelBusy}

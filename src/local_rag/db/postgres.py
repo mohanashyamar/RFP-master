@@ -77,6 +77,14 @@ def get_postgres_connection(*, bypass_rls: bool = False) -> Generator[Any, None,
             reset_connection_rls(conn)
 
 
+def is_alembic_schema_applied(conn: Any) -> bool:
+    """True when Alembic has created the base schema (required before incremental DDL)."""
+    row = conn.execute(
+        "SELECT to_regclass('public.alembic_version') IS NOT NULL AS applied"
+    ).fetchone()
+    return bool(row and row[0])
+
+
 def ensure_schema(conn: Any) -> None:
     """Run DDL once per process (idempotent)."""
     global _schema_ready
@@ -85,9 +93,15 @@ def ensure_schema(conn: Any) -> None:
     with _schema_lock:
         if _schema_ready:
             return
+        if not is_alembic_schema_applied(conn):
+            return
         from local_rag.db.rls import configure_connection_rls
         from local_rag.db.schema_sql import ALL_DDL_STATEMENTS
-        from local_rag.db.migrate_legacy import migrate_legacy_api_keys, migrate_legacy_workspace_nodes
+        from local_rag.db.migrate_legacy import (
+            migrate_env_api_keys_to_postgres,
+            migrate_legacy_api_keys,
+            migrate_legacy_workspace_nodes,
+        )
 
         configure_connection_rls(conn, bypass_rls=True)
         for statement in ALL_DDL_STATEMENTS:
@@ -95,6 +109,7 @@ def ensure_schema(conn: Any) -> None:
         conn.commit()
         migrate_legacy_api_keys(conn)
         migrate_legacy_workspace_nodes(conn)
+        migrate_env_api_keys_to_postgres(conn)
         conn.commit()
         _schema_ready = True
 

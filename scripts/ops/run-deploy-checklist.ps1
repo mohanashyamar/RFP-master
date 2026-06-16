@@ -110,12 +110,26 @@ if (-not $SkipDocker) {
     if ($LASTEXITCODE -ne 0) { throw "psql table listing failed" }
     Write-Host $tables
     $tableBlob = if ($tables -is [array]) { ($tables -join " ") } else { [string]$tables }
-    foreach ($required in @("organizations", "data_audit_log", "api_key_orgs", "kb_chunks")) {
+    foreach ($required in @(
+            "organizations", "data_audit_log", "api_key_orgs", "kb_chunks",
+            "org_prompt_config", "org_collection_prompts"
+        )) {
         if ($tableBlob -notlike "*${required}*") {
             throw "Expected table '$required' not found after migration"
         }
     }
     Write-Host "Required management and vector tables present."
+
+    Write-Step "Alembic management version (expect >= 028)"
+    $mgmtVersion = & docker compose --env-file versions.env $(if (Test-Path ".env") { "--env-file", ".env" }) `
+        -f docker-compose.yml -f docker-compose.raas.yml -f docker-compose.migrate.yml --profile pgvector `
+        exec -T postgres psql -U $PostgresUser -d $PostgresDb -tAc "SELECT version_num FROM alembic_version LIMIT 1;"
+    if ($LASTEXITCODE -ne 0) { throw "alembic_version query failed" }
+    $mgmtVersion = ($mgmtVersion | Out-String).Trim()
+    Write-Host "Management alembic version: $mgmtVersion"
+    if ($mgmtVersion -notmatch '^\d+$' -or [int]$mgmtVersion -lt 28) {
+        throw "Expected alembic management version >= 028, got '$mgmtVersion'"
+    }
 
     Write-Step "Alembic versions"
     & docker compose --env-file versions.env $(if (Test-Path ".env") { "--env-file", ".env" }) `

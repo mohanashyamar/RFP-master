@@ -12,6 +12,7 @@ class RateLimitPolicyKind(str, Enum):
     AUTH_LOGIN = "auth_login"
     INGEST_START = "ingest_start"
     INGEST_ORG_START = "ingest_org_start"
+    MCP_TOOL = "mcp_tool"
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,8 @@ def rate_limit_enabled_for_kind(kind: RateLimitPolicyKind) -> bool:
         return rate_limit_enabled() and _env_bool("INGEST_START_RATE_LIMIT_ENABLED", "1")
     if kind == RateLimitPolicyKind.INGEST_ORG_START:
         return rate_limit_enabled() and _env_bool("INGEST_ORG_START_RATE_LIMIT_ENABLED", "1")
+    if kind == RateLimitPolicyKind.MCP_TOOL:
+        return rate_limit_enabled() and _env_bool("MCP_TOOL_RATE_LIMIT_ENABLED", "1")
     return rate_limit_enabled()
 
 
@@ -81,6 +84,12 @@ def policy_for_kind(kind: RateLimitPolicyKind) -> RateLimitPolicy:
         return RateLimitPolicy(
             kind=kind,
             limit_per_minute=_env_int("INGEST_ORG_START_RATE_PER_MINUTE", "30"),
+            fail_closed=False,
+        )
+    if kind == RateLimitPolicyKind.MCP_TOOL:
+        return RateLimitPolicy(
+            kind=kind,
+            limit_per_minute=_env_int("MCP_TOOL_RATE_LIMIT_PER_MINUTE", "60"),
             fail_closed=False,
         )
     return RateLimitPolicy(

@@ -11,7 +11,13 @@ from local_rag.db.model_catalog_store import (
     list_active_models,
     update_catalog_api_key,
 )
-from local_rag.db.model_catalog_types import ModelCatalogError, ModelCatalogRow, ModelClass, ModelStatus
+from local_rag.db.model_catalog_types import (
+    CatalogRowInsert,
+    ModelCatalogError,
+    ModelCatalogRow,
+    ModelClass,
+    ModelStatus,
+)
 
 _CLOUD_PROVIDERS = frozenset({"jina_cloud", "cohere_cloud"})
 _CONNECTABLE_CLASSES = frozenset(
@@ -63,33 +69,35 @@ def connect_org_cloud_model(
             raise ModelCatalogError("Failed to update organization model credentials.")
         return updated
     return insert_catalog_row(
-        org_id=oid,
-        repo_id=platform.repo_id,
-        display_name=platform.display_name,
-        model_class=platform.model_class,
-        status=ModelStatus.ACTIVE,
-        local_dir=None,
-        base_url=platform.base_url,
-        api_key_plain=key,
-        provider_tag=platform.provider_tag,
-        embedding_dim=platform.embedding_dim,
-        max_tokens=platform.max_tokens,
-        query_style=platform.query_style,
-        embedding_family=platform.embedding_family,
-        tags=list(platform.tags),
-        cloud_inference_provider=platform.cloud_inference_provider,
-        cloud_model_id=platform.cloud_model_id,
-        compatible_rerankers=list(platform.compatible_rerankers),
-        endpoint=platform.endpoint,
-        recommended_chunk_tokens=platform.recommended_chunk_tokens,
-        recommended_overlap_tokens=platform.recommended_overlap_tokens,
-        rerank_passage_tokens=platform.rerank_passage_tokens,
-        min_recommended_ram_gb=platform.min_recommended_ram_gb,
-        block_on_insufficient_hardware=platform.block_on_insufficient_hardware,
-        tier=platform.tier,
-        provider=platform.provider,
-        role=platform.role,
-        download_pct=100,
+        CatalogRowInsert(
+            org_id=oid,
+            repo_id=platform.repo_id,
+            display_name=platform.display_name,
+            model_class=platform.model_class,
+            status=ModelStatus.ACTIVE,
+            local_dir=None,
+            base_url=platform.base_url,
+            api_key_plain=key,
+            provider_tag=platform.provider_tag,
+            embedding_dim=platform.embedding_dim,
+            max_tokens=platform.max_tokens,
+            query_style=platform.query_style,
+            embedding_family=platform.embedding_family,
+            tags=list(platform.tags),
+            cloud_inference_provider=platform.cloud_inference_provider,
+            cloud_model_id=platform.cloud_model_id,
+            compatible_rerankers=list(platform.compatible_rerankers),
+            endpoint=platform.endpoint,
+            recommended_chunk_tokens=platform.recommended_chunk_tokens,
+            recommended_overlap_tokens=platform.recommended_overlap_tokens,
+            rerank_passage_tokens=platform.rerank_passage_tokens,
+            min_recommended_ram_gb=platform.min_recommended_ram_gb,
+            block_on_insufficient_hardware=platform.block_on_insufficient_hardware,
+            tier=platform.tier,
+            provider=platform.provider,
+            role=platform.role,
+            download_pct=100,
+        ),
     )
 
 

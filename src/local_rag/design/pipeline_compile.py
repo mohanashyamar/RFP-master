@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from local_rag.design.loader import default_library_design
@@ -21,14 +22,22 @@ def effective_library_blocks(design: LibraryDesign) -> dict[str, dict[str, Any]]
     raw_blocks = design.blocks or {}
     effective: dict[str, dict[str, Any]] = {}
     for block_id in DEFAULT_PIPELINE_BLOCKS:
-        default_block = dict(defaults.get(block_id) or {})
-        if block_id in active:
-            configured = raw_blocks.get(block_id)
-            effective[block_id] = dict(configured) if isinstance(configured, dict) else default_block
-        else:
-            effective[block_id] = default_block
+        effective[block_id] = _effective_block_payload(block_id, active, raw_blocks, defaults)
     _apply_optional_block_activation(active, effective)
     return effective
+
+
+def _effective_block_payload(
+    block_id: str,
+    active: frozenset[str],
+    raw_blocks: dict[str, Any],
+    defaults: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    default_block = dict(defaults.get(block_id) or {})
+    if block_id not in active:
+        return default_block
+    configured = raw_blocks.get(block_id)
+    return dict(configured) if isinstance(configured, dict) else default_block
 
 
 def _ensure_ingest_source(ingest: dict[str, Any], source_id: str) -> dict[str, Any]:
@@ -61,36 +70,65 @@ def _ensure_retrieval_provider(retrieve: dict[str, Any], provider_id: str) -> di
     return retrieve
 
 
+def _enable_retrieve_mode_if_off(retrieve: dict[str, Any], field: str) -> dict[str, Any]:
+    updated = dict(retrieve)
+    mode = str(updated.get(field, "auto")).strip().lower()
+    if mode == "off":
+        updated[field] = "on"
+    return updated
+
+
+def _apply_enrich_block(effective: dict[str, dict[str, Any]]) -> None:
+    ingest = dict(effective.get("ingest") or {})
+    ingest["enrich"] = True
+    effective["ingest"] = ingest
+
+
+def _apply_s3_connector_block(effective: dict[str, dict[str, Any]]) -> None:
+    effective["ingest"] = _ensure_ingest_source(dict(effective.get("ingest") or {}), "s3")
+
+
+def _apply_semantic_chunk_block(effective: dict[str, dict[str, Any]]) -> None:
+    chunk = dict(effective.get("chunk") or {})
+    chunk["chunker_strategy"] = "semantic"
+    effective["chunk"] = chunk
+
+
+def _apply_multi_hop_block(effective: dict[str, dict[str, Any]]) -> None:
+    effective["retrieve"] = _enable_retrieve_mode_if_off(
+        dict(effective.get("retrieve") or {}),
+        "multi_hop_mode",
+    )
+
+
+def _apply_query_router_block(effective: dict[str, dict[str, Any]]) -> None:
+    effective["retrieve"] = _enable_retrieve_mode_if_off(
+        dict(effective.get("retrieve") or {}),
+        "query_routing_mode",
+    )
+
+
+def _apply_elastic_sparse_block(effective: dict[str, dict[str, Any]]) -> None:
+    effective["retrieve"] = _ensure_retrieval_provider(
+        dict(effective.get("retrieve") or {}),
+        _ELASTIC_SPARSE_PROVIDER,
+    )
+
+
+_OPTIONAL_BLOCK_APPLIERS: dict[str, Callable[[dict[str, dict[str, Any]]], None]] = {
+    "enrich": _apply_enrich_block,
+    "s3_connector": _apply_s3_connector_block,
+    "semantic_chunk": _apply_semantic_chunk_block,
+    "multi_hop": _apply_multi_hop_block,
+    "query_router": _apply_query_router_block,
+    "elastic_sparse": _apply_elastic_sparse_block,
+}
+
+
 def _apply_optional_block_activation(active: frozenset[str], effective: dict[str, dict[str, Any]]) -> None:
-    if "enrich" in active:
-        ingest = dict(effective.get("ingest") or {})
-        ingest["enrich"] = True
-        effective["ingest"] = ingest
-    if "s3_connector" in active:
-        ingest = _ensure_ingest_source(dict(effective.get("ingest") or {}), "s3")
-        effective["ingest"] = ingest
-    if "semantic_chunk" in active:
-        chunk = dict(effective.get("chunk") or {})
-        chunk["chunker_strategy"] = "semantic"
-        effective["chunk"] = chunk
-    if "multi_hop" in active:
-        retrieve = dict(effective.get("retrieve") or {})
-        mode = str(retrieve.get("multi_hop_mode", "auto")).strip().lower()
-        if mode == "off":
-            retrieve["multi_hop_mode"] = "on"
-        effective["retrieve"] = retrieve
-    if "query_router" in active:
-        retrieve = dict(effective.get("retrieve") or {})
-        routing = str(retrieve.get("query_routing_mode", "auto")).strip().lower()
-        if routing == "off":
-            retrieve["query_routing_mode"] = "on"
-        effective["retrieve"] = retrieve
-    if "elastic_sparse" in active:
-        retrieve = _ensure_retrieval_provider(
-            dict(effective.get("retrieve") or {}),
-            _ELASTIC_SPARSE_PROVIDER,
-        )
-        effective["retrieve"] = retrieve
+    for block_id, apply_block in _OPTIONAL_BLOCK_APPLIERS.items():
+        if block_id in active:
+            apply_block(effective)
 
 
 def pipeline_manifest_metadata(design: LibraryDesign) -> dict[str, Any]:

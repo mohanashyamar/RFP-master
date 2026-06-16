@@ -71,7 +71,7 @@ async def emit_usage_event_async(
     try:
         from local_rag.db.redis_client import get_async_redis_client
 
-        client = await get_async_redis_client()
+        client = get_async_redis_client()
         if client is None:
             log.warning(
                 "Usage event dropped: async Redis unavailable event_type=%s org_id=%s",

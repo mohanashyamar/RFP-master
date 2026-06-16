@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from common import (
     default_embed_id,
+    listen_host,
     listen_port,
     log_model_load_context,
     preload_enabled,
@@ -81,4 +82,4 @@ def embed(req: EmbedRequest) -> dict:
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=listen_port("8002"))
+    uvicorn.run(app, host=listen_host(), port=listen_port("8002"))

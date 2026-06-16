@@ -23,15 +23,14 @@ def resolve_org_security_policy(org_id: str | None) -> OrgSecurityConfigRow:
 def merge_strictest_security_policies(policies: list[OrgSecurityConfigRow]) -> OrgSecurityConfigRow:
     if not policies:
         return default_org_security_config("")
+    max_ages = [p.password_max_age_days for p in policies if p.password_max_age_days is not None]
     return OrgSecurityConfigRow(
         org_id="",
         password_min_length=max(policy.password_min_length for policy in policies),
         password_require_numbers=any(policy.password_require_numbers for policy in policies),
         password_require_uppercase=any(policy.password_require_uppercase for policy in policies),
         password_require_special=any(policy.password_require_special for policy in policies),
-        password_max_age_days=(
-            min(max_ages) if (max_ages := [p.password_max_age_days for p in policies if p.password_max_age_days is not None]) else None
-        ),
+        password_max_age_days=min(max_ages) if max_ages else None,
         mfa_required=any(policy.mfa_required for policy in policies),
         session_timeout_minutes=min(policy.session_timeout_minutes for policy in policies),
     )

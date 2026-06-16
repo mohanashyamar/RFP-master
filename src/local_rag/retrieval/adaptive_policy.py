@@ -11,7 +11,15 @@ from local_rag.retrieval.query_routing import QueryRoute
 AdaptiveMode = Literal["auto", "on", "off"]
 VALID_MODES: frozenset[str] = frozenset({"auto", "on", "off"})
 
-_COMPOUND_HINT = re.compile(r"\s+and\s+|\s*;\s*|\?\s+", re.I)
+_COMPOUND_AND = re.compile(r"\s+and\s+", re.I)
+
+
+def _contains_compound_delimiter(text: str) -> bool:
+    if _COMPOUND_AND.search(text):
+        return True
+    return ";" in text or "? " in text
+
+
 _CHARS_PER_TOKEN = 4
 _PRODUCTION_PROFILES = frozenset({"production", "enterprise"})
 
@@ -62,7 +70,7 @@ def should_apply_query_routing(mode: str, route: QueryRoute) -> bool:
 
 
 def has_compound_hint(query: str) -> bool:
-    return bool(_COMPOUND_HINT.search(query or ""))
+    return _contains_compound_delimiter(query or "")
 
 
 def should_run_multi_hop(

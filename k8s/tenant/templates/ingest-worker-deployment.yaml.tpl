@@ -68,10 +68,14 @@ spec:
               value: ${CHROMA_HOST}
             - name: CHROMA_PORT
               value: "8000"
-            - name: MODEL_SERVER_EMBED_URL
-              value: http://bge.${PLATFORM_NS}.svc.cluster.local:8002
-            - name: MODEL_SERVER_RERANK_URL
-              value: http://bge.${PLATFORM_NS}.svc.cluster.local:8002
+            - name: MODEL_SERVER_EMBED_HOST
+              value: bge.${PLATFORM_NS}.svc.cluster.local
+            - name: MODEL_SERVER_EMBED_PORT
+              value: "8002"
+            - name: MODEL_SERVER_RERANK_HOST
+              value: bge.${PLATFORM_NS}.svc.cluster.local
+            - name: MODEL_SERVER_RERANK_PORT
+              value: "8002"
             - name: HF_OFFLINE
               value: "true"
             - name: PROJECT_STORE

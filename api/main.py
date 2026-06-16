@@ -78,6 +78,8 @@ from api.routes import (
 
     org_api_keys,
 
+    org_my_api_keys,
+
     org_ingest_config,
 
     org_webhook_config,
@@ -96,9 +98,13 @@ from api.routes import (
 
     org_retrieval_config,
 
+    org_prompt_config,
+
     org_custom_roles,
 
     org_audit_retention,
+
+    org_audit_events,
 
     auth_sso,
 
@@ -228,6 +234,8 @@ app = create_api_app(
 
         org_api_keys.router,
 
+        org_my_api_keys.router,
+
         org_ingest_config.router,
 
         org_ingest_config.admin_router,
@@ -252,11 +260,15 @@ app = create_api_app(
 
         org_retrieval_config.router,
 
+        org_prompt_config.router,
+
         org_custom_roles.router,
 
         org_audit_retention.router,
 
         org_audit_retention.admin_router,
+
+        org_audit_events.router,
 
         auth_sso.router,
 

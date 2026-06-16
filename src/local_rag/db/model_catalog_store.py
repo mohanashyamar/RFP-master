@@ -9,6 +9,7 @@ from typing import Any, Sequence
 
 from local_rag.db.model_catalog_paths import compute_local_dir, model_class_for_catalog_role
 from local_rag.db.model_catalog_types import (
+    CatalogRowInsert,
     ModelCatalogError,
     ModelCatalogRow,
     ModelClass,
@@ -20,6 +21,8 @@ from local_rag.db.model_catalog_types import (
 from local_rag.db.postgres import ensure_schema, get_postgres_connection, is_postgres_store_enabled
 from local_rag.db_crypto import decrypt_text, encrypt_text
 from local_rag.logger import log
+
+_SQL_STATUS_EQ = "status = %s"
 
 
 def is_model_catalog_enabled() -> bool:
@@ -53,35 +56,47 @@ def _enum_value(raw: Any, enum_cls: type) -> Any:
     return enum_cls(str(raw))
 
 
+def _row_optional_str(record: Sequence[Any], index: int) -> str | None:
+    return str(record[index]) if record[index] is not None else None
+
+
+def _row_optional_int(record: Sequence[Any], index: int) -> int | None:
+    return int(record[index]) if record[index] is not None else None
+
+
+def _row_optional_float(record: Sequence[Any], index: int) -> float | None:
+    return float(record[index]) if record[index] is not None else None
+
+
 def _row_from_record(record: Sequence[Any]) -> ModelCatalogRow:
     return ModelCatalogRow(
         id=str(record[0]),
-        org_id=str(record[1]) if record[1] is not None else None,
+        org_id=_row_optional_str(record, 1),
         repo_id=str(record[2]),
         display_name=str(record[3]),
         model_class=_enum_value(record[4], ModelClass),
         status=_enum_value(record[5], ModelStatus),
         download_pct=int(record[6] or 0),
-        error_message=str(record[7]) if record[7] is not None else None,
-        local_dir=str(record[8]) if record[8] is not None else None,
-        base_url=str(record[9]) if record[9] is not None else None,
-        api_key_enc=str(record[10]) if record[10] is not None else None,
-        provider_tag=str(record[11]) if record[11] is not None else None,
-        embedding_dim=int(record[12]) if record[12] is not None else None,
-        max_tokens=int(record[13]) if record[13] is not None else None,
-        query_style=str(record[14]) if record[14] is not None else None,
-        embedding_family=str(record[15]) if record[15] is not None else None,
+        error_message=_row_optional_str(record, 7),
+        local_dir=_row_optional_str(record, 8),
+        base_url=_row_optional_str(record, 9),
+        api_key_enc=_row_optional_str(record, 10),
+        provider_tag=_row_optional_str(record, 11),
+        embedding_dim=_row_optional_int(record, 12),
+        max_tokens=_row_optional_int(record, 13),
+        query_style=_row_optional_str(record, 14),
+        embedding_family=_row_optional_str(record, 15),
         tags=_json_list(record[16]),
-        hf_downloads=int(record[17]) if record[17] is not None else None,
-        hf_likes=int(record[18]) if record[18] is not None else None,
-        cloud_inference_provider=str(record[19]) if record[19] is not None else None,
-        cloud_model_id=str(record[20]) if record[20] is not None else None,
+        hf_downloads=_row_optional_int(record, 17),
+        hf_likes=_row_optional_int(record, 18),
+        cloud_inference_provider=_row_optional_str(record, 19),
+        cloud_model_id=_row_optional_str(record, 20),
         compatible_rerankers=_json_list(record[21]),
-        endpoint=str(record[22]) if record[22] is not None else None,
-        recommended_chunk_tokens=int(record[23]) if record[23] is not None else None,
-        recommended_overlap_tokens=int(record[24]) if record[24] is not None else None,
-        rerank_passage_tokens=int(record[25]) if record[25] is not None else None,
-        min_recommended_ram_gb=float(record[26]) if record[26] is not None else None,
+        endpoint=_row_optional_str(record, 22),
+        recommended_chunk_tokens=_row_optional_int(record, 23),
+        recommended_overlap_tokens=_row_optional_int(record, 24),
+        rerank_passage_tokens=_row_optional_int(record, 25),
+        min_recommended_ram_gb=_row_optional_float(record, 26),
         block_on_insufficient_hardware=bool(record[27]),
         tier=str(record[28] or "curated"),
         provider=str(record[29] or "local"),
@@ -130,6 +145,11 @@ def _fetch_catalog_rows(
     return [_row_from_record(row) for row in rows]
 
 
+def _model_catalog_table_exists(conn: Any) -> bool:
+    row = conn.execute("SELECT to_regclass('public.model_catalog') IS NOT NULL AS ok").fetchone()
+    return bool(row and row[0])
+
+
 def list_catalog_rows(
     *,
     status: ModelStatus | None = None,
@@ -152,7 +172,7 @@ def list_catalog_rows(
             clauses.append(scope_sql)
             params.extend(scope_params)
     if status is not None:
-        clauses.append("status = %s")
+        clauses.append(_SQL_STATUS_EQ)
         params.append(status.value)
     if model_class is not None:
         clauses.append("model_class = %s")
@@ -160,6 +180,8 @@ def list_catalog_rows(
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
+        if not _model_catalog_table_exists(conn):
+            return []
         return _fetch_catalog_rows(conn, where_sql=where_sql, params=tuple(params))
 
 
@@ -182,6 +204,8 @@ def get_catalog_row_by_id(model_id: str) -> ModelCatalogRow | None:
         return None
     with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
+        if not _model_catalog_table_exists(conn):
+            return None
         rows = _fetch_catalog_rows(conn, where_sql="WHERE id = %s", params=(model_id,))
     return rows[0] if rows else None
 
@@ -230,11 +254,13 @@ def _get_scoped_catalog_row_by_repo_id(
         clauses.append("model_class = %s")
         params.append(model_class.value)
     if active_only:
-        clauses.append("status = %s")
+        clauses.append(_SQL_STATUS_EQ)
         params.append(ModelStatus.ACTIVE.value)
     where_sql = f"WHERE {' AND '.join(clauses)}"
     with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
+        if not _model_catalog_table_exists(conn):
+            return None
         rows = _fetch_catalog_rows(conn, where_sql=where_sql, params=tuple(params))
     return rows[0] if rows else None
 
@@ -270,7 +296,7 @@ def get_active_model(
     rows = list_active_models(model_class=model_class)
     if not rows:
         raise ModelNotReadyError(f"No active {model_class.value} model in catalog.")
-    return sorted(rows, key=lambda item: item.activated_at or item.created_at or datetime.min, reverse=True)[0]
+    return max(rows, key=lambda item: item.activated_at or item.created_at or datetime.min)
 
 
 def decrypt_catalog_api_key(row: ModelCatalogRow) -> str:
@@ -280,50 +306,24 @@ def decrypt_catalog_api_key(row: ModelCatalogRow) -> str:
     return decrypt_text(stored)
 
 
-def insert_catalog_row(
-    *,
-    repo_id: str,
-    display_name: str,
-    model_class: ModelClass,
-    status: ModelStatus = ModelStatus.PENDING,
-    org_id: str | None = None,
-    local_dir: str | None = None,
-    base_url: str | None = None,
-    api_key_plain: str | None = None,
-    provider_tag: str | None = None,
-    embedding_dim: int | None = None,
-    max_tokens: int | None = None,
-    query_style: str | None = "plain",
-    embedding_family: str | None = None,
-    tags: Sequence[str] | None = None,
-    cloud_inference_provider: str | None = None,
-    cloud_model_id: str | None = None,
-    compatible_rerankers: Sequence[str] | None = None,
-    endpoint: str | None = None,
-    recommended_chunk_tokens: int | None = None,
-    recommended_overlap_tokens: int | None = None,
-    rerank_passage_tokens: int | None = None,
-    min_recommended_ram_gb: float | None = None,
-    block_on_insufficient_hardware: bool = False,
-    tier: str = "curated",
-    provider: str = "local",
-    role: str = "embedding",
-    download_pct: int = 0,
-) -> ModelCatalogRow:
+def insert_catalog_row(fields: CatalogRowInsert) -> ModelCatalogRow:
     if not is_model_catalog_enabled():
         raise ModelCatalogError("Model catalog requires PROJECT_STORE=postgres and DATABASE_URL.")
     model_id = str(uuid.uuid4())
-    resolved_local_dir = local_dir
-    if resolved_local_dir is None and model_class in {
-        ModelClass.OFFLINE_EMBEDDING,
-        ModelClass.OFFLINE_RERANKING,
-        ModelClass.OFFLINE_LLM,
-    }:
-        if not cloud_inference_provider:
-            resolved_local_dir = compute_local_dir(model_class, repo_id)
-    api_key_enc = encrypt_text(api_key_plain) if api_key_plain else None
+    resolved_local_dir = fields.local_dir
+    if (
+        resolved_local_dir is None
+        and fields.model_class in {
+            ModelClass.OFFLINE_EMBEDDING,
+            ModelClass.OFFLINE_RERANKING,
+            ModelClass.OFFLINE_LLM,
+        }
+        and not fields.cloud_inference_provider
+    ):
+        resolved_local_dir = compute_local_dir(fields.model_class, fields.repo_id)
+    api_key_enc = encrypt_text(fields.api_key_plain) if fields.api_key_plain else None
     now = datetime.now(timezone.utc)
-    activated_at = now if status == ModelStatus.ACTIVE else None
+    activated_at = now if fields.status == ModelStatus.ACTIVE else None
     with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         conn.execute(
@@ -350,33 +350,33 @@ def insert_catalog_row(
             """,
             (
                 model_id,
-                org_id,
-                repo_id,
-                display_name,
-                model_class.value,
-                status.value,
-                download_pct,
+                fields.org_id,
+                fields.repo_id,
+                fields.display_name,
+                fields.model_class.value,
+                fields.status.value,
+                fields.download_pct,
                 resolved_local_dir,
-                base_url,
+                fields.base_url,
                 api_key_enc,
-                provider_tag,
-                embedding_dim,
-                max_tokens,
-                query_style,
-                embedding_family,
-                json.dumps(list(tags or [])),
-                cloud_inference_provider,
-                cloud_model_id,
-                json.dumps(list(compatible_rerankers or [])),
-                endpoint,
-                recommended_chunk_tokens,
-                recommended_overlap_tokens,
-                rerank_passage_tokens,
-                min_recommended_ram_gb,
-                block_on_insufficient_hardware,
-                tier,
-                provider,
-                role,
+                fields.provider_tag,
+                fields.embedding_dim,
+                fields.max_tokens,
+                fields.query_style,
+                fields.embedding_family,
+                json.dumps(list(fields.tags or [])),
+                fields.cloud_inference_provider,
+                fields.cloud_model_id,
+                json.dumps(list(fields.compatible_rerankers or [])),
+                fields.endpoint,
+                fields.recommended_chunk_tokens,
+                fields.recommended_overlap_tokens,
+                fields.rerank_passage_tokens,
+                fields.min_recommended_ram_gb,
+                fields.block_on_insufficient_hardware,
+                fields.tier,
+                fields.provider,
+                fields.role,
                 activated_at,
             ),
         )
@@ -387,9 +387,9 @@ def insert_catalog_row(
     log.info(
         "Model catalog row created id=%s repo_id=%s class=%s status=%s",
         model_id,
-        repo_id,
-        model_class.value,
-        status.value,
+        fields.repo_id,
+        fields.model_class.value,
+        fields.status.value,
     )
     return row
 
@@ -420,7 +420,7 @@ def set_catalog_status(
 ) -> ModelCatalogRow | None:
     if not is_model_catalog_enabled():
         return None
-    set_parts = ["status = %s", "error_message = %s", "updated_at = now()"]
+    set_parts = [_SQL_STATUS_EQ, "error_message = %s", "updated_at = now()"]
     params: list[Any] = [status.value, error_message]
     if download_pct is not None:
         set_parts.append("download_pct = %s")

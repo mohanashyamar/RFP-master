@@ -148,9 +148,9 @@ ifndef ORG_ID
 endif
 	bash scripts/k8s/provision-tenant.sh
 
-# All prod/share images (+ optional Jina via INCLUDE_JINA=1)
+# All prod/share images (+ optional Jina via INCLUDE_JINA=1; add UP=1 for --up recreate)
 build-all:
-	bash scripts/docker/build-all.sh --dual-tag-api $(if $(INCLUDE_JINA),--include-jina,)
+	bash scripts/docker/build-all.sh --dual-tag-api $(if $(INCLUDE_JINA),--include-jina,) $(if $(UP),--up,)
 
 eval-retrieval:
 	python -m local_rag.eval.run_retrieval_eval --gold eval/retrieval_gold.jsonl --top-k 5 --min-recall 0

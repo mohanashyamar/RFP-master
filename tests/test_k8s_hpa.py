@@ -28,7 +28,7 @@ def test_mcp_hpa_targets_smartd_mcp_deployment() -> None:
     assert "kind: HorizontalPodAutoscaler" in text
     assert "name: smartd-mcp-hpa" in text
     assert "name: smartd-mcp" in text
-    assert "minReplicas: 1" in text
+    assert "minReplicas: 2" in text
     assert "maxReplicas: 5" in text
 
 
@@ -36,6 +36,14 @@ def test_api_deployment_has_hpa_friendly_requests() -> None:
     text = (K8S / "api-deployment.yaml").read_text(encoding="utf-8")
     assert 'cpu: "500m"' in text
     assert 'memory: "2Gi"' in text
+
+
+def test_mcp_deployment_ha_and_postgres_keys_only() -> None:
+    text = (K8S / "mcp-gateway-deployment.yaml").read_text(encoding="utf-8")
+    assert "replicas: 2" in text
+    assert "PROJECT_STORE" in text
+    assert "DATABASE_URL" in text
+    assert "SMARTD_API_KEYS" not in text
 
 
 def test_build_scripts_reference_bge() -> None:

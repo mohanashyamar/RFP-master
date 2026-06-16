@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -15,6 +16,22 @@ from local_rag.ingest.limits import check_file_size_limit
 from local_rag.ingest.source_key import ingest_source_key
 from local_rag.ingest.worker import init_worker_config, parse_file_in_worker
 from local_rag.logger import log
+
+DEFAULT_INGEST_SOURCE = "api:ingest"
+
+
+@dataclass
+class StagedIngestRunContext:
+    ingested_at: str
+    hash_tracker: FileHashTracker
+    clean_first: bool
+    staging_roots: list[Path] | None
+    cancel_token: IngestCancelToken | None
+    dry_run: bool
+    on_progress: Callable[[str, int, int], None] | None
+    on_note: Callable[[str], None] | None
+    ingest_source: str
+    scope_fields: dict | None
 
 
 def _file_has_indexed_chunks(
@@ -126,18 +143,21 @@ def _ingest_parsed(
         project_id=project_id or hash_tracker.project_id,
     )
     digest = file_hash(filepath)
-    if added == 0 and unchanged == 0:
-        if not _file_has_indexed_chunks(
+    if (
+        added == 0
+        and unchanged == 0
+        and not _file_has_indexed_chunks(
             collection,
             source_key,
             org_id=hash_tracker.org_id,
             project_id=hash_tracker.project_id,
-        ):
-            log.warning(
-                "%s: parsed to zero indexed chunks — not recording ingest_state hash",
-                source_key,
-            )
-            return
+        )
+    ):
+        log.warning(
+            "%s: parsed to zero indexed chunks — not recording ingest_state hash",
+            source_key,
+        )
+        return
     hash_tracker.record(source_key, digest)
     if hash_tracker.org_id and hash_tracker.project_id:
         from local_rag.db.ingest_document_store import register_ingested_document
@@ -256,7 +276,7 @@ def _ingest_single_file(
     cancel_token: IngestCancelToken | None,
     dry_run: bool,
     on_note: Callable[[str], None] | None = None,
-    ingest_source: str = "api:ingest",
+    ingest_source: str = DEFAULT_INGEST_SOURCE,
     scope_fields: dict | None = None,
 ) -> None:
     file_path = str(filepath)
@@ -357,46 +377,38 @@ def _ingest_worker_result(
     parsed_chunks: list[dict],
     q_count: int,
     d_count: int,
-    *,
-    ingested_at: str,
-    staging_roots: list[Path] | None,
-    hash_tracker: FileHashTracker,
-    cancel_token: IngestCancelToken | None,
-    dry_run: bool,
-    clean_first: bool,
-    on_note: Callable[[str], None] | None = None,
-    scope_fields: dict | None = None,
+    ctx: StagedIngestRunContext,
 ) -> None:
     stats.quarantined += q_count
     stats.dropped += d_count
     file_path = str(filepath)
     source_key = ingest_source_key(
         filepath,
-        staging_roots=staging_roots,
-        project_id=hash_tracker.project_id,
+        staging_roots=ctx.staging_roots,
+        project_id=ctx.hash_tracker.project_id,
     )
     digest = file_hash(filepath)
-    if hash_tracker.should_skip(source_key, digest, clean_first=clean_first):
+    if ctx.hash_tracker.should_skip(source_key, digest, clean_first=ctx.clean_first):
         if _file_has_indexed_chunks(
             collection,
             source_key,
-            org_id=hash_tracker.org_id,
-            project_id=hash_tracker.project_id,
+            org_id=ctx.hash_tracker.org_id,
+            project_id=ctx.hash_tracker.project_id,
         ):
             stats.unchanged += 1
-            _emit_ingest_note(on_note, _unchanged_skip_note(source_key, hash_tracker))
+            _emit_ingest_note(ctx.on_note, _unchanged_skip_note(source_key, ctx.hash_tracker))
             _record_file_outcome(stats, path=file_path, status="skipped")
             return
-        _emit_ingest_note(on_note, f"{source_key}: re-indexing (ingest_state present but index empty)")
+        _emit_ingest_note(ctx.on_note, f"{source_key}: re-indexing (ingest_state present but index empty)")
     _reconcile_doc_hash_rename(
         collection,
         source_key,
         digest,
-        hash_tracker,
+        ctx.hash_tracker,
         stats,
         embedding_fn=embedding_fn,
-        dry_run=dry_run,
-        on_note=on_note,
+        dry_run=ctx.dry_run,
+        on_note=ctx.on_note,
     )
     try:
         _ingest_parsed(
@@ -405,13 +417,13 @@ def _ingest_worker_result(
             embedding_fn,
             filepath,
             parsed_chunks,
-            ingested_at=ingested_at,
-            staging_roots=staging_roots,
-            hash_tracker=hash_tracker,
-            cancel_token=cancel_token,
-            dry_run=dry_run,
-            scope_fields=scope_fields,
-            project_id=hash_tracker.project_id,
+            ingested_at=ctx.ingested_at,
+            staging_roots=ctx.staging_roots,
+            hash_tracker=ctx.hash_tracker,
+            cancel_token=ctx.cancel_token,
+            dry_run=ctx.dry_run,
+            scope_fields=ctx.scope_fields,
+            project_id=ctx.hash_tracker.project_id,
         )
         if source_key not in stats.failed_files:
             _record_file_outcome(stats, path=file_path, status="ok")
@@ -420,7 +432,7 @@ def _ingest_worker_result(
         log.error("  Ingest failed for %s", message, exc_info=True)
         stats.errors.append(message)
         stats.failed_files.append(source_key)
-        hash_tracker.remove_keys({source_key})
+        ctx.hash_tracker.remove_keys({source_key})
         _record_file_outcome(stats, path=file_path, status="failed", error=message)
 
 
@@ -430,25 +442,15 @@ def _run_staged_file_ingest_sequential(
     total_files: int,
     collection,
     embedding_fn,
-    *,
-    ingested_at: str,
-    hash_tracker: FileHashTracker,
-    clean_first: bool,
-    staging_roots: list[Path] | None,
-    cancel_token: IngestCancelToken | None,
-    dry_run: bool,
-    on_progress: Callable[[str, int, int], None] | None,
-    on_note: Callable[[str], None] | None,
-    ingest_source: str = "api:ingest",
-    scope_fields: dict | None = None,
+    ctx: StagedIngestRunContext,
 ) -> None:
     for file_idx, filepath in enumerate(all_files, start=1):
-        if cancel_token is not None:
-            cancel_token.check_between_files()
+        if ctx.cancel_token is not None:
+            ctx.cancel_token.check_between_files()
         from local_rag.ingest.progress import emit_ingest_progress
 
         emit_ingest_progress(
-            on_progress,
+            ctx.on_progress,
             "ingest_file",
             file_idx,
             total_files,
@@ -461,15 +463,15 @@ def _run_staged_file_ingest_sequential(
             collection,
             embedding_fn,
             filepath,
-            ingested_at=ingested_at,
-            hash_tracker=hash_tracker,
-            clean_first=clean_first,
-            staging_roots=staging_roots,
-            cancel_token=cancel_token,
-            dry_run=dry_run,
-            on_note=on_note,
-            ingest_source=ingest_source,
-            scope_fields=scope_fields,
+            ingested_at=ctx.ingested_at,
+            hash_tracker=ctx.hash_tracker,
+            clean_first=ctx.clean_first,
+            staging_roots=ctx.staging_roots,
+            cancel_token=ctx.cancel_token,
+            dry_run=ctx.dry_run,
+            on_note=ctx.on_note,
+            ingest_source=ctx.ingest_source,
+            scope_fields=ctx.scope_fields,
         )
 
 
@@ -518,17 +520,7 @@ def _run_staged_parse_pool(
     worker_count: int,
     collection,
     embedding_fn,
-    *,
-    ingested_at: str,
-    staging_roots: list[Path] | None,
-    hash_tracker: FileHashTracker,
-    cancel_token: IngestCancelToken | None,
-    dry_run: bool,
-    clean_first: bool,
-    on_progress: Callable[[str, int, int], None] | None,
-    on_note: Callable[[str], None] | None = None,
-    ingest_source: str = "api:ingest",
-    scope_fields: dict | None = None,
+    ctx: StagedIngestRunContext,
 ) -> None:
     from local_rag.core.config_builder import config_to_worker_dict
     from local_rag.ingest.parsers.dispatch import ensure_parsers_loaded
@@ -545,8 +537,8 @@ def _run_staged_parse_pool(
             "org_id": org_id,
             "org_env": snapshot_org_env(org_id),
         }
-    if hash_tracker.project_id:
-        worker_config = {**worker_config, "project_id": hash_tracker.project_id}
+    if ctx.hash_tracker.project_id:
+        worker_config = {**worker_config, "project_id": ctx.hash_tracker.project_id}
     executor = ProcessPoolExecutor(
         max_workers=worker_count,
         initializer=init_worker_config,
@@ -558,19 +550,19 @@ def _run_staged_parse_pool(
         for batch_start in range(0, len(to_parse), batch_size):
             batch = to_parse[batch_start:batch_start + batch_size]
             futures = {
-                executor.submit(parse_file_in_worker, str(path), ingest_source=ingest_source): str(path)
+                executor.submit(parse_file_in_worker, str(path), ingest_source=ctx.ingest_source): str(path)
                 for path in batch
             }
             for future in as_completed(futures):
-                if cancel_token is not None:
-                    cancel_token.check_between_files()
+                if ctx.cancel_token is not None:
+                    ctx.cancel_token.check_between_files()
                 file_path = futures[future]
                 filepath = file_by_path[file_path]
                 completed_files += 1
                 from local_rag.ingest.progress import emit_ingest_progress
 
                 emit_ingest_progress(
-                    on_progress,
+                    ctx.on_progress,
                     "ingest_file",
                     completed_files,
                     total_files,
@@ -583,14 +575,14 @@ def _run_staged_parse_pool(
                 except Exception as worker_error:
                     source_key = ingest_source_key(
                         filepath,
-                        staging_roots=staging_roots,
-                        project_id=hash_tracker.project_id,
+                        staging_roots=ctx.staging_roots,
+                        project_id=ctx.hash_tracker.project_id,
                     )
                     message = f"{source_key}: {worker_error}"
                     log.error("  Worker failed for %s", message, exc_info=True)
                     stats.errors.append(message)
                     stats.failed_files.append(source_key)
-                    hash_tracker.remove_keys({source_key})
+                    ctx.hash_tracker.remove_keys({source_key})
                     _record_file_outcome(
                         stats,
                         path=str(filepath),
@@ -609,14 +601,7 @@ def _run_staged_parse_pool(
                     parsed_chunks,
                     q_count,
                     d_count,
-                    ingested_at=ingested_at,
-                    staging_roots=staging_roots,
-                    hash_tracker=hash_tracker,
-                    cancel_token=cancel_token,
-                    dry_run=dry_run,
-                    clean_first=clean_first,
-                    on_note=on_note,
-                    scope_fields=scope_fields,
+                    ctx,
                 )
     except Exception:
         executor.shutdown(wait=False, cancel_futures=True)
@@ -638,7 +623,7 @@ def run_staged_file_ingest(
     staging_roots: list[Path] | None = None,
     cancel_token: IngestCancelToken | None = None,
     dry_run: bool = False,
-    ingest_source: str = "api:ingest",
+    ingest_source: str = DEFAULT_INGEST_SOURCE,
 ) -> IngestRunStats:
     stats = IngestRunStats()
     total_files = len(all_files)
@@ -655,6 +640,18 @@ def run_staged_file_ingest(
     if streaming_chunks_enabled():
         worker_count = 1
     file_by_path = {str(path): path for path in all_files}
+    ctx = StagedIngestRunContext(
+        ingested_at=ingested_at,
+        hash_tracker=hash_tracker,
+        clean_first=clean_first,
+        staging_roots=staging_roots,
+        cancel_token=cancel_token,
+        dry_run=dry_run,
+        on_progress=on_progress,
+        on_note=on_note,
+        ingest_source=ingest_source,
+        scope_fields=scope_fields,
+    )
 
     try:
         if worker_count <= 1:
@@ -664,16 +661,7 @@ def run_staged_file_ingest(
                 total_files,
                 collection,
                 embedding_fn,
-                ingested_at=ingested_at,
-                hash_tracker=hash_tracker,
-                clean_first=clean_first,
-                staging_roots=staging_roots,
-                cancel_token=cancel_token,
-                dry_run=dry_run,
-                on_progress=on_progress,
-                on_note=on_note,
-                ingest_source=ingest_source,
-                scope_fields=scope_fields,
+                ctx,
             )
             stats.failed_file_count = len(stats.failed_files)
             return stats
@@ -695,16 +683,7 @@ def run_staged_file_ingest(
             worker_count,
             collection,
             embedding_fn,
-            ingested_at=ingested_at,
-            staging_roots=staging_roots,
-            hash_tracker=hash_tracker,
-            cancel_token=cancel_token,
-            dry_run=dry_run,
-            clean_first=clean_first,
-            on_progress=on_progress,
-            on_note=on_note,
-            ingest_source=ingest_source,
-            scope_fields=scope_fields,
+            ctx,
         )
         stats.failed_file_count = len(stats.failed_files)
         return stats

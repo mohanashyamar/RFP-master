@@ -25,7 +25,14 @@ from local_rag.db.model_catalog_org import (
     list_org_cloud_connections,
     org_has_cloud_credential,
 )
-from local_rag.db.model_catalog_types import ModelCatalogError, ModelCatalogRow, ModelClass, ModelStatus
+from local_rag.db.model_catalog_types import (
+    CatalogProvisionRequest,
+    CatalogRowInsert,
+    ModelCatalogError,
+    ModelCatalogRow,
+    ModelClass,
+    ModelStatus,
+)
 from local_rag.logger import log
 
 HF_HUB_MODELS_URL = "https://huggingface.co/api/models"
@@ -100,54 +107,41 @@ async def search_huggingface_hub(
     return results
 
 
-def provision_catalog_model(
-    *,
-    repo_id: str,
-    display_name: str | None,
-    model_class: ModelClass,
-    embedding_dim: int | None = None,
-    max_tokens: int | None = None,
-    query_style: str | None = None,
-    embedding_family: str | None = None,
-    tags: list[str] | None = None,
-    base_url: str | None = None,
-    api_key: str | None = None,
-    provider_tag: str | None = None,
-    cloud_inference_provider: str | None = None,
-    cloud_model_id: str | None = None,
-    endpoint: str | None = None,
-) -> ModelCatalogRow:
-    repo = repo_id.strip()
+def provision_catalog_model(request: CatalogProvisionRequest) -> ModelCatalogRow:
+    repo = request.repo_id.strip()
     if not repo:
         raise ModelCatalogError("repo_id is required.")
+    model_class = request.model_class
     if repo_id_registered(repo, model_class):
         raise ModelCatalogError(f"Model {repo!r} is already registered as {model_class.value}.")
     role = "rerank" if model_class == ModelClass.OFFLINE_RERANKING else "embedding"
     if model_class in {ModelClass.ONLINE_LLM, ModelClass.OFFLINE_LLM}:
         role = "chat"
-    skip_download = bool(cloud_inference_provider) or model_class in {
+    skip_download = bool(request.cloud_inference_provider) or model_class in {
         ModelClass.ONLINE_LLM,
         ModelClass.OFFLINE_LLM,
     }
     initial_status = ModelStatus.ACTIVE if skip_download else ModelStatus.PENDING
     row = insert_catalog_row(
-        repo_id=repo,
-        display_name=_display_name(repo, display_name),
-        model_class=model_class,
-        status=initial_status,
-        embedding_dim=embedding_dim,
-        max_tokens=max_tokens,
-        query_style=query_style,
-        embedding_family=embedding_family,
-        tags=tags,
-        base_url=base_url,
-        api_key_plain=api_key,
-        provider_tag=provider_tag,
-        cloud_inference_provider=cloud_inference_provider,
-        cloud_model_id=cloud_model_id,
-        endpoint=endpoint,
-        role=role,
-        download_pct=100 if skip_download else 0,
+        CatalogRowInsert(
+            repo_id=repo,
+            display_name=_display_name(repo, request.display_name),
+            model_class=model_class,
+            status=initial_status,
+            embedding_dim=request.embedding_dim,
+            max_tokens=request.max_tokens,
+            query_style=request.query_style,
+            embedding_family=request.embedding_family,
+            tags=request.tags,
+            base_url=request.base_url,
+            api_key_plain=request.api_key,
+            provider_tag=request.provider_tag,
+            cloud_inference_provider=request.cloud_inference_provider,
+            cloud_model_id=request.cloud_model_id,
+            endpoint=request.endpoint,
+            role=role,
+            download_pct=100 if skip_download else 0,
+        ),
     )
     _invalidate_catalog_caches()
     return get_catalog_row_by_id(row.id) or row

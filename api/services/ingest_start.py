@@ -6,25 +6,29 @@ import hashlib
 import os
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 from fastapi import HTTPException
 
-from api.ingest_dispatch import dispatch_ingest, ingest_job_is_running
 from api.jobs.ingest_queue import (
     IdempotencyScopeError,
     clear_ingest_idempotency,
     get_ingest_idempotency_job_id,
-    ingest_job_repository,
     queue_enabled,
-    release_ingest_reservation,
     set_ingest_idempotency,
     try_acquire_org_concurrency,
-    try_reserve_ingest_namespace,
     unregister_org_active_job,
 )
 from api.services.ingest_quotas import check_org_ingest_start_throughput
+from api.services.ingest_start_dispatch import (
+    build_ingest_start_payload,
+    dispatch_local_ingest_start,
+    dispatch_queued_ingest_start,
+    rollback_ingest_dispatch_reservation,
+    try_reserve_queue_namespace,
+)
 from local_rag.logger import log
 from local_rag.security.rate_limit.policy import RateLimitPolicyKind
 from local_rag.security.rate_limit.service import check_rate_limit
@@ -195,6 +199,8 @@ def _reserve_local_job(
     job: dict,
     lock: threading.Lock,
 ) -> None:
+    from api.ingest_dispatch import ingest_job_is_running
+
     with lock:
         if ingest_job_is_running(namespace, job, lock, org_id=org_id):
             raise HTTPException(
@@ -223,116 +229,97 @@ def _release_local_job(*, job: dict, lock: threading.Lock) -> None:
         )
 
 
-def dispatch_project_ingest_start(
-    *,
-    project_id: str,
-    org_id: str,
-    namespace: str,
-    job: dict,
-    lock: threading.Lock,
-    staged_paths: list[str],
-    clean_first: bool,
-    formats: list[str] | None,
-    sweep_removed_sources: bool,
-    thread_target: Callable[..., None],
-    thread_args: tuple,
-    idempotency_key: str | None,
-    success_hook: str,
-    correlation_id: str | None = None,
-    webhook_url: str | None = None,
-    run_after_utc: str | None = None,
-    priority: str | None = "standard",
-) -> dict:
+@dataclass
+class IngestStartDispatchRequest:
+    project_id: str
+    org_id: str
+    namespace: str
+    job: dict
+    lock: threading.Lock
+    staged_paths: list[str]
+    clean_first: bool
+    formats: list[str] | None
+    sweep_removed_sources: bool
+    thread_target: Callable[..., None]
+    thread_args: tuple
+    idempotency_key: str | None
+    success_hook: str
+    correlation_id: str | None = None
+    webhook_url: str | None = None
+    run_after_utc: str | None = None
+    priority: str | None = "standard"
+
+
+def dispatch_project_ingest_start(request: IngestStartDispatchRequest) -> dict:
     """Apply concurrency, reservation, and dispatch; roll back on failure."""
+    project_id = request.project_id
+    org_id = request.org_id
+    namespace = request.namespace
+    job = request.job
+    lock = request.lock
+    staged_paths = request.staged_paths
+    thread_target = request.thread_target
+    thread_args = request.thread_args
+    idempotency_key = request.idempotency_key
+    run_after_utc = request.run_after_utc
     check_ingest_start_rate_limit(org_id=org_id, project_id=project_id)
     check_org_ingest_start_throughput(org_id=org_id)
     _ensure_org_concurrency(org_id=org_id, namespace=namespace)
     reserved_queue = False
     reserved_local = False
+    payload = build_ingest_start_payload(
+        project_id=project_id,
+        org_id=org_id,
+        staged_paths=staged_paths,
+        clean_first=request.clean_first,
+        formats=request.formats,
+        sweep_removed_sources=request.sweep_removed_sources,
+        success_hook=request.success_hook,
+        correlation_id=request.correlation_id,
+        webhook_url=request.webhook_url,
+        priority=request.priority,
+    )
     try:
-        if queue_enabled() and os.getenv("REDIS_URL", "").strip():
-            record = try_reserve_ingest_namespace(namespace, org_id=org_id)
-            if record is None:
-                unregister_org_active_job(org_id, namespace)
-                raise HTTPException(
-                    status_code=409,
-                    detail="Ingestion already running for this project.",
+        if queue_enabled():
+            record = try_reserve_queue_namespace(namespace=namespace, org_id=org_id)
+            if record is not None:
+                reserved_queue = True
+                result = dispatch_queued_ingest_start(
+                    org_id=org_id,
+                    record=record,
+                    payload=payload,
+                    run_after_utc=run_after_utc,
                 )
-            reserved_queue = True
-            queue_payload = {
-                "project_id": project_id,
-                "org_id": org_id,
-                "staged_paths": staged_paths,
-                "clean_first": clean_first,
-                "formats": formats,
-                "sweep_removed_sources": sweep_removed_sources,
-                "phase": f"ingest:{project_id}",
-                "success_hook": success_hook,
-                "correlation_id": correlation_id,
-                "webhook_url": (webhook_url or "").strip() or None,
-                "priority": (priority or "standard").strip().lower(),
-            }
-            from api.jobs.ingest_scheduler import parse_run_after_utc, schedule_ingest_job
-
-            run_at = parse_run_after_utc(run_after_utc)
-            if run_at is not None and run_at > time.time() + 1.0:
-                record.payload = queue_payload
-                record.project_id = project_id
-                record.org_id = org_id
-                record.status = "scheduled"
-                ingest_job_repository.update(record)
-                schedule_ingest_job(job_id=record.job_id, run_at=run_at)
-                result = {"status": "scheduled", "job_id": record.job_id, "queue": True}
             else:
-                from api.jobs.ingest_queue import enqueue_reserved_ingest_job
-
-                enqueue_reserved_ingest_job(record, queue_payload)
-                result = {"status": "queued", "job_id": record.job_id, "queue": True}
+                result = dispatch_local_ingest_start(
+                    namespace=namespace,
+                    org_id=org_id,
+                    project_id=project_id,
+                    job=job,
+                    lock=lock,
+                    payload=payload,
+                    thread_target=thread_target,
+                    thread_args=thread_args,
+                    webhook_url=request.webhook_url,
+                    correlation_id=request.correlation_id,
+                    reserve_local_job=_reserve_local_job,
+                )
+                reserved_local = True
         else:
-            local_queue_payload = {
-                "project_id": project_id,
-                "org_id": org_id,
-                "staged_paths": staged_paths,
-                "clean_first": clean_first,
-                "formats": formats,
-                "sweep_removed_sources": sweep_removed_sources,
-                "phase": f"ingest:{project_id}",
-                "success_hook": success_hook,
-                "correlation_id": correlation_id,
-                "webhook_url": (webhook_url or "").strip() or None,
-                "priority": (priority or "standard").strip().lower(),
-            }
-            _reserve_local_job(namespace=namespace, org_id=org_id, job=job, lock=lock)
-            reserved_local = True
-            with lock:
-                job["webhook_url"] = (webhook_url or "").strip() or None
-                job["job_payload"] = {
-                    "project_id": project_id,
-                    "org_id": org_id,
-                    "correlation_id": correlation_id,
-                }
-            result = dispatch_ingest(
+            result = dispatch_local_ingest_start(
                 namespace=namespace,
+                org_id=org_id,
+                project_id=project_id,
+                job=job,
+                lock=lock,
+                payload=payload,
                 thread_target=thread_target,
                 thread_args=thread_args,
-                thread_name=f"ingest-{project_id}",
-                queue_payload=local_queue_payload,
+                webhook_url=request.webhook_url,
+                correlation_id=request.correlation_id,
+                reserve_local_job=_reserve_local_job,
             )
-            with lock:
-                if result.get("queue"):
-                    job.update(
-                        running=True,
-                        status="queued",
-                        logs=[],
-                        progress={"phase": "queued", "completed": 0, "total": 0},
-                        started_at=time.time(),
-                        finished_at=None,
-                    )
-                else:
-                    job.update(status="running", progress={"phase": "init", "completed": 0, "total": 0})
-            if not result.get("job_id"):
-                result["job_id"] = f"inprocess:{namespace}"
-        storage_key = None
+            reserved_local = True
         normalized_key = _normalize_idempotency_key(idempotency_key)
         if normalized_key and result.get("job_id"):
             storage_key = _idempotency_storage_key(
@@ -351,25 +338,37 @@ def dispatch_project_ingest_start(
         )
         return result
     except IdempotencyScopeError as exc:
-        if reserved_queue:
-            release_ingest_reservation(namespace, org_id=org_id)
-        if reserved_local:
-            _release_local_job(job=job, lock=lock)
-            unregister_org_active_job(org_id, namespace)
+        rollback_ingest_dispatch_reservation(
+            reserved_queue=reserved_queue,
+            reserved_local=reserved_local,
+            namespace=namespace,
+            org_id=org_id,
+            job=job,
+            lock=lock,
+            release_local_job=_release_local_job,
+        )
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except HTTPException:
-        if reserved_queue:
-            release_ingest_reservation(namespace, org_id=org_id)
-        if reserved_local:
-            _release_local_job(job=job, lock=lock)
-            unregister_org_active_job(org_id, namespace)
+        rollback_ingest_dispatch_reservation(
+            reserved_queue=reserved_queue,
+            reserved_local=reserved_local,
+            namespace=namespace,
+            org_id=org_id,
+            job=job,
+            lock=lock,
+            release_local_job=_release_local_job,
+        )
         raise
     except Exception:
-        if reserved_queue:
-            release_ingest_reservation(namespace, org_id=org_id)
-        if reserved_local:
-            _release_local_job(job=job, lock=lock)
-            unregister_org_active_job(org_id, namespace)
+        rollback_ingest_dispatch_reservation(
+            reserved_queue=reserved_queue,
+            reserved_local=reserved_local,
+            namespace=namespace,
+            org_id=org_id,
+            job=job,
+            lock=lock,
+            release_local_job=_release_local_job,
+        )
         if idempotency_key:
             clear_ingest_idempotency(
                 _idempotency_storage_key(

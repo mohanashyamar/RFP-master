@@ -121,7 +121,7 @@ export const VendorVectorDbPanel = () => {
       <form className="border border-slate-200 rounded-xl p-4 space-y-3" onSubmit={handleProvision}>
         <h2 className="text-sm font-semibold text-slate-900">Add vendor instance</h2>
         <label className="block text-xs text-slate-600">
-          Database type
+          <span className="block">Database type</span>
           <select
             className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
             value={form.db_type}
@@ -134,7 +134,7 @@ export const VendorVectorDbPanel = () => {
           </select>
         </label>
         <label className="block text-xs text-slate-600">
-          Display name
+          <span className="block">Display name</span>
           <input
             type="text"
             required
@@ -146,7 +146,7 @@ export const VendorVectorDbPanel = () => {
         </label>
         {(form.db_type === 'chroma' || form.db_type === 'qdrant') && (
           <label className="block text-xs text-slate-600">
-            Endpoint
+            <span className="block">Endpoint</span>
             <input
               type="text"
               className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
@@ -158,7 +158,7 @@ export const VendorVectorDbPanel = () => {
         )}
         {form.db_type === 'pgvector' && (
           <label className="block text-xs text-slate-600">
-            Connection string
+            <span className="block">Connection string</span>
             <input
               type="password"
               className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
@@ -170,7 +170,7 @@ export const VendorVectorDbPanel = () => {
         )}
         {form.db_type === 'qdrant' && (
           <label className="block text-xs text-slate-600">
-            API key
+            <span className="block">API key</span>
             <input
               type="password"
               className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
@@ -187,7 +187,7 @@ export const VendorVectorDbPanel = () => {
             disabled={busy}
             onChange={(e) => setForm((prev) => ({ ...prev, is_default: e.target.checked }))}
           />
-          Set as vendor default for this db type
+          <span>Set as vendor default for this db type</span>
         </label>
         <button
           type="submit"

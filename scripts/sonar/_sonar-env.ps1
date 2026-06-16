@@ -18,7 +18,7 @@ function Import-SonarEnv {
             }
         }
     }
-    foreach ($key in @("SONAR_HOST_URL", "SONAR_PROJECT_KEY", "SONAR_TOKEN", "SONAR_ADMIN_USER", "SONAR_ADMIN_PASSWORD", "SONAR_HOME", "SONAR_SCANNER_HOME")) {
+    foreach ($key in @("SONAR_HOST_URL", "SONAR_PROJECT_KEY", "SONAR_TOKEN", "SONAR_ADMIN_USER", "SONAR_ADMIN_PASSWORD", "SONAR_HOME", "SONAR_SCANNER_HOME", "SONARQUBE_IDE_PORT")) {
         $envValue = (Get-Item -Path "Env:$key" -ErrorAction SilentlyContinue).Value
         if ($envValue) { $values[$key] = $envValue }
     }
@@ -137,6 +137,27 @@ function Stop-SonarQubeProcess {
     }
 }
 
+function Invoke-GitLines {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$GitArgs)
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $output = & git @GitArgs 2>&1
+        if ($null -eq $output) {
+            return @()
+        }
+        return @($output | ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord]) {
+                $_.ToString()
+            } else {
+                [string]$_
+            }
+        } | Where-Object { $_ -and $_.Trim() })
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
 function Wait-SonarQubeUp {
     param(
         [string]$SonarHostUrl,
@@ -154,4 +175,81 @@ function Wait-SonarQubeUp {
         Start-Sleep -Seconds 5
     }
     return $false
+}
+
+function Invoke-SonarApiGet {
+    param(
+        [hashtable]$Env,
+        [string]$Path,
+        [hashtable]$Query = @{}
+    )
+    if (-not $Env["SONAR_TOKEN"]) {
+        throw "SONAR_TOKEN missing for SonarQube API call."
+    }
+    $headers = @{ Authorization = "Bearer $($Env['SONAR_TOKEN'])" }
+    $queryString = ($Query.GetEnumerator() | ForEach-Object {
+        "$($_.Key)=$([uri]::EscapeDataString([string]$_.Value))"
+    }) -join "&"
+    $uri = "$($Env['SONAR_HOST_URL'])$Path"
+    if ($queryString) { $uri = "$uri`?$queryString" }
+    return Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 60
+}
+
+function Wait-SonarAnalysisComplete {
+    param(
+        [hashtable]$Env,
+        [int]$TimeoutSeconds = 900
+    )
+    $projectKey = $Env["SONAR_PROJECT_KEY"]
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $response = Invoke-SonarApiGet -Env $Env -Path "/api/ce/activity" -Query @{
+            component = $projectKey
+            status = "IN_PROGRESS,PENDING"
+            type = "REPORT"
+        }
+        $activeTasks = @($response.tasks)
+        if ($activeTasks.Count -eq 0) {
+            Write-Host "SonarQube CE analysis queue is idle for $projectKey."
+            return $true
+        }
+        $latest = $activeTasks | Sort-Object -Property submittedAt -Descending | Select-Object -First 1
+        Write-Host "Waiting for CE analysis ($($latest.status)) task=$($latest.id) ..."
+        Start-Sleep -Seconds 5
+    }
+    Write-Warning "Timed out after ${TimeoutSeconds}s waiting for SonarQube analysis to finish."
+    return $false
+}
+
+function Write-SonarDashboardSummary {
+    param([hashtable]$Env)
+    $projectKey = $Env["SONAR_PROJECT_KEY"]
+    $baseUrl = $Env["SONAR_HOST_URL"]
+    $blockers = 0
+    $hotspots = 0
+    try {
+        $issueResponse = Invoke-SonarApiGet -Env $Env -Path "/api/issues/search" -Query @{
+            componentKeys = $projectKey
+            resolved = "false"
+            severities = "BLOCKER"
+            ps = "1"
+        }
+        $blockers = [int]$issueResponse.paging.total
+    } catch {
+        Write-Warning "Could not fetch blocker count: $($_.Exception.Message)"
+    }
+    try {
+        $hotspotResponse = Invoke-SonarApiGet -Env $Env -Path "/api/hotspots/search" -Query @{
+            projectKey = $projectKey
+            status = "TO_REVIEW"
+            ps = "1"
+        }
+        $hotspots = [int]$hotspotResponse.paging.total
+    } catch {
+        Write-Warning "Could not fetch hotspot count: $($_.Exception.Message)"
+    }
+    Write-Host ""
+    Write-Host "Dashboard: $baseUrl/dashboard?id=$projectKey"
+    Write-Host "  Open BLOCKER issues: $blockers"
+    Write-Host "  Security hotspots (TO_REVIEW): $hotspots"
 }

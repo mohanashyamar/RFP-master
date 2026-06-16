@@ -66,7 +66,10 @@ def test_invite_existing_user_adds_grant(invite_env: None) -> None:
         patch("local_rag.security.user_store.get_user_by_id", return_value=user),
         patch("local_rag.security.user_store.upsert_user_org_grant") as upsert_mock,
         patch("local_rag.security.user_store.create_user") as create_mock,
+        patch("local_rag.security.personal_api_keys.insert_user_org_api_key") as provision_mock,
+        patch("local_rag.security.api_key_cache.invalidate_api_key_cache"),
     ):
+        provision_mock.return_value = (42, "secret-key", "hash")
         response = client.post(
             "/api/organizations/acme/members/invite",
             json={"email": "jane@acme.test", "role": "member"},
@@ -74,8 +77,10 @@ def test_invite_existing_user_adds_grant(invite_env: None) -> None:
     assert response.status_code == 201
     body = response.json()
     assert body["member"]["email"] == "jane@acme.test"
+    assert body["mcp_api_key"]["id"] == 42
     upsert_mock.assert_called_once_with("user-1", "acme", USER_ORG_ROLE_MEMBER)
     create_mock.assert_not_called()
+    provision_mock.assert_called_once()
 
 
 def test_invite_new_user_requires_password(invite_env: None) -> None:

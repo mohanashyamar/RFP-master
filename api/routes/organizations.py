@@ -231,7 +231,11 @@ async def organization_connection_details(org_id: str, request: Request) -> dict
         raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
     try:
         base = str(request.base_url).rstrip("/")
-        return build_org_connection_details(org_id, api_base=base)
+        from local_rag.security.request_principal import get_request_principal
+
+        principal = get_request_principal()
+        user_id = principal.user_id if principal is not None else None
+        return build_org_connection_details(org_id, api_base=base, user_id=user_id)
     except ValueError as exc:
         raise_from_exception(exc, status_code=404)
 
@@ -309,6 +313,7 @@ class InviteOrgMemberRequest(BaseModel):
     role: str = Field(default="member", min_length=1, max_length=32)
     password: str | None = Field(default=None, min_length=8, max_length=128)
     display_name: str | None = Field(default=None, max_length=128)
+    provision_mcp_key: bool = Field(default=True)
 
 
 @router.post(
@@ -358,7 +363,7 @@ async def invite_organization_member(org_id: str, req: InviteOrgMemberRequest) -
             must_change_password=True,
         )
         log.info("Org member invited (new user) org_id=%s user_id=%s email=%.3s*** role=%s actor=%s", org_id, user.id, email, role, actor or "api-key")
-    return {
+    response: dict[str, Any] = {
         "org_id": org_id,
         "member": {
             "user_id": user.id,
@@ -367,6 +372,22 @@ async def invite_organization_member(org_id: str, req: InviteOrgMemberRequest) -
             "role": role,
         },
     }
+    if req.provision_mcp_key and user is not None:
+        from local_rag.security.api_key_cache import invalidate_api_key_cache
+        from local_rag.security.personal_api_keys import insert_user_org_api_key
+
+        try:
+            key_id, key_secret, _key_hash = insert_user_org_api_key(
+                org_id,
+                user_id=user.id,
+                label="Invite MCP key",
+                actor_user_id=actor,
+            )
+            invalidate_api_key_cache()
+            response["mcp_api_key"] = {"id": key_id, "key_secret": key_secret}
+        except Exception as exc:
+            log.warning("Invite MCP key provision failed org=%s user=%s: %s", org_id, user.id, exc)
+    return response
 
 
 @router.get("/{org_id}/members", responses=_ORG_ROUTE_RESPONSES)
@@ -401,6 +422,9 @@ async def replace_organization_members(org_id: str, req: ReplaceOrgMembersReques
     desired_ids = {item.user_id for item in req.members}
     removed_ids = sorted(current.keys() - desired_ids)
     for user_id in removed_ids:
+        from local_rag.security.personal_api_keys import revoke_personal_api_keys_for_user_org
+
+        revoke_personal_api_keys_for_user_org(user_id, org_id, actor_user_id=actor)
         remove_user_org_grant(user_id, org_id)
     if removed_ids:
         log.info("Org members removed org_id=%s removed=%s actor=%s", org_id, removed_ids, actor or "api-key")

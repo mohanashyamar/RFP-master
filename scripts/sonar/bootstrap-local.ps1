@@ -2,7 +2,7 @@
 param(
     [string]$SonarHostUrl = "http://localhost:9005",
     [string]$ProjectKey = "rfp-master",
-    [string]$ProjectName = "RFP-master",
+    [string]$ProjectName = "RAG Studio",
     [string]$AdminUser = $env:SONAR_ADMIN_USER,
     [string]$AdminPassword = $env:SONAR_ADMIN_PASSWORD,
     [string]$TokenName = "cursor-mcp-local",
@@ -62,6 +62,8 @@ $lines = @(
 if ($existingEnv["SONAR_HOME"]) { $lines += "SONAR_HOME=$($existingEnv['SONAR_HOME'])" }
 if ($existingEnv["SONAR_ADMIN_PASSWORD"]) { $lines += "SONAR_ADMIN_PASSWORD=$($existingEnv['SONAR_ADMIN_PASSWORD'])" }
 if ($existingEnv["SONAR_SCANNER_HOME"]) { $lines += "SONAR_SCANNER_HOME=$($existingEnv['SONAR_SCANNER_HOME'])" }
+if ($existingEnv["SONARQUBE_IDE_PORT"]) { $lines += "SONARQUBE_IDE_PORT=$($existingEnv['SONARQUBE_IDE_PORT'])" }
+else { $lines += "SONARQUBE_IDE_PORT=64120" }
 $lines | Set-Content -Path $envPath
 Write-Host "Wrote token to $envPath (gitignored). Use SONAR_TOKEN for scanner and Cursor MCP."
 if (-not $RunScan) { return }

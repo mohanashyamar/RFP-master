@@ -17,6 +17,7 @@ from catalog_download import (
 from common import (
     default_embed_id,
     default_rerank_id,
+    listen_host,
     listen_port,
     log_model_load_context,
     preload_enabled,
@@ -137,7 +138,7 @@ def rerank(req: RerankRequest) -> dict:
     return {"results": ranked[: req.top_n]}
 
 
-@app.post("/catalog/download", status_code=202)
+@app.post("/catalog/download", status_code=202, responses={400: {"description": "Invalid catalog download request"}})
 def catalog_download(req: CatalogDownloadRequest) -> dict[str, bool | str]:
     try:
         started = start_catalog_download(req.model_id, req.repo_id, req.local_dir)
@@ -146,7 +147,7 @@ def catalog_download(req: CatalogDownloadRequest) -> dict[str, bool | str]:
     return {"model_id": req.model_id, "started": started}
 
 
-@app.get("/catalog/download/{model_id}")
+@app.get("/catalog/download/{model_id}", responses={404: {"description": "Download job not found"}})
 def catalog_download_progress(model_id: str) -> dict[str, str | int | None]:
     job = get_catalog_download_progress(model_id)
     if job is None:
@@ -161,7 +162,7 @@ def catalog_download_progress(model_id: str) -> dict[str, str | int | None]:
     }
 
 
-@app.delete("/catalog/files", status_code=204)
+@app.delete("/catalog/files", status_code=204, responses={400: {"description": "Invalid delete request"}})
 def catalog_delete_files(req: CatalogFilesDeleteRequest) -> None:
     try:
         delete_catalog_storage(req.model_id, req.model_class)
@@ -170,4 +171,4 @@ def catalog_delete_files(req: CatalogFilesDeleteRequest) -> None:
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=listen_port("8002"))
+    uvicorn.run(app, host=listen_host(), port=listen_port("8002"))

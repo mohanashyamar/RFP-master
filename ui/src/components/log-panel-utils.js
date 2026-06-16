@@ -7,7 +7,7 @@ export const createLogId = () => {
     return `log-${globalThis.crypto.randomUUID()}`
   }
   logIdCounter += 1
-  return `log-${Date.now()}-${logIdCounter}-${Math.random().toString(36).slice(2, 9)}`
+  return `log-${Date.now()}-${logIdCounter}`
 }
 
 export const withLogId = (entry) => ({

@@ -55,13 +55,41 @@ class GenerationPipeline:
         org_id: str | None = None,
     ) -> None:
         self._ctx = ctx
-        self._org_id = (org_id or "").strip() or None
         raw = manifest or {}
         project_id = str(raw.get("project_id", ""))
+        resolved_org = (org_id or "").strip() or None
+        if resolved_org is None and project_id:
+            try:
+                from local_rag.org.storage import require_project_org_id
+
+                resolved_org = require_project_org_id(project_id)
+            except Exception:
+                resolved_org = None
+        self._org_id = resolved_org
         gen_raw = merge_prompts_from_files(project_id, dict(raw.get("generation") or {}))
         merged = {**raw, "generation": gen_raw}
         self._manifest = merged
-        self._config = generation_from_manifest(merged)
+        from local_rag.prompt.resolve import resolve_prompt_config_uncached
+
+        resolved = resolve_prompt_config_uncached(
+            org_id=self._org_id,
+            project_id=project_id,
+            manifest=merged,
+        )
+        self._resolved = resolved
+        base_cfg = generation_from_manifest(merged)
+        self._config = GenerationConfig(
+            enabled=base_cfg.enabled,
+            credential_ref=base_cfg.credential_ref,
+            provider=base_cfg.provider,
+            model=base_cfg.model,
+            temperature=base_cfg.temperature,
+            max_output_tokens=base_cfg.max_output_tokens,
+            context_profile=resolved.prompts.context_profile,
+            answer_system=resolved.prompts.answer_system,
+            user_template=resolved.prompts.user_template,
+            mcp_instructions=resolved.prompts.mcp_instructions,
+        )
         for msg in validate_generation_config(self._config):
             from local_rag.logger import log
             log.warning("[generation] %s", msg)
@@ -72,12 +100,21 @@ class GenerationPipeline:
 
     def compile_context(self, ranked: list[Any]) -> str:
         from local_rag.formatting.token_budget import trim_results_to_token_budget
+        from local_rag.formatting.xml_delimited import compile_xml_context
 
-        formatter = get_context_formatter(self._config.context_profile)
         if not ranked:
-            return formatter.format(ranked)
+            return compile_xml_context(
+                ranked,
+                profile_id=self._config.context_profile,
+                collection_configs=self._resolved.collection_prompts,
+            )
+        formatter = get_context_formatter(self._config.context_profile)
         trimmed = trim_results_to_token_budget(ranked, formatter=formatter)
-        return formatter.format(trimmed)
+        return compile_xml_context(
+            trimmed,
+            profile_id=self._config.context_profile,
+            collection_configs=self._resolved.collection_prompts,
+        )
 
     async def retrieve_and_generate(
         self,

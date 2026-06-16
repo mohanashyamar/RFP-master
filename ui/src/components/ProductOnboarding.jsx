@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { PRODUCT_ONBOARDING_STEPS } from '../studio/onboarding-steps'
+import { buildProductOnboardingSteps } from '../studio/onboarding-steps'
+import { useOrg } from '../context/OrgContext'
 import { Button } from './ui/button'
 
 const STORAGE_KEY = 'rag-studio-onboarding-dismissed'
@@ -8,7 +9,9 @@ const STORAGE_KEY = 'rag-studio-onboarding-dismissed'
 export const ProductOnboarding = () => {
   const navigate = useNavigate()
   const { pathname } = useLocation()
+  const { activeOrgId } = useOrg()
   const [open, setOpen] = useState(() => localStorage.getItem(STORAGE_KEY) !== '1')
+  const onboardingSteps = buildProductOnboardingSteps(activeOrgId || '')
 
   if (!open || pathname.startsWith('/onboarding')) return null
 
@@ -49,7 +52,7 @@ export const ProductOnboarding = () => {
         </div>
       </div>
       <ol className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {PRODUCT_ONBOARDING_STEPS.map((step, index) => (
+        {onboardingSteps.map((step, index) => (
           <li
             key={step.id}
             className="flex flex-col gap-2 text-xs text-indigo-950 bg-white/70 border border-indigo-100 rounded-lg px-3 py-2"

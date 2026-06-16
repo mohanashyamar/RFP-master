@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
     expires_at TIMESTAMPTZ,
     last_used_at TIMESTAMPTZ,
     revoked_at TIMESTAMPTZ,
-    rotation_grace_until TIMESTAMPTZ
+    rotation_grace_until TIMESTAMPTZ,
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL
 )
 """
 
@@ -477,6 +478,40 @@ CREATE TABLE IF NOT EXISTS org_retrieval_config (
 )
 """
 
+ORG_PROMPT_CONFIG_TABLE = """
+CREATE TABLE IF NOT EXISTS org_prompt_config (
+    org_id TEXT PRIMARY KEY REFERENCES organizations(org_id) ON DELETE CASCADE,
+    answer_system TEXT NOT NULL DEFAULT '',
+    user_template TEXT NOT NULL DEFAULT '',
+    mcp_instructions TEXT NOT NULL DEFAULT '',
+    rerank_instruction TEXT NOT NULL DEFAULT '',
+    context_profile TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_org_rerank_length CHECK (char_length(rerank_instruction) <= 500)
+)
+"""
+
+ORG_COLLECTION_PROMPTS_TABLE = """
+CREATE TABLE IF NOT EXISTS org_collection_prompts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id TEXT NOT NULL REFERENCES organizations(org_id) ON DELETE CASCADE,
+    corpus_type TEXT NOT NULL,
+    label TEXT NOT NULL,
+    preamble TEXT NOT NULL DEFAULT '',
+    rerank_instruction TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_org_collection_corpus UNIQUE (org_id, corpus_type),
+    CONSTRAINT chk_preamble_length CHECK (char_length(preamble) <= 2000),
+    CONSTRAINT chk_rerank_length CHECK (char_length(rerank_instruction) <= 500)
+)
+"""
+
+ORG_COLLECTION_PROMPTS_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_org_collection_prompts_org
+    ON org_collection_prompts (org_id)
+"""
+
 ALL_DDL_STATEMENTS: tuple[str, ...] = (
     WORKSPACE_MANIFEST_TABLE,
     WORKSPACE_NODES_TABLE,
@@ -524,4 +559,7 @@ ALL_DDL_STATEMENTS: tuple[str, ...] = (
     ORG_CUSTOM_ROLES_TABLE,
     ORG_CUSTOM_ROLES_INDEX,
     ORG_RETRIEVAL_CONFIG_TABLE,
+    ORG_PROMPT_CONFIG_TABLE,
+    ORG_COLLECTION_PROMPTS_TABLE,
+    ORG_COLLECTION_PROMPTS_INDEX,
 )

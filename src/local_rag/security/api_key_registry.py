@@ -110,22 +110,25 @@ def load_scoped_api_keys() -> dict[str, frozenset[str]]:
 
 
 def load_scoped_api_key_registries() -> tuple[dict[str, frozenset[str]], dict[str, dict[str, str]]]:
-    raw = os.getenv("SMARTD_API_KEYS", "").strip()
     registry: dict[str, frozenset[str]] = {}
     role_maps: dict[str, dict[str, str]] = {}
+    postgres_mode = os.getenv("PROJECT_STORE", "").strip().lower() == "postgres"
+    if postgres_mode:
+        from local_rag.db.postgres import is_postgres_store_enabled
+
+        if is_postgres_store_enabled():
+            from local_rag.security.api_key_cache import load_cached_postgres_api_keys
+            from local_rag.security.postgres_api_keys import load_postgres_api_key_registries
+
+            pg_registry, pg_roles = load_postgres_api_key_registries()
+            registry.update(load_cached_postgres_api_keys(lambda: pg_registry))
+            role_maps.update(pg_roles)
+            return registry, role_maps
+    raw = os.getenv("SMARTD_API_KEYS", "").strip()
     if raw:
         env_registry, env_roles = _parse_scoped_keys(raw)
         registry.update(env_registry)
         role_maps.update(env_roles)
-    if os.getenv("PROJECT_STORE", "").strip().lower() == "postgres":
-        from local_rag.db.postgres import is_postgres_store_enabled
-        from local_rag.security.api_key_cache import load_cached_postgres_api_keys
-        from local_rag.security.postgres_api_keys import load_postgres_api_key_registries
-
-        if is_postgres_store_enabled():
-            pg_registry, pg_roles = load_postgres_api_key_registries()
-            registry.update(load_cached_postgres_api_keys(lambda: pg_registry))
-            role_maps.update(pg_roles)
     return registry, role_maps
 
 

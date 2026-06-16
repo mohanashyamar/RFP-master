@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from api.deps.admin import require_platform_admin
 from api.deps.org_request import require_org_path_ingest_admin, require_org_path_reader
+from api.openapi_responses import RESPONSE_ORG_POSTGRES
 from api.services import org_ingest_config_service as ingest_svc
 
 router = APIRouter(prefix="/api/organizations", tags=["organizations", "ingest-config"])
@@ -42,7 +43,7 @@ def _handle_value_error(exc: ValueError) -> None:
     raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/{org_id}/ingest-config")
+@router.get("/{org_id}/ingest-config", responses=RESPONSE_ORG_POSTGRES)
 async def get_org_ingest_config(
     org_id: Annotated[str, Depends(require_org_path_reader)],
 ) -> dict[str, Any]:
@@ -50,7 +51,7 @@ async def get_org_ingest_config(
     return await asyncio.to_thread(ingest_svc.get_org_ingest_config, org_id)
 
 
-@admin_router.get("/{org_id}/ingest-config")
+@admin_router.get("/{org_id}/ingest-config", responses=RESPONSE_ORG_POSTGRES)
 async def admin_get_org_ingest_config(
     org_id: str,
     _: Annotated[None, Depends(require_platform_admin)],
@@ -59,7 +60,7 @@ async def admin_get_org_ingest_config(
     return await asyncio.to_thread(ingest_svc.get_org_ingest_config, org_id)
 
 
-@admin_router.patch("/{org_id}/ingest-config")
+@admin_router.patch("/{org_id}/ingest-config", responses=RESPONSE_ORG_POSTGRES)
 async def admin_patch_org_ingest_config(
     org_id: str,
     body: OrgIngestConfigPatchRequest,
@@ -84,7 +85,7 @@ async def admin_patch_org_ingest_config(
         _handle_value_error(exc)
 
 
-@router.patch("/{org_id}/ingest-config")
+@router.patch("/{org_id}/ingest-config", responses=RESPONSE_ORG_POSTGRES)
 async def patch_org_ingest_config(
     org_id: Annotated[str, Depends(require_org_path_ingest_admin)],
     body: OrgIngestConfigPatchRequest,

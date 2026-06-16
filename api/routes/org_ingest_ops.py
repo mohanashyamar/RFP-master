@@ -8,6 +8,23 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.deps.org_request import require_org_path_admin
 from api.errors import ErrorCode, problem_detail
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_401,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_410,
+    RESPONSE_413,
+    RESPONSE_415,
+    RESPONSE_422,
+    RESPONSE_500,
+    RESPONSE_501,
+    RESPONSE_502,
+    RESPONSE_503,
+)
+
 
 router = APIRouter(prefix="/api/organizations", tags=["organizations", "ingest"])
 
@@ -43,7 +60,7 @@ def list_org_ingest_dlq(
     return {"org_id": org_id, "items": list_dlq_entries(limit=capped, org_id=org_id)}
 
 
-@router.post("/{org_id}/ingest/dlq/{job_id}/requeue")
+@router.post("/{org_id}/ingest/dlq/{job_id}/requeue", responses=RESPONSE_404)
 def requeue_org_ingest_dlq(
     org_id: Annotated[str, Depends(require_org_path_admin)],
     job_id: str,

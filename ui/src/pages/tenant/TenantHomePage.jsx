@@ -21,8 +21,10 @@ import { OrgConnectorsPanel } from '../../components/org/OrgConnectorsPanel'
 import { OrgSsoPanel } from '../../components/org/OrgSsoPanel'
 import { OrgTelemetryPanel } from '../../components/org/OrgTelemetryPanel'
 import { OrgRetrievalConfigPanel } from '../../components/org/OrgRetrievalConfigPanel'
+import { OrgAiBehaviorPanel } from '../../components/org/OrgAiBehaviorPanel'
 import { OrgRolesPanel } from '../../components/org/OrgRolesPanel'
 import { OrgAuditRetentionPanel } from '../../components/org/OrgAuditRetentionPanel'
+import { MyMcpKeysPanel } from '../../components/org/MyMcpKeysPanel'
 
 export const TenantHomePage = () => {
   const routes = useTenantRoutes()
@@ -132,10 +134,11 @@ export const TenantHomePage = () => {
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-xl p-5">
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <p className="text-xs font-medium text-slate-500 uppercase tracking-wide mb-3">
-          Connection details
+          MCP access
         </p>
+        <MyMcpKeysPanel orgId={activeOrgId} />
         <OrgConnectionDetails
           orgId={activeOrgId}
           orgDisplayName={activeOrg.display_name}
@@ -156,6 +159,7 @@ export const TenantHomePage = () => {
           <OrgSecurityPanel orgId={activeOrgId} readOnly={orgAdminReadOnly} />
           <OrgTelemetryPanel orgId={activeOrgId} readOnly={settingsReadOnly} />
           <OrgRetrievalConfigPanel orgId={activeOrgId} readOnly={settingsReadOnly} />
+          <OrgAiBehaviorPanel orgId={activeOrgId} readOnly={settingsReadOnly} />
           <OrgAuditRetentionPanel orgId={activeOrgId} readOnly={settingsReadOnly} />
           <OrgRolesPanel orgId={activeOrgId} readOnly={settingsReadOnly} />
         </section>

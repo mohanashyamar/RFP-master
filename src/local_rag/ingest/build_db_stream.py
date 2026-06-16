@@ -70,18 +70,21 @@ def ingest_file_streaming(
         project_id=hash_tracker.project_id,
     )
     digest = file_hash(filepath)
-    if added == 0 and unchanged == 0:
-        if not _file_has_indexed_chunks(
+    if (
+        added == 0
+        and unchanged == 0
+        and not _file_has_indexed_chunks(
             collection,
             source_key,
             org_id=hash_tracker.org_id,
             project_id=hash_tracker.project_id,
-        ):
-            log.warning(
-                "%s: parsed to zero indexed chunks — not recording ingest_state hash",
-                source_key,
-            )
-            return
+        )
+    ):
+        log.warning(
+            "%s: parsed to zero indexed chunks — not recording ingest_state hash",
+            source_key,
+        )
+        return
     hash_tracker.record(source_key, digest)
     if hash_tracker.org_id and hash_tracker.project_id:
         from local_rag.db.ingest_document_store import register_ingested_document

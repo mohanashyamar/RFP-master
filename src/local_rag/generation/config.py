@@ -7,8 +7,7 @@ from typing import Any
 
 from local_rag.formatting.profiles import DEFAULT_CONTEXT_PROFILE, KNOWN_PROFILE_IDS
 from local_rag.generation.template_registry import resolve_generation_prompts
-
-DEFAULT_USER_TEMPLATE = "{{context}}\n\nQuestion: {{question}}"
+from local_rag.prompt.defaults import DEFAULT_USER_TEMPLATE
 
 
 def _resolve_max_output_tokens(raw: dict) -> int:
@@ -30,6 +29,7 @@ class GenerationConfig:
     context_profile: str = DEFAULT_CONTEXT_PROFILE
     answer_system: str = ""
     user_template: str = DEFAULT_USER_TEMPLATE
+    mcp_instructions: str = ""
 
     def effective_system_prompt(self) -> str:
         return self.answer_system.strip()
@@ -53,6 +53,7 @@ def generation_from_manifest(manifest: dict[str, Any] | None) -> GenerationConfi
         ).strip().lower(),
         answer_system=answer_system,
         user_template=user_template,
+        mcp_instructions=str(raw.get("mcp_instructions", "") or "").strip(),
     )
     for msg in validate_generation_config(cfg):
         from local_rag.logger import log

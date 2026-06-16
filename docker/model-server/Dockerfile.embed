@@ -1,10 +1,11 @@
 # Embedding-only model server (≤8GB target).
-ARG PYTHON_BASE=python@sha256:e4fa1f978c539608a10cdf74700ac32a3f719dfc6e8b6b6001da82deb36302a2
+ARG PYTHON_BASE=cgr.dev/chainguard/python@sha256:d45c16a1807036a402f2101a1e82863468c923d85a2ed4817b2b12b2f0ee54dd
 FROM ${PYTHON_BASE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MODEL_SERVER_PORT=8002 \
+    MODEL_SERVER_BIND_HOST=0.0.0.0 \
     SERVER_ID=embed-server \
     EMBEDDING_MODEL=BAAI/bge-m3 \
     RERANKER_MODEL=BAAI/bge-reranker-v2-m3
@@ -24,5 +25,9 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 
 COPY docker/model-server/common.py ./common.py
 COPY docker/model-server/embed_app.py ./embed_app.py
+RUN groupadd --system --gid 10001 modelserver \
+    && useradd --system --uid 10001 --gid modelserver --home-dir /app --shell /usr/sbin/nologin modelserver \
+    && chown -R modelserver:modelserver /app
+USER modelserver
 EXPOSE 8002
 CMD ["python", "embed_app.py"]

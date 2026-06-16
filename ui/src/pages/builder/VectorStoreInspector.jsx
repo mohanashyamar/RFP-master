@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { useQuery } from '@tanstack/react-query'
 import { fetchCapabilities } from '../../studio/api'
 
@@ -34,13 +35,22 @@ const BackendPanel = ({ title, description, block, extraRows = [] }) => {
 BackendPanel.propTypes = {
   title: PropTypes.string.isRequired,
   description: PropTypes.string,
-  block: PropTypes.object,
+  block: PropTypes.shape({
+    configured: PropTypes.bool,
+    reachable: PropTypes.bool,
+  }),
   extraRows: PropTypes.arrayOf(
     PropTypes.shape({
       label: PropTypes.string.isRequired,
       value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
     }),
   ),
+}
+
+BackendPanel.defaultProps = {
+  description: '',
+  block: null,
+  extraRows: [],
 }
 
 export const VectorStoreInspector = () => {

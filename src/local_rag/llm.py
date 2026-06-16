@@ -138,10 +138,9 @@ def _resolve_llm_connection() -> tuple[str, str, str, str]:
 
 def default_system_prompt() -> str:
     """Legacy helper; prefer GenerationPipeline + template registry."""
-    return (
-        "You are a helpful assistant. Use ONLY the provided reference materials. "
-        "Do not invent facts. If materials are insufficient, say so briefly."
-    )
+    from local_rag.prompt.defaults import platform_default_answer_system
+
+    return platform_default_answer_system()
 
 
 _SYSTEM_PROMPT = default_system_prompt()

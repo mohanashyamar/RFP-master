@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '../components/ui/button'
@@ -338,4 +339,14 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
       </div>
     </div>
   )
+}
+
+TemplatesPage.propTypes = {
+  embedded: PropTypes.bool,
+  onDirtyChange: PropTypes.func,
+}
+
+TemplatesPage.defaultProps = {
+  embedded: false,
+  onDirtyChange: undefined,
 }

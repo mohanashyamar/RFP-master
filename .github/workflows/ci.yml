@@ -24,7 +24,6 @@ jobs:
             tests/test_mcp_org_bootstrap.py \
             tests/test_org_request_scope.py \
             tests/test_org_connection_details.py \
-            tests/test_mcp_generate_org_answer.py \
             tests/test_api_key_registry.py \
             tests/test_api_key_org_routes.py
 

@@ -9,13 +9,16 @@ from pathlib import Path
 
 RESPONSE_CONST = {
     400: "RESPONSE_400",
+    401: "RESPONSE_401",
     403: "RESPONSE_403",
     404: "RESPONSE_404",
     409: "RESPONSE_409",
+    410: "RESPONSE_410",
     413: "RESPONSE_413",
     415: "RESPONSE_415",
     422: "RESPONSE_422",
     500: "RESPONSE_500",
+    501: "RESPONSE_501",
     502: "RESPONSE_502",
     503: "RESPONSE_503",
 }
@@ -24,20 +27,23 @@ IMPORT_LINES = [
     "from api.openapi_responses import (",
     "    merge_responses,",
     "    RESPONSE_400,",
+    "    RESPONSE_401,",
     "    RESPONSE_403,",
     "    RESPONSE_404,",
     "    RESPONSE_409,",
+    "    RESPONSE_410,",
     "    RESPONSE_413,",
     "    RESPONSE_415,",
     "    RESPONSE_422,",
     "    RESPONSE_500,",
+    "    RESPONSE_501,",
     "    RESPONSE_502,",
     "    RESPONSE_503,",
     ")",
 ]
 
 ROUTER_METHODS = {"get", "post", "put", "delete", "patch", "head", "options"}
-ROUTER_TARGETS = {"router", "app"}
+ROUTER_TARGETS = {"router", "app", "admin_router", "public_router"}
 
 
 def _is_router_decorator(node: ast.AST) -> bool:
@@ -128,10 +134,12 @@ def _patch_decorator_line(line: str, merge_expr: str) -> str:
 
 
 def _find_import_insert_index(lines: list[str]) -> int:
-    """Insert after the full import block (including multi-line imports)."""
+    """Insert after the module-level import block (excluding indented imports)."""
     insert_at = 0
     paren_depth = 0
     for i, line in enumerate(lines):
+        if line[:1].isspace() and not line.strip().startswith("#"):
+            continue
         stripped = line.strip()
         if stripped.startswith(("from ", "import ")) or paren_depth > 0:
             paren_depth += line.count("(") - line.count(")")
@@ -205,7 +213,10 @@ def patch_file(path: Path) -> bool:
     source = _ensure_openapi_import(path.read_text(encoding="utf-8"))
     tree = ast.parse(source)
     lines = source.splitlines(keepends=True)
-    changed = any(_apply_responses_to_route(lines, node) for node in tree.body)
+    changed = False
+    for node in tree.body:
+        if _apply_responses_to_route(lines, node):
+            changed = True
     if changed:
         path.write_text("".join(lines), encoding="utf-8")
     return changed

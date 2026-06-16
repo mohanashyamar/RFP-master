@@ -78,7 +78,7 @@ export const OrgAuditRetentionPanel = ({ orgId, readOnly }) => {
       {error && <p className="text-xs text-red-700">{error}</p>}
       {message && <p className="text-xs text-emerald-700">{message}</p>}
       <label className="block text-xs text-slate-600">
-        Retention days (blank = platform default)
+        <span className="block">Retention days (blank = platform default)</span>
         <input
           type="number"
           min={1}

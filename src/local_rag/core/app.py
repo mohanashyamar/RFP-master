@@ -13,6 +13,7 @@ from local_rag.core.context_builder import RAGContextBuilder
 from local_rag.core.rag_config import RAGConfig
 from local_rag.engine import RetrievalEngine
 from local_rag.ingest.pipeline import IngestPipeline
+from local_rag.ingest.cancel import IngestCancelToken
 from local_rag.ingest.types import IngestResult
 from local_rag.retrieval import RetrievalOutcome
 from local_rag.runtime.bootstrap import bootstrap_runtime
@@ -99,6 +100,11 @@ class RAGApp:
                 clean_first: bool = False,
                 formats: list[str] | None = None,
                 on_progress: Callable[[str, int, int], None] | None = None,
+                on_note: Callable[[str], None] | None = None,
+                sweep_removed_sources: bool = False,
+                staging_roots: list[Path] | None = None,
+                cancel_token: IngestCancelToken | None = None,
+                dry_run: bool = False,
             ) -> IngestResult:
                 paths = list(files)
                 app._fire("before_ingest", paths, clean_first=clean_first, formats=formats)
@@ -107,6 +113,11 @@ class RAGApp:
                     clean_first=clean_first,
                     formats=formats,
                     on_progress=on_progress,
+                    on_note=on_note,
+                    sweep_removed_sources=sweep_removed_sources,
+                    staging_roots=staging_roots,
+                    cancel_token=cancel_token,
+                    dry_run=dry_run,
                 )
                 app._fire("after_ingest", result)
                 return result

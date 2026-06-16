@@ -34,6 +34,29 @@ const parseSseChunk = (chunk, handlers) => {
   return terminalEventReceived
 }
 
+const parseStreamErrorMessage = async (res) => {
+  const bodyText = await res.text()
+  if (!bodyText) {
+    return { message: `Generation failed (${res.status})`, body: null }
+  }
+  try {
+    const parsedBody = JSON.parse(bodyText)
+    return { message: parseApiDetail(parsedBody.detail), body: parsedBody }
+  } catch {
+    return { message: bodyText.slice(0, 500), body: null }
+  }
+}
+
+const consumeSseParts = (parts, handlers) => {
+  let terminalEventReceived = false
+  for (const part of parts) {
+    if (parseSseChunk(part, handlers)) {
+      terminalEventReceived = true
+    }
+  }
+  return terminalEventReceived
+}
+
 export const consumeGenerateStream = async (url, body, handlers, options = {}) => {
   const res = await fetchWithAuthRetry({
     url,
@@ -46,17 +69,7 @@ export const consumeGenerateStream = async (url, body, handlers, options = {}) =
     includeJson: true,
   })
   if (!res.ok) {
-    const bodyText = await res.text()
-    let message = `Generation failed (${res.status})`
-    let parsedBody = null
-    if (bodyText) {
-      try {
-        parsedBody = JSON.parse(bodyText)
-        message = parseApiDetail(parsedBody.detail)
-      } catch {
-        message = bodyText.slice(0, 500)
-      }
-    }
+    const { message, body: parsedBody } = await parseStreamErrorMessage(res)
     throw new ApiHttpError(message, { status: res.status, body: parsedBody })
   }
   if (!res.body) {
@@ -72,16 +85,12 @@ export const consumeGenerateStream = async (url, body, handlers, options = {}) =
     buffer += decoder.decode(value, { stream: true })
     const parts = buffer.split('\n\n')
     buffer = parts.pop() || ''
-    for (const part of parts) {
-      if (parseSseChunk(part, handlers)) {
-        terminalEventReceived = true
-      }
-    }
-  }
-  if (buffer.trim()) {
-    if (parseSseChunk(buffer, handlers)) {
+    if (consumeSseParts(parts, handlers)) {
       terminalEventReceived = true
     }
+  }
+  if (buffer.trim() && consumeSseParts([buffer], handlers)) {
+    terminalEventReceived = true
   }
   if (!terminalEventReceived) {
     handlers.onError('Stream ended unexpectedly')

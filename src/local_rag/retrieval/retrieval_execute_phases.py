@@ -175,6 +175,28 @@ def maybe_apply_multi_hop(
     return raw_results, diagnostics, retrieval_ms, True
 
 
+def _dominant_corpus_type(results: list) -> str | None:
+    counts: dict[str, int] = {}
+    for res in results:
+        corpus_type = str(getattr(res, "corpus_type", "") or "").strip()
+        if corpus_type:
+            counts[corpus_type] = counts.get(corpus_type, 0) + 1
+    if not counts:
+        return None
+    return max(counts, key=counts.get)
+
+
+def _effective_rerank_instruction(raw_results: list, retrieval_cfg: RetrievalConfig) -> str:
+    from local_rag.org.context import get_active_org_id
+    from local_rag.prompt.rerank import resolve_rerank_instruction
+
+    return resolve_rerank_instruction(
+        org_id=get_active_org_id(),
+        corpus_type=_dominant_corpus_type(raw_results),
+        project_instruction=retrieval_cfg.rerank_instruction,
+    )
+
+
 def rerank_and_resolve(
     *,
     trace: TraceCollector,
@@ -193,12 +215,13 @@ def rerank_and_resolve(
 
     rerank_start = time.perf_counter()
     trace.start("rerank")
+    rerank_instruction = _effective_rerank_instruction(raw_results, retrieval_cfg)
     ranked, reranker_used = _rerank_with_fallback(
         reranker_impl,
         query=query,
         raw_results=raw_results,
         top_n=max_results,
-        instruction=retrieval_cfg.rerank_instruction,
+        instruction=rerank_instruction,
         rerank_query=rerank_query,
     )
     rerank_ms += (time.perf_counter() - rerank_start) * 1000

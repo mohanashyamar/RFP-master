@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from api.deps.admin import require_platform_admin
 from api.deps.org_request import require_org_path_admin, require_org_path_reader
+from api.openapi_responses import RESPONSE_ORG_POSTGRES
 from api.services import org_rate_limit_service as rate_svc
 
 router = APIRouter(prefix="/api/organizations", tags=["organizations", "rate-limits"])
@@ -34,7 +35,7 @@ def _require_postgres() -> None:
         )
 
 
-@router.get("/{org_id}/rate-limits")
+@router.get("/{org_id}/rate-limits", responses=RESPONSE_ORG_POSTGRES)
 async def get_org_rate_limits(
     org_id: Annotated[str, Depends(require_org_path_reader)],
 ) -> dict[str, Any]:
@@ -42,7 +43,7 @@ async def get_org_rate_limits(
     return await asyncio.to_thread(rate_svc.get_org_rate_limits, org_id)
 
 
-@router.patch("/{org_id}/rate-limits")
+@router.patch("/{org_id}/rate-limits", responses=RESPONSE_ORG_POSTGRES)
 async def patch_org_rate_limits(
     org_id: Annotated[str, Depends(require_org_path_admin)],
     body: OrgRateLimitPatchRequest,
@@ -59,7 +60,7 @@ async def patch_org_rate_limits(
     )
 
 
-@admin_router.get("/{org_id}/rate-limits")
+@admin_router.get("/{org_id}/rate-limits", responses=RESPONSE_ORG_POSTGRES)
 async def admin_get_org_rate_limits(
     org_id: str,
     _: Annotated[None, Depends(require_platform_admin)],
@@ -68,7 +69,7 @@ async def admin_get_org_rate_limits(
     return await asyncio.to_thread(rate_svc.get_org_rate_limits, org_id)
 
 
-@admin_router.patch("/{org_id}/rate-limits")
+@admin_router.patch("/{org_id}/rate-limits", responses=RESPONSE_ORG_POSTGRES)
 async def admin_patch_org_rate_limits(
     org_id: str,
     body: OrgRateLimitPatchRequest,

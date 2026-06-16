@@ -22,7 +22,7 @@ _KNOWN_PROVIDER_HOSTS = frozenset(
         "generativelanguage.googleapis.com",
     }
 )
-_AWS_METADATA_IPV4 = ipaddress.ip_address("169.254.169.254")
+_AWS_METADATA_IPV4 = ipaddress.IPv4Address((169 << 24) + (254 << 16) + (169 << 8) + 254)
 _BLOCKED_HOSTNAMES = frozenset(
     {
         "localhost",

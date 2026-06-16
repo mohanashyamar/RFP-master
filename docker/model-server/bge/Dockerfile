@@ -1,6 +1,6 @@
 # Jenkins bge component — combined embed + rerank on port 8002 (Kaniko: docker/model-server/bge/Dockerfile).
 # Wolfi/Chainguard Python base — digest pinned in versions.env (PYTHON_BASE).
-ARG PYTHON_BASE=cgr.dev/chainguard/python:latest-dev@sha256:d45c16a1807036a402f2101a1e82863468c923d85a2ed4817b2b12b2f0ee54dd
+ARG PYTHON_BASE=cgr.dev/chainguard/python@sha256:d45c16a1807036a402f2101a1e82863468c923d85a2ed4817b2b12b2f0ee54dd
 FROM ${PYTHON_BASE}
 
 USER root
@@ -9,6 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     MODEL_SERVER_PORT=8002 \
+    MODEL_SERVER_BIND_HOST=0.0.0.0 \
     SERVER_ID=bge \
     EMBEDDING_MODEL=BAAI/bge-m3 \
     RERANKER_MODEL=BAAI/bge-reranker-v2-m3 \
@@ -24,6 +25,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --require-hashes --only-binary :all: -r requirements.txt
 
 COPY docker/model-server/common.py ./common.py
+COPY docker/model-server/catalog_paths.py ./catalog_paths.py
 COPY docker/model-server/catalog_download.py ./catalog_download.py
 COPY docker/model-server/app.py ./app.py
 

@@ -16,10 +16,7 @@ class McpOrgHeaderMiddleware(BaseHTTPMiddleware):
     """Bind optional default org_id from X-Org-Id for the MCP request lifetime."""
 
     async def dispatch(self, request: Request, call_next):
-        org_header = (
-            str(request.headers.get(_ORG_HEADER) or "").strip()
-            or str(request.query_params.get("org_id") or "").strip()
-        )
+        org_header = str(request.headers.get(_ORG_HEADER) or "").strip()
         token = None
         if org_header:
             try:

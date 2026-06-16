@@ -196,7 +196,7 @@ export const OrgConnectorsPanel = ({ orgId, readOnly }) => {
       {!readOnly && showCreate && (
         <div className="space-y-2 border border-slate-100 rounded-lg p-3">
           <label className="block text-xs font-medium text-slate-700">
-            Type
+            <span className="block">Type</span>
             <select
               value={connectorType}
               onChange={(e) => setConnectorType(e.target.value)}
@@ -210,7 +210,7 @@ export const OrgConnectorsPanel = ({ orgId, readOnly }) => {
             </select>
           </label>
           <label className="block text-xs font-medium text-slate-700">
-            Display name
+            <span className="block">Display name</span>
             <input
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
@@ -219,7 +219,7 @@ export const OrgConnectorsPanel = ({ orgId, readOnly }) => {
           </label>
           {connectorType === 'local_folder' ? (
             <label className="block text-xs font-medium text-slate-700">
-              Source path
+              <span className="block">Source path</span>
               <input
                 value={sourcePath}
                 onChange={(e) => setSourcePath(e.target.value)}
@@ -230,7 +230,7 @@ export const OrgConnectorsPanel = ({ orgId, readOnly }) => {
           ) : (
             <>
               <label className="block text-xs font-medium text-slate-700">
-                Bucket
+                <span className="block">Bucket</span>
                 <input
                   value={s3Bucket}
                   onChange={(e) => setS3Bucket(e.target.value)}
@@ -238,7 +238,7 @@ export const OrgConnectorsPanel = ({ orgId, readOnly }) => {
                 />
               </label>
               <label className="block text-xs font-medium text-slate-700">
-                Prefix
+                <span className="block">Prefix</span>
                 <input
                   value={s3Prefix}
                   onChange={(e) => setS3Prefix(e.target.value)}
@@ -246,7 +246,7 @@ export const OrgConnectorsPanel = ({ orgId, readOnly }) => {
                 />
               </label>
               <label className="block text-xs font-medium text-slate-700">
-                Access key ID
+                <span className="block">Access key ID</span>
                 <input
                   value={accessKeyId}
                   onChange={(e) => setAccessKeyId(e.target.value)}
@@ -254,7 +254,7 @@ export const OrgConnectorsPanel = ({ orgId, readOnly }) => {
                 />
               </label>
               <label className="block text-xs font-medium text-slate-700">
-                Secret access key
+                <span className="block">Secret access key</span>
                 <input
                   type="password"
                   value={secretAccessKey}

@@ -87,6 +87,7 @@ export const OrgMembersPanel = ({ orgId }) => {
   const [inviteEmail, setInviteEmail] = useState('')
   const [invitePassword, setInvitePassword] = useState('')
   const [inviteRole, setInviteRole] = useState('member')
+  const [invitedMcpSecret, setInvitedMcpSecret] = useState('')
 
   const loadMembers = useCallback(async () => {
     if (!orgId) return
@@ -129,11 +130,18 @@ export const OrgMembersPanel = ({ orgId }) => {
     if (!email) return
     setInviting(true)
     setError('')
+    setInvitedMcpSecret('')
     try {
       const body = { email, role: inviteRole }
       const password = invitePassword.trim()
       if (password) body.password = password
       const data = await inviteOrgMember(orgId, body)
+      if (data?.mcp_api_key?.key_secret) {
+        setInvitedMcpSecret(data.mcp_api_key.key_secret)
+        toast.success('Member invited — copy their MCP API key now')
+      } else {
+        toast.success('Member invited')
+      }
       if (data?.member) {
         setMembers((prev) => {
           const without = prev.filter((member) => member.user_id !== data.member.user_id)
@@ -144,7 +152,6 @@ export const OrgMembersPanel = ({ orgId }) => {
       }
       setInviteEmail('')
       setInvitePassword('')
-      toast.success('Member invited')
     } catch (err) {
       const message = err.message || 'Failed to invite member'
       setError(message)
@@ -243,8 +250,17 @@ export const OrgMembersPanel = ({ orgId }) => {
         </div>
         <p className="text-xs text-slate-500">
           New users need an initial password (they will be prompted to change it). Existing users
-          only need their email.
+          only need their email. An MCP API key is provisioned by default — copy it from the box
+          below when shown.
         </p>
+        {invitedMcpSecret && (
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-emerald-800">Invite MCP API key (shown once)</p>
+            <div className="text-xs bg-slate-900 text-slate-100 rounded-lg px-3 py-2 font-mono break-all">
+              {invitedMcpSecret}
+            </div>
+          </div>
+        )}
       </form>
       <p className={CLASS.sectionTitle}>Members</p>
       <ul className={CLASS.memberList}>

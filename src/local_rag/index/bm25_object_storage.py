@@ -10,6 +10,7 @@ from local_rag.org.storage import project_bm25_path
 from local_rag.logger import log
 
 BM25_JSON_NAME = "bm25_corpus.json"
+BM25_JSON_TMP_NAME = "bm25_corpus.json.tmp"
 BM25_HMAC_NAME = "bm25_index.hmac"
 BM25_STORAGE_DEFAULT_PREFIX = "bm25/"
 
@@ -221,9 +222,9 @@ def write_bm25_sidecar(db_path: Path, *, json_text: str, hmac_text: str) -> None
         storage.write(org_id, project_id, BM25_HMAC_NAME, hmac_text.encode("utf-8"))
     try:
         db_path.mkdir(parents=True, exist_ok=True)
-        write_text_under_root(db_path, "bm25_corpus.json.tmp", json_text)
+        write_text_under_root(db_path, BM25_JSON_TMP_NAME, json_text)
         write_text_under_root(db_path, "bm25_index.hmac.tmp", hmac_text)
-        replace_file_under_root(db_path, "bm25_corpus.json.tmp", BM25_JSON_NAME)
+        replace_file_under_root(db_path, BM25_JSON_TMP_NAME, BM25_JSON_NAME)
         replace_file_under_root(db_path, "bm25_index.hmac.tmp", BM25_HMAC_NAME)
     except OSError as exc:
         log.warning("[bm25] Sidecar write failed path=%s: %s", db_path, exc)
@@ -256,8 +257,8 @@ def write_bm25_sidecar_atomic(db_path: Path, *, json_text: str) -> None:
             pass
     try:
         db_path.mkdir(parents=True, exist_ok=True)
-        write_text_under_root(db_path, "bm25_corpus.json.tmp", json_text)
-        replace_file_under_root(db_path, "bm25_corpus.json.tmp", BM25_JSON_NAME)
+        write_text_under_root(db_path, BM25_JSON_TMP_NAME, json_text)
+        replace_file_under_root(db_path, BM25_JSON_TMP_NAME, BM25_JSON_NAME)
         # Remove stale two-file sidecar; non-fatal if absent.
         (db_path / BM25_HMAC_NAME).unlink(missing_ok=True)
     except OSError as exc:

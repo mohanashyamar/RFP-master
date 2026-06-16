@@ -309,6 +309,7 @@ NodeDetailPanel.propTypes = {
   canEditPermissions: PropTypes.bool,
   onClose: PropTypes.func.isRequired,
   onDeleteNode: PropTypes.func,
+  embedded: PropTypes.bool,
 }
 
 InfraAccordion.propTypes = {

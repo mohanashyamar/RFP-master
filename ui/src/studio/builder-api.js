@@ -113,6 +113,17 @@ export const assignPromptTemplate = (projectId, templateId) =>
     { method: 'POST' },
   )
 
+export const assignBehaviorProfile = (projectId, profileId) =>
+  requestJson(
+    `/api/builder/libraries/${encodeURIComponent(projectId)}/behavior-profiles/${encodeURIComponent(profileId)}/assign`,
+    { method: 'POST' },
+  )
+
+export const clearLibraryPromptOverrides = (projectId) =>
+  requestJson(`/api/builder/libraries/${encodeURIComponent(projectId)}/prompts/clear-overrides`, {
+    method: 'POST',
+  })
+
 export const listBuilderModels = (role, source = 'offline', credentialId = null) => {
   const params = new URLSearchParams({ source })
   if (role) params.set('role', role)

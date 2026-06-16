@@ -18,12 +18,12 @@ router = APIRouter(prefix="/api/admin/audit", tags=["admin"])
 @router.get("", responses=merge_responses(RESPONSE_501, RESPONSE_503))
 def list_data_audit_log(
     _: Annotated[None, Depends(require_platform_admin)],
-    org_id: str | None = Query(default=None),
-    user_id: str | None = Query(default=None),
-    action: str | None = Query(default=None),
-    from_time: datetime | None = Query(default=None, alias="from"),
-    to_time: datetime | None = Query(default=None, alias="to"),
-    limit: int = Query(default=100, ge=1, le=1000),
+    org_id: Annotated[str | None, Query()] = None,
+    user_id: Annotated[str | None, Query()] = None,
+    action: Annotated[str | None, Query()] = None,
+    from_time: Annotated[datetime | None, Query(alias="from")] = None,
+    to_time: Annotated[datetime | None, Query(alias="to")] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
 ) -> dict[str, Any]:
     if not is_postgres_store_enabled():
         raise HTTPException(

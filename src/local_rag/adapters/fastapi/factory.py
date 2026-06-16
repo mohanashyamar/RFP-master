@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import traceback
 import warnings
@@ -74,6 +75,42 @@ def _bootstrap_retrieval_engine(
     app.state.retrieval_engine = retrieval_engine
 
 
+def _run_sync_db_and_bootstrap(
+    app: FastAPI,
+    *,
+    rag_app: RAGApp | None,
+    retrieval_engine: RetrievalEngine | None,
+) -> None:
+    """Blocking migrations, pools, and model preload — run off the event loop."""
+    from local_rag.db.alembic_runner import run_alembic_upgrade, run_pgvector_alembic_upgrade
+    from local_rag.db.postgres import init_postgres_at_startup
+    from local_rag.db.pgvector_pool import init_pgvector_at_startup
+
+    run_alembic_upgrade()
+    run_pgvector_alembic_upgrade()
+    init_postgres_at_startup()
+    init_pgvector_at_startup()
+    _bootstrap_retrieval_engine(app, rag_app, retrieval_engine)
+
+
+def _run_sync_api_startup_tail(*, on_startup: Callable[[], None] | None) -> None:
+    from local_rag.security.identity_env import validate_identity_environment
+    from local_rag.runtime.security_flags import log_insecure_api_warning_if_enabled
+    from local_rag.security.api_key_registry import warn_platform_scoped_api_keys
+    from local_rag.security.bootstrap_policy import maybe_ensure_bootstrap_users
+    from local_rag.vectorstore.chroma_client import ensure_workspace_orgs_chroma
+
+    validate_identity_environment()
+    log_insecure_api_warning_if_enabled()
+    warn_platform_scoped_api_keys()
+    maybe_ensure_bootstrap_users()
+    ensured = ensure_workspace_orgs_chroma()
+    if ensured:
+        log.info("[chroma] ensured tenants for workspace orgs: %s", ", ".join(ensured))
+    if on_startup is not None:
+        on_startup()
+
+
 async def _run_api_startup(
     app: FastAPI,
     *,
@@ -85,38 +122,18 @@ async def _run_api_startup(
     log.info("=" * 55)
     log.info("  %s — starting up", title)
     log.info("=" * 55)
-    _bootstrap_retrieval_engine(app, rag_app, retrieval_engine)
-    from local_rag.db.alembic_runner import run_alembic_upgrade, run_pgvector_alembic_upgrade
-    from local_rag.db.postgres import init_postgres_at_startup
-    from local_rag.db.pgvector_pool import init_pgvector_at_startup
-
-    run_alembic_upgrade()
-    run_pgvector_alembic_upgrade()
-    init_postgres_at_startup()
-    init_pgvector_at_startup()
+    await asyncio.to_thread(
+        _run_sync_db_and_bootstrap,
+        app,
+        rag_app=rag_app,
+        retrieval_engine=retrieval_engine,
+    )
     from local_rag.db.postgres_async import init_async_postgres_at_startup
     from local_rag.db.pgvector_pool_async import init_async_pgvector_at_startup
 
     await init_async_postgres_at_startup()
     await init_async_pgvector_at_startup()
-    from local_rag.security.identity_env import validate_identity_environment
-
-    validate_identity_environment()
-    from local_rag.runtime.security_flags import log_insecure_api_warning_if_enabled
-    from local_rag.security.api_key_registry import warn_platform_scoped_api_keys
-
-    log_insecure_api_warning_if_enabled()
-    warn_platform_scoped_api_keys()
-    from local_rag.security.bootstrap_policy import maybe_ensure_bootstrap_users
-
-    maybe_ensure_bootstrap_users()
-    from local_rag.vectorstore.chroma_client import ensure_workspace_orgs_chroma
-
-    ensured = ensure_workspace_orgs_chroma()
-    if ensured:
-        log.info("[chroma] ensured tenants for workspace orgs: %s", ", ".join(ensured))
-    if on_startup is not None:
-        on_startup()
+    await asyncio.to_thread(_run_sync_api_startup_tail, on_startup=on_startup)
     log.info("All models loaded. API is ready.")
 
 

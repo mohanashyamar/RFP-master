@@ -1,6 +1,6 @@
 # SmartD API — CPU-only (inference runs on dedicated model-server containers)
 # Wolfi/Chainguard Python base — digest pinned in versions.env (PYTHON_BASE).
-ARG PYTHON_BASE=cgr.dev/chainguard/python:latest-dev@sha256:d45c16a1807036a402f2101a1e82863468c923d85a2ed4817b2b12b2f0ee54dd
+ARG PYTHON_BASE=cgr.dev/chainguard/python@sha256:d45c16a1807036a402f2101a1e82863468c923d85a2ed4817b2b12b2f0ee54dd
 FROM ${PYTHON_BASE}
 
 USER root
@@ -44,6 +44,6 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
   CMD ["/usr/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/live', timeout=5)"]
 
-USER root
+USER 10001
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["python", "-m", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]

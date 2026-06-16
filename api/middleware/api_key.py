@@ -200,7 +200,7 @@ def _missing_api_key_response() -> JSONResponse:
         status_code=503,
         content={
             "detail": (
-                "SMARTD_API_KEY or SMARTD_API_KEYS is required in production. "
+                "Postgres-backed API keys or SMARTD_API_KEYS is required in production. "
                 "Set SMARTD_ALLOW_INSECURE_API=true for dev only."
             ),
         },

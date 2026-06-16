@@ -56,11 +56,14 @@ export const DesignHistoryDrawer = ({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/30">
-      <div
-        className="w-full max-w-sm bg-white shadow-xl h-full flex flex-col"
-        role="dialog"
-        aria-modal="true"
+      <dialog
+        open
+        className="w-full max-w-sm bg-white shadow-xl h-full flex flex-col m-0 max-h-none border-0 p-0"
         aria-label="Design history"
+        onCancel={(event) => {
+          event.preventDefault()
+          onClose()
+        }}
       >
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-slate-900">Design history</h3>
@@ -122,7 +125,7 @@ export const DesignHistoryDrawer = ({
             ))}
           </ul>
         </div>
-      </div>
+      </dialog>
     </div>
   )
 }

@@ -5,12 +5,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Coroutine
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, TypeVar
-
-_T = TypeVar("_T")
+from typing import Any
 
 
-def run_coroutine_sync(coro: Coroutine[Any, Any, _T]) -> _T:
+def run_coroutine_sync[T](coro: Coroutine[Any, Any, T]) -> T:
     """Execute ``coro`` whether or not the caller already has a running loop."""
     try:
         asyncio.get_running_loop()

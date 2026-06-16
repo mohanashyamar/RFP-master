@@ -193,7 +193,7 @@ export const OrgVectorDbPanel = ({ orgId, readOnly, busy, onChanged }) => {
                   <div className="space-y-2 pt-1 border-t border-slate-100">
                     {(item.db_type === 'chroma' || item.db_type === 'qdrant') && (
                       <label className="block text-xs text-slate-600">
-                        Endpoint
+                        <span className="block">Endpoint</span>
                         <input
                           type="text"
                           className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
@@ -210,7 +210,7 @@ export const OrgVectorDbPanel = ({ orgId, readOnly, busy, onChanged }) => {
                     )}
                     {item.db_type === 'qdrant' && (
                       <label className="block text-xs text-slate-600">
-                        API key
+                        <span className="block">API key</span>
                         <input
                           type="password"
                           className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
@@ -227,7 +227,7 @@ export const OrgVectorDbPanel = ({ orgId, readOnly, busy, onChanged }) => {
                     )}
                     {item.db_type === 'pgvector' && (
                       <label className="block text-xs text-slate-600">
-                        Connection string
+                        <span className="block">Connection string</span>
                         <input
                           type="password"
                           className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
@@ -288,7 +288,7 @@ export const OrgVectorDbPanel = ({ orgId, readOnly, busy, onChanged }) => {
       {mode === 'byod' && (
         <form className="space-y-3" onSubmit={handleByodSubmit}>
           <label className="block text-xs text-slate-600">
-            Database type
+            <span className="block">Database type</span>
             <select
               className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
               value={byodForm.db_type}
@@ -301,7 +301,7 @@ export const OrgVectorDbPanel = ({ orgId, readOnly, busy, onChanged }) => {
             </select>
           </label>
           <label className="block text-xs text-slate-600">
-            Display name
+            <span className="block">Display name</span>
             <input
               type="text"
               required
@@ -313,7 +313,7 @@ export const OrgVectorDbPanel = ({ orgId, readOnly, busy, onChanged }) => {
           </label>
           {(byodForm.db_type === 'chroma' || byodForm.db_type === 'qdrant') && (
             <label className="block text-xs text-slate-600">
-              Endpoint URL / host
+              <span className="block">Endpoint URL / host</span>
               <input
                 type="text"
                 className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
@@ -325,7 +325,7 @@ export const OrgVectorDbPanel = ({ orgId, readOnly, busy, onChanged }) => {
           )}
           {byodForm.db_type === 'chroma' && (
             <label className="block text-xs text-slate-600">
-              Port
+              <span className="block">Port</span>
               <input
                 type="number"
                 className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
@@ -337,7 +337,7 @@ export const OrgVectorDbPanel = ({ orgId, readOnly, busy, onChanged }) => {
           )}
           {byodForm.db_type === 'qdrant' && (
             <label className="block text-xs text-slate-600">
-              API key
+              <span className="block">API key</span>
               <input
                 type="password"
                 className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
@@ -349,7 +349,7 @@ export const OrgVectorDbPanel = ({ orgId, readOnly, busy, onChanged }) => {
           )}
           {byodForm.db_type === 'pgvector' && (
             <label className="block text-xs text-slate-600">
-              Connection string
+              <span className="block">Connection string</span>
               <input
                 type="password"
                 className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
@@ -360,7 +360,7 @@ export const OrgVectorDbPanel = ({ orgId, readOnly, busy, onChanged }) => {
             </label>
           )}
           <label className="block text-xs text-slate-600">
-            Collection name (optional)
+            <span className="block">Collection name (optional)</span>
             <input
               type="text"
               className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"

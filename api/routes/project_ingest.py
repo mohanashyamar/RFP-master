@@ -181,6 +181,7 @@ def start_project_ingest(
 ):
     from api.ingest_hooks import HOOK_PROJECT
     from api.services.ingest_start import (
+        IngestStartDispatchRequest,
         collect_staged_paths,
         dispatch_project_ingest_start,
         enforce_staged_start_limits,
@@ -255,23 +256,25 @@ def start_project_ingest(
         req.sweep_removed_sources,
     )
     result = dispatch_project_ingest_start(
-        project_id=project_id,
-        org_id=org_id,
-        namespace=ns,
-        job=job,
-        lock=lock,
-        staged_paths=staged,
-        clean_first=req.clean_first,
-        formats=req.formats,
-        sweep_removed_sources=req.sweep_removed_sources,
-        thread_target=_run,
-        thread_args=(req.clean_first, req.formats, staged, req.sweep_removed_sources),
-        idempotency_key=idempotency_key,
-        success_hook=HOOK_PROJECT,
-        correlation_id=correlation_id,
-        webhook_url=req.webhook_url,
-        run_after_utc=req.run_after_utc,
-        priority=req.priority,
+        IngestStartDispatchRequest(
+            project_id=project_id,
+            org_id=org_id,
+            namespace=ns,
+            job=job,
+            lock=lock,
+            staged_paths=staged,
+            clean_first=req.clean_first,
+            formats=req.formats,
+            sweep_removed_sources=req.sweep_removed_sources,
+            thread_target=_run,
+            thread_args=(req.clean_first, req.formats, staged, req.sweep_removed_sources),
+            idempotency_key=idempotency_key,
+            success_hook=HOOK_PROJECT,
+            correlation_id=correlation_id,
+            webhook_url=req.webhook_url,
+            run_after_utc=req.run_after_utc,
+            priority=req.priority,
+        ),
     )
     if result.get("status") == "error":
         log.error("Project ingest dispatch failed project_id=%s org=%s result=%s", project_id, org_id, result)
@@ -547,7 +550,7 @@ def resume_project_ingest(
     if load_manifest(project_id) is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     from api.jobs.ingest_checkpoints import clear_ingest_checkpoint, clear_ingest_pause, load_ingest_checkpoint
-    from api.services.ingest_start import dispatch_project_ingest_start
+    from api.services.ingest_start import IngestStartDispatchRequest, dispatch_project_ingest_start
 
     checkpoint = load_ingest_checkpoint(job_id)
     if checkpoint is None:
@@ -582,27 +585,29 @@ def resume_project_ingest(
         )
 
     result = dispatch_project_ingest_start(
-        project_id=project_id,
-        org_id=org_id,
-        namespace=ns,
-        job=job,
-        lock=lock,
-        staged_paths=remaining,
-        clean_first=bool(payload.get("clean_first")),
-        formats=payload.get("formats"),
-        sweep_removed_sources=bool(payload.get("sweep_removed_sources")),
-        thread_target=_run,
-        thread_args=(
-            bool(payload.get("clean_first")),
-            payload.get("formats"),
-            remaining,
-            bool(payload.get("sweep_removed_sources")),
+        IngestStartDispatchRequest(
+            project_id=project_id,
+            org_id=org_id,
+            namespace=ns,
+            job=job,
+            lock=lock,
+            staged_paths=remaining,
+            clean_first=bool(payload.get("clean_first")),
+            formats=payload.get("formats"),
+            sweep_removed_sources=bool(payload.get("sweep_removed_sources")),
+            thread_target=_run,
+            thread_args=(
+                bool(payload.get("clean_first")),
+                payload.get("formats"),
+                remaining,
+                bool(payload.get("sweep_removed_sources")),
+            ),
+            idempotency_key=None,
+            success_hook=str(payload.get("success_hook") or "project"),
+            correlation_id=str(payload.get("correlation_id") or "") or None,
+            webhook_url=payload.get("webhook_url"),
+            priority=str(payload.get("priority") or "standard"),
         ),
-        idempotency_key=None,
-        success_hook=str(payload.get("success_hook") or "project"),
-        correlation_id=str(payload.get("correlation_id") or "") or None,
-        webhook_url=payload.get("webhook_url"),
-        priority=str(payload.get("priority") or "standard"),
     )
     return {
         "status": result.get("status", "started"),

@@ -12,9 +12,10 @@ REGISTRY=""
 TAG="local"
 SKIP_SYNC_ENV=0
 PUSH=0
+UP=0
 
 usage() {
-  echo "Usage: $0 [--include-jina] [--skip-ui] [--dual-tag-api] [--registry NS] [--tag TAG] [--push] [--skip-sync-env]"
+  echo "Usage: $0 [--include-jina] [--skip-ui] [--dual-tag-api] [--registry NS] [--tag TAG] [--push] [--skip-sync-env] [--up]"
   exit 1
 }
 
@@ -27,6 +28,7 @@ while [ $# -gt 0 ]; do
     --tag) TAG="${2:?}"; shift ;;
     --push) PUSH=1 ;;
     --skip-sync-env) SKIP_SYNC_ENV=1 ;;
+    --up) UP=1 ;;
     -h|--help) usage ;;
     *) echo "Unknown option: $1" >&2; usage ;;
   esac
@@ -97,6 +99,17 @@ if [ -n "$REGISTRY" ]; then
   if [ "$INCLUDE_JINA" -eq 1 ]; then
     publish_image smartd-jina smartd-jina
   fi
+fi
+
+if [ "$UP" -eq 1 ]; then
+  up_services=(api mcp-gateway ingest-worker bge)
+  [ "$SKIP_UI" -eq 0 ] && up_services+=(ui)
+  [ "$INCLUDE_JINA" -eq 1 ] && up_services+=(model-server-jina)
+  echo "Recreating: ${up_services[*]}"
+  docker compose "${compose_args[@]}" "${env_files[@]}" up -d --force-recreate "${up_services[@]}"
+else
+  echo ""
+  echo "Images built. Run with --up to recreate containers, or use 'make dev' for hot-reload."
 fi
 
 echo ""

@@ -28,3 +28,7 @@ When no passage supports an answer after multi-pass search, respond exactly: `In
 ## MULTI-TENANT
 
 Pass `org_id` on each tool call, or set `X-Org-Id` on the MCP HTTP connection. Explicit `org_id` wins over the header.
+
+## ORGANIZATION DISCOVERY
+
+Call `list_workspace_organizations()` to see which organizations your credentials can access. Results are filtered to your API key scope or JWT org grants. Do not assume org IDs that are not returned by that tool.

@@ -1,10 +1,10 @@
 import {
   canConnectBlockPorts,
   describeInvalidPortConnection,
-  getBlockPortTypes,
   isValidPipelinePortConnection,
-  PORT_TYPES,
 } from './pipeline-port-types'
+
+export { getBlockPortTypes, PORT_TYPES } from './pipeline-port-types'
 
 export const LIBRARY_BLOCKS = [
   { id: 'ingest', label: 'Sources', x: 40, y: 40 },
@@ -49,55 +49,72 @@ export function getPipelineEdgeError(source, target) {
   return describeInvalidPortConnection(source, target)
 }
 
-export { getBlockPortTypes, PORT_TYPES }
+const summarizeIngestBlock = (block) =>
+  String(block.sources || 'upload,folder').replaceAll(',', ' · ')
+
+const summarizeChunkBlock = (block) => {
+  const strategy = block.chunker_strategy || 'auto'
+  return `${strategy} · ${block.chunk_tokens ?? 512} tokens`
+}
+
+const summarizeRetrieveBlock = (block) => {
+  const mode = block.mode || (block.hybrid === false ? 'vector' : 'hybrid')
+  const hop = block.multi_hop_mode && block.multi_hop_mode !== 'auto' ? ` · hop ${block.multi_hop_mode}` : ''
+  return `${mode} · top ${block.top_k ?? 8}${hop}`
+}
+
+const summarizeGeneratorBlock = (block) =>
+  block.enabled ? (block.model || 'LLM configured') : 'Disabled'
+
+const summarizeConnectBlock = (block) =>
+  block.mcp ? 'MCP enabled' : 'API'
+
+const summarizeEnrichBlock = (_block, blocks) =>
+  blocks?.ingest?.enrich ? 'Enrichment on' : 'Enrichment'
+
+const summarizeMultiHopBlock = (_block, blocks) => {
+  const mode = blocks?.retrieve?.multi_hop_mode || 'auto'
+  return `Multi-hop · ${mode}`
+}
+
+const summarizeSemanticChunkBlock = (_block, blocks) =>
+  blocks?.chunk?.chunker_strategy || 'semantic'
+
+const summarizeS3ConnectorBlock = (_block, blocks) => {
+  const raw = blocks?.ingest?.sources
+  const hasS3 = Array.isArray(raw)
+    ? raw.includes('s3')
+    : String(raw || '').split(',').map((s) => s.trim()).includes('s3')
+  return hasS3 ? 'S3 enabled' : 'S3 source'
+}
+
+const summarizeQueryRouterBlock = (_block, blocks) => {
+  const mode = blocks?.retrieve?.query_routing_mode || 'auto'
+  return `Query routing · ${mode}`
+}
+
+const summarizeElasticSparseBlock = (_block, blocks) => {
+  const providers = blocks?.retrieve?.retrieval_providers
+  const enabled = Array.isArray(providers) ? providers.includes('elastic-sparse') : false
+  return enabled ? 'Elasticsearch sparse' : 'Elasticsearch'
+}
+
+const BLOCK_SUMMARIZERS = {
+  ingest: summarizeIngestBlock,
+  chunk: summarizeChunkBlock,
+  retrieve: summarizeRetrieveBlock,
+  generator: summarizeGeneratorBlock,
+  connect: summarizeConnectBlock,
+  enrich: summarizeEnrichBlock,
+  multi_hop: summarizeMultiHopBlock,
+  semantic_chunk: summarizeSemanticChunkBlock,
+  s3_connector: summarizeS3ConnectorBlock,
+  query_router: summarizeQueryRouterBlock,
+  elastic_sparse: summarizeElasticSparseBlock,
+}
 
 export function summarizeBlock(blockId, blocks) {
-  const block = blocks?.[blockId] || {}
-  if (blockId === 'ingest') {
-    return String(block.sources || 'upload,folder').replaceAll(',', ' · ')
-  }
-  if (blockId === 'chunk') {
-    const strategy = block.chunker_strategy || 'auto'
-    return `${strategy} · ${block.chunk_tokens ?? 512} tokens`
-  }
-  if (blockId === 'retrieve') {
-    const mode = block.mode || (block.hybrid === false ? 'vector' : 'hybrid')
-    const hop = block.multi_hop_mode && block.multi_hop_mode !== 'auto' ? ` · hop ${block.multi_hop_mode}` : ''
-    return `${mode} · top ${block.top_k ?? 8}${hop}`
-  }
-  if (blockId === 'generator') {
-    return block.enabled ? (block.model || 'LLM configured') : 'Disabled'
-  }
-  if (blockId === 'connect') {
-    return block.mcp ? 'MCP enabled' : 'API'
-  }
-  if (blockId === 'enrich') {
-    return blocks?.ingest?.enrich ? 'Enrichment on' : 'Enrichment'
-  }
-  if (blockId === 'multi_hop') {
-    const mode = blocks?.retrieve?.multi_hop_mode || 'auto'
-    return `Multi-hop · ${mode}`
-  }
-  if (blockId === 'semantic_chunk') {
-    return blocks?.chunk?.chunker_strategy || 'semantic'
-  }
-  if (blockId === 's3_connector') {
-    const raw = blocks?.ingest?.sources
-    const hasS3 = Array.isArray(raw)
-      ? raw.includes('s3')
-      : String(raw || '').split(',').map((s) => s.trim()).includes('s3')
-    return hasS3 ? 'S3 enabled' : 'S3 source'
-  }
-  if (blockId === 'query_router') {
-    const mode = blocks?.retrieve?.query_routing_mode || 'auto'
-    return `Query routing · ${mode}`
-  }
-  if (blockId === 'elastic_sparse') {
-    const providers = blocks?.retrieve?.retrieval_providers
-    const enabled = Array.isArray(providers)
-      ? providers.includes('elastic-sparse')
-      : false
-    return enabled ? 'Elasticsearch sparse' : 'Elasticsearch'
-  }
-  return ''
+  const summarize = BLOCK_SUMMARIZERS[blockId]
+  if (!summarize) return ''
+  return summarize(blocks?.[blockId] || {}, blocks)
 }

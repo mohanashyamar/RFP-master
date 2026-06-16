@@ -12,6 +12,23 @@ from api.deps.org_request import require_org_path_admin, require_org_path_reader
 from api.errors import ErrorCode, problem_detail
 from api.routes.admin_vector_db import _catalog_error, _require_catalog_db
 from api.services import vector_db_catalog_service as vdb_svc
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_401,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_410,
+    RESPONSE_413,
+    RESPONSE_415,
+    RESPONSE_422,
+    RESPONSE_500,
+    RESPONSE_501,
+    RESPONSE_502,
+    RESPONSE_503,
+)
+
 
 router = APIRouter(prefix="/api/organizations", tags=["organizations", "vector-db"])
 
@@ -116,7 +133,7 @@ async def update_org_vector_db_credentials(
     return payload
 
 
-@router.delete("/{org_id}/vector-db/{catalog_id}")
+@router.delete("/{org_id}/vector-db/{catalog_id}", responses=RESPONSE_404)
 async def disconnect_org_vector_db(
     org_id: Annotated[str, Depends(require_org_path_admin)],
     catalog_id: str,

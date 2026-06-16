@@ -23,12 +23,9 @@ export const LibraryDesignPage = () => {
   return (
     <div className="space-y-6">
       {pageDirty && (
-        <div
-          className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
-          role="status"
-        >
+        <output className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 block">
           Unsaved changes on this page — save the pipeline and prompt templates before leaving.
-        </div>
+        </output>
       )}
       <LibraryBuilder
         projectId={projectId}

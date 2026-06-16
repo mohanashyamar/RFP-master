@@ -6,12 +6,10 @@ import os
 
 from local_rag.db.org_ingest_config_store import get_org_ingest_config
 from local_rag.ingest.limits_env import (
+    DEFAULT_INGEST_ORG_CHUNK_QUOTA,
     DEFAULT_PARSE_MAX_FILE_BYTES,
     DEFAULT_PARSE_MAX_SECTION_BYTES,
     MIN_PARSE_BUDGET_BYTES,
-    ingest_org_chunk_quota as _env_chunk_quota,
-    max_parsed_file_bytes as _env_max_file_bytes,
-    max_parsed_section_bytes as _env_max_section_bytes,
 )
 
 _DEFAULT_MAX_FILES = 5000
@@ -45,7 +43,11 @@ def resolve_ingest_org_chunk_quota(org_id: str | None = None) -> int:
         row = get_org_ingest_config(oid)
         if row is not None and row.chunk_quota is not None:
             return max(0, int(row.chunk_quota))
-    return _env_chunk_quota()
+    return _positive_int_env(
+        "INGEST_ORG_CHUNK_QUOTA",
+        DEFAULT_INGEST_ORG_CHUNK_QUOTA,
+        minimum=0,
+    )
 
 
 def resolve_max_parsed_section_bytes(org_id: str | None = None) -> int:
@@ -54,7 +56,11 @@ def resolve_max_parsed_section_bytes(org_id: str | None = None) -> int:
         row = get_org_ingest_config(oid)
         if row is not None and row.max_section_bytes is not None:
             return max(MIN_PARSE_BUDGET_BYTES, int(row.max_section_bytes))
-    return _env_max_section_bytes()
+    return _positive_int_env(
+        "INGEST_PARSE_MAX_SECTION_BYTES",
+        DEFAULT_PARSE_MAX_SECTION_BYTES,
+        minimum=MIN_PARSE_BUDGET_BYTES,
+    )
 
 
 def resolve_max_parsed_file_bytes(org_id: str | None = None) -> int:
@@ -63,7 +69,11 @@ def resolve_max_parsed_file_bytes(org_id: str | None = None) -> int:
         row = get_org_ingest_config(oid)
         if row is not None and row.max_file_bytes is not None:
             return max(MIN_PARSE_BUDGET_BYTES, int(row.max_file_bytes))
-    return _env_max_file_bytes()
+    return _positive_int_env(
+        "INGEST_PARSE_MAX_FILE_BYTES",
+        DEFAULT_PARSE_MAX_FILE_BYTES,
+        minimum=MIN_PARSE_BUDGET_BYTES,
+    )
 
 
 def resolve_ingest_max_concurrent_per_org(org_id: str | None = None) -> int:
@@ -126,7 +136,11 @@ def effective_org_ingest_config_payload(org_id: str) -> dict[str, object]:
         "max_staged_bytes": resolve_ingest_max_staged_bytes(org_id),
         "allowed_extensions": ext_list,
         "platform_defaults": {
-            "chunk_quota": _env_chunk_quota(),
+            "chunk_quota": _positive_int_env(
+                "INGEST_ORG_CHUNK_QUOTA",
+                DEFAULT_INGEST_ORG_CHUNK_QUOTA,
+                minimum=0,
+            ),
             "max_file_bytes": DEFAULT_PARSE_MAX_FILE_BYTES,
             "max_section_bytes": DEFAULT_PARSE_MAX_SECTION_BYTES,
             "max_concurrent_jobs": _positive_int_env("INGEST_MAX_CONCURRENT_PER_ORG", _DEFAULT_ORG_CONCURRENCY),

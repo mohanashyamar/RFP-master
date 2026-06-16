@@ -14,6 +14,8 @@ from local_rag.db.org_connector_catalog_types import (
 from local_rag.db.postgres import ensure_schema, get_postgres_connection, is_postgres_store_enabled
 from local_rag.db_crypto import decrypt_text, encrypt_text
 
+_CONNECTOR_NOT_FOUND = "Connector not found."
+
 
 def _config_from_db(raw: Any) -> dict[str, Any]:
     if raw is None:
@@ -155,7 +157,7 @@ def update_org_connector(
 ) -> OrgConnectorCatalogRow:
     existing = get_org_connector(org_id, connector_id)
     if existing is None:
-        raise ValueError("Connector not found.")
+        raise ValueError(_CONNECTOR_NOT_FOUND)
     now = datetime.now(UTC)
     name = (display_name if display_name is not None else existing.display_name).strip()
     if not name:
@@ -191,7 +193,7 @@ def patch_org_connector_credentials(
 ) -> OrgConnectorCatalogRow:
     existing = get_org_connector(org_id, connector_id)
     if existing is None:
-        raise ValueError("Connector not found.")
+        raise ValueError(_CONNECTOR_NOT_FOUND)
     now = datetime.now(UTC)
     if clear_credentials:
         cred_enc = None
@@ -224,7 +226,7 @@ def record_org_connector_sync(
 ) -> OrgConnectorCatalogRow:
     existing = get_org_connector(org_id, connector_id)
     if existing is None:
-        raise ValueError("Connector not found.")
+        raise ValueError(_CONNECTOR_NOT_FOUND)
     now = datetime.now(UTC)
     with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)

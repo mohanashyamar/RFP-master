@@ -40,10 +40,6 @@ def load_catalog() -> dict[str, ModelSpec]:
     db_catalog = _load_db_catalog()
     if db_catalog:
         return db_catalog
-    from local_rag.db.model_catalog_store import is_model_catalog_enabled
-
-    if is_model_catalog_enabled():
-        return {}
     return _load_seed_catalog()
 
 

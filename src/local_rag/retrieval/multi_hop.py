@@ -7,7 +7,19 @@ import re
 from local_rag.index.fusion import result_fusion_key
 from local_rag.index.types import SearchResult
 
-_SPLIT_PATTERN = re.compile(r"\s+and\s+|\s*;\s*|\?\s+", re.I)
+_COMPOUND_AND = re.compile(r"\s+and\s+", re.I)
+_SEMICOLON_SPLIT = re.compile(r";\s*")
+_QUESTION_SPLIT = re.compile(r"\?\s+")
+
+
+def _split_compound_query(text: str) -> list[str]:
+    parts = [text]
+    for pattern in (_COMPOUND_AND, _SEMICOLON_SPLIT, _QUESTION_SPLIT):
+        next_parts: list[str] = []
+        for part in parts:
+            next_parts.extend(pattern.split(part))
+        parts = next_parts
+    return parts
 _MIN_SUBQUERY_CHARS = 12
 
 
@@ -16,7 +28,7 @@ def decompose_subqueries(query: str, *, max_subqueries: int = 3) -> list[str]:
     text = (query or "").strip()
     if not text or max_subqueries < 2:
         return []
-    raw_parts = _SPLIT_PATTERN.split(text)
+    raw_parts = _split_compound_query(text)
     parts: list[str] = []
     for part in raw_parts:
         cleaned = part.strip(" ?.,;")

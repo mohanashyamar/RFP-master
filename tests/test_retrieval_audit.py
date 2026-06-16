@@ -48,3 +48,53 @@ def test_skips_when_disabled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         sources=[],
     )
     assert not (tmp_path / "retrieval_audit.jsonl").exists()
+
+
+def test_postgres_path_writes_audit_log_not_jsonl(
+    audit_log_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    audit_calls: list[dict] = []
+
+    def _capture_audit(**kwargs) -> None:
+        audit_calls.append(kwargs)
+
+    monkeypatch.setattr("local_rag.db.postgres.is_postgres_store_enabled", lambda: True)
+    monkeypatch.setattr("local_rag.db.audit.audit_log", _capture_audit)
+    log_retrieval_event(
+        tool="search_org_knowledge",
+        query="security policy encryption",
+        status="ok",
+        result_count=2,
+        sources=["policy.pdf"],
+        top_score=0.82,
+        extra={"org_id": "org-a"},
+    )
+    assert len(audit_calls) == 1
+    assert audit_calls[0]["action"] == "retrieval_event"
+    assert audit_calls[0]["org_id"] == "org-a"
+    assert "security policy" not in str(audit_calls[0].get("metadata", {}))
+    assert not (audit_log_dir / "retrieval_audit.jsonl").exists()
+
+
+def test_postgres_skips_without_org_id_not_jsonl(
+    audit_log_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    audit_calls: list[dict] = []
+
+    monkeypatch.setattr("local_rag.db.postgres.is_postgres_store_enabled", lambda: True)
+    monkeypatch.setattr("local_rag.org.context.get_active_org_id", lambda: None)
+    monkeypatch.setattr(
+        "local_rag.db.audit.audit_log",
+        lambda **kwargs: audit_calls.append(kwargs),
+    )
+    log_retrieval_event(
+        tool="search_org_knowledge",
+        query="orphan query",
+        status="ok",
+        result_count=0,
+        sources=[],
+    )
+    assert audit_calls == []
+    assert not (audit_log_dir / "retrieval_audit.jsonl").exists()

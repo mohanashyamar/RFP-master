@@ -38,7 +38,10 @@ def _first_active_repo_id(model_class: ModelClass) -> str | None:
     from local_rag.db.model_catalog_store import is_model_catalog_enabled, list_catalog_rows
 
     if is_model_catalog_enabled():
-        rows = list_catalog_rows(status=ModelStatus.ACTIVE, model_class=model_class)
+        try:
+            rows = list_catalog_rows(status=ModelStatus.ACTIVE, model_class=model_class)
+        except Exception:
+            rows = []
         if rows:
             return rows[0].repo_id
     seed = _seed_models_by_role()

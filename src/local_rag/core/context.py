@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Any
+from typing import Any, cast
 
 from local_rag.contracts.formatter import ContextFormatter
 from local_rag.contracts.llm import LLMClient
@@ -25,8 +25,7 @@ class RAGContext:
 
     def copy_with(self, **overrides: Any) -> RAGContext:
         """Return a shallow copy with selected fields replaced (thread-safe overrides)."""
-        updated: RAGContext = dataclasses.replace(self, **overrides)
-        return updated
+        return cast(RAGContext, dataclasses.replace(self, **overrides))
 
     @classmethod
     def for_snapshot(

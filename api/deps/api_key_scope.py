@@ -24,6 +24,18 @@ def assert_caller_may_access_org(org_id: str) -> str:
     except OrgIsolationError as exc:
         log.warning("[security] Org access denied: API key scope violation org_id=%s reason=%s", org_id, exc)
         raise_from_exception(exc, status_code=403)
+    try:
+        from local_rag.security.org_scoped_credential import assert_org_scoped_api_key
+
+        assert_org_scoped_api_key(org_id)
+    except OrgIsolationError as exc:
+        log.warning("[security] Org access denied: platform-scoped API key org_id=%s", org_id)
+        from api.errors import ErrorCode, problem_detail
+
+        raise HTTPException(
+            status_code=403,
+            detail=problem_detail(code=ErrorCode.FORBIDDEN, detail=str(exc)),
+        ) from exc
     principal = get_request_principal()
     scope = get_request_api_key_scope()
     if principal is not None and scope is None:

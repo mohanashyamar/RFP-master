@@ -3,10 +3,7 @@ import PropTypes from 'prop-types'
 export const ReindexRequiredBanner = ({ visible, onDismiss }) => {
   if (!visible) return null
   return (
-    <div
-      className="text-sm border border-amber-300 bg-amber-50 text-amber-950 rounded-lg p-3"
-      role="status"
-    >
+    <output className="text-sm border border-amber-300 bg-amber-50 text-amber-950 rounded-lg p-3 block">
       <p className="font-medium">Re-index recommended</p>
       <p className="mt-1 text-amber-900">
         Ingest settings changed since the last index build. Run Index now or Rebuild from scratch
@@ -21,7 +18,7 @@ export const ReindexRequiredBanner = ({ visible, onDismiss }) => {
           Dismiss until next save
         </button>
       )}
-    </div>
+    </output>
   )
 }
 

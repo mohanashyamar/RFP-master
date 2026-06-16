@@ -82,6 +82,7 @@ def test_compose_declares_bge_not_split_servers() -> None:
 def test_bge_service_lazy_load_uses_env_model_defaults() -> None:
     text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     bge_block = text.split("bge:", 1)[1].split("\n  api:", 1)[0]
+    assert "MODEL_SERVER_BIND_HOST: \"0.0.0.0\"" in bge_block
     assert "MODEL_SERVER_PRELOAD: ${MODEL_SERVER_PRELOAD:-false}" in bge_block
     assert "EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}" in bge_block
     assert "RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}" in bge_block

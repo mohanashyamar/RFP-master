@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from api.deps.org_request import require_org_path_admin, require_org_path_reader
+from api.openapi_responses import RESPONSE_ORG_POSTGRES
 from api.services import org_sso_config_service as sso_svc
 
 router = APIRouter(prefix="/api/organizations", tags=["organizations", "sso"])
@@ -40,7 +41,7 @@ def _handle_value_error(exc: ValueError) -> None:
     raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/{org_id}/sso")
+@router.get("/{org_id}/sso", responses=RESPONSE_ORG_POSTGRES)
 async def get_org_sso(
     org_id: Annotated[str, Depends(require_org_path_reader)],
 ) -> dict[str, Any]:
@@ -48,7 +49,7 @@ async def get_org_sso(
     return await asyncio.to_thread(sso_svc.get_org_sso, org_id)
 
 
-@router.put("/{org_id}/sso")
+@router.put("/{org_id}/sso", responses=RESPONSE_ORG_POSTGRES)
 async def put_org_sso(
     org_id: Annotated[str, Depends(require_org_path_admin)],
     body: OrgSsoPutRequest,
@@ -72,7 +73,7 @@ async def put_org_sso(
         _handle_value_error(exc)
 
 
-@router.delete("/{org_id}/sso")
+@router.delete("/{org_id}/sso", responses=RESPONSE_ORG_POSTGRES)
 async def delete_org_sso(
     org_id: Annotated[str, Depends(require_org_path_admin)],
 ) -> dict[str, Any]:
@@ -80,7 +81,7 @@ async def delete_org_sso(
     return await asyncio.to_thread(sso_svc.delete_org_sso, org_id)
 
 
-@router.post("/{org_id}/sso/test")
+@router.post("/{org_id}/sso/test", responses=RESPONSE_ORG_POSTGRES)
 async def test_org_sso(
     org_id: Annotated[str, Depends(require_org_path_admin)],
 ) -> dict[str, Any]:

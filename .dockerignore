@@ -19,6 +19,10 @@ vector_db/
 logs/
 knowledge_base/
 models/local/
+models/embedding/
+models/reranking/
+models/.hf_cache/
+models/llm/
 projects/
 
 # Node and UI build artifacts

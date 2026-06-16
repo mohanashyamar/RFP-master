@@ -1,6 +1,7 @@
-# Generate SonarQube coverage and test-execution reports (Cobertura + JUnit), matching SonarCloud CI flow.
+# Generate SonarQube coverage and test-execution reports (Python Cobertura/JUnit + UI lcov by default).
 param(
     [switch]$StrictTests,
+    [switch]$SkipUi,
     [string[]]$ExtraPytestArgs
 )
 $ErrorActionPreference = "Stop"
@@ -18,20 +19,34 @@ try {
             throw ".venv not found after uv sync. Install dependencies before running coverage."
         }
     }
-    $covCheck = & $python -c "import pytest_cov" 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "Installing pytest-cov into .venv..."
-        uv pip install --python $python "pytest-cov==6.0.0" | Out-Null
+    foreach ($moduleSpec in @(
+            @{ Import = "pytest_cov"; Package = "pytest-cov==6.0.0" },
+            @{ Import = "psycopg_pool"; Package = "psycopg[binary,pool]>=3.2" },
+            @{ Import = "pytest_timeout"; Package = "pytest-timeout>=2.3.0" }
+        )) {
+        $importCheck = & $python -c "import $($moduleSpec.Import)" 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Installing $($moduleSpec.Package) into .venv..."
+            uv pip install --python $python $moduleSpec.Package | Out-Null
+        }
     }
     foreach ($artifact in @($coverageXml, $junitXml, (Join-Path $repoRoot ".coverage"))) {
         if (Test-Path $artifact) {
             Remove-Item -Force $artifact
         }
     }
+    # Block docker-compose hostnames from .env (load_dotenv uses override=False).
+    # Without this, API TestClient startup can load DATABASE_URL=...@postgres:5432 and hang for hours.
+    foreach ($key in @("DATABASE_URL", "REDIS_URL", "CHROMA_HOST")) {
+        Set-Item -Path "Env:$key" -Value ""
+    }
+    Set-Item -Path "Env:PROJECT_STORE" -Value "yaml"
     Write-Host "Running pytest with Cobertura (coverage.xml) and JUnit (pytest-report.xml) for SonarQube..."
     $pytestCmd = @(
         "-m", "pytest", "tests",
+        "-o", "addopts=",
         "--continue-on-collection-errors",
+        "--timeout=120",
         "--cov=.",
         "--cov-report=xml:$coverageXml",
         "--junitxml=$junitXml",
@@ -47,15 +62,22 @@ try {
     }
     $sizeKb = [math]::Round((Get-Item $coverageXml).Length / 1KB, 1)
     Write-Host "Wrote coverage.xml ($sizeKb KB) for sonar.python.coverage.reportPaths"
-    if (Test-Path $junitXml) {
-        Write-Host "Wrote pytest-report.xml for sonar.python.xunit.reportPath"
+    if (-not (Test-Path $junitXml)) {
+        throw "pytest-report.xml was not generated. SonarQube cannot import xUnit results without it."
     }
+    $junitKb = [math]::Round((Get-Item $junitXml).Length / 1KB, 1)
+    Write-Host "Wrote pytest-report.xml ($junitKb KB) for sonar.python.xunit.reportPath"
     if ($pytestExit -ne 0) {
         $msg = "pytest exited with code $pytestExit"
         if ($StrictTests) {
             throw $msg
         }
         Write-Warning "$msg - coverage reports were still generated (SonarCloud-style partial import)."
+    }
+    if (-not $SkipUi) {
+        $uiParams = @{}
+        if ($StrictTests) { $uiParams["StrictTests"] = $true }
+        & "$PSScriptRoot\run-ui-coverage.ps1" @uiParams
     }
 } finally {
     Pop-Location

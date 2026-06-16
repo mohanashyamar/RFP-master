@@ -28,16 +28,16 @@ export async function restoreHierarchySnapshot({
     const desiredParent = desired.parent_id ?? null
     const currentOrder = node.sort_order ?? 0
     const desiredOrder = desired.sort_order ?? 0
-    if (currentParent === desiredParent && currentOrder === desiredOrder) continue
+    if currentParent === desiredParent && currentOrder === desiredOrder) continue
     if (!desiredParent) {
       if (currentParent) {
         await detachNode({ nodeId })
       }
-    } else {
-      await moveNode({
-        nodeId,
-        body: { parent_id: desiredParent, sort_order: desiredOrder },
-      })
+      continue
     }
+    await moveNode({
+      nodeId,
+      body: { parent_id: desiredParent, sort_order: desiredOrder },
+    })
   }
 }

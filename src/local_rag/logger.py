@@ -158,10 +158,9 @@ class ContextInjectingFilter(logging.Filter):
         return True
 
 
-_EMAIL_RE = re.compile(
-    r"[a-zA-Z0-9._%+-]{3}[a-zA-Z0-9._%+-]*@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
-)
-_BEARER_RE = re.compile(r"Bearer\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
+# Linear-time pattern for log redaction (not strict RFC 5322 validation).
+_EMAIL_RE = re.compile(r"[^\s@]{3,}@[^\s@]+\.[^\s@]{2,}", re.IGNORECASE)
+_BEARER_RE = re.compile(r"Bearer\s+\S+", re.IGNORECASE)
 _API_KEY_RE = re.compile(
     r"(api[_\-]?key|secret|token|password)\s*[=:]\s*\S+",
     re.IGNORECASE,

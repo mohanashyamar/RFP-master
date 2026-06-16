@@ -57,6 +57,8 @@ spec:
               value: bge
             - name: MODEL_SERVER_PORT
               value: "8002"
+            - name: MODEL_SERVER_BIND_HOST
+              value: "0.0.0.0"
             - name: MODELS_ROOT
               value: /models
             - name: LOCAL_MODELS_DIR

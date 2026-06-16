@@ -84,3 +84,8 @@ def preload_enabled() -> bool:
 
 def listen_port(default: str = "8002") -> int:
     return int(os.getenv("MODEL_SERVER_PORT", default))
+
+
+def listen_host(*, default: str = "127.0.0.1") -> str:
+    """Bind address for uvicorn. Container runtimes set MODEL_SERVER_BIND_HOST=0.0.0.0."""
+    return os.getenv("MODEL_SERVER_BIND_HOST", default).strip() or default

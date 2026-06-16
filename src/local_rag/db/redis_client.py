@@ -29,7 +29,7 @@ def get_redis_client():
     return _redis_client
 
 
-async def get_async_redis_client():
+def get_async_redis_client():
     """Return async Redis client for FastAPI middleware and async workers."""
     global _async_redis_client
     url = os.getenv("REDIS_URL", "").strip()

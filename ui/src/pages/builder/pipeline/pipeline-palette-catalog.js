@@ -43,7 +43,7 @@ export function filterPaletteSections(query) {
         (b) =>
           b.label.toLowerCase().includes(q)
           || b.id.toLowerCase().includes(q)
-          || (b.hint && b.hint.toLowerCase().includes(q)),
+          || (b.hint?.toLowerCase() ?? '').includes(q),
       ),
     }))
     .filter((section) => section.blocks.length > 0)

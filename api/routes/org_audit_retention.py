@@ -59,7 +59,7 @@ async def patch_org_audit_retention(
         _handle_value_error(exc)
 
 
-@router.post("/{org_id}/audit-retention/purge")
+@router.post("/{org_id}/audit-retention/purge", responses=RESPONSE_ORG_POSTGRES)
 async def purge_org_audit_retention(
     org_id: Annotated[str, Depends(require_org_path_settings_admin)],
 ) -> dict[str, Any]:
@@ -67,7 +67,7 @@ async def purge_org_audit_retention(
     return await asyncio.to_thread(audit_svc.purge_audit_retention, org_id)
 
 
-@admin_router.post("/audit-retention/purge-all")
+@admin_router.post("/audit-retention/purge-all", responses=RESPONSE_ORG_POSTGRES)
 async def purge_all_audit_retention(
     _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, Any]:

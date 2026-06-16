@@ -106,7 +106,7 @@ export const OrgApiKeysPanel = ({ orgId, readOnly }) => {
       {!readOnly && (
         <div className="flex flex-wrap gap-2 items-end">
           <label className="text-xs text-slate-600">
-            Label
+            <span className="block">Label</span>
             <input
               type="text"
               value={label}
@@ -117,7 +117,7 @@ export const OrgApiKeysPanel = ({ orgId, readOnly }) => {
             />
           </label>
           <label className="text-xs text-slate-600">
-            Role
+            <span className="block">Role</span>
             <select
               value={role}
               disabled={panelBusy}

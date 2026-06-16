@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from api.constants import DOCUMENT_TYPE_NOT_FOUND
+
 
 def _response(description: str) -> dict[str, Any]:
     return {"description": description}
@@ -34,5 +36,8 @@ def merge_responses(*parts: dict[int, dict[str, Any]]) -> dict[int, dict[str, An
 
 
 RESPONSE_ORG_POSTGRES = merge_responses(RESPONSE_501, RESPONSE_400)
+RESPONSE_DOCUMENT_TYPE_NOT_FOUND = {404: _response(DOCUMENT_TYPE_NOT_FOUND)}
 RESPONSE_ORG_POSTGRES_ADMIN = merge_responses(RESPONSE_501, RESPONSE_400, RESPONSE_403)
+RESPONSE_MODEL_CATALOG = merge_responses(RESPONSE_503, RESPONSE_400, RESPONSE_409, RESPONSE_404, RESPONSE_502)
+RESPONSE_MODEL_CATALOG_PUBLIC = merge_responses(RESPONSE_503, RESPONSE_400)
 RESPONSE_VECTOR_DB_ADMIN = merge_responses(RESPONSE_503, RESPONSE_400, RESPONSE_404)

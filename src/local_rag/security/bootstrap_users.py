@@ -73,6 +73,7 @@ def _ensure_bootstrap_user(
             for oid in (org_ids or [])
         ],
         must_change_password=True,
+        skip_password_policy=True,
     )
     log.info("[auth] bootstrapped default user %s (%s)", user.email, user.id)
 

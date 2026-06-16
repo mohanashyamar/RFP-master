@@ -62,13 +62,16 @@ export const CanvasSpotlight = ({
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] bg-black/40 p-4">
-      <div
-        className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-      >
+    <dialog
+      open
+      className="fixed inset-0 z-50 m-0 max-h-none max-w-none h-full w-full border-0 bg-black/40 p-4 flex items-start justify-center pt-[12vh]"
+      aria-label={title}
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+    >
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200">
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">{title}</p>
           <input
@@ -107,7 +110,7 @@ export const CanvasSpotlight = ({
           ))}
         </ul>
       </div>
-    </div>
+    </dialog>
   )
 }
 

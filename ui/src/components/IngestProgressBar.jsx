@@ -11,7 +11,7 @@ export const IngestProgressBar = ({ progress }) => {
   const unitLabel = progress.phase === 'ingest_file' ? 'files' : 'steps'
 
   return (
-    <div className="space-y-1" role="status" aria-live="polite">
+    <output className="space-y-1 block" aria-live="polite">
       <div className="flex justify-between text-xs text-indigo-800 gap-2">
         <span className="capitalize truncate">
           {phase}
@@ -33,7 +33,7 @@ export const IngestProgressBar = ({ progress }) => {
           style={{ width: pct === null ? '30%' : `${pct}%` }}
         />
       </div>
-    </div>
+    </output>
   )
 }
 

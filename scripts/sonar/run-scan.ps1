@@ -1,8 +1,11 @@
-# Run sonar-scanner against local SonarQube CE (native CLI preferred; Docker optional).
+# Full-stack SonarQube sync: Python + UI coverage, scanner upload, wait for CE, print summary.
+# One command updates the dashboard — no separate UI step unless you pass -SkipUi.
 param(
     [switch]$UseDocker,
     [switch]$SkipTests,
     [switch]$StrictTests,
+    [switch]$SkipUi,
+    [switch]$SkipWait,
     [string]$SonarHostUrl,
     [string]$ProjectKey,
     [string]$Token
@@ -19,13 +22,17 @@ if (-not $env["SONAR_TOKEN"]) {
 $repoRoot = Get-SonarRepoRoot
 $scannerWork = Join-Path $repoRoot ".scannerwork"
 if (Test-Path $scannerWork) {
-    Remove-Item -Recurse -Force $scannerWork
-    Write-Host "Cleared stale .scannerwork cache."
+    try {
+        Remove-Item -Recurse -Force $scannerWork -ErrorAction Stop
+        Write-Host "Cleared stale .scannerwork cache."
+    } catch {
+        Write-Warning "Could not clear .scannerwork (another scanner or SonarLint may hold a lock). Continuing."
+    }
 }
 Push-Location $repoRoot
 try {
-    $dirty = @(git status --porcelain --untracked-files=no 2>$null)
-    $untracked = @(git ls-files --others --exclude-standard -- api src ui/src tests 2>$null)
+    $dirty = @(Invoke-GitLines status --porcelain --untracked-files=no)
+    $untracked = @(Invoke-GitLines ls-files --others --exclude-standard -- api src ui/src tests)
     if ($dirty.Count -gt 0 -or $untracked.Count -gt 0) {
         Write-Warning @"
 Uncommitted or untracked source files detected ($($dirty.Count) modified, $($untracked.Count) untracked under api/src/ui/tests).
@@ -35,13 +42,32 @@ SonarQube may report 'Missing blame information' and new-code metrics can be ina
 } finally {
     Pop-Location
 }
+$lcovPath = Join-Path $repoRoot "ui\coverage\lcov.info"
+Push-Location $repoRoot
+try {
+    if (-not $SkipUi -and -not (Test-Path $lcovPath)) {
+        Write-Host "UI lcov will be generated during this run (full-stack default)."
+    }
+} finally {
+    Pop-Location
+}
 if (-not (Wait-SonarQubeUp -SonarHostUrl $env["SONAR_HOST_URL"] -TimeoutSeconds 10)) {
     throw "SonarQube is not running. Run scripts/sonar/start-local.ps1 first."
 }
+$coverageXml = Join-Path $repoRoot "coverage.xml"
+$junitXml = Join-Path $repoRoot "pytest-report.xml"
 if (-not $SkipTests) {
-    $coverageArgs = @()
-    if ($StrictTests) { $coverageArgs += "-StrictTests" }
-    & "$PSScriptRoot\run-coverage.ps1" @coverageArgs
+    $coverageParams = @{}
+    if ($StrictTests) { $coverageParams["StrictTests"] = $true }
+    if ($SkipUi) { $coverageParams["SkipUi"] = $true }
+    Write-Host "Running full-stack coverage (Python + UI unless -SkipUi)..."
+    & "$PSScriptRoot\run-coverage.ps1" @coverageParams
+    if (-not (Test-Path $coverageXml)) {
+        throw "coverage.xml missing after run-coverage.ps1. SonarQube cannot import Python coverage."
+    }
+    if (-not (Test-Path $junitXml)) {
+        throw "pytest-report.xml missing after run-coverage.ps1. SonarQube cannot import xUnit test results."
+    }
 } else {
     Write-Warning "Skipping pytest coverage (-SkipTests). Coverage and xUnit reports will not be imported."
     foreach ($staleReport in @(
@@ -111,4 +137,7 @@ Install one of:
         Pop-Location
     }
 }
-Write-Host "Scan finished. Dashboard: $($env['SONAR_HOST_URL'])/dashboard?id=$($env['SONAR_PROJECT_KEY'])"
+if (-not $SkipWait) {
+    Wait-SonarAnalysisComplete -Env $env | Out-Null
+}
+Write-SonarDashboardSummary -Env $env

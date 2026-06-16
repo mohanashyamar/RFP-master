@@ -4,13 +4,16 @@ export const CanvasShortcutsDialog = ({ open, title, shortcuts, onClose }) => {
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div
-        className="bg-white rounded-xl shadow-lg max-w-md w-full p-5 space-y-4"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="canvas-shortcuts-title"
-      >
+    <dialog
+      open
+      className="fixed inset-0 z-50 m-0 max-h-none max-w-none h-full w-full border-0 bg-black/40 p-4 flex items-center justify-center"
+      aria-labelledby="canvas-shortcuts-title"
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+    >
+      <div className="bg-white rounded-xl shadow-lg max-w-md w-full p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h3 id="canvas-shortcuts-title" className="text-lg font-semibold text-slate-900">
             {title}
@@ -38,7 +41,7 @@ export const CanvasShortcutsDialog = ({ open, title, shortcuts, onClose }) => {
         </table>
         <p className="text-xs text-slate-500">Press ? to toggle this panel when focused on the canvas.</p>
       </div>
-    </div>
+    </dialog>
   )
 }
 

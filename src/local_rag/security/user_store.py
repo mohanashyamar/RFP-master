@@ -91,15 +91,17 @@ def create_user(
     is_platform_admin: bool = False,
     org_ids: list[OrgGrant] | list[str] | None = None,
     must_change_password: bool = False,
+    skip_password_policy: bool = False,
 ) -> User:
     _require_postgres()
-    from local_rag.security.org_security_policy import validate_password_for_org_ids
-
     grant_org_ids = [
         grant.org_id if isinstance(grant, OrgGrant) else str(grant)
         for grant in (org_ids or [])
     ]
-    validate_password_for_org_ids(plain_password, grant_org_ids)
+    if not skip_password_policy:
+        from local_rag.security.org_security_policy import validate_password_for_org_ids
+
+        validate_password_for_org_ids(plain_password, grant_org_ids)
     normalized = _normalize_email(email)
     password_hashed = hash_password(plain_password)
     with get_postgres_connection(bypass_rls=True) as conn:

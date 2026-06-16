@@ -24,9 +24,120 @@ from local_rag.index.vector_engine import VectorEngine
 from local_rag.logger import log
 from local_rag.org.isolation import OrgIsolationError
 
+_COLLECTION_NAME_REQUIRED = "collection_name is required"
+
+
+def _write_pgvector_row(
+    conn: Any,
+    *,
+    table: str,
+    collection_name: str,
+    index: int,
+    doc: str,
+    vector: list[float],
+    raw_payload: dict[str, Any],
+    expected_dimension: int | None,
+) -> tuple[str, int]:
+    if expected_dimension is not None and len(vector) != expected_dimension:
+        raise ValueError(
+            f"vector dimension mismatch at index {index}: "
+            f"expected {expected_dimension}, got {len(vector)}"
+        )
+    payload = dict(raw_payload)
+    oid = payload_org_id(payload)
+    chunk_id = chunk_id_from_payload(payload, index=index)
+    table_fields, json_meta = split_pgvector_metadata(payload)
+    row = coerce_metadata_row({**table_fields, **json_meta})
+    org_id = str(row.get("org_id") or oid)
+    project_id = str(row.get("project_id") or "")
+    source = str(row.get("source") or "")
+    content_hash = str(row.get("content_hash") or "")
+    row_dim = len(vector)
+    conn.execute(
+        f"""
+        INSERT INTO {table} (
+            chunk_id, org_id, project_id, collection, source,
+            document_text, embedding, metadata, content_hash, embedding_dim
+        ) VALUES (
+            %s, %s, %s, %s, %s, %s, %s::vector, %s::jsonb, %s, %s
+        )
+        ON CONFLICT (org_id, chunk_id) DO UPDATE SET
+            org_id = EXCLUDED.org_id,
+            project_id = EXCLUDED.project_id,
+            collection = EXCLUDED.collection,
+            source = EXCLUDED.source,
+            document_text = EXCLUDED.document_text,
+            embedding = EXCLUDED.embedding,
+            metadata = EXCLUDED.metadata,
+            content_hash = EXCLUDED.content_hash,
+            embedding_dim = EXCLUDED.embedding_dim,
+            ingested_at = NOW()
+        """,
+        (
+            chunk_id,
+            org_id,
+            project_id,
+            collection_name,
+            source,
+            doc,
+            vector_literal(vector),
+            metadata_json(row),
+            content_hash,
+            row_dim,
+        ),
+    )
+    return org_id, row_dim
+
+
+def _upsert_pgvector_rows(
+    conn: Any,
+    *,
+    table: str,
+    collection_name: str,
+    documents: list[str],
+    vectors: list[list[float]],
+    payloads: list[dict[str, Any]],
+    expected_dimension: int | None,
+) -> tuple[int, str, int]:
+    written = 0
+    batch_org_id = ""
+    batch_dim = 0
+    for index, (doc, vector, raw_payload) in enumerate(zip(documents, vectors, payloads)):
+        org_id, row_dim = _write_pgvector_row(
+            conn,
+            table=table,
+            collection_name=collection_name,
+            index=index,
+            doc=doc,
+            vector=vector,
+            raw_payload=raw_payload,
+            expected_dimension=expected_dimension,
+        )
+        if not batch_org_id:
+            batch_org_id = org_id
+        if batch_dim <= 0:
+            batch_dim = row_dim
+        written += 1
+    return written, batch_org_id, batch_dim
+
 
 def _default_table() -> str:
     return os.getenv("PGVECTOR_TABLE", "kb_chunks").strip() or "kb_chunks"
+
+
+def _validate_upsert_batch(
+    collection_name: str,
+    vectors: list[list[float]],
+    documents: list[str],
+    payloads: list[dict[str, Any]],
+) -> tuple[str, int]:
+    name = (collection_name or "").strip()
+    if not name:
+        raise ValueError(_COLLECTION_NAME_REQUIRED)
+    count = len(vectors)
+    if count != len(documents) or count != len(payloads):
+        raise ValueError("vectors, documents, and payloads must have equal length")
+    return name, count
 
 
 class PgVectorEngine(VectorEngine):
@@ -68,7 +179,7 @@ class PgVectorEngine(VectorEngine):
     def create_collection(self, collection_name: str, dimension: int) -> bool:
         name = (collection_name or "").strip()
         if not name:
-            raise ValueError("collection_name is required")
+            raise ValueError(_COLLECTION_NAME_REQUIRED)
         if dimension <= 0:
             raise ValueError("dimension must be positive")
 
@@ -94,79 +205,24 @@ class PgVectorEngine(VectorEngine):
         documents: list[str],
         payloads: list[dict[str, Any]],
     ) -> int:
-        name = (collection_name or "").strip()
-        if not name:
-            raise ValueError("collection_name is required")
-        count = len(vectors)
-        if count != len(documents) or count != len(payloads):
-            raise ValueError("vectors, documents, and payloads must have equal length")
+        name, count = _validate_upsert_batch(collection_name, vectors, documents, payloads)
         if count == 0:
             return 0
         if self._expected_dimension is None and vectors:
             self._expected_dimension = len(vectors[0])
 
         def _upsert_batch() -> int:
-            written = 0
-            batch_org_id = ""
-            batch_dim = 0
             with self._connection() as conn:
                 with conn.transaction():
-                    for index, (doc, vector, raw_payload) in enumerate(
-                        zip(documents, vectors, payloads)
-                    ):
-                        if len(vector) != self._expected_dimension:
-                            raise ValueError(
-                                f"vector dimension mismatch at index {index}: "
-                                f"expected {self._expected_dimension}, got {len(vector)}"
-                            )
-                        payload = dict(raw_payload)
-                        oid = payload_org_id(payload)
-                        if not batch_org_id:
-                            batch_org_id = oid
-                        if batch_dim <= 0:
-                            batch_dim = len(vector)
-                        chunk_id = chunk_id_from_payload(payload, index=index)
-                        table_fields, json_meta = split_pgvector_metadata(payload)
-                        row = coerce_metadata_row({**table_fields, **json_meta})
-                        org_id = str(row.get("org_id") or oid)
-                        project_id = str(row.get("project_id") or "")
-                        source = str(row.get("source") or "")
-                        content_hash = str(row.get("content_hash") or "")
-                        row_dim = len(vector)
-                        conn.execute(
-                            f"""
-                            INSERT INTO {self._table} (
-                                chunk_id, org_id, project_id, collection, source,
-                                document_text, embedding, metadata, content_hash, embedding_dim
-                            ) VALUES (
-                                %s, %s, %s, %s, %s, %s, %s::vector, %s::jsonb, %s, %s
-                            )
-                            ON CONFLICT (org_id, chunk_id) DO UPDATE SET
-                                org_id = EXCLUDED.org_id,
-                                project_id = EXCLUDED.project_id,
-                                collection = EXCLUDED.collection,
-                                source = EXCLUDED.source,
-                                document_text = EXCLUDED.document_text,
-                                embedding = EXCLUDED.embedding,
-                                metadata = EXCLUDED.metadata,
-                                content_hash = EXCLUDED.content_hash,
-                                embedding_dim = EXCLUDED.embedding_dim,
-                                ingested_at = NOW()
-                            """,
-                            (
-                                chunk_id,
-                                org_id,
-                                project_id,
-                                name,
-                                source,
-                                doc,
-                                vector_literal(vector),
-                                metadata_json(row),
-                                content_hash,
-                                row_dim,
-                            ),
-                        )
-                        written += 1
+                    written, batch_org_id, batch_dim = _upsert_pgvector_rows(
+                        conn,
+                        table=self._table,
+                        collection_name=name,
+                        documents=documents,
+                        vectors=vectors,
+                        payloads=payloads,
+                        expected_dimension=self._expected_dimension,
+                    )
             if batch_org_id and batch_dim > 0:
                 from local_rag.index.dense.pgvector_hnsw import ensure_hnsw_index_for_slice
 
@@ -197,7 +253,7 @@ class PgVectorEngine(VectorEngine):
         name = (collection_name or "").strip()
         oid = require_non_empty_org_id(org_id, operation="query")
         if not name:
-            raise ValueError("collection_name is required")
+            raise ValueError(_COLLECTION_NAME_REQUIRED)
         if top_k <= 0:
             return []
         merged = merge_org_filter(oid, filter_dict or {})
@@ -273,26 +329,33 @@ class PgVectorEngine(VectorEngine):
                 ).fetchall()
             if not rows:
                 break
-            ids: list[str] = []
-            vectors: list[list[float]] = []
-            docs: list[str] = []
-            payloads: list[dict[str, Any]] = []
-            for chunk_id, document, embedding_text, metadata, row_org, project_id, source, content_hash in rows:
-                ids.append(str(chunk_id))
-                docs.append(str(document))
-                meta = metadata if isinstance(metadata, dict) else json.loads(metadata or "{}")
-                flat = coerce_metadata_row(meta)
-                flat["chunk_id"] = str(chunk_id)
-                flat["org_id"] = str(row_org or oid)
-                flat["project_id"] = str(project_id or "")
-                flat["source"] = str(source or "")
-                flat["content_hash"] = str(content_hash or "")
-                payloads.append(flat)
-                vectors.append(_parse_vector_text(str(embedding_text)))
-            yield ids, vectors, docs, payloads
+            yield _pgvector_batch_from_rows(rows, oid)
             if len(rows) < batch_size:
                 break
             offset += len(rows)
+
+
+def _pgvector_batch_from_rows(
+    rows: list[tuple[Any, ...]],
+    oid: str,
+) -> tuple[list[str], list[list[float]], list[str], list[dict[str, Any]]]:
+    ids: list[str] = []
+    vectors: list[list[float]] = []
+    docs: list[str] = []
+    payloads: list[dict[str, Any]] = []
+    for chunk_id, document, embedding_text, metadata, row_org, project_id, source, content_hash in rows:
+        ids.append(str(chunk_id))
+        docs.append(str(document))
+        meta = metadata if isinstance(metadata, dict) else json.loads(metadata or "{}")
+        flat = coerce_metadata_row(meta)
+        flat["chunk_id"] = str(chunk_id)
+        flat["org_id"] = str(row_org or oid)
+        flat["project_id"] = str(project_id or "")
+        flat["source"] = str(source or "")
+        flat["content_hash"] = str(content_hash or "")
+        payloads.append(flat)
+        vectors.append(_parse_vector_text(str(embedding_text)))
+    return ids, vectors, docs, payloads
 
 
 def _parse_vector_text(raw: str) -> list[float]:

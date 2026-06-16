@@ -13,6 +13,23 @@ from api.errors import ErrorCode, problem_detail
 from api.routes.model_catalog import _catalog_error, _require_catalog_db
 from api.services import model_catalog_service as catalog_svc
 from local_rag.db.model_catalog_types import ModelCatalogError
+from api.openapi_responses import (
+    merge_responses,
+    RESPONSE_400,
+    RESPONSE_401,
+    RESPONSE_403,
+    RESPONSE_404,
+    RESPONSE_409,
+    RESPONSE_410,
+    RESPONSE_413,
+    RESPONSE_415,
+    RESPONSE_422,
+    RESPONSE_500,
+    RESPONSE_501,
+    RESPONSE_502,
+    RESPONSE_503,
+)
+
 
 router = APIRouter(prefix="/api/organizations", tags=["organizations", "model-catalog"])
 
@@ -75,7 +92,7 @@ async def update_org_model_credentials(
     return payload
 
 
-@router.delete("/{org_id}/models/{org_model_id}")
+@router.delete("/{org_id}/models/{org_model_id}", responses=RESPONSE_404)
 async def disconnect_org_cloud_model(
     org_id: Annotated[str, Depends(require_org_path_admin)],
     org_model_id: str,

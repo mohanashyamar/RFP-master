@@ -94,10 +94,10 @@ export const OrgTelemetryPanel = ({ orgId, readOnly }) => {
           disabled={readOnly || busy}
           onChange={(e) => setEnabled(e.target.checked)}
         />
-        Enable OTLP export for this organization
+        <span>Enable OTLP export for this organization</span>
       </label>
       <label className="block text-xs text-slate-600">
-        OTLP endpoint
+        <span className="block">OTLP endpoint</span>
         <input
           type="text"
           value={otlpEndpoint}
@@ -108,7 +108,7 @@ export const OrgTelemetryPanel = ({ orgId, readOnly }) => {
         />
       </label>
       <label className="block text-xs text-slate-600">
-        Service name
+        <span className="block">Service name</span>
         <input
           type="text"
           value={serviceName}
@@ -119,7 +119,7 @@ export const OrgTelemetryPanel = ({ orgId, readOnly }) => {
       </label>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="block text-xs text-slate-600">
-          Header key (optional)
+          <span className="block">Header key (optional)</span>
           <input
             type="text"
             value={headerKey}
@@ -129,7 +129,7 @@ export const OrgTelemetryPanel = ({ orgId, readOnly }) => {
           />
         </label>
         <label className="block text-xs text-slate-600">
-          Header value
+          <span className="block">Header value</span>
           <input
             type="password"
             value={headerValue}

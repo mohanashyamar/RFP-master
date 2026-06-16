@@ -62,10 +62,14 @@ spec:
               value: chroma
             - name: CHROMA_PORT
               value: "8000"
-            - name: MODEL_SERVER_EMBED_URL
-              value: http://bge:8002
-            - name: MODEL_SERVER_RERANK_URL
-              value: http://bge:8002
+            - name: MODEL_SERVER_EMBED_HOST
+              value: bge
+            - name: MODEL_SERVER_EMBED_PORT
+              value: "8002"
+            - name: MODEL_SERVER_RERANK_HOST
+              value: bge
+            - name: MODEL_SERVER_RERANK_PORT
+              value: "8002"
             - name: HF_OFFLINE
               value: "true"
             - name: PROJECT_STORE
@@ -85,11 +89,6 @@ spec:
                 secretKeyRef:
                   name: smartd-identity
                   key: JWT_SECRET_KEY
-            - name: SMARTD_API_KEYS
-              valueFrom:
-                secretKeyRef:
-                  name: smartd-identity
-                  key: SMARTD_API_KEYS
           livenessProbe:
             httpGet:
               path: /health

@@ -117,15 +117,25 @@ async def tail_log(lines: int = 200) -> dict:
     return {"lines": all_lines[-line_count:], "total": len(all_lines)}
 
 
-@router.get("/audit")
-async def get_retrieval_audit(limit: int = 100) -> dict:
-    """Return recent retrieval audit JSONL rows (kernel file; gated by retrieval audit policy)."""
+@router.get("/audit", responses=RESPONSE_403)
+async def get_retrieval_audit(
+    _: Annotated[None, Depends(require_platform_admin)],
+    limit: int = 100,
+) -> dict:
+    """Return recent retrieval audit events (Postgres when enabled, else JSONL tail)."""
+    from local_rag.db.audit import query_data_audit_log
+    from local_rag.db.postgres import is_postgres_store_enabled
+
     enabled = retrieval_audit_active()
+    row_limit = max(1, min(limit, 500))
+    if is_postgres_store_enabled():
+        events = query_data_audit_log(action="retrieval_event", limit=row_limit)
+        return {"enabled": enabled, "source": "postgres", "entries": events}
     path = _audit_path()
     if not path.is_file():
-        return {"enabled": enabled, "entries": []}
+        return {"enabled": enabled, "source": "jsonl", "entries": []}
     lines = path.read_text(encoding="utf-8").strip().splitlines()
-    tail = lines[-max(1, min(limit, 500)) :]
+    tail = lines[-row_limit:]
     entries = []
     for line in tail:
         try:
@@ -134,6 +144,7 @@ async def get_retrieval_audit(limit: int = 100) -> dict:
             continue
     return {
         "enabled": enabled,
+        "source": "jsonl",
         "path": str(path),
         "entries": entries,
     }

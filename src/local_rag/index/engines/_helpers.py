@@ -5,13 +5,11 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Iterator
-from typing import Any, TypeVar
+from typing import Any
 
 from local_rag.index.chunk_schema import coerce_metadata_row
 from local_rag.logger import log
 from local_rag.org.isolation import OrgIsolationError
-
-T = TypeVar("T")
 
 _PGVECTOR_TABLE_COLUMNS = frozenset({
     "chunk_id",
@@ -82,7 +80,7 @@ def split_pgvector_metadata(payload: dict[str, Any]) -> tuple[dict[str, Any], di
     return table_fields, json_meta
 
 
-def run_with_retry(
+def run_with_retry[T](
     operation: str,
     fn: Callable[[], T],
     *,

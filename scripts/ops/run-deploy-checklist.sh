@@ -45,9 +45,29 @@ if [[ "$SKIP_DOCKER" != "1" ]]; then
   python scripts/ops/run_local_migrations.py
 
   step "Verify management schema"
-  docker compose --env-file versions.env $(test -f .env && echo --env-file .env) \
+  tables=$(docker compose --env-file versions.env $(test -f .env && echo --env-file .env) \
     -f docker-compose.yml -f docker-compose.raas.yml -f docker-compose.migrate.yml --profile pgvector \
-    exec -T postgres psql -U smartd -d smartd -c "\\dt"
+    exec -T postgres psql -U smartd -d smartd -tAc \
+    "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1;")
+  echo "$tables"
+  for required in organizations data_audit_log api_key_orgs kb_chunks org_prompt_config org_collection_prompts; do
+    if ! echo "$tables" | grep -q "$required"; then
+      echo "Expected table '$required' not found after migration" >&2
+      exit 1
+    fi
+  done
+  echo "Required management and vector tables present."
+
+  step "Alembic management version (expect >= 028)"
+  mgmt_version=$(docker compose --env-file versions.env $(test -f .env && echo --env-file .env) \
+    -f docker-compose.yml -f docker-compose.raas.yml -f docker-compose.migrate.yml --profile pgvector \
+    exec -T postgres psql -U smartd -d smartd -tAc "SELECT version_num FROM alembic_version LIMIT 1;")
+  mgmt_version=$(echo "$mgmt_version" | tr -d '[:space:]')
+  echo "Management alembic version: $mgmt_version"
+  if ! [[ "$mgmt_version" =~ ^[0-9]+$ ]] || [[ "$mgmt_version" -lt 28 ]]; then
+    echo "Expected alembic management version >= 028, got '$mgmt_version'" >&2
+    exit 1
+  fi
 else
   echo "Skipping Docker/migrations (--skip-docker)."
 fi

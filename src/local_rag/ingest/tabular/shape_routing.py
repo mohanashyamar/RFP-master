@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from typing import cast
 
 import pandas as pd
 
@@ -77,7 +78,7 @@ def _attach_two_zone_table_shape(
     if table_df.empty:
         return shape
     sub = _detect_shape_for_frame(table_df, sheet_cfg)
-    return dataclasses.replace(shape, table_shape=sub)
+    return cast(ShapeReport, dataclasses.replace(shape, table_shape=sub))
 
 
 def resolve_emit_shape(

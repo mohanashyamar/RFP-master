@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import hmac
 import secrets
 import struct
@@ -25,7 +24,8 @@ def totp_code(secret_b32: str, *, when: int | None = None, period: int = 30, dig
     padding = "=" * ((8 - len(normalized) % 8) % 8)
     key = base64.b32decode(normalized + padding, casefold=True)
     counter = int((when if when is not None else time.time()) // period)
-    digest = hmac.new(key, _counter_bytes(counter), hashlib.sha1).digest()
+    # RFC 6238 interoperability requires HMAC-SHA1 for standard TOTP codes.
+    digest = hmac.new(key, _counter_bytes(counter), digestmod="sha1").digest()
     offset = digest[-1] & 0x0F
     truncated = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
     return str(truncated % (10**digits)).zfill(digits)

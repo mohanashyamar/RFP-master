@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from api.deps.org_request import require_org_path_reader, require_org_path_settings_admin
+from api.openapi_responses import RESPONSE_ORG_POSTGRES
 from api.services import org_telemetry_config_service as telemetry_svc
 
 router = APIRouter(prefix="/api/organizations", tags=["organizations", "telemetry"])
@@ -36,7 +37,7 @@ def _handle_value_error(exc: ValueError) -> None:
     raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/{org_id}/telemetry")
+@router.get("/{org_id}/telemetry", responses=RESPONSE_ORG_POSTGRES)
 async def get_org_telemetry(
     org_id: Annotated[str, Depends(require_org_path_reader)],
 ) -> dict[str, Any]:
@@ -44,7 +45,7 @@ async def get_org_telemetry(
     return await asyncio.to_thread(telemetry_svc.get_org_telemetry, org_id)
 
 
-@router.patch("/{org_id}/telemetry")
+@router.patch("/{org_id}/telemetry", responses=RESPONSE_ORG_POSTGRES)
 async def patch_org_telemetry(
     org_id: Annotated[str, Depends(require_org_path_settings_admin)],
     body: OrgTelemetryPatchRequest,
@@ -64,7 +65,7 @@ async def patch_org_telemetry(
         _handle_value_error(exc)
 
 
-@router.delete("/{org_id}/telemetry")
+@router.delete("/{org_id}/telemetry", responses=RESPONSE_ORG_POSTGRES)
 async def delete_org_telemetry(
     org_id: Annotated[str, Depends(require_org_path_settings_admin)],
 ) -> dict[str, Any]:

@@ -22,6 +22,38 @@ from local_rag.org.isolation import OrgIsolationError
 from local_rag.runtime_config.access import active_rag_config
 
 
+def _collect_scrolled_points(
+    client: Any,
+    collection: str,
+    scroll_filter: Any,
+    seen: set[str],
+) -> tuple[list[str], list[dict]]:
+    all_ids: list[str] = []
+    all_metas: list[dict] = []
+    next_offset = None
+    while True:
+        points, next_offset = client.scroll(
+            collection_name=collection,
+            scroll_filter=scroll_filter,
+            limit=5000,
+            offset=next_offset,
+            with_payload=True,
+        )
+        if not points:
+            break
+        for point in points:
+            point_id = str(point.id)
+            if point_id in seen:
+                continue
+            seen.add(point_id)
+            payload = point.payload or {}
+            all_ids.append(point_id)
+            all_metas.append({key: value for key, value in payload.items() if key != "text"})
+        if next_offset is None:
+            break
+    return all_ids, all_metas
+
+
 def _qdrant_url(*, org_id: str | None = None) -> str:
     from local_rag.db.vector_db_catalog_resolve import resolve_qdrant_url_from_catalog
 
@@ -167,27 +199,14 @@ class QdrantDenseStore:
                     models.FieldCondition(key="source", match=models.MatchValue(value=lookup)),
                 ]
             )
-            next_offset = None
-            while True:
-                points, next_offset = client.scroll(
-                    collection_name=self._collection,
-                    scroll_filter=scroll_filter,
-                    limit=5000,
-                    offset=next_offset,
-                    with_payload=True,
-                )
-                if not points:
-                    break
-                for point in points:
-                    point_id = str(point.id)
-                    if point_id in seen:
-                        continue
-                    seen.add(point_id)
-                    payload = point.payload or {}
-                    all_ids.append(point_id)
-                    all_metas.append({k: v for k, v in payload.items() if k != "text"})
-                if next_offset is None:
-                    break
+            chunk_ids, chunk_metas = _collect_scrolled_points(
+                client,
+                self._collection,
+                scroll_filter,
+                seen,
+            )
+            all_ids.extend(chunk_ids)
+            all_metas.extend(chunk_metas)
         return all_ids, all_metas
 
     def upsert_batch(

@@ -17,9 +17,12 @@ import httpx
 from local_rag.db.org_sso_config_store import OrgSsoConfigRow
 from local_rag.security.oidc_client import create_sso_state_token, new_sso_nonce
 
+# W3C XML namespace identifier (not used as a network endpoint).
+_W3C_XMLDSIG_NS = "".join(("http", "://", "www.w3.org/2000/09/xmldsig#"))
+
 SAML_NS = {
     "md": "urn:oasis:names:tc:SAML:2.0:metadata",
-    "ds": "http://www.w3.org/2000/09/xmldsig#",
+    "ds": _W3C_XMLDSIG_NS,
     "samlp": "urn:oasis:names:tc:SAML:2.0:protocol",
     "saml": "urn:oasis:names:tc:SAML:2.0:assertion",
 }

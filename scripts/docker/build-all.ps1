@@ -11,6 +11,9 @@
 
 .EXAMPLE
   .\scripts\docker\build-all.ps1 -Registry mohanashyam1902
+
+.EXAMPLE
+  .\scripts\docker\build-all.ps1 -Up
 #>
 param(
     [switch]$IncludeJina,
@@ -19,7 +22,8 @@ param(
     [string]$Registry = "",
     [string]$Tag = "local",
     [switch]$SkipSyncEnv,
-    [switch]$Push
+    [switch]$Push,
+    [switch]$Up
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,15 +47,31 @@ function Get-ComposeFileArgs {
     return $fileArgs
 }
 
+function Get-ComposeEnvFileArgs {
+    $envFiles = @("--env-file", "versions.env")
+    if (Test-Path (Join-Path $Root ".env")) { $envFiles += "--env-file", ".env" }
+    if (Test-Path (Join-Path $Root ".env.local")) { $envFiles += "--env-file", ".env.local" }
+    return $envFiles
+}
+
 function Invoke-ComposeBuild {
     param([string[]]$Services)
     $composeArgs = Get-ComposeFileArgs
-    $envFiles = @()
-    if (Test-Path (Join-Path $Root ".env")) { $envFiles += "--env-file", ".env" }
-    if (Test-Path (Join-Path $Root ".env.local")) { $envFiles += "--env-file", ".env.local" }
+    $envFiles = Get-ComposeEnvFileArgs
     Write-Host "Building: $($Services -join ', ')"
     docker compose @composeArgs @envFiles build @Services
     if ($LASTEXITCODE -ne 0) { throw "docker compose build failed" }
+}
+
+function Invoke-ComposeUp {
+    $composeArgs = Get-ComposeFileArgs
+    $envFiles = Get-ComposeEnvFileArgs
+    $upServices = @("api", "mcp-gateway", "ingest-worker", "bge")
+    if (-not $SkipUi) { $upServices += "ui" }
+    if ($IncludeJina) { $upServices += "model-server-jina" }
+    Write-Host "Recreating: $($upServices -join ', ')"
+    docker compose @composeArgs @envFiles up -d --force-recreate @upServices
+    if ($LASTEXITCODE -ne 0) { throw "docker compose up failed" }
 }
 
 function Add-DualApiTag {
@@ -115,6 +135,13 @@ if ($Registry) {
     if ($IncludeJina) {
         Publish-Image -LocalName "smartd-jina" -RemoteName "smartd-jina"
     }
+}
+
+if ($Up) {
+    Invoke-ComposeUp
+} else {
+    Write-Host ""
+    Write-Host "Images built. Run with -Up to recreate containers, or use 'make dev' for hot-reload."
 }
 
 Write-Host ""

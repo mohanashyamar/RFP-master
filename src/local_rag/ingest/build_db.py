@@ -23,13 +23,10 @@ from pathlib import Path
 
 
 from local_rag.ingest.build_db_flow import (
-
+    IngestPipelineOptions,
     execute_ingest_pipeline,
-
     ingest_result_for_setup_errors,
-
     ingest_result_if_no_files,
-
 )
 
 from local_rag.ingest.build_db_helpers import (
@@ -297,35 +294,22 @@ def build_database(
 
 
         return execute_ingest_pipeline(
-
-            all_files=all_files,
-
-            clean_first=clean_first,
-
-            dry_run=dry_run,
-
-            effective_sweep=effective_sweep,
-
-            project_id=project_id,
-
-            roots=roots,
-
-            cancel_token=cancel_token,
-
-            setup_errors=setup_errors,
-
-            started=started,
-
+            IngestPipelineOptions(
+                all_files=all_files,
+                clean_first=clean_first,
+                dry_run=dry_run,
+                effective_sweep=effective_sweep,
+                project_id=project_id,
+                roots=roots,
+                cancel_token=cancel_token,
+                setup_errors=setup_errors,
+                started=started,
+                ingest_source=ingest_source,
+            ),
             embedding_fn=embedding_fn,
-
             cfg=cfg,
-
             emit_progress=_emit_progress,
-
             emit_note=on_note,
-
-            ingest_source=ingest_source,
-
         )
     finally:
         reset_active_org_id(org_token)

@@ -149,7 +149,7 @@ class VectorDatabaseMigrator:
                 batch = await asyncio.to_thread(_next_migration_batch, batch_iter)
                 if batch is None:
                     break
-                ids, vectors, documents, payloads = batch
+                _, vectors, documents, payloads = batch
                 if not vectors:
                     continue
                 if dimension is None:
