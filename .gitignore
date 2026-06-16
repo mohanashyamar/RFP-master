@@ -17,6 +17,7 @@ pip-delete-this-directory.txt
 .env.local
 projects/_workspace/orgs/**/.env
 k8s/identity.secret.env
+.admin-bootstrap-password
 .admin-bootstrap-password.txt
 .env.sonar
 .sonarlint/connectedMode.local.json
@@ -41,15 +42,23 @@ logs/
 models/local/*
 !models/local/.gitkeep
 !models/local/README.md
+models/embedding/
+models/reranking/
+models/.hf_cache/
 
 # Temp files
 scratch/
 .tempmediaStorage/
+_tmp*/
+.tmp_*/
 tmp_inspect_quant.py
 server_test_out.txt
 server_test_err.txt
 parsed_output.txt
 response_output.txt
+/_*.py
+/_test_out.txt
+.pr-body-temp.json
 
 # Build / install artifacts
 *.egg-info/
@@ -62,6 +71,11 @@ knowledge_base/parent_child_test.md
 # Editor / personal config
 RFP- workspace.code-workspace
 claude_desktop_config.backup.json
+.claude/settings.local.json
+
+# Runtime UI snapshots (auto-written on library design save)
+projects/**/design.snapshots/
+projects/snap-test-lib/
 
 # OS generated files
 .DS_Store
