@@ -113,7 +113,7 @@ export default function RagStudio({ initialStep = 1 }) {
       setProjectId(collections[0].project_id)
       await refreshProject(collections[0].project_id)
     }
-  }, [projectId, refreshProject])
+  }, [activeOrgId, projectId, refreshProject])
 
   useEffect(() => {
     setStep(initialStep)
@@ -128,13 +128,19 @@ export default function RagStudio({ initialStep = 1 }) {
         setEmbeddingModels(embedRes.models || [])
         setRerankerModels(rerankRes.models || [])
       })
-      .catch(() => {})
+      .catch(() => {
+        setEmbeddingModels([])
+        setRerankerModels([])
+        setWarnings((prev) => [...prev, 'Model catalog could not be loaded. Retry by reloading this step.'])
+      })
     fetchCapabilities()
       .then((cap) => {
         setWarnings(cap.warnings || [])
         setCanEnrich(Boolean(cap.llm_configured))
       })
-      .catch(() => {})
+      .catch(() => {
+        setWarnings((prev) => [...prev, 'Runtime capabilities could not be loaded.'])
+      })
     refreshProjectList().catch(() => {})
     const controller = new AbortController()
     loadWorkspaceMeta(controller.signal).catch(() => {})

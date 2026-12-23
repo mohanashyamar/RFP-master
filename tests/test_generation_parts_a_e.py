@@ -92,7 +92,7 @@ def test_scoped_stream_yields_generation_failed_on_llm_error() -> None:
                 tokens.append(token)
         joined = "".join(tokens)
         assert GENERATION_FAILED_PREFIX in joined
-        assert "llm down" in joined
+        assert "llm down" not in joined
 
     asyncio.run(_run())
 

@@ -31,26 +31,13 @@ def test_smoke_health_ok(client: TestClient) -> None:
 
 def test_smoke_logs_status_tail_rotate(client: TestClient) -> None:
     status = client.get("/api/logs/status")
-    assert status.status_code == 200
-    status_body = status.json()
-    assert "files" in status_body
-    assert "buffer_count" in status_body
-    assert "subscribers" in status_body
-    assert "app" in status_body["files"]
+    assert status.status_code in {401, 403}
 
     tail = client.get("/api/logs/tail?lines=50")
-    assert tail.status_code == 200
-    tail_body = tail.json()
-    assert "lines" in tail_body
-    assert isinstance(tail_body["lines"], list)
+    assert tail.status_code in {401, 403}
 
     rotate = client.post("/api/logs/rotate")
-    assert rotate.status_code == 200
-    rotate_body = rotate.json()
-    assert "app_log_rotated" in rotate_body
-    assert "audit_log_rotated" in rotate_body
-    assert isinstance(rotate_body["app_log_rotated"], bool)
-    assert isinstance(rotate_body["audit_log_rotated"], bool)
+    assert rotate.status_code in {401, 403}
 
 
 def test_smoke_middleware_stamps_request_id_on_api_call(client: TestClient) -> None:
@@ -58,7 +45,7 @@ def test_smoke_middleware_stamps_request_id_on_api_call(client: TestClient) -> N
 
     before = len(log_buffer)
     response = client.get("/api/logs/status")
-    assert response.status_code == 200
+    assert response.status_code in {401, 403}
     new_entries = list(log_buffer)[before:]
     assert new_entries, "expected in-memory log entries after /api/logs/status"
     with_req = [entry for entry in new_entries if entry.get("request_id")]

@@ -200,7 +200,7 @@ async def stream_scoped_answer(
         from local_rag.logger import log
 
         log.warning("[scoped_generate] Stream LLM call failed: %s", exc)
-        yield f"{GENERATION_FAILED_PREFIX} {exc}"
+        yield f"{GENERATION_FAILED_PREFIX} The language model request failed."
 
 
 def finalize_scoped_answer(

@@ -122,7 +122,9 @@ def _upsert_pgvector_rows(
 
 
 def _default_table() -> str:
-    return os.getenv("PGVECTOR_TABLE", "kb_chunks").strip() or "kb_chunks"
+    from local_rag.index.dense.pgvector_store import validate_pgvector_table_name
+
+    return validate_pgvector_table_name(os.getenv("PGVECTOR_TABLE", "kb_chunks").strip() or "kb_chunks")
 
 
 def _validate_upsert_batch(
@@ -144,7 +146,9 @@ class PgVectorEngine(VectorEngine):
     """Direct SQL pgvector driver with org-scoped queries and transactional upserts."""
 
     def __init__(self, *, table: str | None = None) -> None:
-        self._table = table or _default_table()
+        from local_rag.index.dense.pgvector_store import validate_pgvector_table_name
+
+        self._table = validate_pgvector_table_name(table) if table else _default_table()
         self._expected_dimension: int | None = None
 
     def _connection(self):

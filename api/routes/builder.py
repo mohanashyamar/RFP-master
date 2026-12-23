@@ -35,14 +35,14 @@ from api.deps.org_scope import require_project_member_in_org, require_project_re
 
 from local_rag.design.compiler import compile_all, compile_library, compile_platform
 from local_rag.logger import log
-from local_rag.design.credentials import delete_credential, list_credentials, upsert_credential
+from local_rag.design.credentials import delete_credential, upsert_credential
 from local_rag.design.loader import (
     load_library_design,
     load_platform_design,
     save_library_design,
     save_platform_design,
 )
-from local_rag.design.models_catalog import list_builder_models, list_live_models
+from api.routes.builder_catalog import router as builder_catalog_router
 from local_rag.design.schema import LibraryDesign, PlatformDesign
 from local_rag.design.pipeline_topology import execution_order_payload
 from local_rag.design.pipeline_generation import generation_status_payload
@@ -64,6 +64,7 @@ from api.services.builder_save import (
 )
 
 router = APIRouter(prefix="/api/builder", tags=["builder"])
+router.include_router(builder_catalog_router)
 
 PROMPT_ANSWER_SYSTEM_FILE = "answer_system.md"
 PROMPT_USER_TEMPLATE_FILE = "user_template.md"
@@ -918,30 +919,6 @@ async def post_generate_preview(
             "total": (time.perf_counter() - t0) * 1000,
         },
     }
-
-
-@router.get("/models", responses=merge_responses(RESPONSE_400, RESPONSE_502))
-async def get_models(
-    role: Annotated[str | None, Query()] = None,
-    source: Annotated[str, Query()] = "offline",
-    credential_id: Annotated[str | None, Query()] = None,
-) -> dict[str, Any]:
-    if source == "provider":
-        if not credential_id:
-            raise HTTPException(status_code=400, detail="credential_id required for provider source")
-        try:
-            models = await list_live_models(role=role or "embedding", credential_id=credential_id)
-        except Exception as exc:
-            log.warning("List live models failed role=%s cred=%s: %s", role, credential_id, exc)
-            raise_from_exception(exc, status_code=502)
-        return {"models": models, "source": "provider"}
-    models = list_builder_models(role=role, source=source)
-    return {"models": models, "source": "offline"}
-
-
-@router.get("/credentials")
-async def get_credentials() -> dict[str, Any]:
-    return {"credentials": list_credentials()}
 
 
 @router.post("/credentials", responses=RESPONSE_403)

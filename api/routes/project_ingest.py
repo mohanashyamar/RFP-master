@@ -137,7 +137,11 @@ async def upload_project_files(
         dest = resolve_unique_dest(uploads, safe_name)
         from api.services.streaming_upload import write_upload_stream
 
-        size = await write_upload_stream(upload, dest)
+        try:
+            size = await write_upload_stream(upload, dest)
+        except ValueError as exc:
+            rejected.append(str(exc))
+            continue
         if detail := upload_too_large_detail(size):
             raise HTTPException(status_code=413, detail=detail)
         saved.append(dest.name)

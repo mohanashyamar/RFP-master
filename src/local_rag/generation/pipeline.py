@@ -174,7 +174,7 @@ class GenerationPipeline:
             log.warning("[generation] LLM call failed: %s", exc)
             return GenerateResult(
                 question=question,
-                answer=f"{GENERATION_FAILED_PREFIX} {exc}",
+                answer=f"{GENERATION_FAILED_PREFIX} The language model request failed.",
                 outcome=outcome,
                 context=context,
                 generation_ms=(time.perf_counter() - t0) * 1000,
@@ -236,7 +236,7 @@ class GenerationPipeline:
             from local_rag.logger import log
 
             log.warning("[generation] Stream LLM call failed: %s", exc)
-            yield f"{GENERATION_FAILED_PREFIX} {exc}"
+            yield f"{GENERATION_FAILED_PREFIX} The language model request failed."
 
 
 async def retrieve_and_generate(

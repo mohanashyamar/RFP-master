@@ -79,8 +79,8 @@ def _file_stat(label: str, path: Path) -> dict:
     }
 
 
-@router.get("/status")
-async def get_log_status() -> dict:
+@router.get("/status", responses=RESPONSE_403)
+async def get_log_status(_: Annotated[None, Depends(require_platform_admin)]) -> dict:
     """Return sizes and metadata for active log files and the live buffer."""
     stream = get_logging_stream_stats()
     return {
@@ -102,8 +102,11 @@ async def rotate_logs(_: Annotated[None, Depends(require_platform_admin)]) -> di
     return {"app_log_rotated": app_rotated, "audit_log_rotated": audit_rotated}
 
 
-@router.get("/tail")
-async def tail_log(lines: int = 200) -> dict:
+@router.get("/tail", responses=RESPONSE_403)
+async def tail_log(
+    _: Annotated[None, Depends(require_platform_admin)],
+    lines: int = 200,
+) -> dict:
     """Return the last N lines of logs/app.log."""
     line_count = max(1, min(lines, 2000))
     path = Path(LOG_FILE)
@@ -150,8 +153,11 @@ async def get_retrieval_audit(
     }
 
 
-@router.get("/stream")
-async def stream_logs(request: Request):
+@router.get("/stream", responses=RESPONSE_403)
+async def stream_logs(
+    request: Request,
+    _: Annotated[None, Depends(require_platform_admin)],
+):
     """
     SSE endpoint — connect once and receive all backend log lines in real time.
     The browser's EventSource API reconnects automatically on drop.

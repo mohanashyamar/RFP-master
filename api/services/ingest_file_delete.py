@@ -118,7 +118,12 @@ def delete_ingest_file(*, project_id: str, filename: str, org_id: str | None = N
             )
     except Exception as exc:
         log.error("Ingest delete index chunks failed project_id=%s file=%s error=%s", project_id, safe_name, exc, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Index delete failed: {exc}") from exc
+        from api.safe_errors import client_safe_message
+
+        raise HTTPException(
+            status_code=500,
+            detail=client_safe_message(exc, context="ingest_delete", default="Index delete failed."),
+        ) from exc
     if deleted <= 0:
         raise HTTPException(status_code=400, detail=f"Document not found: {safe_name}")
     log.info("Ingest delete indexed (legacy) project_id=%s file=%s deleted_chunks=%d", project_id, safe_name, deleted)

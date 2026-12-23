@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any
 
 from local_rag.index.chunk_schema import coerce_metadata_row
@@ -15,13 +16,23 @@ from local_rag.index.types import SearchResult
 from local_rag.ingest.source_key import source_lookup_keys
 from local_rag.runtime_config.access import active_rag_config
 
+_TABLE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def validate_pgvector_table_name(name: str) -> str:
+    """Reject table names that cannot be interpolated as a SQL identifier."""
+    text = str(name or "").strip()
+    if not _TABLE_NAME.fullmatch(text):
+        raise ValueError(f"Invalid pgvector table name: {name!r}")
+    return text
+
 
 def _table_name(*, org_id: str | None = None) -> str:
     from local_rag.db.vector_db_catalog_resolve import resolve_pgvector_table_from_catalog
 
     catalog_table = resolve_pgvector_table_from_catalog(org_id)
     if catalog_table:
-        return catalog_table
+        return validate_pgvector_table_name(catalog_table)
     from local_rag.runtime_config.state import get_request_manifest
 
     manifest = get_request_manifest()
@@ -30,8 +41,8 @@ def _table_name(*, org_id: str | None = None) -> str:
         if isinstance(index, dict):
             connection = index.get("connection") or {}
             if isinstance(connection, dict) and connection.get("table"):
-                return str(connection["table"])
-    return os.getenv("PGVECTOR_TABLE", "kb_chunks").strip() or "kb_chunks"
+                return validate_pgvector_table_name(str(connection["table"]))
+    return validate_pgvector_table_name(os.getenv("PGVECTOR_TABLE", "kb_chunks").strip() or "kb_chunks")
 
 
 def _collection_name() -> str:
@@ -59,7 +70,7 @@ class PgVectorDenseStore:
     """Dense vector persistence in Postgres pgvector."""
 
     def __init__(self, *, table: str, collection: str, embedding_model: str) -> None:
-        self._table = table
+        self._table = validate_pgvector_table_name(table)
         self._collection = collection
         self._embedding_model = embedding_model
         self._dimension: int | None = None

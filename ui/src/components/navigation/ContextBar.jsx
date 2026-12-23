@@ -4,7 +4,6 @@ import { useLibrary } from '../../context/LibraryContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { useQuery } from '@tanstack/react-query'
 import { listProjects } from '../../studio/api'
-import { NAV } from '../../studio/copy'
 import { orgContextStatusLabel } from '../../lib/org-status'
 import { isVendorPath, isTenantPath } from '../../lib/product-mode'
 import { buildTenantRoutes, parseLibraryProjectId } from './nav-routes'
@@ -107,8 +106,8 @@ export const ContextBar = () => {
         </span>
       )}
       {tenant && pathname.includes('/query') && projectId && (
-        <Link to={routes.search} className="text-indigo-600 hover:underline">
-          Change library in {NAV.search}
+        <Link to={routes.libraries} className="text-indigo-600 hover:underline">
+          Change library
         </Link>
       )}
       {vendor && (

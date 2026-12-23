@@ -60,6 +60,7 @@ export const StudioFilesStep = ({
   const [confirmRemove, setConfirmRemove] = useState(null)
   const [sweepRemovedSources, setSweepRemovedSources] = useState(true)
   const [reindexRequired, setReindexRequired] = useState(false)
+  const [previewFileChoice, setPreviewFileChoice] = useState(null)
   const jobRef = useRef(null)
   const inputRef = useRef(null)
   jobRef.current = job
@@ -169,6 +170,7 @@ export const StudioFilesStep = ({
 
   const handleUpload = async (fileList) => {
     if (!projectId || !fileList?.length) return
+    setPreviewFileChoice(fileList[0] || null)
     setBusy(true)
     setError('')
     try {
@@ -452,7 +454,7 @@ export const StudioFilesStep = ({
               </thead>
               <tbody>
                 {visibleFiles.map((file) => (
-                  <tr key={`${file.name}:${file.status}`} className="border-b border-slate-100">
+                  <tr key={`${file.name}:${file.status}:${file.chunk_count ?? ''}:${file.size ?? ''}`} className="border-b border-slate-100">
                     <td className="px-2 py-1">{file.name}</td>
                     <td className="px-2 py-1">{file.status}</td>
                     <td className="px-2 py-1 text-right">{file.chunk_count ?? '—'}</td>
@@ -514,8 +516,8 @@ export const StudioFilesStep = ({
         </button>
         <button
           type="button"
-          disabled={readOnly || busy || !inputRef.current?.files?.[0]}
-          onClick={() => handlePreview(inputRef.current?.files?.[0])}
+          disabled={readOnly || busy || !previewFileChoice}
+          onClick={() => handlePreview(previewFileChoice)}
           className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
         >
           Preview sample passages

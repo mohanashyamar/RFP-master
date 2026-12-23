@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTenantRoutes } from '../hooks/useTenantRoutes'
 import { useQuery } from '@tanstack/react-query'
@@ -14,7 +14,7 @@ import { useQueryHistory } from '../hooks/useQueryHistory'
 import { useStreamAbort } from '../hooks/useStreamAbort'
 import { useOrg } from '../context/OrgContext'
 import { useHealth, useWorkspaceStructure } from '../hooks/useApiQuery'
-import { listProjects } from '../studio/api'
+import { listIngestFiles, listProjects } from '../studio/api'
 import { QueryPageAlerts } from './QueryPageAlerts'
 import { isQueryActionDisabled } from './query-page-disabled'
 import { runGenerate, runSearchOnly } from './query-page-actions'
@@ -86,6 +86,7 @@ export default function QueryPage() {
   const [searching, setSearching] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState('')
+  const [sourceOptions, setSourceOptions] = useState([])
   const historyKey = `product-query-${projectId || scopeNodeId || 'none'}`
   const { history, pushQuery, clearHistory } = useQueryHistory(historyKey)
   const { beginStream, endStream } = useStreamAbort()
@@ -103,7 +104,30 @@ export default function QueryPage() {
     setSearchStatus(null)
     setSearchMessage('')
     setBm25Stale(false)
+    setAnswer('')
+    setSources([])
+    setResultRows([])
   }
+
+  useEffect(() => {
+    if (!activeProjectId) {
+      setSourceOptions([])
+      return undefined
+    }
+    let cancelled = false
+    listIngestFiles(activeProjectId)
+      .then((data) => {
+        if (cancelled) return
+        const names = (data.files || []).map((file) => file.name).filter(Boolean)
+        setSourceOptions([...new Set(names)].sort((a, b) => a.localeCompare(b)))
+      })
+      .catch(() => {
+        if (!cancelled) setSourceOptions([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeProjectId])
 
   const searchSetters = {
     setSearchStatus,
@@ -266,6 +290,7 @@ export default function QueryPage() {
                 filters={filters}
                 onChange={setFilters}
                 projectId={activeProjectId}
+                sourceOptions={sourceOptions}
               />
             )}
           </div>
