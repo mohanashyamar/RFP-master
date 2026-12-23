@@ -7,19 +7,31 @@ const passageKey = (row, index) =>
 export const SearchPassageList = ({ passages, libraries, showLibrary = false }) => {
   if (!passages?.length) return null
   return (
-    <ul className="mt-3 space-y-2 text-sm text-slate-700 max-h-64 overflow-y-auto">
-      {passages.map((row, index) => (
-        <li key={passageKey(row, index)} className="border-b border-slate-100 pb-2 last:border-0">
-          {showLibrary && row.project_id && (
-            <span className="text-xs font-medium text-indigo-700 block mb-0.5">
-              {libraryLabelForProject(row.project_id, libraries)}
-            </span>
-          )}
-          <span className="text-xs text-slate-500 block">{row.source}</span>
-          {row.document?.slice(0, 280)}
-          {row.document?.length > 280 ? '…' : ''}
-        </li>
-      ))}
+    <ul className="mt-3 space-y-3 text-sm text-slate-700 max-h-[28rem] overflow-y-auto">
+      {passages.map((row, index) => {
+        const score = row.rerank_score ?? row.score
+        return (
+          <li key={passageKey(row, index)} className="rounded-lg border border-slate-100 bg-slate-50/70 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+              <span className="text-xs font-medium text-slate-600 truncate">{row.source}</span>
+              {score != null && score !== '' && (
+                <span className="text-[11px] font-medium text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full">
+                  score {Number(score).toFixed(3)}
+                </span>
+              )}
+            </div>
+            {showLibrary && row.project_id && (
+              <span className="text-xs font-medium text-indigo-700 block mb-1">
+                {libraryLabelForProject(row.project_id, libraries)}
+              </span>
+            )}
+            <p className="leading-relaxed text-slate-700">
+              {row.document?.slice(0, 420)}
+              {row.document?.length > 420 ? '…' : ''}
+            </p>
+          </li>
+        )
+      })}
     </ul>
   )
 }

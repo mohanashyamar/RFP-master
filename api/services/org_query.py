@@ -252,7 +252,7 @@ async def run_org_generate(
     except Exception as exc:
         log.error("Org generate stream failed org_id=%s scope_node_id=%s error=%s", scope.org_id, scope.scope_node_id, exc, exc_info=True)
         raise
-    answer = finalize_scoped_answer(parts)
+    answer = finalize_scoped_answer(parts, ctx)
     generation_ms = (time.perf_counter() - started) * 1000
     return org_generate_payload(
         question=question,

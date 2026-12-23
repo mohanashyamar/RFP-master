@@ -32,6 +32,7 @@ export const runSearchOnly = async ({
   scopeNodeId,
   runningIds,
   projectId,
+  maxResults = 8,
   setSearching,
   resetSearchFeedback,
   setError,
@@ -54,7 +55,7 @@ export const runSearchOnly = async ({
         buildOrgQueryBody({
           query: trimmed,
           scopeNodeId,
-          maxResults: 8,
+          maxResults,
           generate: false,
           filters,
         }),
@@ -62,10 +63,10 @@ export const runSearchOnly = async ({
     } else if (runningIds.has(projectId)) {
       res = await searchProject(
         projectId,
-        buildSearchBody({ query: trimmed, maxResults: 8, filters }),
+        buildSearchBody({ query: trimmed, maxResults, filters }),
       )
     } else {
-      const body = buildSearchBody({ query: trimmed, maxResults: 8, filters })
+      const body = buildSearchBody({ query: trimmed, maxResults, filters })
       res = await testSearch(projectId, body.query, body.max_results, buildFilterPayload(filters))
     }
     applySearchResponse(res, setters)
@@ -88,6 +89,7 @@ export const runGenerate = async ({
   filters,
   activeOrgId,
   signal,
+  maxResults = 8,
   setGenerating,
   resetSearchFeedback,
   setAnswer,
@@ -130,7 +132,7 @@ export const runGenerate = async ({
           buildOrgQueryBody({
             query: trimmed,
             scopeNodeId,
-            maxResults: 8,
+            maxResults,
             generate: true,
             filters,
           }),
@@ -146,7 +148,7 @@ export const runGenerate = async ({
         )
       : consumeGenerateStream(
           `/api/projects/${encodeURIComponent(projectId)}/generate/stream`,
-          buildProjectGenerateBody({ query: trimmed, maxResults: 8, filters }),
+          buildProjectGenerateBody({ query: trimmed, maxResults, filters }),
           {
             onToken: (token) => setAnswer((prev) => prev + token),
             onDone,

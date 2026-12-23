@@ -21,6 +21,8 @@ class SearchRequest(BaseModel):
 
     query: str = Field(
         ...,
+        min_length=1,
+        max_length=4000,
         description="The question or topic to search for in the knowledge base.",
         examples=["data security policy and encryption standards"],
     )

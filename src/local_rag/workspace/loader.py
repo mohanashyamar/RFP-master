@@ -7,7 +7,6 @@ import threading
 from pathlib import Path
 
 from local_rag.compatibility.types import CompatibilityIssue
-from local_rag.runtime_config.paths import active_project_root
 from local_rag.project.io import dumps_manifest, loads_manifest
 from local_rag.workspace.migrate import DEFAULT_STRUCTURE_SCHEMA, adopt_legacy_projects
 from local_rag.workspace.schema import (
@@ -18,7 +17,25 @@ from local_rag.workspace.schema import (
 from local_rag.workspace.validator import validate_workspace
 
 def workspace_root() -> Path:
-    return active_project_root() / "projects" / WORKSPACE_DIR_NAME
+    """Workspace directory. Avoid rebuilding RAGConfig while config is being loaded."""
+    from local_rag.core.config_builder import peek_active_rag_config
+
+    cfg = peek_active_rag_config()
+    if cfg is not None:
+        root = cfg.storage.project_root
+    else:
+        import os
+
+        from local_rag.runtime_config.resolver import project_root
+
+        raw = os.environ.get("PROJECT_ROOT", "").strip()
+        if raw:
+            root = Path(raw).expanduser().resolve()
+        else:
+            from local_rag import config as core_config
+
+            root = Path(getattr(core_config, "PROJECT_ROOT", project_root()))
+    return Path(root) / "projects" / WORKSPACE_DIR_NAME
 
 _workspace_cache: WorkspaceManifest | None = None
 _workspace_cache_fingerprint: str = ""

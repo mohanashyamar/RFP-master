@@ -319,7 +319,9 @@ async def project_generate_event_stream(
                 ):
                     answer_parts.append(token)
                     yield f"{_SSE_PREFIX}{json.dumps({'type': 'token', 'text': token})}\n\n"
-            answer = sanitize_generation_answer("".join(answer_parts))
+            from local_rag.generation.grounding import finalize_generated_answer
+
+            answer = finalize_generated_answer("".join(answer_parts), context)
             generation_ms = (time.perf_counter() - t0) * 1000
             payload = _results_payload(req, outcome, answer, generation_ms=generation_ms)
             yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **payload})}\n\n"

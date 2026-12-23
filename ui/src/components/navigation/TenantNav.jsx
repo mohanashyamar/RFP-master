@@ -20,7 +20,7 @@ export const TenantNav = () => {
   const connectionActive = pathname.includes('/connection')
 
   return (
-    <nav className="flex gap-1 flex-wrap justify-end" aria-label="Organization workspace">
+    <nav className="flex gap-1 overflow-x-auto max-w-full justify-end" aria-label="Organization workspace">
       <NavLink to={routes.home} className={() => linkClass(homeActive)}>
         {NAV.home}
       </NavLink>

@@ -52,7 +52,7 @@ router = APIRouter(prefix="/api", tags=["generate"])
 
 
 class GenerateRequest(BaseModel):
-    question: str
+    question: str = Field(..., min_length=1, max_length=4000)
     max_results: int = Field(default=5, ge=1, le=20)
     query_variants: list[str] = Field(default_factory=list)
     filter_source: str | None = None
@@ -303,7 +303,9 @@ async def generate_answer_stream(
                     ):
                         answer_parts.append(token)
                         yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
-                answer = sanitize_generation_answer("".join(answer_parts))
+                from local_rag.generation.grounding import finalize_generated_answer
+
+                answer = finalize_generated_answer("".join(answer_parts), context)
                 generation_ms = (time.perf_counter() - t0) * 1000
                 payload = _results_payload(req, outcome, answer, generation_ms=generation_ms)
                 yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"

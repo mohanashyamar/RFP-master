@@ -51,11 +51,21 @@ export const buildOrgRequestHeaders = (orgId) => {
   return { 'X-Org-Id': id }
 }
 
-export const buildSearchBody = ({ query, maxResults = 8, filters = {} }) => {
+const QUERY_MAX_CHARS = 4000
+
+const requireQueryText = (query, emptyMessage) => {
   const text = String(query || '').trim()
   if (!text) {
-    throw new Error('Query text is required')
+    throw new Error(emptyMessage)
   }
+  if (text.length > QUERY_MAX_CHARS) {
+    throw new Error(`Query must be ${QUERY_MAX_CHARS} characters or fewer`)
+  }
+  return text
+}
+
+export const buildSearchBody = ({ query, maxResults = 8, filters = {} }) => {
+  const text = requireQueryText(query, 'Query text is required')
   return {
     query: text,
     max_results: maxResults,
@@ -71,10 +81,7 @@ export const buildOrgQueryBody = ({
   generate = false,
   filters = {},
 }) => {
-  const text = String(query || '').trim()
-  if (!text) {
-    throw new Error('Query text is required')
-  }
+  const text = requireQueryText(query, 'Query text is required')
   const body = {
     query: text,
     max_results: maxResults,
@@ -92,10 +99,7 @@ export const buildOrgQueryBody = ({
 
 /** GenerateRequest — project-scoped generate uses `question`. */
 export const buildProjectGenerateBody = ({ query, maxResults = 8, filters = {} }) => {
-  const text = String(query || '').trim()
-  if (!text) {
-    throw new Error('Question text is required')
-  }
+  const text = requireQueryText(query, 'Question text is required')
   return {
     question: text,
     max_results: maxResults,

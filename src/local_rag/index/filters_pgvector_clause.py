@@ -39,7 +39,7 @@ def translate_table_predicate(
     if "$eq" in predicate:
         return f"{column} = %s", [predicate["$eq"]]
     if "$in" not in predicate:
-        return None, []
+        return "FALSE", []
     values = predicate.get("$in") or []
     if not values:
         return "FALSE", []
@@ -54,16 +54,23 @@ def translate_metadata_predicate(
     table_alias: str,
 ) -> tuple[str | None, list[Any]]:
     if "$eq" in predicate:
-        return f"{table_alias}.metadata->>%s = %s", [key, predicate["$eq"]]
+        return f"{table_alias}.metadata->>%s = %s", [key, str(predicate["$eq"])]
     if "$contains" in predicate:
-        return f"{table_alias}.metadata->>%s ILIKE %s", [key, f"%{predicate['$contains']}%"]
+        needle = str(predicate["$contains"])
+        escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        # Array membership for list metadata, substring for legacy comma-joined strings.
+        sql = (
+            f"((jsonb_typeof({table_alias}.metadata->%s) = 'array' AND {table_alias}.metadata->%s ? %s) "
+            f"OR (jsonb_typeof({table_alias}.metadata->%s) <> 'array' AND {table_alias}.metadata->>%s ILIKE %s ESCAPE '\\'))"
+        )
+        return sql, [key, key, needle, key, key, f"%{escaped}%"]
     if "$in" not in predicate:
-        return None, []
+        return "FALSE", []
     values = predicate.get("$in") or []
     if not values:
         return "FALSE", []
     placeholders = ", ".join(["%s"] * len(values))
-    return f"{table_alias}.metadata->>%s IN ({placeholders})", [key, *values]
+    return f"{table_alias}.metadata->>%s IN ({placeholders})", [key, *[str(value) for value in values]]
 
 
 def translate_field_predicate(

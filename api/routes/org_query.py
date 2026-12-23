@@ -36,7 +36,7 @@ router = APIRouter(prefix="/api/organizations", tags=["organizations"])
 
 
 class OrgQueryRequest(BaseModel):
-    query: str = Field(..., min_length=1)
+    query: str = Field(..., min_length=1, max_length=4000)
     question: str | None = Field(
         default=None,
         description="For generate; defaults to query when omitted.",
@@ -69,7 +69,7 @@ class OrgGenerateRequest(OrgQueryRequest):
     """Backward-compatible body for /generate routes (generate implied)."""
 
     generate: bool = True
-    question: str = Field(..., min_length=1)
+    question: str = Field(..., min_length=1, max_length=4000)
 
 
 def _filters_from_request(req: OrgQueryRequest) -> OrgQueryFilters:
@@ -189,7 +189,7 @@ async def query_organization_stream(
                 ):
                     answer_parts.append(token)
                     yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
-                answer = finalize_scoped_answer(answer_parts)
+                answer = finalize_scoped_answer(answer_parts, ctx)
                 generation_ms = (time.perf_counter() - started) * 1000
                 payload = org_generate_payload(
                     question=question,

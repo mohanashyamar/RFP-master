@@ -44,8 +44,10 @@ def _translate_clause(clause: dict[str, Any], *, table_alias: str) -> tuple[str,
     parts: list[str] = []
     params: list[Any] = []
     for key, predicate in clause.items():
-        if key in {"$and", "$or"} or not isinstance(predicate, dict):
+        if key in {"$and", "$or"}:
             continue
+        if not isinstance(predicate, dict):
+            return "FALSE", []
         sql, bind = translate_field_predicate(key, predicate, table_alias=table_alias)
         if sql is None:
             continue

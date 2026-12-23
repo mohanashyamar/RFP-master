@@ -76,6 +76,8 @@ def _fused_hits_for_query(
             query=query,
             top_k=fetch_n,
             where=where,
+            rrf_dense_weight=rrf_dense_weight,
+            rrf_sparse_weight=rrf_sparse_weight,
         )
         cached = cache.get(key)
         if cached is not None:
@@ -101,8 +103,7 @@ def _collect_variant_hits(
     rrf_dense_weight: float | None = None,
     rrf_sparse_weight: float | None = None,
 ) -> tuple[list[SearchResult], int]:
-    seen: set[str] = set()
-    results: list[SearchResult] = []
+    best: dict[str, SearchResult] = {}
     variant_failures = 0
     for query in queries:
         try:
@@ -116,9 +117,9 @@ def _collect_variant_hits(
             )
             for hit in fused_hits:
                 key = _result_fusion_key(hit)
-                if key not in seen:
-                    seen.add(key)
-                    results.append(hit)
+                existing = best.get(key)
+                if existing is None or hit.vector_score > existing.vector_score:
+                    best[key] = hit
         except RuntimeError as runtime_error:
             from local_rag.security.log_policy import format_query_for_log
 
@@ -139,6 +140,7 @@ def _collect_variant_hits(
             )
             variant_failures += 1
             continue
+    results = list(best.values())
     results.sort(key=lambda row: row.vector_score, reverse=True)
     return results[:pool_cap], variant_failures
 
@@ -165,7 +167,7 @@ def search_with_diagnostics(
             raise RuntimeError("Vector store not loaded after KB sync. Call vectorstore.load() first.")
     retrieval = active_rag_config().retrieval
     chunk_count = active_dense_chunk_count()
-    fetch_n = min(retrieval.vector_fetch_per_query, chunk_count)
+    fetch_n = min(max(retrieval.vector_fetch_per_query, top_n), chunk_count)
     pool_cap = top_n * retrieval.rerank_pool_multiplier
     bounded, variant_failures = _collect_variant_hits(
         queries,

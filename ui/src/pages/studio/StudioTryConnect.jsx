@@ -188,6 +188,7 @@ export const StudioTryConnect = ({
           {COPY.testSearch}
         </button>
       </div>
+      <p className="text-xs text-slate-500">Test search returns up to 5 passages.</p>
       {searchResults && (
         <RetrievalStatusBanner
           status={

@@ -37,7 +37,7 @@ export const TenantLayout = () => {
   )
 
   const mainClass = (() => {
-    if (!wide) return 'max-w-6xl mx-auto px-6 py-8'
+    if (!wide) return 'max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8'
     if (isStructureCanvas) {
       return 'flex-1 min-h-0 overflow-hidden w-full max-w-none px-4 sm:px-6 pt-2 flex flex-col'
     }

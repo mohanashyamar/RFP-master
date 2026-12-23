@@ -72,3 +72,21 @@ def test_no_match_forensics_settings_save_and_allowed() -> None:
     assert "NO_MATCH_FORENSICS_MODE" in SETTINGS_SAVE_KEYS
     assert "NO_MATCH_FORENSICS_MODE" in ALLOWED_CONFIG_KEYS
     assert "RETRIEVAL_LOG_NO_MATCH_CANDIDATES" not in ALLOWED_CONFIG_KEYS
+
+
+def test_settings_page_save_keys_include_generation_and_inference() -> None:
+    """Settings edits these keys; the UI save list must persist them."""
+    from pathlib import Path
+
+    text = Path("ui/src/pages/settings/settings-keys.js").read_text(encoding="utf-8")
+    for key in (
+        "LLM_PROVIDER",
+        "LLM_MODEL",
+        "LLM_API_KEY",
+        "LLM_BASE_URL",
+        "LLM_MAX_OUTPUT_TOKENS",
+        "EMBEDDING_INFERENCE_PROVIDER",
+        "RERANKER_INFERENCE_PROVIDER",
+    ):
+        assert key in SETTINGS_SAVE_KEYS
+        assert f"'{key}'" in text

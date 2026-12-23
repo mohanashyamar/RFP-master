@@ -411,6 +411,11 @@ def clear_active_rag_config() -> None:
     set_active_rag_config(None)
 
 
+def peek_active_rag_config() -> RAGConfig | None:
+    """Return the active config without building one (safe during config reload)."""
+    return _active
+
+
 def get_active_rag_config() -> RAGConfig:
     if _active is not None:
         return _active

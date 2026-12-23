@@ -36,6 +36,8 @@ def chunk_settings(chunk_block: dict[str, Any] | None) -> tuple[int, int, dict[s
         return chunk_tokens, overlap_tokens, tabular
     chunk_tokens = int(chunk_block.get("chunk_tokens", 512))
     overlap_tokens = int(chunk_block.get("overlap_tokens", 64))
+    if overlap_tokens >= chunk_tokens:
+        overlap_tokens = max(0, chunk_tokens - 1)
     raw_anchor = chunk_block.get("anchor_column")
     if raw_anchor is not None:
         anchor_name = str(raw_anchor).strip()

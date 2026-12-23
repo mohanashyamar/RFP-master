@@ -87,9 +87,11 @@ def test_main_router_order_projects_before_models() -> None:
 
 
 def test_ingest_one_file_batch_size_from_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(config, "INGEST_BATCH_SIZE", 17)
+    monkeypatch.setenv("INGEST_BATCH_SIZE", "17")
+    from local_rag.config import reload_runtime_config
+
+    reload_runtime_config()
     batch_size = max(1, int(config.INGEST_BATCH_SIZE or 10))
     assert batch_size == 17
     text = Path("src/local_rag/ingest/ingest_one_file.py").read_text(encoding="utf-8")
-    assert "cfg.ingest.batch_size" in text
-    assert "active_rag_config()" in text
+    assert "IngestPipeline.from_env()" in text

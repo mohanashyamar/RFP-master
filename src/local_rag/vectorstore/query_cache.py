@@ -7,10 +7,14 @@ import json
 import os
 import threading
 from collections import OrderedDict
-from typing import Any
+from dataclasses import replace
 
 from local_rag.index.types import SearchResult
 from local_rag.vectorstore.revision import read_kb_revision_marker
+
+
+def _clone_hits(hits: list[SearchResult]) -> list[SearchResult]:
+    return [replace(hit) for hit in hits]
 
 
 def query_cache_enabled() -> bool:
@@ -63,10 +67,15 @@ class HybridQueryCache:
         query: str,
         top_k: int,
         where: dict | None,
+        rrf_dense_weight: float | None = None,
+        rrf_sparse_weight: float | None = None,
     ) -> tuple[str, str, str]:
         where_blob = json.dumps(where, sort_keys=True, default=str) if where else ""
         digest = hashlib.sha256(
-            f"{query.strip()}|{where_blob}|{top_k}".encode("utf-8"),
+            (
+                f"{query.strip()}|{where_blob}|{top_k}|"
+                f"{rrf_dense_weight}|{rrf_sparse_weight}"
+            ).encode("utf-8"),
         ).hexdigest()
         return (embedding_model, digest, read_kb_revision_marker())
 
@@ -79,14 +88,14 @@ class HybridQueryCache:
             if hits is None:
                 return None
             self._entries.move_to_end(key)
-            return list(hits)
+            return _clone_hits(hits)
 
     def set(self, key: tuple[str, str, str], hits: list[SearchResult]) -> None:
         with self._lock:
             self._maybe_reset_epoch()
             if key[2] != self._epoch:
                 return
-            self._entries[key] = list(hits)
+            self._entries[key] = _clone_hits(hits)
             self._entries.move_to_end(key)
             while len(self._entries) > self._maxsize:
                 self._entries.popitem(last=False)

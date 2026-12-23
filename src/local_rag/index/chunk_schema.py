@@ -59,14 +59,20 @@ ALLOWED_META_KEYS: frozenset[str] = REQUIRED_META_KEYS | OPTIONAL_META_KEYS
 _SCALAR_TYPES = (str, int, float, bool)
 
 
-def coerce_metadata_row(raw: dict[str, Any]) -> dict[str, str | int | float | bool]:
-    """Flatten values to types supported by Chroma, Qdrant payload, and JSONB."""
-    out: dict[str, str | int | float | bool] = {}
+def coerce_metadata_row(raw: dict[str, Any]) -> dict[str, str | int | float | bool | list]:
+    """Flatten values to types supported by Chroma, Qdrant payload, and JSONB.
+
+    Lists of scalars are kept so Chroma ``$contains`` can match array members.
+    """
+    out: dict[str, str | int | float | bool | list] = {}
     for key, value in raw.items():
         if value is None or value == "":
             continue
         if isinstance(value, _SCALAR_TYPES):
             out[key] = value
+            continue
+        if isinstance(value, list) and value and all(isinstance(item, _SCALAR_TYPES) for item in value):
+            out[key] = list(value)
             continue
         out[key] = str(value)
     return out

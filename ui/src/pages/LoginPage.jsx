@@ -74,11 +74,21 @@ const LoginPage = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
-      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-        <h1 className="text-xl font-semibold text-slate-900">{STUDIO_TITLE}</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          {orgHint ? `Sign in to ${orgHint}` : 'Sign in to your workspace'}
+    <div className="min-h-screen bg-gradient-to-b from-indigo-50 via-slate-50 to-white flex items-center justify-center px-4 py-10">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-lg shadow-indigo-100/60">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-indigo-600 text-white text-sm font-semibold">
+            RS
+          </div>
+          <div>
+            <h1 className="text-xl font-semibold text-slate-900">{STUDIO_TITLE}</h1>
+            <p className="text-sm text-slate-600">
+              {orgHint ? `Sign in to ${orgHint}` : 'Sign in to your workspace'}
+            </p>
+          </div>
+        </div>
+        <p className="mt-4 text-sm text-slate-500">
+          Search indexed documents, review passages, and generate grounded answers.
         </p>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-medium text-slate-700">

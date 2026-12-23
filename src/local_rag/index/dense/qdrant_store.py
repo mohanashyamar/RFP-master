@@ -8,8 +8,10 @@ from typing import Any
 from local_rag.index.chunk_schema import coerce_metadata_row
 from local_rag.index.dense.qdrant_client_helpers import (
     build_qdrant_client,
+    chunk_id_from_qdrant_payload,
     merge_org_into_qdrant_filter,
     org_scroll_filter,
+    qdrant_point_id,
     resolve_qdrant_org_id,
 )
 from local_rag.index.engines._helpers import payload_org_id
@@ -42,13 +44,15 @@ def _collect_scrolled_points(
         if not points:
             break
         for point in points:
-            point_id = str(point.id)
+            payload = point.payload or {}
+            point_id = chunk_id_from_qdrant_payload(point.id, payload)
             if point_id in seen:
                 continue
             seen.add(point_id)
-            payload = point.payload or {}
             all_ids.append(point_id)
-            all_metas.append({key: value for key, value in payload.items() if key != "text"})
+            all_metas.append({
+                key: value for key, value in payload.items() if key not in {"text", "chunk_id"}
+            })
         if next_offset is None:
             break
     return all_ids, all_metas
@@ -172,9 +176,9 @@ class QdrantDenseStore:
             metas: list[dict] = []
             for point in points:
                 payload = point.payload or {}
-                ids.append(str(point.id))
+                ids.append(chunk_id_from_qdrant_payload(point.id, payload))
                 docs.append(str(payload.get("text", "")))
-                metas.append({k: v for k, v in payload.items() if k != "text"})
+                metas.append({k: v for k, v in payload.items() if k not in {"text", "chunk_id"}})
             yield ids, docs, metas
             if next_offset is None:
                 break
@@ -232,8 +236,9 @@ class QdrantDenseStore:
             elif row_org_id != batch_org_id:
                 raise OrgIsolationError("cross-org upsert blocked in qdrant dense store batch")
             payload["org_id"] = row_org_id
+            payload["chunk_id"] = str(chunk_id)
             payload["text"] = doc
-            points.append(models.PointStruct(id=chunk_id, vector=vector, payload=payload))
+            points.append(models.PointStruct(id=qdrant_point_id(str(chunk_id)), vector=vector, payload=payload))
         client.upsert(collection_name=self._collection, points=points)
 
     def delete_by_ids(self, ids: list[str], *, org_id: str | None = None) -> None:
@@ -249,7 +254,7 @@ class QdrantDenseStore:
                 filter=models.Filter(
                     must=[
                         models.FieldCondition(key="org_id", match=models.MatchValue(value=oid)),
-                        models.HasIdCondition(has_id=ids),
+                        models.HasIdCondition(has_id=[qdrant_point_id(str(item)) for item in ids]),
                     ]
                 )
             ),
@@ -313,11 +318,11 @@ class QdrantDenseStore:
         for point in response.points:
             payload = point.payload or {}
             doc = str(payload.get("text", ""))
-            meta = {k: v for k, v in payload.items() if k != "text"}
+            meta = {k: v for k, v in payload.items() if k not in {"text", "chunk_id"}}
             hits.append(search_result_from_stored_hit(
                 doc,
                 meta,
-                chunk_id=str(point.id),
-                vector_score=float(point.score or 0.0),
+                chunk_id=chunk_id_from_qdrant_payload(point.id, payload),
+                vector_score=round(float(point.score or 0.0), 4),
             ))
         return hits

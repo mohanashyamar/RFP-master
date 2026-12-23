@@ -474,19 +474,37 @@ export default function RagStudio({ initialStep = 1 }) {
         hasCollections={hasCollections}
       />
 
-      <nav className="flex gap-2 mb-6 flex-wrap" aria-label="Wizard steps">
-        {STEPS.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => setStep(s.id)}
-            className={`px-3 py-1.5 text-sm rounded-full ${
-              step === s.id ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-700'
-            }`}
-          >
-            {s.id}. {s.label}
-          </button>
-        ))}
+      <nav className="mb-6" aria-label="Wizard steps">
+        <div className="flex items-center justify-between gap-3 mb-2">
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+            Step {step} of {STEPS.length}
+          </p>
+          <div className="h-1.5 flex-1 max-w-xs rounded-full bg-slate-200 overflow-hidden">
+            <div
+              className="h-full bg-indigo-600 transition-all"
+              style={{ width: `${(step / STEPS.length) * 100}%` }}
+            />
+          </div>
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          {STEPS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setStep(s.id)}
+              aria-current={step === s.id ? 'step' : undefined}
+              className={`px-3 py-1.5 text-sm rounded-full ${
+                step === s.id
+                  ? 'bg-indigo-600 text-white'
+                  : s.id < step
+                    ? 'bg-indigo-50 text-indigo-800'
+                    : 'bg-slate-200 text-slate-700'
+              }`}
+            >
+              {s.id}. {s.label}
+            </button>
+          ))}
+        </div>
       </nav>
 
       {issues.length > 0 && (

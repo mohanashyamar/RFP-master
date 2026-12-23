@@ -30,6 +30,8 @@ def _make_character_splitter(chunk_size_tokens: int, chunk_overlap_tokens: int) 
     chars_per_token = 4
     chunk_size = max(256, chunk_size_tokens * chars_per_token)
     overlap = max(0, chunk_overlap_tokens * chars_per_token)
+    if overlap >= chunk_size:
+        overlap = max(0, chunk_size - 1)
     return RecursiveCharacterTextSplitter(
         chunk_size=chunk_size,
         chunk_overlap=overlap,

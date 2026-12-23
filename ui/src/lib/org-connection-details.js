@@ -154,8 +154,8 @@ export const buildOrgConnectionDetailsClient = ({
   const mcpUrl = `${mcpBaseUrl()}/mcp`
   const mcpSnippet = buildMcpSnippet(orgId, displayName, organizations)
   const mcpClaudeSnippet = buildClaudeDesktopMcpSnippet(orgId)
-  const mcpToolExample = `search_org_knowledge(org_id="${orgId}", query="your question", max_results=5)`
-  const mcpGenerateExample = `search_org_knowledge(org_id="${orgId}", query="alternate phrasing", max_results=5)`
+  const mcpToolExample = `search_org_knowledge(org_id="${orgId}", query="your question", max_results=15)`
+  const mcpGenerateExample = `search_org_knowledge(org_id="${orgId}", query="alternate phrasing", max_results=15)`
   return {
     org_id: orgId,
     display_name: displayName || orgId,

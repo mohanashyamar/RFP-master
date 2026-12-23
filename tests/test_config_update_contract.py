@@ -22,7 +22,8 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
                 config_route, "_reload_config_only", return_value=None
             ):
                 result = config_route.update_config(
-                    DummyBody({"EMBEDDING_MODEL": "BAAI/bge-base-en-v1.5"})
+                    DummyBody({"EMBEDDING_MODEL": "BAAI/bge-base-en-v1.5"}),
+                    _=None,
                 )
             self.assertEqual(result["status"], "saved")
             self.assertTrue(result["restart_required"])
@@ -46,7 +47,8 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
                             "EMBEDDING_MODEL": "BAAI/bge-small-en-v1.5",
                             "RETRIEVAL_CONFIDENCE_THRESHOLD": "0.65",
                         }
-                    )
+                    ),
+                    _=None,
                 )
             self.assertFalse(result["restart_required"])
             self.assertEqual(result["restart_required_keys"], [])
@@ -61,7 +63,7 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
                 config_route, "_reload_config_only", return_value=None
             ) as mocked_reload:
-                result = config_route.update_config(DummyBody({"QUERY_VARIANT_MODE": "full"}))
+                result = config_route.update_config(DummyBody({"QUERY_VARIANT_MODE": "full"}), _=None)
             self.assertEqual(result["status"], "saved")
             self.assertFalse(result["restart_required"])
             self.assertTrue(result["applied_live"])
@@ -75,7 +77,10 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
                 config_route, "_reload_config_only", return_value=None
             ):
-                result = config_route.update_config(DummyBody({"INGEST_CHUNK_SIZE_TOKENS": "256"}))
+                result = config_route.update_config(
+                    DummyBody({"INGEST_CHUNK_SIZE_TOKENS": "256"}),
+                    _=None,
+                )
             self.assertFalse(result["reingest_recommended"])
             self.assertEqual(result["reingest_recommended_keys"], [])
             self.assertFalse(result["restart_required"])
@@ -87,7 +92,10 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
                 config_route, "_reload_config_only", return_value=None
             ) as mocked_reload:
-                result = config_route.update_config(DummyBody({"QUERY_VARIANT_MODE": "minimal"}))
+                result = config_route.update_config(
+                    DummyBody({"QUERY_VARIANT_MODE": "minimal"}),
+                    _=None,
+                )
             self.assertEqual(result["changed_keys"], [])
             self.assertFalse(mocked_reload.called)
 
@@ -98,7 +106,7 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
                 config_route, "_reload_config_only", return_value=None
             ):
-                result = config_route.update_config(DummyBody({"RESCUE_MODE": "on"}))
+                result = config_route.update_config(DummyBody({"RESCUE_MODE": "on"}), _=None)
             self.assertEqual(result["status"], "saved")
             self.assertIn("RESCUE_MODE", result["changed_keys"])
             self.assertFalse(result["restart_required"])
@@ -111,7 +119,8 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
                 config_route, "_reload_config_only", return_value=None
             ):
                 result = config_route.update_config(
-                    DummyBody({"NO_MATCH_FORENSICS_MODE": "on"})
+                    DummyBody({"NO_MATCH_FORENSICS_MODE": "on"}),
+                    _=None,
                 )
             self.assertEqual(result["status"], "saved")
             self.assertIn("NO_MATCH_FORENSICS_MODE", result["changed_keys"])
@@ -123,7 +132,8 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             with patch.object(config_route, "_ENV_PATH", env_path):
                 with self.assertRaises(HTTPException):
                     config_route.update_config(
-                        DummyBody({"RETRIEVAL_ENABLE_RESCUE": "true"})
+                        DummyBody({"RETRIEVAL_ENABLE_RESCUE": "true"}),
+                        _=None,
                     )
 
 

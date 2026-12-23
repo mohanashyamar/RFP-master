@@ -337,4 +337,16 @@ def _matches_field_predicate(metadata: dict[str, Any], key: str, predicate: Any)
         allowed = predicate.get("$in")
         if not isinstance(allowed, list) or value not in allowed:
             return False
+    if "$contains" in predicate:
+        needle = str(predicate.get("$contains") or "")
+        if isinstance(value, list):
+            if needle not in {str(item) for item in value}:
+                return False
+        else:
+            haystack = "" if value is None else str(value)
+            if needle not in haystack:
+                return False
+    known = {"$eq", "$in", "$contains"}
+    if any(op not in known for op in predicate):
+        return False
     return True

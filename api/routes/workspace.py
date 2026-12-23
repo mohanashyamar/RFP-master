@@ -608,7 +608,7 @@ async def scoped_generate_stream(
             async for chunk_text in stream_scoped_answer(ctx, question=req.question):
                 answer_parts.append(chunk_text)
                 yield f"data: {json.dumps({'type': 'token', 'text': chunk_text})}\n\n"
-            answer = finalize_scoped_answer(answer_parts)
+            answer = finalize_scoped_answer(answer_parts, ctx)
             generation_ms = (time.perf_counter() - started) * 1000
             payload = _scoped_generate_payload(req, ctx, answer, generation_ms=generation_ms)
             yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"

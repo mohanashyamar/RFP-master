@@ -97,7 +97,7 @@ def _apply_absent_in_meta(
     if not absent_in:
         return
     truncated_absent = len(absent_in) > _ABSENT_IN_MAX_COLUMNS
-    row_meta["absent_in"] = ",".join(absent_in[:_ABSENT_IN_MAX_COLUMNS])
+    row_meta["absent_in"] = list(absent_in[:_ABSENT_IN_MAX_COLUMNS])
     if not truncated_absent:
         return
     row_meta["absent_in_truncated"] = True

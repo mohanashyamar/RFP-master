@@ -77,7 +77,7 @@ def chunk_item_to_index_meta(
 
     meta_row: dict = {
         "source": source,
-        "type": file_type,
+        "type": str(file_type).lower(),
         "page": item["page"],
         "total": item["total"],
         "heading": item.get("heading", ""),

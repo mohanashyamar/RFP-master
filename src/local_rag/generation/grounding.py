@@ -54,6 +54,17 @@ def _grounding_check_enabled() -> bool:
         return grounding_check_active(mode, llm_configured=llm_configured)
 
 
+def finalize_generated_answer(answer: str | None, context: str) -> str | None:
+    """Sanitize a completed answer and apply the grounding check."""
+    from local_rag.tool_output_sanitize import sanitize_generation_answer
+
+    safe = sanitize_generation_answer(answer)
+    if not safe:
+        return safe
+    grounded, _ = apply_grounding_check(safe, context)
+    return grounded
+
+
 def apply_grounding_check(answer: str, context: str) -> tuple[str, bool]:
     """Append a warning when the answer is weakly grounded in context."""
     if not _grounding_check_enabled():

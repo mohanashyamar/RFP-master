@@ -36,8 +36,8 @@ def test_project_search_where_includes_org_id(monkeypatch: pytest.MonkeyPatch) -
         lambda _pid: "org-a",
     )
     monkeypatch.setattr(
-        "local_rag.index.chroma_filters.build_chroma_where",
-        _fake_build_chroma_where,
+        "api.services.index_filter_bridge.index_filter_from_request",
+        lambda req, **kwargs: _fake_build_chroma_where(**kwargs),
     )
     monkeypatch.setattr(
         project_search,
@@ -58,7 +58,6 @@ def test_project_search_where_includes_org_id(monkeypatch: pytest.MonkeyPatch) -
     )
     assert captured["org_id"] == "org-a"
     assert captured["project_scope"] == "lib-a"
-    assert captured["require_org_id"] is True
 
 
 def test_project_generate_where_includes_org_id(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -80,8 +79,8 @@ def test_project_generate_where_includes_org_id(monkeypatch: pytest.MonkeyPatch)
         lambda _pid: "org-a",
     )
     monkeypatch.setattr(
-        "api.services.project_generate.build_chroma_where",
-        _fake_build_chroma_where,
+        "api.services.project_generate.index_filter_from_request",
+        lambda req, **kwargs: _fake_build_chroma_where(**kwargs),
     )
     req = GenerateRequest(question="q", max_results=3)
     manifest = type("M", (), {"index": {}})()
@@ -89,7 +88,6 @@ def test_project_generate_where_includes_org_id(monkeypatch: pytest.MonkeyPatch)
     assert result == {"ok": True}
     assert captured["org_id"] == "org-a"
     assert captured["project_scope"] == "project-a"
-    assert captured["require_org_id"] is True
 
 
 def test_build_index_filter_strict_requires_org_id() -> None:

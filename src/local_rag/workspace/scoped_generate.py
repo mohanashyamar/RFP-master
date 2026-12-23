@@ -203,5 +203,13 @@ async def stream_scoped_answer(
         yield f"{GENERATION_FAILED_PREFIX} {exc}"
 
 
-def finalize_scoped_answer(token_parts: list[str]) -> str:
-    return sanitize_generation_answer("".join(token_parts))
+def finalize_scoped_answer(
+    token_parts: list[str],
+    ctx: ScopedGenerateContext | None = None,
+) -> str:
+    from local_rag.generation.grounding import finalize_generated_answer
+
+    context = ""
+    if ctx is not None and ctx.manifest is not None:
+        context = GenerationPipeline(ctx.manifest).compile_context(ctx.ranked_results)
+    return finalize_generated_answer("".join(token_parts), context) or ""

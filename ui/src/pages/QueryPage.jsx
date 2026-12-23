@@ -73,6 +73,7 @@ export default function QueryPage() {
   })
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [maxResults, setMaxResults] = useState(8)
   const [filters, setFilters] = useState(emptySearchFilters)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [passages, setPassages] = useState([])
@@ -123,6 +124,7 @@ export default function QueryPage() {
       scopeNodeId,
       runningIds,
       projectId,
+      maxResults,
       setSearching,
       resetSearchFeedback,
       setError,
@@ -143,6 +145,7 @@ export default function QueryPage() {
         filters,
         activeOrgId,
         signal,
+        maxResults,
         setGenerating,
         resetSearchFeedback,
         setAnswer,
@@ -167,7 +170,7 @@ export default function QueryPage() {
   }
 
   return (
-    <div className="space-y-5 max-w-3xl">
+    <div className="space-y-5 max-w-5xl">
       <div>
         <h2 className="text-lg font-semibold text-slate-900">{NAV.search} your knowledge base</h2>
         <p className="text-sm text-slate-600 mt-1">
@@ -274,10 +277,24 @@ export default function QueryPage() {
           rows={3}
           disabled={!kbReady}
           placeholder="Ask a question…"
-          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm resize-none"
+          maxLength={4000}
+          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm resize-y min-h-[5.5rem]"
           aria-label="Question"
         />
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-xs text-slate-600">
+            <span className="block mb-1">Results</span>
+            <select
+              value={maxResults}
+              onChange={(e) => setMaxResults(Number(e.target.value))}
+              className="border border-slate-300 rounded-lg px-2 py-2 text-sm bg-white"
+              aria-label="Maximum results"
+            >
+              {[5, 8, 10, 15, 20].map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+          </label>
           <button
             type="button"
             disabled={isQueryActionDisabled({ ...actionDisabledBase, busy: searching })}
@@ -295,8 +312,24 @@ export default function QueryPage() {
             {generating ? 'Generating…' : 'Generate answer'}
           </button>
         </div>
+        <p className="text-xs text-slate-500">{query.trim().length}/4000 characters</p>
       </div>
-      {error && <p className="text-sm text-red-700 bg-red-50 p-3 rounded-lg">{error}</p>}
+      {!searching && !generating && !error && !answer && passages.length === 0 && (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-600">
+          Choose a library, enter a question, then search passages or generate an answer.
+          Results and source scores will appear here.
+        </div>
+      )}
+      {(searching || generating) && (
+        <p className="text-sm text-indigo-700" role="status">
+          {generating ? 'Generating an answer from retrieved passages…' : 'Searching the library…'}
+        </p>
+      )}
+      {error && (
+        <p className="text-sm text-red-700 bg-red-50 border border-red-200 p-3 rounded-lg" role="alert">
+          {error}
+        </p>
+      )}
       {showStatusBanner && (
         <RetrievalStatusBanner
           status={searchStatus}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from anyio import open_file
@@ -14,6 +15,9 @@ _CHUNK_SIZE = 1024 * 1024
 
 
 def _max_upload_bytes() -> int:
+    raw = os.environ.get("MAX_UPLOAD_BYTES", "").strip()
+    if raw:
+        return int(raw)
     return MAX_UPLOAD_BYTES
 
 
@@ -33,14 +37,16 @@ async def _write_stream_to_disk(upload: UploadFile, dest: Path) -> int:
             if not chunk:
                 break
             total += len(chunk)
-            if total > MAX_UPLOAD_BYTES:
+            limit = _max_upload_bytes()
+            if total > limit:
                 overflow = True
                 break
             await handle.write(chunk)
     if overflow:
         dest.unlink(missing_ok=True)
-        log.warning("Upload rejected: file exceeds size limit file=%s limit=%d", dest.name, MAX_UPLOAD_BYTES)
-        raise ValueError(f"File exceeds maximum upload size ({MAX_UPLOAD_BYTES} bytes).")
+        limit = _max_upload_bytes()
+        log.warning("Upload rejected: file exceeds size limit file=%s limit=%d", dest.name, limit)
+        raise ValueError(f"File exceeds maximum upload size ({limit} bytes).")
     return total
 
 

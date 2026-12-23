@@ -11,6 +11,9 @@ from local_rag.design.compiler_blocks import (
     PROJECT_ID_PLACEHOLDER,
     model_block_to_slice,
 )
+
+# Backward-compatible alias for older tests and callers.
+_model_block_to_slice = model_block_to_slice
 from local_rag.design.compiler_platform import (
     compile_org_id_for_platform,
     ensure_organization_record,

@@ -3,9 +3,33 @@
 from __future__ import annotations
 
 import os
+import uuid
 from typing import Any
 
 from local_rag.index.filters import IndexFilter, org_id_from_index_filter
+
+
+def qdrant_point_id(chunk_id: str) -> str:
+    """Map a framework chunk id to a Qdrant point id (UUID string).
+
+    Ingest ids are ``chunk_<uuid5 hex>``, which Qdrant rejects as a raw string.
+    """
+    text = str(chunk_id or "").strip()
+    if not text:
+        raise ValueError("chunk_id is required for Qdrant point id")
+    raw = text[6:] if text.startswith("chunk_") else text
+    try:
+        return str(uuid.UUID(raw))
+    except ValueError:
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, text))
+
+
+def chunk_id_from_qdrant_payload(point_id: object, payload: dict[str, Any] | None) -> str:
+    """Prefer the framework chunk id stored in the payload."""
+    stored = (payload or {}).get("chunk_id")
+    if stored is not None and str(stored).strip():
+        return str(stored).strip()
+    return str(point_id)
 
 
 def qdrant_api_key(*, org_id: str | None = None) -> str | None:

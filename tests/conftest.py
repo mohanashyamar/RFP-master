@@ -74,6 +74,9 @@ def _reset_rag_config_state() -> Iterator[None]:
     from local_rag.core.config_builder import clear_active_rag_config
 
     clear_active_rag_config()
+    from local_rag.org.context import set_active_org_id
+
+    set_active_org_id(None)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
         set_active_manifest(None)

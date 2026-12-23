@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import os
-import uuid
 from collections.abc import Iterator
 from typing import Any
 
 from local_rag.index.chunk_schema import coerce_metadata_row
-from local_rag.index.dense.qdrant_client_helpers import build_qdrant_client
+from local_rag.index.dense.qdrant_client_helpers import (
+    build_qdrant_client,
+    chunk_id_from_qdrant_payload,
+    qdrant_point_id,
+)
 from local_rag.index.engines._helpers import (
     chunk_id_from_payload,
     merge_org_filter,
@@ -115,12 +118,10 @@ class QdrantEngine(VectorEngine):
                 payload["org_id"] = oid
                 payload["text"] = doc
                 point_id = chunk_id_from_payload(dict(raw_payload), index=index)
-                try:
-                    parsed = uuid.UUID(point_id)
-                    qid: str | int = str(parsed)
-                except ValueError:
-                    qid = point_id
-                points.append(models.PointStruct(id=qid, vector=vector, payload=payload))
+                payload["chunk_id"] = point_id
+                points.append(
+                    models.PointStruct(id=qdrant_point_id(point_id), vector=vector, payload=payload)
+                )
             client.upsert(collection_name=name, points=points)
             log.info("[qdrant_engine] upsert complete collection=%s org_id=%s rows=%d", name, oid, count)
             return count
@@ -152,11 +153,14 @@ class QdrantEngine(VectorEngine):
             )
             hits: list[dict[str, Any]] = []
             for point in response.points or []:
-                payload = coerce_metadata_row(dict(point.payload or {}))
+                raw_payload = dict(point.payload or {})
+                chunk_id = chunk_id_from_qdrant_payload(point.id, raw_payload)
+                payload = coerce_metadata_row(raw_payload)
                 payload["org_id"] = oid
                 doc = str(payload.pop("text", "") or "")
+                payload.pop("chunk_id", None)
                 hits.append({
-                    "id": str(point.id),
+                    "id": chunk_id,
                     "document": doc,
                     "score": round(float(point.score or 0.0), 4),
                     "payload": payload,
@@ -204,10 +208,12 @@ class QdrantEngine(VectorEngine):
             docs: list[str] = []
             payloads: list[dict[str, Any]] = []
             for point in points:
-                payload = coerce_metadata_row(dict(point.payload or {}))
+                raw_payload = dict(point.payload or {})
+                payload = coerce_metadata_row(raw_payload)
                 payload["org_id"] = oid
                 doc = str(payload.pop("text", "") or "")
-                ids.append(str(point.id))
+                ids.append(chunk_id_from_qdrant_payload(point.id, raw_payload))
+                payload.pop("chunk_id", None)
                 vectors.append(list(point.vector or []))
                 docs.append(doc)
                 payloads.append(payload)

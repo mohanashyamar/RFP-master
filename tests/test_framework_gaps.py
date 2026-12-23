@@ -53,7 +53,7 @@ def test_rerank_fallback_when_not_ready() -> None:
     reranker.is_ready.return_value = False
     hit = MagicMock(vector_score=0.9, rerank_score=0.0)
     hit2 = MagicMock(vector_score=0.1, rerank_score=0.0)
-    ranked = _rerank_with_fallback(
+    ranked, reranker_used = _rerank_with_fallback(
         reranker,
         query="q",
         raw_results=[hit2, hit],
@@ -61,6 +61,7 @@ def test_rerank_fallback_when_not_ready() -> None:
         instruction="",
         rerank_query=None,
     )
+    assert reranker_used is False
     assert len(ranked) == 1
     assert ranked[0].rerank_score == 0.9
     reranker.rerank.assert_not_called()

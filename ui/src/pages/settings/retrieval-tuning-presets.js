@@ -1,4 +1,4 @@
-/** Retrieval output tuning presets (mirrors core/inference/presets.py TUNING_*). */
+/** Retrieval output tuning presets. Balanced matches kernel recommended defaults. */
 
 export const TUNING_STRICT = 'strict'
 export const TUNING_BALANCED = 'balanced'
@@ -21,10 +21,10 @@ export const TUNING_PRESET_OPTIONS = [
     label: 'Balanced',
     description: 'Default — good starting point for most queries',
     updates: {
-      RETRIEVAL_CONFIDENCE_THRESHOLD: '0.55',
+      RETRIEVAL_CONFIDENCE_THRESHOLD: '0.45',
       RERANK_POOL_MULTIPLIER: '4',
       VECTOR_FETCH_PER_QUERY: '10',
-      RESCUE_MODE: 'off',
+      RESCUE_MODE: 'auto',
     },
   },
   {
@@ -47,11 +47,9 @@ export function applyTuningPreset(prev, presetId) {
 }
 
 export function inferTuningPresetLabel(cfg) {
-  const id = (cfg.RETRIEVAL_TUNING_PRESET || '').toLowerCase()
-  const found = TUNING_PRESET_OPTIONS.find(p => p.id === id)
-  if (found) return found.label
-  const thresh = Number.parseFloat(cfg.RETRIEVAL_CONFIDENCE_THRESHOLD || '0.55')
+  const thresh = Number.parseFloat(cfg.RETRIEVAL_CONFIDENCE_THRESHOLD || '0.45')
   if (thresh >= 0.6) return 'Strict matching'
-  if (thresh <= 0.5) return 'Permissive'
+  const rescue = String(cfg.RESCUE_MODE || '').toLowerCase()
+  if (thresh <= 0.5 && rescue === 'on') return 'Permissive'
   return 'Balanced'
 }

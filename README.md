@@ -14,10 +14,11 @@
 bash setup.sh
 ```
 
-Requires **Docker Desktop** and **Python 3.11+**. First run builds images locally (no registry). See [docs/RECIPIENT_SETUP.md](docs/RECIPIENT_SETUP.md).
+Requires **Docker Desktop** and **Python 3.11+**. First run builds images locally (no registry). Environment variables are documented in `.env.example`.
 
 ## Developers
 
-- Local dev (after setup): `.\run-docker-dev.ps1`
-- Docker details: [docs/DOCKER.md](docs/DOCKER.md)
-- Environment files: [docs/ENV_FILES.md](docs/ENV_FILES.md)
+- Local dev (after setup): `.\run-docker-dev.ps1` or `make dev`
+- Compose shortcuts: [Makefile](Makefile)
+- Deploy checklist: [docs/runbooks/deploy-checklist.md](docs/runbooks/deploy-checklist.md)
+- SonarQube: [docs/SONARQUBE_LOCAL.md](docs/SONARQUBE_LOCAL.md)

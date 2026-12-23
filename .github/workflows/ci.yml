@@ -27,6 +27,21 @@ jobs:
             tests/test_api_key_registry.py \
             tests/test_api_key_org_routes.py
 
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Install and build RAG Studio UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
   docker-build:
     runs-on: ubuntu-latest
     steps:

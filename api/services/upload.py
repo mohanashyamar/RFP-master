@@ -12,6 +12,8 @@ from local_rag.logger import log
 
 def assert_safe_filename(filename: str) -> str:
     """Reject path segments; return a single safe basename for route params."""
+    if not filename or filename in {".", ".."} or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
     safe = Path(filename).name
     if safe != filename or safe in {"", ".", ".."}:
         raise HTTPException(status_code=400, detail="Invalid filename")
@@ -25,6 +27,8 @@ def resolve_upload_name(
     """Return (safe_name, reject_reason). safe_name is set when the upload is accepted."""
     if not raw_name or not str(raw_name).strip():
         return None, "(missing filename)"
+    if "/" in str(raw_name) or "\\" in str(raw_name):
+        return None, raw_name
     safe_name = Path(raw_name).name
     if not safe_name or safe_name in {".", ".."}:
         return None, raw_name

@@ -27,17 +27,21 @@ def build_logical_filter(
 def build_field_conditions(clause: dict[str, Any], models: Any) -> list[Any]:
     conditions = []
     for key, predicate in clause.items():
-        if key in {"$and", "$or"} or not isinstance(predicate, dict):
+        if key in {"$and", "$or"}:
             continue
+        if not isinstance(predicate, dict):
+            raise ValueError(f"Unsupported filter predicate for field {key!r}")
         if "$eq" in predicate:
             conditions.append(
                 models.FieldCondition(key=key, match=models.MatchValue(value=predicate["$eq"]))
             )
         elif "$contains" in predicate:
+            # MatchValue matches a scalar or any member of a list payload.
+            # MatchText needs a full-text index this project does not create.
             conditions.append(
                 models.FieldCondition(
                     key=key,
-                    match=models.MatchText(text=str(predicate["$contains"])),
+                    match=models.MatchValue(value=predicate["$contains"]),
                 )
             )
         elif "$in" in predicate:
@@ -45,4 +49,6 @@ def build_field_conditions(clause: dict[str, Any], models: Any) -> list[Any]:
             conditions.append(
                 models.FieldCondition(key=key, match=models.MatchAny(any=values))
             )
+        else:
+            raise ValueError(f"Unsupported filter operator for field {key!r}: {sorted(predicate)}")
     return conditions

@@ -152,10 +152,10 @@ def build_org_connection_details(
         )
     curl_example = "\n".join(curl_lines)
     tool_example = (
-        f'search_org_knowledge(org_id="{org_id}", query="your question", max_results=5)'
+        f'search_org_knowledge(org_id="{org_id}", query="your question", max_results=15)'
     )
     multi_search_example = (
-        f'search_org_knowledge(org_id="{org_id}", query="alternate phrasing", max_results=5)'
+        f'search_org_knowledge(org_id="{org_id}", query="alternate phrasing", max_results=15)'
     )
     chroma_summary = _chroma_collection_summary(collections)
     chroma_collections = [c.get("chroma_collection", "") for c in collections if c.get("chroma_collection")]

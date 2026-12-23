@@ -384,6 +384,11 @@ export const StudioFilesStep = ({
         </span>
         <p className="text-xs text-slate-500 mt-2">or drag and drop here</p>
       </label>
+      {files.length === 0 && (
+        <p className="text-sm text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-3">
+          No documents yet. Upload files or sync a server folder, then index them to make search available.
+        </p>
+      )}
       {pending.length > 0 && (
         <p className="text-sm text-slate-700">{pending.length} file(s) ready to index</p>
       )}

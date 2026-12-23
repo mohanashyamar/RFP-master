@@ -302,7 +302,13 @@ def maybe_apply_rescue(
     return rescue_phase, retrieval_ms, True
 
 
-def apply_acl_filter(phase: RankedPhase) -> tuple[RankedPhase, int]:
+def apply_acl_filter(
+    phase: RankedPhase,
+    *,
+    retrieval_cfg: RetrievalConfig | None = None,
+    threshold: float | None = None,
+) -> tuple[RankedPhase, int]:
+    from local_rag.retrieval import _passes_confidence_gate
     from local_rag.security.document_acl import filter_results_by_document_acl
 
     pre_acl_count = len(phase.ranked)
@@ -316,6 +322,22 @@ def apply_acl_filter(phase: RankedPhase) -> tuple[RankedPhase, int]:
         message = "No authorized results matched your query."
     elif ranked:
         top_score = ranked[0].rerank_score
+        if (
+            phase.reranker_used
+            and retrieval_cfg is not None
+            and threshold is not None
+            and status == "ok"
+            and not _passes_confidence_gate(
+                ranked,
+                threshold,
+                confidence_margin=retrieval_cfg.confidence_margin,
+            )
+        ):
+            status = "no_match"
+            message = (
+                f"Top authorized relevance score below threshold "
+                f"({top_score:.3f} < {threshold:.3f})."
+            )
     return RankedPhase(
         ranked=ranked,
         reranker_used=phase.reranker_used,
@@ -495,7 +517,11 @@ def execute_retrieval_pipeline(
         threshold=threshold,
         retrieval_ms=retrieval_ms,
     )
-    phase, acl_filtered_count = apply_acl_filter(phase)
+    phase, acl_filtered_count = apply_acl_filter(
+        phase,
+        retrieval_cfg=retrieval_cfg,
+        threshold=threshold,
+    )
     return finalize_retrieval_outcome(
         query=query,
         plan=plan,
