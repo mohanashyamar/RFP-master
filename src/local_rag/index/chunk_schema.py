@@ -69,6 +69,14 @@ def split_absent_in_values(value: str) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
 
 
+def _coerce_scalar(key: str, value: str | int | float | bool) -> str | int | float | bool | list:
+    if key == "type" and isinstance(value, str):
+        return normalize_document_type(value)
+    if key == "absent_in" and isinstance(value, str) and value.strip():
+        return split_absent_in_values(value)
+    return value
+
+
 def coerce_metadata_row(raw: dict[str, Any]) -> dict[str, str | int | float | bool | list]:
     """Flatten values to types supported by Chroma, Qdrant payload, and JSONB.
 
@@ -79,12 +87,7 @@ def coerce_metadata_row(raw: dict[str, Any]) -> dict[str, str | int | float | bo
         if value is None or value == "":
             continue
         if isinstance(value, _SCALAR_TYPES):
-            if key == "type" and isinstance(value, str):
-                out[key] = normalize_document_type(value)
-            elif key == "absent_in" and isinstance(value, str) and value.strip():
-                out[key] = split_absent_in_values(value)
-            else:
-                out[key] = value
+            out[key] = _coerce_scalar(key, value)
             continue
         if isinstance(value, list) and value and all(isinstance(item, _SCALAR_TYPES) for item in value):
             out[key] = list(value)

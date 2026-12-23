@@ -354,9 +354,9 @@ def _search_org_knowledge_impl(
                 max_results=max_results,
                 where=where,
             )
-    except ValueError as exc:
-        return f"[ERROR] {exc}"
     except OrgIsolationError as exc:
+        return f"[ERROR] {exc}"
+    except ValueError as exc:
         return f"[ERROR] {exc}"
     status = payload.get("status", "")
     message = payload.get("message") or ""

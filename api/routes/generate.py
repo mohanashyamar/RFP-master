@@ -94,26 +94,25 @@ async def generate_answer(
 ) -> dict[str, Any]:
     """Legacy generate route. Uses the org-scoped reader, structure check, and manifest."""
     _assert_legacy_generate_allowed()
-    with org_scoped_execution(org_id) as scope:
-        with log_context(phase="generate"):
-            log.info("Generate: q=%d chars org=%s", len(req.question), org_id)
-            where = _where_from_request(req, org_id=org_id, project_ids=scope.project_ids)
-            try:
-                payload = await run_org_generate(
-                    scope,
-                    question=req.question,
-                    max_results=req.max_results,
-                    where=where,
-                    query_variants=req.query_variants or None,
-                )
-            except OrgIsolationError as exc:
-                raise_from_exception(exc, status_code=403)
-            except ValueError as exc:
-                log.warning("Generate: pipeline validation error: %s", exc)
-                raise_from_exception(exc, status_code=400)
-            except Exception as exc:
-                log.warning("Generate: pipeline failed org=%s: %s", org_id, exc)
-                raise HTTPException(status_code=502, detail=LLM_UNAVAILABLE_DETAIL) from exc
+    with org_scoped_execution(org_id) as scope, log_context(phase="generate"):
+        log.info("Generate: q=%d chars org=%s", len(req.question), org_id)
+        where = _where_from_request(req, org_id=org_id, project_ids=scope.project_ids)
+        try:
+            payload = await run_org_generate(
+                scope,
+                question=req.question,
+                max_results=req.max_results,
+                where=where,
+                query_variants=req.query_variants or None,
+            )
+        except OrgIsolationError as exc:
+            raise_from_exception(exc, status_code=403)
+        except ValueError as exc:
+            log.warning("Generate: pipeline validation error: %s", exc)
+            raise_from_exception(exc, status_code=400)
+        except Exception as exc:
+            log.warning("Generate: pipeline failed org=%s: %s", org_id, exc)
+            raise HTTPException(status_code=502, detail=LLM_UNAVAILABLE_DETAIL) from exc
     _emit_generate_usage(org_id)
     return payload
 

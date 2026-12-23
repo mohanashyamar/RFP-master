@@ -153,8 +153,7 @@ def test_ingest_lock_rejects_non_integer_ttl(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     monkeypatch.setenv("INGEST_REDIS_LOCK_TTL_SECONDS", "soon")
     with pytest.raises(ValueError, match="integer"):
-        with ingest_redis_lock(org_id="org-a", project_id="kb", label="ingest"):
-            raise AssertionError("lock body should not run")
+        ingest_redis_lock(org_id="org-a", project_id="kb", label="ingest").__enter__()
 
 
 def test_org_search_raises_on_isolation_error() -> None:

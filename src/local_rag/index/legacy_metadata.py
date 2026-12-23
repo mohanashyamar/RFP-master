@@ -30,6 +30,21 @@ def metadata_needs_repair(raw: dict[str, Any] | None) -> bool:
     return isinstance(raw.get("absent_in"), str)
 
 
+def _repair_chroma_batch(collection: Any, ids: list[str], metas: list[Any]) -> None:
+    if len(metas) != len(ids):
+        raise ValueError("Chroma metadata repair received mismatched ids and metadatas.")
+    update_ids: list[str] = []
+    update_metas: list[dict[str, Any]] = []
+    for chunk_id, meta in zip(ids, metas, strict=True):
+        row = dict(meta or {})
+        if not metadata_needs_repair(row):
+            continue
+        update_ids.append(str(chunk_id))
+        update_metas.append(normalize_legacy_metadata(row))
+    if update_ids:
+        collection.update(ids=update_ids, metadatas=update_metas)
+
+
 def repair_chroma_collection(collection: Any, *, cache_key: str) -> None:
     """Rewrite legacy Chroma metadata once per process for this collection."""
     if cache_key in _REPAIRED:
@@ -37,21 +52,10 @@ def repair_chroma_collection(collection: Any, *, cache_key: str) -> None:
     offset = 0
     while True:
         batch = collection.get(limit=200, offset=offset, include=["metadatas"])
-        ids = list(batch.get("ids") or [])
+        ids = [str(chunk_id) for chunk_id in (batch.get("ids") or [])]
         if not ids:
             break
-        metas = list(batch.get("metadatas") or [])
-        update_ids: list[str] = []
-        update_metas: list[dict[str, Any]] = []
-        if len(metas) != len(ids):
-            raise ValueError("Chroma metadata repair received mismatched ids and metadatas.")
-        for chunk_id, meta in zip(ids, metas, strict=True):
-            row = dict(meta or {})
-            if metadata_needs_repair(row):
-                update_ids.append(str(chunk_id))
-                update_metas.append(normalize_legacy_metadata(row))
-        if update_ids:
-            collection.update(ids=update_ids, metadatas=update_metas)
+        _repair_chroma_batch(collection, ids, list(batch.get("metadatas") or []))
         if len(ids) < 200:
             break
         offset += len(ids)

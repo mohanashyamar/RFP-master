@@ -99,19 +99,23 @@ function useBackendLogStream(addEntry, setConnected) {
           onError: () => {
             setConnected(false)
             if (!controller.signal.aborted) {
-              retryTimer = globalThis.setTimeout(connect, 3000)
+              retryTimer = globalThis.setTimeout(() => {
+                void connect()
+              }, 3000)
             }
           },
         })
       } catch {
         setConnected(false)
         if (!controller.signal.aborted) {
-          retryTimer = globalThis.setTimeout(connect, 3000)
+          retryTimer = globalThis.setTimeout(() => {
+            void connect()
+          }, 3000)
         }
       }
     }
 
-    connect()
+    void connect()
     return () => {
       controller.abort()
       if (retryTimer) globalThis.clearTimeout(retryTimer)
