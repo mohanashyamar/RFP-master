@@ -32,9 +32,23 @@ from local_rag.db.vector_db_catalog_types import (
 from local_rag.logger import log
 
 
-def _finalize_pgvector_catalog_row(row: VectorDbCatalogRow) -> None:
-    bootstrap_pgvector_for_catalog_row(row)
-    reset_pgvector_pool_for_catalog(row.id)
+def _finalize_catalog_row(row: VectorDbCatalogRow) -> VectorDbCatalogRow:
+    try:
+        if row.db_type == VectorDbType.PGVECTOR:
+            bootstrap_pgvector_for_catalog_row(row)
+            reset_pgvector_pool_for_catalog(row.id)
+        activated = set_vector_db_status(row.id, VectorDbStatus.ACTIVE)
+        if activated is None:
+            raise VectorDbCatalogError("Vector DB catalog row not found.")
+        return activated
+    except Exception:
+        log.exception("vector catalog bootstrap failed catalog_id=%s", row.id)
+        set_vector_db_status(
+            row.id,
+            VectorDbStatus.FAILED,
+            error_message="vector database bootstrap failed",
+        )
+        raise
 
 
 def admin_row_payload(row: VectorDbCatalogRow) -> dict[str, Any]:
@@ -102,15 +116,15 @@ def provision_vendor_db_entry(
         extra_config=extra_config,
         is_default=is_default,
     )
-    if row.db_type == VectorDbType.PGVECTOR:
-        _finalize_pgvector_catalog_row(row)
+    row = _finalize_catalog_row(row)
     return admin_row_payload(row)
 
 
 def activate_vendor_db(catalog_id: str) -> dict[str, Any]:
-    row = set_vector_db_status(catalog_id, VectorDbStatus.ACTIVE)
-    if row is None:
+    row = get_vector_db_row_by_id(catalog_id)
+    if row is None or row.org_id is not None:
         raise VectorDbCatalogError("Vector DB catalog row not found.")
+    row = _finalize_catalog_row(row)
     return admin_row_payload(row)
 
 
@@ -143,8 +157,7 @@ def list_org_dbs(org_id: str) -> dict[str, list[dict[str, Any]]]:
 
 def connect_org_to_vendor(org_id: str, vendor_catalog_id: str) -> dict[str, Any]:
     row = connect_org_to_vendor_db(org_id, vendor_catalog_id)
-    if row.db_type == VectorDbType.PGVECTOR:
-        _finalize_pgvector_catalog_row(row)
+    row = _finalize_catalog_row(row)
     return org_row_payload(row)
 
 
@@ -171,8 +184,7 @@ def provision_org_byod_entry(
         collection_name=collection_name,
         extra_config=extra_config,
     )
-    if row.db_type == VectorDbType.PGVECTOR:
-        _finalize_pgvector_catalog_row(row)
+    row = _finalize_catalog_row(row)
     return org_row_payload(row)
 
 
@@ -198,7 +210,7 @@ def update_org_credentials_entry(
         extra_config=extra_config,
     )
     if connection_string and row.db_type == VectorDbType.PGVECTOR:
-        _finalize_pgvector_catalog_row(row)
+        row = _finalize_catalog_row(row)
     else:
         reset_pgvector_pool_for_catalog(catalog_id)
     return org_row_payload(row)

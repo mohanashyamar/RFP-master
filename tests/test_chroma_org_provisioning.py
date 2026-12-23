@@ -14,8 +14,22 @@ from local_rag.vectorstore.chroma_client import (
 def test_provision_org_chroma_creates_missing_tenant_and_database(monkeypatch) -> None:
     monkeypatch.setenv("CHROMA_HOST", "chroma.test")
     admin = MagicMock()
-    admin.get_tenant.side_effect = Exception("missing")
-    admin.get_database.side_effect = Exception("missing")
+    seen = {"tenant": False, "database": False}
+
+    def _get_tenant(*, name: str):
+        if not seen["tenant"]:
+            seen["tenant"] = True
+            raise Exception("missing")
+        return MagicMock()
+
+    def _get_database(*, name: str, tenant: str):
+        if not seen["database"]:
+            seen["database"] = True
+            raise Exception("missing")
+        return MagicMock()
+
+    admin.get_tenant.side_effect = _get_tenant
+    admin.get_database.side_effect = _get_database
 
     with patch("local_rag.vectorstore.chroma_client._admin_client", return_value=admin):
         with patch("chromadb.HttpClient") as http_client:

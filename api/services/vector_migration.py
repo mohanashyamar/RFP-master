@@ -116,9 +116,20 @@ class VectorDatabaseMigrator:
             self.target_backend,
             self.collection_name,
         )
+        from api.services.vector_migration_lock import (
+            acquire_org_migration_lock,
+            release_org_migration_lock,
+        )
+
+        lock_conn = None
+        try:
+            lock_conn = acquire_org_migration_lock(self.org_id)
+        except RuntimeError as exc:
+            await self._emit(status="FAILED", error=str(exc), finished_at=time.time())
+            return self._progress
         upsert_vector_backend_config(
             org_id=self.org_id,
-            backend=self.target_backend,
+            backend=self.source_backend,
             status="MIGRATING",
             job_id=self.job_id,
         )
@@ -204,12 +215,14 @@ class VectorDatabaseMigrator:
             await self._emit(status="FAILED", error=detail, finished_at=time.time())
             upsert_vector_backend_config(
                 org_id=self.org_id,
-                backend=self.target_backend,
+                backend=self.source_backend,
                 status="FAILED",
                 job_id=self.job_id,
                 error=detail,
             )
             return self._progress
+        finally:
+            release_org_migration_lock(lock_conn, self.org_id)
 
     async def _verify_integrity(
         self,
@@ -252,19 +265,12 @@ class VectorDatabaseMigrator:
         await asyncio.to_thread(self._activate_target_sync)
 
     def _activate_target_sync(self) -> None:
-        for project_id in project_ids_for_org(self.org_id):
-            manifest = load_manifest(project_id)
-            if manifest is None:
-                continue
-            index = dict(manifest.index or {})
-            index["backend"] = self.target_backend
-            manifest.index = index
-            save_manifest(manifest)
-            log.info(
-                "[vector_migration] manifest updated project_id=%s backend=%s",
-                project_id,
-                self.target_backend,
-            )
+        self._write_manifest_backends(self.target_backend)
+        try:
+            self._rebuild_bm25_sidecars()
+        except Exception:
+            self._write_manifest_backends(self.source_backend)
+            raise
         upsert_vector_backend_config(
             org_id=self.org_id,
             backend=self.target_backend,
@@ -275,7 +281,21 @@ class VectorDatabaseMigrator:
 
         sync_org_backend_with_catalog(self.org_id, self.target_backend)
         get_org_registry().stop_org(self.org_id)
-        self._rebuild_bm25_sidecars()
+
+    def _write_manifest_backends(self, backend: str) -> None:
+        for project_id in project_ids_for_org(self.org_id):
+            manifest = load_manifest(project_id)
+            if manifest is None:
+                continue
+            index = dict(manifest.index or {})
+            index["backend"] = backend
+            manifest.index = index
+            save_manifest(manifest)
+            log.info(
+                "[vector_migration] manifest updated project_id=%s backend=%s",
+                project_id,
+                backend,
+            )
 
     def _rebuild_bm25_sidecars(self) -> None:
         from local_rag.index.bm25_store import rebuild_bm25_from_dense_store
@@ -302,11 +322,14 @@ class VectorDatabaseMigrator:
                         bm25_path,
                     )
                 except Exception as exc:
-                    log.warning(
-                        "[vector_migration] bm25 rebuild skipped project_id=%s error=%s",
+                    log.error(
+                        "[vector_migration] bm25 rebuild failed project_id=%s error=%s",
                         project_id,
                         exc,
                     )
+                    raise RuntimeError(
+                        f"BM25 rebuild failed for project {project_id}."
+                    ) from exc
 
 
 def start_migration_job(
@@ -321,7 +344,7 @@ def start_migration_job(
     collection = (collection_name or resolve_org_collection_name(org_id)).strip()
     upsert_vector_backend_config(
         org_id=org_id,
-        backend=target_backend.strip().lower(),
+        backend=source_backend,
         status="PENDING",
         job_id=job_id,
     )
@@ -346,6 +369,14 @@ def activate_backend_direct(
     from api.services.vector_db_catalog_service import sync_org_backend_with_catalog
 
     target = target_backend.strip().lower()
+    for project_id in project_ids_for_org(org_id):
+        manifest = load_manifest(project_id)
+        if manifest is None:
+            continue
+        index = dict(manifest.index or {})
+        index["backend"] = target
+        manifest.index = index
+        save_manifest(manifest)
     upsert_vector_backend_config(
         org_id=org_id,
         backend=target,

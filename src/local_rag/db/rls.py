@@ -22,10 +22,13 @@ def configure_connection_rls(conn: Any, *, bypass_rls: bool) -> None:
     """Apply per-connection role and tenant setting for RLS policies."""
     if not is_postgres_rls_enabled():
         return
+    role = SMARTD_ADMIN_ROLE if bypass_rls else SMARTD_APP_ROLE
+    try:
+        conn.execute(f"SET LOCAL ROLE {role}")
+    except Exception as exc:
+        raise RuntimeError(f"Postgres role {role} could not be set.") from exc
     if bypass_rls:
-        conn.execute(f"SET LOCAL ROLE {SMARTD_ADMIN_ROLE}")
         return
-    conn.execute(f"SET LOCAL ROLE {SMARTD_APP_ROLE}")
     org_id = (get_active_org_id() or "").strip()
     conn.execute(
         "SELECT set_config(%s, %s, true)",
@@ -43,10 +46,13 @@ async def configure_connection_rls_async(conn: Any, *, bypass_rls: bool) -> None
     """Apply per-connection role and tenant setting for async psycopg connections."""
     if not is_postgres_rls_enabled():
         return
+    role = SMARTD_ADMIN_ROLE if bypass_rls else SMARTD_APP_ROLE
+    try:
+        await conn.execute(f"SET LOCAL ROLE {role}")
+    except Exception as exc:
+        raise RuntimeError(f"Postgres role {role} could not be set.") from exc
     if bypass_rls:
-        await conn.execute(f"SET LOCAL ROLE {SMARTD_ADMIN_ROLE}")
         return
-    await conn.execute(f"SET LOCAL ROLE {SMARTD_APP_ROLE}")
     org_id = (get_active_org_id() or "").strip()
     await conn.execute(
         "SELECT set_config(%s, %s, true)",

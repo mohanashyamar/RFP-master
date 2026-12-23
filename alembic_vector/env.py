@@ -12,6 +12,8 @@ from sqlalchemy import engine_from_config, pool
 
 _root = Path(__file__).resolve().parents[1]
 _src = _root / "src"
+if str(_root) not in sys.path:
+    sys.path.insert(0, str(_root))
 if str(_src) not in sys.path:
     sys.path.insert(0, str(_src))
 
@@ -20,16 +22,16 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 
-def _sqlalchemy_url(dsn: str) -> str:
-    url = dsn.strip()
-    if url.startswith("postgresql://"):
-        url = url.replace("postgresql://", "postgresql+psycopg://", 1)
-    return url.replace("%", "%%")
+from alembic_vector.dsn import vector_migration_url
 
-
-dsn = os.getenv("PGVECTOR_DSN", "").strip() or os.getenv("DATABASE_URL", "").strip()
-if dsn:
-    config.set_main_option("sqlalchemy.url", _sqlalchemy_url(dsn))
+config.set_main_option(
+    "sqlalchemy.url",
+    vector_migration_url(
+        config.get_main_option("sqlalchemy.url") or "",
+        pgvector_dsn=os.getenv("PGVECTOR_DSN", ""),
+        database_url=os.getenv("DATABASE_URL", ""),
+    ),
+)
 
 target_metadata = None
 

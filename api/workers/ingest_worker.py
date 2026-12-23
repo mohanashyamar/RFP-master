@@ -8,6 +8,12 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from pathlib import Path
+
+from api.migration_boot import migrate_before_import
+
+migrate_before_import(Path(__file__).resolve().parents[2])
+
 from api.ingest_hooks import resolve_ingest_success_hook
 from api.ingest_runtime import IngestJobRequest, merge_manifest_ingest_env, run_ingest_job
 from api.jobs.ingest_queue import (
@@ -413,8 +419,9 @@ def main() -> None:
     enforce_ingest_limit_configuration()
     log_ingest_limit_warnings()
     validate_cloud_project_store()
-    from local_rag.db.alembic_runner import run_pgvector_alembic_upgrade
+    from local_rag.db.alembic_runner import run_alembic_upgrade, run_pgvector_alembic_upgrade
 
+    run_alembic_upgrade()
     run_pgvector_alembic_upgrade()
     if not queue_enabled():
         log.warning("INGEST_QUEUE_ENABLED is false; worker exiting.")

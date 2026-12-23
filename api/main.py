@@ -24,11 +24,18 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 
+if str(_ROOT) not in sys.path:
+
+    sys.path.insert(0, str(_ROOT))
+
 if str(_ROOT / "src") not in sys.path:
 
     sys.path.insert(0, str(_ROOT / "src"))
 
 
+from api.migration_boot import migrate_before_import
+
+migrate_before_import(_ROOT)
 
 from local_rag.adapters.fastapi.factory import create_api_app
 

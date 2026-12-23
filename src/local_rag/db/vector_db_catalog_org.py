@@ -46,7 +46,7 @@ def provision_vendor_db(
         collection_name=collection_name,
         extra_config=extra_config,
         is_default=is_default,
-        status=VectorDbStatus.ACTIVE,
+        status=VectorDbStatus.PENDING,
     )
 
 
@@ -92,7 +92,7 @@ def provision_org_byod(
         collection_name=collection_name,
         extra_config=extra_config,
         is_default=True,
-        status=VectorDbStatus.ACTIVE,
+        status=VectorDbStatus.PENDING,
     )
 
 

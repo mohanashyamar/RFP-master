@@ -91,7 +91,9 @@ def test_migrator_verifies_and_completes(monkeypatch):
         AsyncMock(),
     )
     with patch("api.services.vector_migration.upsert_vector_backend_config"):
-        result = asyncio.run(migrator.run())
+        with patch("api.services.vector_migration_lock.acquire_org_migration_lock", return_value=object()):
+            with patch("api.services.vector_migration_lock.release_org_migration_lock"):
+                result = asyncio.run(migrator.run())
     assert result.status == "COMPLETE"
     assert target.upsert_calls == 1
 

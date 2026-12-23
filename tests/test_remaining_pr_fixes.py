@@ -192,18 +192,20 @@ def test_ensure_schema_runs_ddl_before_rls_role(monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.setattr(postgres, "_schema_ready", False)
     monkeypatch.setattr(postgres, "is_alembic_schema_applied", lambda _conn: True)
-    monkeypatch.setattr("local_rag.db.schema_sql.ALL_DDL_STATEMENTS", ("CREATE TABLE example (id int)",))
     monkeypatch.setattr("local_rag.db.migrate_legacy.migrate_legacy_api_keys", lambda _conn: None)
     monkeypatch.setattr("local_rag.db.migrate_legacy.migrate_legacy_workspace_nodes", lambda _conn: None)
     monkeypatch.setattr("local_rag.db.migrate_legacy.migrate_env_api_keys_to_postgres", lambda _conn: None)
+    monkeypatch.setattr("local_rag.db.project_org_repair.repair_project_org_ids", lambda _conn: None)
+    monkeypatch.setattr(postgres, "grant_runtime_roles", lambda _conn: calls.append("GRANT"))
     monkeypatch.setattr(
         "local_rag.db.rls.configure_connection_rls",
         lambda _conn, *, bypass_rls: calls.append(f"ROLE:{bypass_rls}"),
     )
     postgres.ensure_schema(FakeConn())
     assert calls[0] == "RESET ROLE"
-    assert calls[1] == "CREATE TABLE example (id int)"
-    assert calls.index("ROLE:True") > calls.index("CREATE TABLE example (id int)")
+    assert "CREATE TABLE example (id int)" not in calls
+    assert calls.index("GRANT") > calls.index("RESET ROLE")
+    assert calls.index("ROLE:True") > calls.index("GRANT")
 
 
 def test_config_put_ignores_masked_secret(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

@@ -94,9 +94,11 @@ def ensure_schema(conn: Any) -> None:
         if _schema_ready:
             return
         if not is_alembic_schema_applied(conn):
-            return
+            raise RuntimeError(
+                "Postgres schema is not migrated. Run Alembic before using the project store."
+            )
+        from local_rag.db.project_org_repair import repair_project_org_ids
         from local_rag.db.rls import configure_connection_rls
-        from local_rag.db.schema_sql import ALL_DDL_STATEMENTS
         from local_rag.db.migrate_legacy import (
             migrate_env_api_keys_to_postgres,
             migrate_legacy_api_keys,
@@ -105,16 +107,48 @@ def ensure_schema(conn: Any) -> None:
 
         # Schema changes must run as the connecting role. The RLS admin role
         # has DML grants only and cannot alter tables it does not own.
+        # Alembic is the schema source of truth; do not replay schema_sql DDL here.
         conn.execute("RESET ROLE")
-        for statement in ALL_DDL_STATEMENTS:
-            conn.execute(statement)
-        conn.commit()
         migrate_legacy_api_keys(conn)
         migrate_legacy_workspace_nodes(conn)
         migrate_env_api_keys_to_postgres(conn)
+        repair_project_org_ids(conn)
+        conn.commit()
+        grant_runtime_roles(conn)
         conn.commit()
         configure_connection_rls(conn, bypass_rls=True)
         _schema_ready = True
+
+
+def grant_runtime_roles(conn: Any) -> None:
+    """Grant DML on tables created after the original RLS migration."""
+    row = conn.execute(
+        """
+        SELECT COUNT(*) FROM pg_roles
+        WHERE rolname IN ('smartd_app', 'smartd_admin')
+        """
+    ).fetchone()
+    if row is None or int(row[0]) != 2:
+        raise RuntimeError("Postgres runtime roles smartd_app and smartd_admin are required.")
+    conn.execute("GRANT USAGE ON SCHEMA public TO smartd_app, smartd_admin")
+    conn.execute(
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO smartd_app, smartd_admin"
+    )
+    conn.execute(
+        "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO smartd_app, smartd_admin"
+    )
+    conn.execute(
+        """
+        ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO smartd_app, smartd_admin
+        """
+    )
+    conn.execute(
+        """
+        ALTER DEFAULT PRIVILEGES IN SCHEMA public
+            GRANT USAGE, SELECT ON SEQUENCES TO smartd_app, smartd_admin
+        """
+    )
 
 
 def init_postgres_at_startup() -> None:
@@ -127,6 +161,10 @@ def init_postgres_at_startup() -> None:
     try:
         with get_postgres_connection(bypass_rls=True) as conn:
             ensure_schema(conn)
+            if not is_alembic_schema_applied(conn):
+                raise RuntimeError(
+                    "Postgres schema is not migrated. Run Alembic before starting the API."
+                )
     except Exception as exc:
         log.error("[db] Postgres pool init failed: %s", exc)
         raise

@@ -20,6 +20,7 @@ class VectorDbHosting(StrEnum):
 
 
 class VectorDbStatus(StrEnum):
+    PENDING = "pending"
     ACTIVE = "active"
     DEACTIVATED = "deactivated"
     FAILED = "failed"

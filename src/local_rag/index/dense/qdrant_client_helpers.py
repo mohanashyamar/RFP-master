@@ -19,10 +19,31 @@ _PAYLOAD_INDEX_FIELDS = (
 _INDEXED_COLLECTIONS: set[str] = set()
 
 
+def _qdrant_endpoint(client: Any) -> str:
+    options = getattr(client, "init_options", None)
+    if isinstance(options, dict):
+        url = str(options.get("url") or "").strip()
+        if url:
+            return url
+        host = str(options.get("host") or "").strip()
+        if host:
+            return f"{host}:{options.get('port') or ''}"
+    inner = getattr(client, "_client", None)
+    host = str(getattr(inner, "_host", "") or "").strip()
+    if host:
+        return f"{host}:{getattr(inner, '_port', '') or ''}"
+    return f"client:{id(client)}"
+
+
+def _qdrant_index_cache_key(client: Any, collection_name: str) -> str:
+    return f"{_qdrant_endpoint(client)}|{collection_name}"
+
+
 def ensure_qdrant_payload_indexes(client: Any, collection_name: str) -> None:
     """Create keyword payload indexes used by org and metadata filters."""
     name = (collection_name or "").strip()
-    if not name or name in _INDEXED_COLLECTIONS:
+    cache_key = _qdrant_index_cache_key(client, name)
+    if not name or cache_key in _INDEXED_COLLECTIONS:
         return
     from qdrant_client.http import models
 
@@ -38,7 +59,7 @@ def ensure_qdrant_payload_indexes(client: Any, collection_name: str) -> None:
             if "already exists" in message or "already indexed" in message:
                 continue
             raise
-    _INDEXED_COLLECTIONS.add(name)
+    _INDEXED_COLLECTIONS.add(cache_key)
 
 
 def reset_qdrant_payload_index_cache() -> None:
