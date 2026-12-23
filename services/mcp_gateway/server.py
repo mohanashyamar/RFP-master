@@ -24,6 +24,7 @@ from local_rag.formatters import compile_xml_context
 from local_rag.inference.hf_offline import configure_hf_offline
 from local_rag.inference.mcp_security import assert_mcp_local_inference_stack
 from local_rag.logger import log
+from local_rag.org.isolation import OrgIsolationError
 from local_rag.org.kb_status import read_org_kb_status
 from local_rag.org.request_scope import org_request_scope, resolve_effective_org_id
 from local_rag.org.storage import org_vector_db_path
@@ -258,6 +259,7 @@ def _search_status_error(status: str, message: str) -> str | None:
         "empty_kb",
         "retrieval_error",
         "org_stopped",
+        "isolation_error",
     }:
         return f"[{status.upper()}] {message}"
     return None
@@ -353,6 +355,8 @@ def _search_org_knowledge_impl(
                 where=where,
             )
     except ValueError as exc:
+        return f"[ERROR] {exc}"
+    except OrgIsolationError as exc:
         return f"[ERROR] {exc}"
     status = payload.get("status", "")
     message = payload.get("message") or ""

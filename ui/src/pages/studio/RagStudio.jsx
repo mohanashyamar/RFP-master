@@ -34,7 +34,7 @@ const mergeCorpusTags = (defaults, existing) => ({
   ),
 })
 
-export default function RagStudio({ initialStep = 1 }) {
+export default function RagStudio({ initialStep = 1, onStepChange }) {
   const { activeOrgId } = useOrg()
   const [step, setStep] = useState(initialStep)
   const [embeddingModels, setEmbeddingModels] = useState([])
@@ -118,6 +118,10 @@ export default function RagStudio({ initialStep = 1 }) {
   useEffect(() => {
     setStep(initialStep)
   }, [initialStep])
+
+  useEffect(() => {
+    onStepChange?.(step)
+  }, [step, onStepChange])
 
   useEffect(() => {
     Promise.all([
@@ -595,4 +599,5 @@ export default function RagStudio({ initialStep = 1 }) {
 
 RagStudio.propTypes = {
   initialStep: PropTypes.number,
+  onStepChange: PropTypes.func,
 }

@@ -366,7 +366,7 @@ function LogPanelShell({
       <button
         onClick={() => setOpen(v => !v)}
         title={open ? 'Hide log panel' : 'Show log panel'}
-        className="w-8 self-center flex-shrink-0 bg-slate-800 hover:bg-slate-700
+        className="w-8 self-end mb-24 flex-shrink-0 bg-slate-800 hover:bg-slate-700
                    text-slate-300 py-10 rounded-l-lg shadow-xl
                    flex flex-col items-center justify-center gap-2
                    border-y border-l border-slate-600 transition-colors"

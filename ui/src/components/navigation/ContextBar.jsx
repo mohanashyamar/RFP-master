@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useOrg } from '../../context/OrgContext'
 import { useLibrary } from '../../context/LibraryContext'
@@ -43,6 +44,7 @@ export const ContextBar = () => {
   const libraryRunning = projectId ? runningIds.has(projectId) : false
   const vendor = isVendorPath(pathname)
   const tenant = isTenantPath(pathname)
+  const [orgSwitchError, setOrgSwitchError] = useState('')
   const tenantHomeLink = activeOrgId ? routes.home : buildTenantRoutes(organizations[0]?.id || '').home
 
   if (vendor && pathname === '/admin') {
@@ -82,7 +84,33 @@ export const ContextBar = () => {
           </select>
         </label>
       )}
-      {tenant && activeOrg && (
+      {tenant && organizations.length > 1 && (
+        <label className="flex items-center gap-1.5">
+          <span className="text-slate-500">Organization</span>
+          <select
+            value={activeOrgId || ''}
+            disabled={orgsLoading}
+            onChange={(e) => {
+              setOrgSwitchError('')
+              setActiveOrgId(e.target.value).catch((err) => {
+                setOrgSwitchError(err?.message || 'Could not switch organization')
+              })
+            }}
+            className="border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-800 max-w-[11rem]"
+            aria-label="Switch organization"
+          >
+            {organizations.map((org) => (
+              <option key={org.id} value={org.id}>
+                {org.display_name || org.id}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {orgSwitchError && (
+        <span className="text-red-600" role="alert">{orgSwitchError}</span>
+      )}
+      {tenant && activeOrg && organizations.length <= 1 && (
         <span>
           Organization:{' '}
           <span className="text-slate-800 font-medium">{activeOrg.display_name}</span>

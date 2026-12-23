@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -49,7 +50,16 @@ def _set_env_key_tolerant(env_path: Path, key: str, value: str) -> None:
         )
 
 _apply_lock = threading.Lock()
-_manifest_cache: dict[str, ProjectManifest] = {}
+_manifest_cache: dict[str, tuple[str, ProjectManifest]] = {}
+
+
+def _manifest_digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _remember_manifest(project_id: str, manifest: ProjectManifest, path: Path) -> None:
+    digest = _manifest_digest(path.read_text(encoding="utf-8")) if path.is_file() else ""
+    _manifest_cache[project_id] = (digest, manifest)
 _manifest_cache_lock = threading.Lock()
 
 
@@ -88,13 +98,13 @@ def save_manifest(manifest: ProjectManifest) -> Path:
                 raise ValueError(str(exc)) from exc
             raise
         with _manifest_cache_lock:
-            _manifest_cache[manifest.project_id] = manifest
+            _remember_manifest(manifest.project_id, manifest, manifest_path(manifest.project_id))
         return manifest_path(manifest.project_id)
     path = manifest_path(manifest.project_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_manifest_to_text(manifest), encoding="utf-8")
     with _manifest_cache_lock:
-        _manifest_cache[manifest.project_id] = manifest
+        _remember_manifest(manifest.project_id, manifest, path)
     return path
 
 
@@ -110,13 +120,15 @@ def load_manifest(project_id: str) -> ProjectManifest | None:
         with _manifest_cache_lock:
             _manifest_cache.pop(project_id, None)
         return None
+    text = path.read_text(encoding="utf-8")
+    digest = _manifest_digest(text)
     with _manifest_cache_lock:
         cached = _manifest_cache.get(project_id)
-    if cached is not None:
-        return cached
-    manifest = _manifest_from_text(path.read_text(encoding="utf-8"))
+    if cached is not None and cached[0] == digest:
+        return cached[1]
+    manifest = _manifest_from_text(text)
     with _manifest_cache_lock:
-        _manifest_cache[project_id] = manifest
+        _remember_manifest(project_id, manifest, path)
     return manifest
 
 

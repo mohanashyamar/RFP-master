@@ -34,9 +34,14 @@ def acl_fields_from_node(node: StructureNode | None) -> dict[str, str]:
     if "*" in readers or "public" in readers:
         return {ACCESS_MODE_KEY: ACCESS_MODE_OPEN}
     ordered = sorted(readers)
+    joined = ",".join(ordered)
+    if len(joined) > 2048:
+        raise AclResolutionError(
+            "Document ACL exceeds 2048 characters; refusing to truncate the reader list.",
+        )
     return {
         ACCESS_MODE_KEY: ACCESS_MODE_RESTRICTED,
-        ACCESS_READ_KEY: ",".join(ordered)[:2048],
+        ACCESS_READ_KEY: joined,
     }
 
 

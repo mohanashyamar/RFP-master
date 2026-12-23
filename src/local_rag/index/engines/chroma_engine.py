@@ -130,6 +130,9 @@ class ChromaEngine(VectorEngine):
         def _query() -> list[dict[str, Any]]:
             client = self._client_for_org(oid)
             collection = client.get_or_create_collection(name=name)
+            from local_rag.index.legacy_metadata import repair_chroma_collection
+
+            repair_chroma_collection(collection, cache_key=f"chroma:{oid}:{name}")
             result = collection.query(
                 query_embeddings=[vector],
                 n_results=top_k,

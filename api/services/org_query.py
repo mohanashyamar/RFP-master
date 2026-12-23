@@ -26,6 +26,7 @@ __all__ = [
     "stream_org_generate_tokens",
 ]
 from local_rag.logger import log
+from local_rag.org.isolation import OrgIsolationError
 from local_rag.tool_output_sanitize import sanitize_generation_answer
 from local_rag.workspace.scoped_generate import (
     ScopedGenerateContext,
@@ -137,6 +138,8 @@ def run_org_search(
     except Exception as exc:
         log.error("Org search failed org_id=%s scope_node_id=%s error=%s", scope.org_id, scope.scope_node_id, exc, exc_info=True)
         raise
+    if outcome.status == "isolation_error":
+        raise OrgIsolationError(outcome.message or "Organization isolation error.")
     return _search_results_payload(
         query=query,
         org_id=scope.org_id,
@@ -154,7 +157,7 @@ def prepare_org_generate(
     query_variants: list[str] | None = None,
 ) -> ScopedGenerateContext:
     try:
-        return prepare_scoped_generate(
+        ctx = prepare_scoped_generate(
             scope_node_id=scope.scope_node_id,
             query=question,
             max_results=max_results,
@@ -162,6 +165,9 @@ def prepare_org_generate(
             query_variants=query_variants,
             project_ids=scope.project_ids,
         )
+        if ctx.search_outcome.status == "isolation_error":
+            raise OrgIsolationError(ctx.search_outcome.message or "Organization isolation error.")
+        return ctx
     except Exception as exc:
         log.error("Org generate prepare failed org_id=%s scope_node_id=%s error=%s", scope.org_id, scope.scope_node_id, exc, exc_info=True)
         raise

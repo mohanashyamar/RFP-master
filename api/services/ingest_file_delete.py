@@ -43,7 +43,7 @@ def delete_ingest_file(*, project_id: str, filename: str, org_id: str | None = N
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
     safe_name = assert_safe_filename(filename)
     job, lock = job_store.namespace(project_id)
-    if ingest_job_is_running(project_id, job, lock):
+    if ingest_job_is_running(project_id, job, lock, org_id=org_id):
         raise HTTPException(
             status_code=409,
             detail="Ingestion is running for this collection — wait for it to finish first.",

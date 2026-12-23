@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from local_rag.index.types import SearchResult
-from local_rag.org.isolation import OrgIsolationError
 from local_rag.plugins.errors import PluginContractViolation
 from local_rag.retrieval import (
     RetrievalMetadata,
@@ -223,8 +222,9 @@ def test_scoped_search_raises_when_projects_span_orgs() -> None:
         "local_rag.workspace.scoped_search.resolve_project_org_context",
         side_effect=fake_resolve,
     ):
-        with pytest.raises(OrgIsolationError):
-            execute_scoped_search(["p1", "p2"], query="q", max_results=3)
+        outcome = execute_scoped_search(["p1", "p2"], query="q", max_results=3)
+    assert outcome.status == "isolation_error"
+    assert outcome.hits == []
 
 
 def test_scoped_search_runs_retrieval_per_project() -> None:

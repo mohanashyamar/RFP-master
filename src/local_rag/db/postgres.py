@@ -103,7 +103,9 @@ def ensure_schema(conn: Any) -> None:
             migrate_legacy_workspace_nodes,
         )
 
-        configure_connection_rls(conn, bypass_rls=True)
+        # Schema changes must run as the connecting role. The RLS admin role
+        # has DML grants only and cannot alter tables it does not own.
+        conn.execute("RESET ROLE")
         for statement in ALL_DDL_STATEMENTS:
             conn.execute(statement)
         conn.commit()
@@ -111,6 +113,7 @@ def ensure_schema(conn: Any) -> None:
         migrate_legacy_workspace_nodes(conn)
         migrate_env_api_keys_to_postgres(conn)
         conn.commit()
+        configure_connection_rls(conn, bypass_rls=True)
         _schema_ready = True
 
 

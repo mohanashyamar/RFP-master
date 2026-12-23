@@ -28,13 +28,20 @@ def test_chroma_deployment_info_configured(monkeypatch) -> None:
     assert info["port"] == "9000"
 
 
-def test_capabilities_includes_chroma(monkeypatch) -> None:
-    monkeypatch.setenv("CHROMA_HOST", "localhost")
-    monkeypatch.setenv("CHROMA_PORT", "8000")
+def test_capabilities_requires_authentication() -> None:
     client = TestClient(app)
     response = client.get("/api/environment/capabilities")
-    assert response.status_code == 200
-    body = response.json()
+    assert response.status_code in {401, 403}
+
+
+def test_capabilities_includes_chroma(monkeypatch) -> None:
+    import asyncio
+
+    from api.routes.environment import get_capabilities
+
+    monkeypatch.setenv("CHROMA_HOST", "localhost")
+    monkeypatch.setenv("CHROMA_PORT", "8000")
+    body = asyncio.run(get_capabilities(None))
     assert "chroma" in body
     assert body["chroma"]["mode"] == "http_server"
     assert body["chroma"]["host"] == "localhost"

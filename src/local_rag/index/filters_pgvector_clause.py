@@ -54,6 +54,8 @@ def translate_metadata_predicate(
     table_alias: str,
 ) -> tuple[str | None, list[Any]]:
     if "$eq" in predicate:
+        if key == "type":
+            return f"lower({table_alias}.metadata->>%s) = %s", [key, str(predicate["$eq"]).lower()]
         return f"{table_alias}.metadata->>%s = %s", [key, str(predicate["$eq"])]
     if "$contains" in predicate:
         needle = str(predicate["$contains"])

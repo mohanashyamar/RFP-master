@@ -18,7 +18,6 @@ def _bm25_dev_mode() -> Generator[None, None, None]:
         yield
 
 from local_rag.index.bm25_store import (
-    BM25_HMAC_NAME,
     BM25_JSON_NAME,
     load_bm25_payload,
     rebuild_bm25_from_collection,
@@ -55,10 +54,12 @@ def test_rebuild_decrypts_before_tokenize(tmp_path: Path) -> None:
     json_path, hmac_path = bm25_paths(tmp_path)
     assert json_path.is_file()
     assert json_path.name == BM25_JSON_NAME
-    assert hmac_path.is_file()
-    assert hmac_path.name == BM25_HMAC_NAME
+    assert not hmac_path.is_file()
     raw_text = json_path.read_text(encoding="utf-8")
-    assert _sign_bytes(raw_text.encode("utf-8")) == hmac_path.read_text(encoding="utf-8").strip()
+    payload = json.loads(raw_text)
+    inner = {key: value for key, value in payload.items() if key != "hmac"}
+    inner_text = json.dumps(inner, ensure_ascii=False, sort_keys=True)
+    assert payload["hmac"] == _sign_bytes(inner_text.encode("utf-8"))
     assert load_bm25_payload(tmp_path) is not None
 
 
@@ -85,9 +86,10 @@ def test_rebuild_writes_signed_json_when_encryption_enabled(tmp_path: Path) -> N
         rebuild_bm25_from_collection(collection, db_path=tmp_path)
     json_path, hmac_path = bm25_paths(tmp_path)
     assert json_path.is_file()
-    assert hmac_path.is_file()
+    assert not hmac_path.is_file()
     payload = json.loads(json_path.read_text(encoding="utf-8"))
     assert payload.get("tokenized") == [["plain"]]
+    assert payload.get("hmac")
 
 
 def test_search_bm25_payload_applies_where_filters() -> None:

@@ -13,9 +13,11 @@ from api.ingest_runtime import new_job_state
 from local_rag.retrieval.errors import EmptyKBError
 
 
-def _app_with_router(router) -> TestClient:
+def _app_with_router(router, overrides: dict | None = None) -> TestClient:
     app = FastAPI()
     app.include_router(router)
+    if overrides:
+        app.dependency_overrides.update(overrides)
     return TestClient(app)
 
 
@@ -32,7 +34,12 @@ def test_projects_apply_blocking_detail_is_json_string() -> None:
     from local_rag.compatibility import CompatibilityIssue
     from local_rag.project import ProjectManifest
 
-    client = _app_with_router(projects.router)
+    from api.deps.org_scope import require_project_member_in_org
+
+    client = _app_with_router(
+        projects.router,
+        {require_project_member_in_org: lambda: "demo"},
+    )
     manifest = ProjectManifest(
         project_id="demo",
         display_name="Demo",
@@ -62,7 +69,12 @@ def test_builder_apply_blocking_detail_is_json_string() -> None:
     from local_rag.compatibility import CompatibilityIssue
     from local_rag.project import ProjectManifest
 
-    client = _app_with_router(builder.router)
+    from api.deps.org_scope import require_project_member_in_org
+
+    client = _app_with_router(
+        builder.router,
+        {require_project_member_in_org: lambda: "demo"},
+    )
     manifest = ProjectManifest(
         project_id="demo",
         display_name="Demo",
@@ -109,7 +121,9 @@ def test_projects_archived_route() -> None:
 def test_builder_delete_credential_route() -> None:
     from api.routes import builder
 
-    client = _app_with_router(builder.router)
+    from api.deps.admin import require_platform_admin
+
+    client = _app_with_router(builder.router, {require_platform_admin: lambda: None})
     with patch("api.routes.builder.delete_credential", return_value=True):
         response = client.delete("/api/builder/credentials/my-key")
     assert response.status_code == 200
@@ -121,7 +135,9 @@ def test_builder_delete_credential_route() -> None:
 def test_logs_audit_route_empty_when_no_file() -> None:
     from api.routes import logs
 
-    client = _app_with_router(logs.router)
+    from api.deps.admin import require_platform_admin
+
+    client = _app_with_router(logs.router, {require_platform_admin: lambda: None})
     with patch("api.routes.logs._audit_path") as mock_path:
         mock_path.return_value.is_file.return_value = False
         response = client.get("/api/logs/audit?limit=5")
@@ -134,14 +150,19 @@ def test_projects_metadata_values_delegates_to_kernel() -> None:
     from api.routes import projects
     from local_rag.project import ProjectManifest
 
-    client = _app_with_router(projects.router)
+    from api.deps.org_scope import require_project_reader_in_org
+
+    client = _app_with_router(
+        projects.router,
+        {require_project_reader_in_org: lambda: "demo"},
+    )
     manifest = ProjectManifest(
         project_id="demo",
         display_name="Demo",
     )
     with (
         patch("api.routes.projects.load_manifest", return_value=manifest),
-        patch("api.routes.projects.apply_project"),
+        patch("local_rag.project.loader.apply_project"),
         patch(
             "local_rag.index.operations.list_metadata_values",
             return_value=["2024", "2025"],
@@ -158,60 +179,34 @@ def test_generate_stream_emits_token_and_done_events() -> None:
 
     client = _app_with_router(generate.router)
 
-    class FakeOutcome:
+    class FakeSearch:
         status = "ok"
-        results = []
-        message = ""
-        metadata = MagicMock(
-            variant_count=1,
-            variant_failures=0,
-            candidate_count=0,
-            rerank_count=0,
-            source_count=0,
-            retrieval_ms=1.0,
-            rerank_ms=0.0,
-            total_ms=1.0,
-            top_score=0.9,
-            used_rescue=False,
-        )
-        traces = None
+
+    class FakeCtx:
+        search_outcome = FakeSearch()
 
     async def fake_stream(*_args, **_kwargs):
         yield "Hello"
         yield " world"
 
-    gen_cfg = MagicMock(
-        enabled=True,
-        user_template="{question}\n{context}",
-        effective_system_prompt=lambda: "system",
-        max_output_tokens=100,
-        temperature=0.0,
-    )
-    pipeline = MagicMock()
-    pipeline.compile_context.return_value = "ctx"
-
     with (
-        patch("api.routes.generate.vectorstore.is_ready", return_value=True),
-        patch("api.routes.generate.config.get_active_manifest", return_value=None),
-        patch("api.routes.generate.execute_retrieval_strict", return_value=FakeOutcome()),
-        patch("api.routes.generate.GenerationPipeline", return_value=pipeline),
-        patch("api.routes.generate.generation_from_manifest", return_value=gen_cfg),
-        patch("api.routes.generate.generation_llm_env"),
+        patch("api.routes.generate.prepare_org_generate", return_value=FakeCtx()),
+        patch("api.routes.generate.stream_org_generate_tokens", new=fake_stream),
+        patch("api.routes.generate.finalize_scoped_answer", return_value="Hello world"),
         patch(
-            "api.routes.generate.llm.generate_stream_async",
-            new=fake_stream,
-        ),
-        patch(
-            "api.routes.generate.sanitize_generation_answer",
-            side_effect=lambda text: text,
+            "api.routes.generate.org_generate_payload",
+            return_value={"answer": "Hello world", "status": "ok"},
         ),
         patch("api.routes.generate.org_scoped_execution") as mock_scope,
         patch("api.deps.org_request.assert_caller_may_access_org"),
-        patch("api.routes.generate.retrieval_metadata_payload", return_value={}),
+        patch("api.deps.org_request.require_org_reader"),
+        patch("api.deps.org_request.require_org_structure_complete"),
+        patch("api.routes.generate._where_from_request", return_value=None),
     ):
         mock_scope.return_value.__enter__.return_value = MagicMock(
             org_id="default",
             project_ids=[],
+            scope_node_id="root",
         )
         response = client.post(
             "/api/generate/stream",

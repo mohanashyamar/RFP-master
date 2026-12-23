@@ -90,6 +90,12 @@ def test_chroma_contains_matches_list_metadata_not_comma_string() -> None:
     assert matched["ids"] == ["list-row"]
 
 
+def test_pgvector_type_equality_is_case_insensitive() -> None:
+    sql, params = translate_index_filter_to_sql({"type": {"$eq": "PDF"}})
+    assert "lower(" in sql
+    assert params == ["type", "pdf"]
+
+
 def test_pgvector_in_operands_are_text() -> None:
     sql, params = translate_index_filter_to_sql({"page": {"$in": [1, 2]}})
     assert "metadata->>" in sql

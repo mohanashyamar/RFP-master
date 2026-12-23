@@ -4,7 +4,7 @@ import { useOrg } from '../context/OrgContext'
 import RagStudio from './studio/RagStudio'
 
 export default function OnboardingWizardPage() {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const { activeOrgId } = useOrg()
   const routes = buildTenantRoutes(activeOrgId)
   const raw = Number(params.get('step'))
@@ -26,7 +26,14 @@ export default function OnboardingWizardPage() {
           Exit to app →
         </Link>
       </div>
-      <RagStudio initialStep={initialStep} />
+      <RagStudio
+        initialStep={initialStep}
+        onStepChange={(next) => {
+          if (String(next) !== params.get('step')) {
+            setParams({ step: String(next) }, { replace: true })
+          }
+        }}
+      />
     </div>
   )
 }

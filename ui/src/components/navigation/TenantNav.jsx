@@ -2,9 +2,10 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { NAV } from '../../studio/copy'
 import { parseRouteOrgId } from './nav-routes'
 import { useTenantRoutes } from '../../hooks/useTenantRoutes'
+import { useActiveNavScroll } from './useActiveNavScroll'
 
 const linkClass = (active) =>
-  `px-3 py-1.5 text-sm rounded-lg ${
+  `shrink-0 whitespace-nowrap px-3 py-1.5 text-sm rounded-lg ${
     active ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'
   }`
 
@@ -18,9 +19,10 @@ export const TenantNav = () => {
   const docsActive = pathname.includes('/documents')
   const searchActive = pathname.includes('/query')
   const connectionActive = pathname.includes('/connection')
+  const navRef = useActiveNavScroll(pathname)
 
   return (
-    <nav className="flex gap-1 overflow-x-auto max-w-full justify-end" aria-label="Organization workspace">
+    <nav ref={navRef} className="flex flex-nowrap gap-1 overflow-x-auto max-w-full" aria-label="Organization workspace">
       <NavLink to={routes.home} className={() => linkClass(homeActive)}>
         {NAV.home}
       </NavLink>

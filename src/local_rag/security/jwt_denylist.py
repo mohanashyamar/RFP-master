@@ -1,4 +1,9 @@
-"""Redis-backed JWT ``jti`` denylist for immediate access-token revocation."""
+"""Redis-backed JWT ``jti`` denylist for immediate access-token revocation.
+
+When ``REDIS_URL`` is set, a denylist lookup that cannot reach Redis denies the
+token. Accepting the token would let a logged-out session continue until expiry.
+When ``REDIS_URL`` is unset, revocation is not configured and the check is a no-op.
+"""
 
 from __future__ import annotations
 

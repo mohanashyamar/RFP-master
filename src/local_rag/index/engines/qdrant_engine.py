@@ -34,6 +34,31 @@ def _qdrant_url(*, org_id: str | None = None) -> str:
     return os.getenv("QDRANT_URL", "").strip()
 
 
+_PAYLOAD_INDEX_FIELDS = (
+    "org_id",
+    "project_id",
+    "source",
+    "type",
+    "absent_in",
+    "chunk_id",
+)
+
+
+def _ensure_payload_indexes(client: Any, collection_name: str, models: Any) -> None:
+    for field in _PAYLOAD_INDEX_FIELDS:
+        try:
+            client.create_payload_index(
+                collection_name=collection_name,
+                field_name=field,
+                field_schema=models.PayloadSchemaType.KEYWORD,
+            )
+        except Exception as exc:
+            message = str(exc).lower()
+            if "already exists" in message or "already indexed" in message:
+                continue
+            raise
+
+
 class QdrantEngine(VectorEngine):
     """Qdrant client adapter with mandatory org_id payload filtering."""
 
@@ -85,6 +110,7 @@ class QdrantEngine(VectorEngine):
                         distance=models.Distance.COSINE,
                     ),
                 )
+            _ensure_payload_indexes(client, name, models)
             log.info("[qdrant_engine] collection ready collection=%s dimension=%d", name, dimension)
             return True
 
@@ -144,6 +170,9 @@ class QdrantEngine(VectorEngine):
 
         def _query() -> list[dict[str, Any]]:
             client = self._client_instance()
+            from local_rag.index.legacy_metadata import repair_qdrant_collection
+
+            repair_qdrant_collection(client, name)
             response = client.query_points(
                 collection_name=name,
                 query=vector,

@@ -426,6 +426,8 @@ async def scoped_search(
             )
             if outcome.status == "scope_not_found":
                 raise HTTPException(status_code=404, detail=outcome.message)
+            if outcome.status == "isolation_error":
+                raise HTTPException(status_code=403, detail=outcome.message)
             from local_rag import vectorstore
             from local_rag.vectorstore import bm25_index_loaded
 
@@ -592,6 +594,8 @@ async def scoped_generate_stream(
             )
             from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES
 
+            if ctx.search_outcome.status == "isolation_error":
+                raise HTTPException(status_code=403, detail=ctx.search_outcome.message)
             if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES:
                 payload = _scoped_generate_payload(
                     req,

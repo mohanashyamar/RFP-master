@@ -179,7 +179,7 @@ def resolve_bm25_object_storage(org_id: str | None = None) -> BM25StorageBackend
             credentials=creds,
         )
     if cfg.storage_backend == "gcs":
-        raise NotImplementedError("BM25 GCS storage is not implemented; use BM25_STORAGE_BACKEND=s3")
+        raise ValueError("BM25 GCS storage is not implemented; use BM25_STORAGE_BACKEND=s3 or local")
     raise ValueError(f"Unsupported BM25 storage backend: {cfg.storage_backend!r}")
 
 

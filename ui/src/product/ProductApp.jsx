@@ -124,7 +124,9 @@ export default function ProductApp() {
       <Route element={requireAuth}>
         <Route path="/change-password" element={changePasswordPage} />
         <Route path="/enroll-mfa" element={mfaEnrollmentPage} />
-        <Route path="/onboarding" element={onboardingPage} />
+        <Route element={tenantLayout}>
+          <Route path="/onboarding" element={onboardingPage} />
+        </Route>
         <Route element={requireVendor}>
           <Route element={vendorLayout}>
             <Route path="/admin" element={adminDashboard} />
@@ -170,18 +172,20 @@ export default function ProductApp() {
         <Route path="/app/query" element={legacyQuery} />
       </Route>
 
-      <Route path="/libraries/:projectId/*" element={legacyLibrary} />
-      <Route path="/libraries/:projectId" element={legacyLibrary} />
-      <Route path="/libraries" element={legacyLibraries} />
-      <Route path="/documents" element={legacyDocuments} />
-      <Route path="/dashboard" element={legacyToAdmin} />
-      <Route path="/builder" element={legacyOrganizationStructure} />
-      <Route path="/builder/*" element={legacyOrganizationStructure} />
-      <Route path="/organization/*" element={legacyOrganizationRedirect} />
-      <Route path="/query" element={legacyQuery} />
-      <Route path="/settings/models" element={legacyToAdminModels} />
-      <Route path="/settings" element={legacyToAdminPlatform} />
-      <Route path="/settings/*" element={legacyToAdminPlatform} />
+      <Route element={requireAuth}>
+        <Route path="/libraries/:projectId/*" element={legacyLibrary} />
+        <Route path="/libraries/:projectId" element={legacyLibrary} />
+        <Route path="/libraries" element={legacyLibraries} />
+        <Route path="/documents" element={legacyDocuments} />
+        <Route path="/dashboard" element={legacyToAdmin} />
+        <Route path="/builder" element={legacyOrganizationStructure} />
+        <Route path="/builder/*" element={legacyOrganizationStructure} />
+        <Route path="/organization/*" element={legacyOrganizationRedirect} />
+        <Route path="/query" element={legacyQuery} />
+        <Route path="/settings/models" element={legacyToAdminModels} />
+        <Route path="/settings" element={legacyToAdminPlatform} />
+        <Route path="/settings/*" element={legacyToAdminPlatform} />
+      </Route>
     </Routes>
   )
 }

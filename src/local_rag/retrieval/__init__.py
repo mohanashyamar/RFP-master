@@ -164,6 +164,8 @@ def _resolve_retrieval_status(
     if rescue:
         return "ok", "Retrieved relevant content using rescue retrieval."
     if not reranker_used:
+        # Hybrid and vector scores are not on the reranker 0-1 scale, so the
+        # 0.45 rerank threshold is not applied when the reranker did not run.
         return "ok", "Retrieved relevant content (reranker unavailable; hybrid ordering)."
     return "ok", "Retrieved relevant content."
 
@@ -225,7 +227,11 @@ def _passes_confidence_gate(
     *,
     confidence_margin: float,
 ) -> bool:
-    """Accept when top score clears threshold or leads #2 by margin (clustered scores)."""
+    """Accept a reranked hit at the threshold, or below it when it leads #2 by the margin.
+
+    The margin is intentional: clustered rerank scores can sit just under the
+    threshold while the top hit is still clearly ahead of the next one.
+    """
     if not ranked:
         return False
     top_score = ranked[0].rerank_score

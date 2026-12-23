@@ -268,13 +268,15 @@ def search_bm25_payload(
     bm25 = payload["index"]
     ids_list = payload.get("ids") or []
     metas = payload.get("metadatas") or []
-    scores = bm25.get_scores(tokenized_query)
-    candidate_indexes: list[int] = []
-    for index in range(len(scores)):
-        if index >= len(metas):
-            continue
-        if _metadata_matches_where(metas[index], where):
-            candidate_indexes.append(index)
+    candidate_indexes = [
+        index
+        for index, meta in enumerate(metas)
+        if _metadata_matches_where(meta, where)
+    ]
+    if not candidate_indexes:
+        return []
+    batch_scores = bm25.get_batch_scores(tokenized_query, candidate_indexes)
+    scores = dict(zip(candidate_indexes, batch_scores, strict=True))
     top_n_idx = sorted(
         candidate_indexes,
         key=lambda i: scores[i],

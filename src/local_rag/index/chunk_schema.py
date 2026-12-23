@@ -59,6 +59,16 @@ ALLOWED_META_KEYS: frozenset[str] = REQUIRED_META_KEYS | OPTIONAL_META_KEYS
 _SCALAR_TYPES = (str, int, float, bool)
 
 
+def normalize_document_type(value: str) -> str:
+    """Return the canonical lowercase document type."""
+    return value.strip().lower()
+
+
+def split_absent_in_values(value: str) -> list[str]:
+    """Split a legacy comma-joined ``absent_in`` string into member names."""
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
 def coerce_metadata_row(raw: dict[str, Any]) -> dict[str, str | int | float | bool | list]:
     """Flatten values to types supported by Chroma, Qdrant payload, and JSONB.
 
@@ -69,7 +79,12 @@ def coerce_metadata_row(raw: dict[str, Any]) -> dict[str, str | int | float | bo
         if value is None or value == "":
             continue
         if isinstance(value, _SCALAR_TYPES):
-            out[key] = value
+            if key == "type" and isinstance(value, str):
+                out[key] = normalize_document_type(value)
+            elif key == "absent_in" and isinstance(value, str) and value.strip():
+                out[key] = split_absent_in_values(value)
+            else:
+                out[key] = value
             continue
         if isinstance(value, list) and value and all(isinstance(item, _SCALAR_TYPES) for item in value):
             out[key] = list(value)

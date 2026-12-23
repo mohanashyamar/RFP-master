@@ -296,7 +296,7 @@ export default function Settings({ variant = 'dev' }) {
               No online LLMs are currently available. Contact your platform administrator to register models.
             </p>
           )}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <Label>Answer model</Label>
               <Select
