@@ -327,6 +327,17 @@ def _matches_boolean_clauses(
     return evaluator(_metadata_matches_where(metadata, clause) for clause in clauses)
 
 
+_CONTAINS = "$contains"
+_KNOWN_PREDICATE_OPS = frozenset({"$eq", "$in", _CONTAINS})
+
+
+def _matches_contains(value: Any, needle: str) -> bool:
+    if isinstance(value, list):
+        return needle in {str(item) for item in value}
+    haystack = "" if value is None else str(value)
+    return needle in haystack
+
+
 def _matches_field_predicate(metadata: dict[str, Any], key: str, predicate: Any) -> bool:
     if not isinstance(predicate, dict):
         return False
@@ -337,16 +348,6 @@ def _matches_field_predicate(metadata: dict[str, Any], key: str, predicate: Any)
         allowed = predicate.get("$in")
         if not isinstance(allowed, list) or value not in allowed:
             return False
-    if "$contains" in predicate:
-        needle = str(predicate.get("$contains") or "")
-        if isinstance(value, list):
-            if needle not in {str(item) for item in value}:
-                return False
-        else:
-            haystack = "" if value is None else str(value)
-            if needle not in haystack:
-                return False
-    known = {"$eq", "$in", "$contains"}
-    if any(op not in known for op in predicate):
+    if _CONTAINS in predicate and not _matches_contains(value, str(predicate.get(_CONTAINS) or "")):
         return False
-    return True
+    return all(op in _KNOWN_PREDICATE_OPS for op in predicate)

@@ -69,7 +69,7 @@ const LoginPage = () => {
 
   const handleKeyDown = (event) => {
     if (event.key === 'Enter') {
-      handleSubmit(event)
+      void handleSubmit(event)
     }
   }
 

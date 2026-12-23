@@ -35,8 +35,10 @@ def test_org_connector_stage_rejects_path_outside_allowed_roots(tmp_path: Path, 
     allowed = tmp_path / "allowed"
     allowed.mkdir()
     monkeypatch.setenv("CONNECTOR_ALLOWED_ROOTS", str(allowed))
+    row = _row(source)
+    staging = tmp_path / "stage"
     with pytest.raises(ValueError, match="outside allowed connector roots"):
-        stage_org_connector_files(_row(source), tmp_path / "stage")
+        stage_org_connector_files(row, staging)
 
 
 def test_local_folder_stage_skips_symlink(tmp_path: Path) -> None:
@@ -54,5 +56,6 @@ def test_local_folder_stage_skips_symlink(tmp_path: Path) -> None:
 
 def test_pgvector_table_name_rejects_sql() -> None:
     assert validate_pgvector_table_name("kb_chunks") == "kb_chunks"
+    bad_name = "kb_chunks; drop table users"
     with pytest.raises(ValueError, match="Invalid pgvector table name"):
-        validate_pgvector_table_name("kb_chunks; drop table users")
+        validate_pgvector_table_name(bad_name)

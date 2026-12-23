@@ -128,7 +128,11 @@ export const StudioTryConnect = ({
   }
 
   const handleCopyMcp = () => {
-    if (mcpText) navigator.clipboard.writeText(mcpText)
+    if (mcpText) {
+      void navigator.clipboard.writeText(mcpText).catch(() => {
+        setError('Could not copy the MCP snippet.')
+      })
+    }
   }
 
   const filtersActive = hasActiveFilters(filters)

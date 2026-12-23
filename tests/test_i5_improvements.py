@@ -24,9 +24,11 @@ def test_active_context_uses_lock_under_threads() -> None:
         try:
             with patch("local_rag.core.config_builder.activate_context_config"):
                 set_active_context(ctx)
-                assert get_active_context() is ctx
         except Exception as exc:
             errors.append(exc)
+            return
+        if get_active_context() is not ctx:
+            errors.append(AssertionError("active context was not visible to the worker"))
 
     threads = [threading.Thread(target=worker) for _ in range(8)]
     for t in threads:

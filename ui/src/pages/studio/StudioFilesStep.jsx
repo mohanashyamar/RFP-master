@@ -369,7 +369,7 @@ export const StudioFilesStep = ({
         onDrop={(e) => {
           e.preventDefault()
           if (busy || !projectId) return
-          handleUpload(e.dataTransfer.files)
+          void handleUpload(e.dataTransfer.files)
         }}
       >
         <input

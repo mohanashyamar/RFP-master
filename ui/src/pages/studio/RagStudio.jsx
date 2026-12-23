@@ -355,7 +355,7 @@ export default function RagStudio({ initialStep = 1 }) {
                 onChange={(e) => {
                   const value = e.target.value
                   setSelectedEmbedding(value)
-                  handleModelChange({
+                  void handleModelChange({
                     embedding_model: value,
                     reranker_model: selectedReranker || undefined,
                     chunk_tokens: chunkTokens,
@@ -383,7 +383,7 @@ export default function RagStudio({ initialStep = 1 }) {
                 onChange={(e) => {
                   const value = e.target.value
                   setSelectedReranker(value)
-                  handleModelChange({
+                  void handleModelChange({
                     embedding_model: selectedEmbedding || undefined,
                     reranker_model: value,
                     chunk_tokens: chunkTokens,
