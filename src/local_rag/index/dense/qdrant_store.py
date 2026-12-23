@@ -226,6 +226,11 @@ class QdrantDenseStore:
         provider = self._embedding_provider()
         vectors = provider.embed_documents(documents)
         client = self._client_instance()
+        from local_rag.index.dense.qdrant_client_helpers import ensure_qdrant_payload_indexes
+        from local_rag.index.legacy_metadata import repair_qdrant_collection
+
+        ensure_qdrant_payload_indexes(client, self._collection)
+        repair_qdrant_collection(client, self._collection)
         batch_org_id = ""
         points = []
         for chunk_id, doc, meta, vector in zip(ids, documents, metadatas, vectors):
@@ -307,6 +312,11 @@ class QdrantDenseStore:
         vector = provider.embed_query(query)
         q_filter = merge_org_into_qdrant_filter(oid, filters)
         client = self._client_instance()
+        from local_rag.index.dense.qdrant_client_helpers import ensure_qdrant_payload_indexes
+        from local_rag.index.legacy_metadata import repair_qdrant_collection
+
+        ensure_qdrant_payload_indexes(client, self._collection)
+        repair_qdrant_collection(client, self._collection)
         response = client.query_points(
             collection_name=self._collection,
             query=vector,

@@ -139,6 +139,10 @@ class ChromaDenseStore:
         }
         if where:
             kwargs["where"] = where
+        from local_rag.index.legacy_metadata import repair_chroma_collection
+
+        collection_name = str(getattr(self._collection, "name", "") or "chroma")
+        repair_chroma_collection(self._collection, cache_key=f"chroma-store:{collection_name}")
         res = self._collection.query(**kwargs)
         docs = res["documents"][0]
         metas = res["metadatas"][0]

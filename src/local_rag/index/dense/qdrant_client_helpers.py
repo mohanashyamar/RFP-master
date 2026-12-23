@@ -8,6 +8,42 @@ from typing import Any
 
 from local_rag.index.filters import IndexFilter, org_id_from_index_filter
 
+_PAYLOAD_INDEX_FIELDS = (
+    "org_id",
+    "project_id",
+    "source",
+    "type",
+    "absent_in",
+    "chunk_id",
+)
+_INDEXED_COLLECTIONS: set[str] = set()
+
+
+def ensure_qdrant_payload_indexes(client: Any, collection_name: str) -> None:
+    """Create keyword payload indexes used by org and metadata filters."""
+    name = (collection_name or "").strip()
+    if not name or name in _INDEXED_COLLECTIONS:
+        return
+    from qdrant_client.http import models
+
+    for field in _PAYLOAD_INDEX_FIELDS:
+        try:
+            client.create_payload_index(
+                collection_name=name,
+                field_name=field,
+                field_schema=models.PayloadSchemaType.KEYWORD,
+            )
+        except Exception as exc:
+            message = str(exc).lower()
+            if "already exists" in message or "already indexed" in message:
+                continue
+            raise
+    _INDEXED_COLLECTIONS.add(name)
+
+
+def reset_qdrant_payload_index_cache() -> None:
+    _INDEXED_COLLECTIONS.clear()
+
 
 def qdrant_point_id(chunk_id: str) -> str:
     """Map a framework chunk id to a Qdrant point id (UUID string).

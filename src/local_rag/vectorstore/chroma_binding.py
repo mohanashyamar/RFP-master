@@ -230,6 +230,10 @@ class VectorStoreManager:
         }
         if where:
             kwargs["where"] = where
+        from local_rag.index.legacy_metadata import repair_chroma_collection
+
+        collection_name = str(getattr(self._collection, "name", "") or config.active_collection_name())
+        repair_chroma_collection(self._collection, cache_key=f"chroma-binding:{collection_name}")
         try:
             return self._collection.query(**kwargs)
         except (

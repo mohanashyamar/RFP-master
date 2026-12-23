@@ -508,7 +508,7 @@ async def workspace_delete_explorer_document(
     try:
         assert_project_in_org(project_id, org_id)
         job, lock = job_store.namespace(project_id)
-        if ingest_job_is_running(project_id, job, lock):
+        if ingest_job_is_running(project_id, job, lock, org_id=org_id):
             raise HTTPException(
                 status_code=409,
                 detail="Ingestion is running for this collection — wait for it to finish first.",

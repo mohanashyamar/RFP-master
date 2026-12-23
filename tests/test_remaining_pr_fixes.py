@@ -226,3 +226,73 @@ def test_config_put_ignores_masked_secret(monkeypatch: pytest.MonkeyPatch, tmp_p
     result = config_route.update_config(body, None)
     assert result["status"] == "saved"
     assert written == []
+
+
+def test_chroma_dense_query_repairs_legacy_metadata() -> None:
+    from local_rag.index.dense.chroma_store import ChromaDenseStore
+    from local_rag.index.legacy_metadata import reset_legacy_repair_cache
+
+    reset_legacy_repair_cache()
+    collection = MagicMock()
+    collection.name = "kb"
+    collection.get.return_value = {"ids": [], "metadatas": []}
+    collection.query.return_value = {
+        "documents": [[]],
+        "metadatas": [[]],
+        "distances": [[]],
+        "ids": [[]],
+    }
+    store = ChromaDenseStore(collection, embed_query=lambda _texts: [[0.1, 0.2]])
+    with patch("local_rag.index.legacy_metadata.repair_chroma_collection") as repair:
+        hits = store.query_by_text("policy", 3, org_id="org-a")
+    assert hits == []
+    repair.assert_called_once()
+    assert collection.query.call_count == 1
+
+
+def test_qdrant_dense_query_indexes_and_repairs() -> None:
+    from local_rag.index.dense.qdrant_store import QdrantDenseStore
+
+    store = QdrantDenseStore(url="http://127.0.0.1:6333", collection="kb", embedding_model="model")
+    client = MagicMock()
+    client.query_points.return_value = SimpleNamespace(points=[])
+    provider = MagicMock()
+    provider.embed_query.return_value = [0.1, 0.2]
+    with (
+        patch.object(store, "_client_instance", return_value=client),
+        patch.object(store, "_embedding_provider", return_value=provider),
+        patch(
+            "local_rag.index.dense.qdrant_client_helpers.ensure_qdrant_payload_indexes",
+        ) as ensure,
+        patch("local_rag.index.legacy_metadata.repair_qdrant_collection") as repair,
+    ):
+        hits = store.query_by_text("policy", 3, org_id="org-a")
+    assert hits == []
+    ensure.assert_called_once_with(client, "kb")
+    repair.assert_called_once_with(client, "kb")
+
+
+def test_workspace_delete_checks_running_job_for_org() -> None:
+    import asyncio
+
+    from api.routes import workspace
+
+    running = MagicMock(return_value=True)
+    with (
+        patch("api.services.upload.assert_safe_filename", return_value="a.pdf"),
+        patch("local_rag.org.context.set_active_org_id", return_value="token"),
+        patch("local_rag.org.context.reset_active_org_id"),
+        patch("local_rag.org.isolation.assert_project_in_org"),
+        patch("api.ingest_jobs.job_store.namespace", return_value=({}, MagicMock())),
+        patch("api.ingest_dispatch.ingest_job_is_running", running),
+    ):
+        with pytest.raises(HTTPException) as exc_info:
+            asyncio.run(
+                workspace.workspace_delete_explorer_document(
+                    org_id="org-a",
+                    project_id="p1",
+                    source="a.pdf",
+                )
+            )
+    assert exc_info.value.status_code == 409
+    assert running.call_args.kwargs["org_id"] == "org-a"

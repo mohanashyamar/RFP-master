@@ -10,6 +10,7 @@ from local_rag.index.chunk_schema import coerce_metadata_row
 from local_rag.index.dense.qdrant_client_helpers import (
     build_qdrant_client,
     chunk_id_from_qdrant_payload,
+    ensure_qdrant_payload_indexes,
     qdrant_point_id,
 )
 from local_rag.index.engines._helpers import (
@@ -32,31 +33,6 @@ def _qdrant_url(*, org_id: str | None = None) -> str:
     if catalog_url:
         return catalog_url
     return os.getenv("QDRANT_URL", "").strip()
-
-
-_PAYLOAD_INDEX_FIELDS = (
-    "org_id",
-    "project_id",
-    "source",
-    "type",
-    "absent_in",
-    "chunk_id",
-)
-
-
-def _ensure_payload_indexes(client: Any, collection_name: str, models: Any) -> None:
-    for field in _PAYLOAD_INDEX_FIELDS:
-        try:
-            client.create_payload_index(
-                collection_name=collection_name,
-                field_name=field,
-                field_schema=models.PayloadSchemaType.KEYWORD,
-            )
-        except Exception as exc:
-            message = str(exc).lower()
-            if "already exists" in message or "already indexed" in message:
-                continue
-            raise
 
 
 class QdrantEngine(VectorEngine):
@@ -110,7 +86,7 @@ class QdrantEngine(VectorEngine):
                         distance=models.Distance.COSINE,
                     ),
                 )
-            _ensure_payload_indexes(client, name, models)
+            ensure_qdrant_payload_indexes(client, name)
             log.info("[qdrant_engine] collection ready collection=%s dimension=%d", name, dimension)
             return True
 
@@ -138,6 +114,7 @@ class QdrantEngine(VectorEngine):
             from qdrant_client.http import models
 
             client = self._client_instance()
+            ensure_qdrant_payload_indexes(client, name)
             points: list[Any] = []
             for index, (vector, doc, raw_payload) in enumerate(zip(vectors, documents, payloads)):
                 payload = coerce_metadata_row(dict(raw_payload))
@@ -172,6 +149,7 @@ class QdrantEngine(VectorEngine):
             client = self._client_instance()
             from local_rag.index.legacy_metadata import repair_qdrant_collection
 
+            ensure_qdrant_payload_indexes(client, name)
             repair_qdrant_collection(client, name)
             response = client.query_points(
                 collection_name=name,
