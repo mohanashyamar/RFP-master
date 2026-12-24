@@ -52,8 +52,11 @@ def test_get_projects_ignores_invalid_dirs(projects_root: Path, monkeypatch: pyt
     monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: ws)
     monkeypatch.setattr("local_rag.config.PROJECT_ROOT", projects_root.parent)
 
+    from tests.http_auth import admin_headers, install_api_keys
+
+    install_api_keys(monkeypatch, "org-a")
     client = TestClient(app)
-    r = client.get("/api/projects")
+    r = client.get("/api/projects", headers=admin_headers())
     assert r.status_code == 200
     ids = {p["project_id"] for p in r.json()["projects"]}
     assert "demo" in ids

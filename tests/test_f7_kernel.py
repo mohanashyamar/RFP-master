@@ -38,7 +38,18 @@ def test_list_and_restore_archived_project(tmp_path, monkeypatch) -> None:
     assert pf.list_archived_projects() == []
 
 
-def test_incremental_unchanged_count_excludes_new_hashes() -> None:
+def test_incremental_unchanged_count_excludes_new_hashes(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "local_rag.ingest.chunk_meta.scope_fields_for_active_project",
+        lambda: {"org_id": "org-test", "project_id": "proj-test"},
+    )
+    monkeypatch.setattr(
+        "local_rag.security.document_acl.acl_fields_for_ingest",
+        lambda: {"access_mode": "open"},
+    )
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+
+    org_token = set_active_org_id("org-test")
     collection = MagicMock()
     collection.get.return_value = {
         "ids": ["chunk_0", "chunk_1"],
@@ -62,10 +73,21 @@ def test_incremental_unchanged_count_excludes_new_hashes() -> None:
         {"embed_text": "new", "content_hash": "hash_new", "page": 1, "total": 1, "heading": ""},
     ]
     captured_ids: list[str] = []
+    store = MagicMock()
 
-    def batch_add_capture(coll, embed, ids, docs, metas) -> None:
+    def upsert(ids, _docs, _metas) -> None:
         captured_ids.extend(ids)
         call_order.append("add")
+
+    def delete_ids(_ids) -> None:
+        call_order.append("delete")
+
+    store.upsert_batch.side_effect = upsert
+    store.delete_by_ids.side_effect = delete_ids
+    monkeypatch.setattr(
+        "local_rag.ingest.incremental._resolve_dense_store",
+        lambda _collection, _embedding: store,
+    )
 
     _added, _deleted, unchanged, _new_ids, _removed_ids, _errors = apply_incremental_ingest(
         collection,
@@ -74,8 +96,9 @@ def test_incremental_unchanged_count_excludes_new_hashes() -> None:
         parsed,
         doc_hash="abc",
         ingested_at="2026-01-01T00:00:00Z",
-        batch_add=batch_add_capture,
+        batch_add=lambda *_args, **_kwargs: None,
     )
+    reset_active_org_id(org_token)
     assert unchanged == 1
     assert call_order == ["add", "delete"]
     assert captured_ids and all(i.startswith("chunk_") for i in captured_ids)

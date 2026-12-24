@@ -28,7 +28,7 @@ _MIGRATION_PATH = (
 def test_010_migration_revision_chain() -> None:
     text = _MIGRATION_PATH.read_text(encoding="utf-8")
     assert 'revision: str = "010"' in text
-    assert 'down_revision: Union[str, None] = "009"' in text
+    assert 'down_revision: str | None = "009"' in text
     assert "data_audit_log" in text
     assert "api_key_id BIGINT" in text
 

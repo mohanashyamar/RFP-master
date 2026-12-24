@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.main import app
+from tests.http_auth import install_api_keys, org_headers
 from local_rag.workspace.org import create_organization
 
 
@@ -24,6 +25,7 @@ def org_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from local_rag.workspace.loader import clear_workspace_cache
 
     clear_workspace_cache()
+    install_api_keys(monkeypatch, "org-a")
     create_organization(display_name="Org", org_id="org-a")
     yield TestClient(app)
 
@@ -53,6 +55,7 @@ def test_org_generate_empty_scope_returns_structured(org_client: TestClient) -> 
         r = org_client.post(
             "/api/organizations/org-a/generate",
             json={"question": "hello", "query": "hello", "max_results": 3},
+            headers=org_headers("org-a"),
         )
     assert r.status_code == 200
     body = r.json()

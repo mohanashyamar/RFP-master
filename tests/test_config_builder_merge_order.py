@@ -13,8 +13,15 @@ def test_from_values_collection_name() -> None:
     assert cfg.storage.collection_name == "custom_coll"
 
 
-def test_from_manifest_overrides_collection() -> None:
+def test_from_manifest_overrides_collection(tmp_path, monkeypatch) -> None:
+    projects = tmp_path / "projects"
+    projects.mkdir()
     manifest = new_project_manifest("x", display_name="X")
+    from local_rag.project.loader import save_manifest
+    from tests.workspace_link import link_project_to_org
+
+    save_manifest(manifest)
+    link_project_to_org(monkeypatch, projects, "x")
     manifest.index["collection"] = "manifest_coll"
     snap = RuntimeSnapshot.from_manifest(manifest)
     cfg = from_snapshot(snap)

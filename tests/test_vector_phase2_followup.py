@@ -30,7 +30,10 @@ def test_index_filter_from_request_returns_native_ast() -> None:
 def test_bm25_sidecar_binding_search() -> None:
     binding = Bm25SidecarBinding()
     binding._bm25_payload = {
-        "index": MagicMock(get_scores=lambda _q: [0.5, 0.0]),
+        "index": MagicMock(
+            get_scores=lambda _q: [0.5, 0.0],
+            get_batch_scores=lambda _q, indexes: [0.5 if i == 0 else 0.0 for i in indexes],
+        ),
         "ids": ["c1", "c2"],
         "documents": ["hello world", "other"],
         "metadatas": [{"source": "a.txt"}, {"source": "b.txt"}],

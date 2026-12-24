@@ -87,6 +87,12 @@ def test_cancel_token_stops_between_files(tmp_path: Path) -> None:
         with patch("local_rag.runtime_config.access.active_rag_config", return_value=cfg), patch(
             "local_rag.ingest.build_db_run._ingest_single_file",
             side_effect=fake_ingest,
+        ), patch(
+            "local_rag.ingest.chunk_meta.scope_fields_for_active_project",
+            return_value={"org_id": "test-org", "project_id": "demo"},
+        ), patch(
+            "local_rag.ingest.org_context.require_active_ingest_org_id",
+            return_value="test-org",
         ):
             with pytest.raises(IngestCancelled):
                 run_staged_file_ingest(
@@ -123,6 +129,9 @@ def test_build_database_cancel_emits_progress_and_revision(tmp_path: Path) -> No
         return_value=(collection, None),
     ), patch(
         "local_rag.index.embedding_functions.ProviderBackedEmbeddingFunction",
+        return_value=MagicMock(),
+    ), patch(
+        "local_rag.providers.factory.build_embedding_provider_for_model",
         return_value=MagicMock(),
     ), patch("local_rag.runtime_config.access.active_rag_config") as cfg_mock, patch(
         "local_rag.ingest.build_db_flow.run_staged_file_ingest",
@@ -177,6 +186,9 @@ def test_build_database_cancelled_rebuilds_bm25(tmp_path: Path) -> None:
     ), patch(
         "local_rag.index.embedding_functions.ProviderBackedEmbeddingFunction",
         return_value=MagicMock(),
+    ), patch(
+        "local_rag.providers.factory.build_embedding_provider_for_model",
+        return_value=MagicMock(),
     ), patch("local_rag.runtime_config.access.active_rag_config") as cfg_mock, patch(
         "local_rag.ingest.build_db_flow.run_staged_file_ingest",
         side_effect=IngestCancelled(CANCELLED_ERROR),
@@ -221,6 +233,9 @@ def test_build_database_returns_cancelled_result(tmp_path: Path) -> None:
         return_value=(collection, None),
     ), patch(
         "local_rag.index.embedding_functions.ProviderBackedEmbeddingFunction",
+        return_value=MagicMock(),
+    ), patch(
+        "local_rag.providers.factory.build_embedding_provider_for_model",
         return_value=MagicMock(),
     ), patch("local_rag.runtime_config.access.active_rag_config") as cfg_mock, patch(
         "local_rag.ingest.build_db_flow.run_staged_file_ingest",

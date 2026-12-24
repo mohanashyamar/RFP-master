@@ -66,6 +66,20 @@ def _local_dev_deploy_profile(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _restore_plugin_registries() -> Iterator[None]:
+    """Tests that clear plugin registries must not leak an empty registry."""
+    yield
+    from local_rag.ingest.parsers.builtin import register_builtin_parsers
+    from local_rag.plugins.discovery import register_builtin_plugins, reset_plugin_discovery_for_tests
+    from local_rag.plugins.registry import clear_registries_for_tests
+
+    clear_registries_for_tests()
+    reset_plugin_discovery_for_tests()
+    register_builtin_parsers()
+    register_builtin_plugins()
+
+
+@pytest.fixture(autouse=True)
 def _reset_rag_config_state() -> Iterator[None]:
     """Prevent cross-test leakage of active RAGConfig / manifest overlays."""
     yield

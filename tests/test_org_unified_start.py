@@ -50,14 +50,11 @@ def test_start_org_loads_each_project_collection(org_start_env: str) -> None:
         load_calls.append("load")
         return True
 
-    with patch("local_rag.org_registry.vectorstore.load", side_effect=_track_load):
-        with patch("local_rag.org_registry.vectorstore.is_ready", return_value=True):
-            with patch(
-                "local_rag.project_registry.RAGContext.for_snapshot",
-                return_value=MagicMock(),
-            ):
-                registry = get_org_registry()
-                status = registry.start_org(org_id)
+    with patch("local_rag.index.registry.get_index_backend") as get_backend:
+        get_backend.return_value.load.side_effect = _track_load
+        get_backend.return_value.is_ready.return_value = True
+        registry = get_org_registry()
+        status = registry.start_org(org_id)
     assert status.running
     assert status.cache_warning is False
     assert load_calls.count("load") == 2

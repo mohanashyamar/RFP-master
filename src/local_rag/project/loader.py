@@ -497,7 +497,6 @@ def duplicate_project(source_id: str, new_id: str, *, display_name: str | None =
     data["index_fingerprint"] = None
     manifest = ProjectManifest.from_dict(data)
     save_manifest(manifest)
-    write_project_env(manifest)
     project_dir(new_id).mkdir(parents=True, exist_ok=True)
     (project_dir(new_id) / "data").mkdir(exist_ok=True)
     (project_dir(new_id) / "uploads").mkdir(exist_ok=True)
@@ -518,12 +517,14 @@ def duplicate_project(source_id: str, new_id: str, *, display_name: str | None =
         org_roots = [n for n in ws.nodes if n.parent_id is None and n.type == NODE_ORGANIZATION]
         if org_roots:
             source_parent = org_roots[0].id
+    # Link the copy before writing .env: index paths now require an org.
     register_existing_collection_node(
         project_id=new_id,
         display_name=manifest.display_name,
         parent_id=source_parent,
         node_type=source_type,
     )
+    write_project_env(manifest)
     return manifest
 
 

@@ -49,9 +49,10 @@ def test_stop_org_marks_stopped_and_skips_lazy_warm(stopped_org_env: str) -> Non
 
     org_id = stopped_org_env
     registry = get_org_registry()
-    with patch("local_rag.org_registry.vectorstore.load", return_value=True):
-        with patch("local_rag.org_registry.vectorstore.is_ready", return_value=True):
-            registry.start_org(org_id)
+    with patch("local_rag.index.registry.get_index_backend") as get_backend:
+        get_backend.return_value.load.return_value = True
+        get_backend.return_value.is_ready.return_value = True
+        registry.start_org(org_id)
     registry.stop_org(org_id)
     assert registry.is_org_stopped(org_id)
     assert not registry.is_org_running(org_id)
@@ -66,9 +67,10 @@ def test_start_org_clears_stopped_flag(stopped_org_env: str) -> None:
     registry = get_org_registry()
     registry.stop_org(org_id)
     assert registry.is_org_stopped(org_id)
-    with patch("local_rag.org_registry.vectorstore.load", return_value=True):
-        with patch("local_rag.org_registry.vectorstore.is_ready", return_value=True):
-            registry.start_org(org_id)
+    with patch("local_rag.index.registry.get_index_backend") as get_backend:
+        get_backend.return_value.load.return_value = True
+        get_backend.return_value.is_ready.return_value = True
+        registry.start_org(org_id)
     assert not registry.is_org_stopped(org_id)
 
 
@@ -92,7 +94,11 @@ def test_scoped_search_returns_org_stopped(stopped_org_env: str) -> None:
 def test_mcp_search_reports_org_stopped(stopped_org_env: str) -> None:
     from services.mcp_gateway import server
 
+    from local_rag.security.api_key_registry import bind_request_api_key_org_roles, bind_request_api_key_scope
+
     org_id = stopped_org_env
+    bind_request_api_key_scope(frozenset({org_id}))
+    bind_request_api_key_org_roles({org_id: "member"})
     get_org_registry().stop_org(org_id)
     server._startup_done.set()
     result = server.search_org_knowledge(org_id, "vpn policy")
@@ -103,7 +109,11 @@ def test_mcp_search_reports_org_stopped(stopped_org_env: str) -> None:
 def test_mcp_status_reports_org_stopped(stopped_org_env: str) -> None:
     from services.mcp_gateway import server
 
+    from local_rag.security.api_key_registry import bind_request_api_key_org_roles, bind_request_api_key_scope
+
     org_id = stopped_org_env
+    bind_request_api_key_scope(frozenset({org_id}))
+    bind_request_api_key_org_roles({org_id: "member"})
     get_org_registry().stop_org(org_id)
     server._startup_done.set()
     result = server.get_org_knowledge_base_status(org_id)

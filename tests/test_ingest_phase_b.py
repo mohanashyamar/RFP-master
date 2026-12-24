@@ -101,11 +101,12 @@ def test_ingest_single_file_reconciles_before_parse(tmp_path: Path) -> None:
     reconcile_mock.assert_called_once()
 
 
+@pytest.mark.postgres
 def test_register_ingested_document_round_trip() -> None:
     from local_rag.db.ingest_document_store import _registry_enabled
 
     if not _registry_enabled():
-        pytest.skip("postgres ingest document registry not available")
+        pytest.skip("PROJECT_STORE=postgres and DATABASE_URL required for the ingest document registry")
     org_id = "test-org-b"
     project_id = "test-lib-b"
     soft_delete_by_source_keys(org_id, project_id, {"rename-a.pdf", "rename-b.pdf"})

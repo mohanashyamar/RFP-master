@@ -19,6 +19,7 @@ from local_rag.workspace.operations import (
 )
 from local_rag.workspace.operations_helpers import sync_project_corpus_tags_from_structure
 from local_rag.workspace.schema import NODE_COLLECTION, NODE_DIVISION, NODE_TEAM
+from tests.http_auth import install_api_keys, org_admin_request, org_headers
 
 
 @pytest.fixture
@@ -28,6 +29,7 @@ def isolated_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
     monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: projects / "_workspace")
     monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
+    install_api_keys(monkeypatch, "default")
     if workspace_path().is_file():
         workspace_path().unlink()
     save_manifest(new_project_manifest("alpha-kb", display_name="Alpha"))
@@ -94,7 +96,10 @@ def test_move_collection_updates_scope_and_corpus_tags(isolated_workspace: Path)
     assert proj.corpus.get("tags", {}).get("team") == "TeamB"
 
 
-def test_move_collection_via_api_returns_structure(isolated_workspace: Path) -> None:
+def test_move_collection_via_api_returns_structure(
+    isolated_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from fastapi.testclient import TestClient
 
     from api.main import app
@@ -110,10 +115,12 @@ def test_move_collection_via_api_returns_structure(isolated_workspace: Path) -> 
     )[1]
     with patch("local_rag.org.metadata_ops.retag_project_ids", return_value={"chunks_updated": 0}):
         client = TestClient(app)
-        response = client.post(
-            f"/api/workspace/structure/nodes/{coll.id}/move",
-            json={"parent_id": div.id},
-        )
+        with org_admin_request(monkeypatch, root.org_id or "default") as headers:
+            response = client.post(
+                f"/api/workspace/structure/nodes/{coll.id}/move",
+                json={"parent_id": div.id},
+                headers=headers,
+            )
     assert response.status_code == 200, response.text
     node = response.json()["node"]
     assert node["parent_id"] == div.id
@@ -121,7 +128,10 @@ def test_move_collection_via_api_returns_structure(isolated_workspace: Path) -> 
     assert coll.project_id in collection_project_ids_for_scope(root.id)
 
 
-def test_delete_structure_node_via_api_returns_200(isolated_workspace: Path) -> None:
+def test_delete_structure_node_via_api_returns_200(
+    isolated_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from fastapi.testclient import TestClient
 
     from api.main import app
@@ -132,12 +142,37 @@ def test_delete_structure_node_via_api_returns_200(isolated_workspace: Path) -> 
     div = add_node(node_type=NODE_DIVISION, display_name="RemoveMe", parent_id=root.id)[1]
     with patch("local_rag.org.metadata_ops.purge_project_chunks", return_value=0):
         client = TestClient(app)
-        response = client.delete(
-            f"/api/workspace/structure/nodes/{div.id}",
-            params={"cascade": "true"},
-        )
+        with org_admin_request(monkeypatch, root.org_id or "default") as headers:
+            response = client.delete(
+                f"/api/workspace/structure/nodes/{div.id}",
+                params={"cascade": "true"},
+                headers=headers,
+            )
     assert response.status_code == 200, response.text
     assert load_workspace().node_by_id(div.id) is None
+
+
+def test_member_api_key_cannot_move_structure_node(isolated_workspace: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    ws = load_workspace()
+    root = ws.root()
+    assert root is not None
+    div = add_node(node_type=NODE_DIVISION, display_name="Eng", parent_id=root.id)[1]
+    coll = add_node(
+        node_type=NODE_COLLECTION,
+        display_name="Lib",
+        parent_id=root.id,
+    )[1]
+    response = TestClient(app).post(
+        f"/api/workspace/structure/nodes/{coll.id}/move",
+        json={"parent_id": div.id},
+        headers=org_headers(root.org_id),
+    )
+    assert response.status_code == 403
+    assert load_workspace().node_by_id(coll.id).parent_id == root.id
 
 
 def test_delete_missing_structure_node_returns_404(isolated_workspace: Path) -> None:
@@ -149,6 +184,7 @@ def test_delete_missing_structure_node_returns_404(isolated_workspace: Path) -> 
     response = client.delete(
         "/api/workspace/structure/nodes/node-does-not-exist",
         params={"cascade": "true"},
+        headers=org_headers("default"),
     )
     assert response.status_code == 404
 

@@ -9,12 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.main import app
+from tests.http_auth import install_api_keys, org_headers
 from local_rag.workspace.org import create_organization
 from local_rag.workspace.scoped_search import ScopedSearchOutcome, ScopedSearchSummary
 
 
 @pytest.fixture
 def org_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    install_api_keys(monkeypatch, "org-a")
     projects = tmp_path / "projects"
     projects.mkdir()
     ws = projects / "_workspace"
@@ -44,6 +46,7 @@ def test_org_query_search_only(org_client: TestClient) -> None:
         r = org_client.post(
             "/api/organizations/org-a/query",
             json={"query": "policy", "max_results": 3},
+            headers=org_headers("org-a"),
         )
     assert r.status_code == 200
     body = r.json()
@@ -73,6 +76,7 @@ def test_org_query_generate_flag(org_client: TestClient) -> None:
         r = org_client.post(
             "/api/organizations/org-a/query",
             json={"query": "hello", "generate": True},
+            headers=org_headers("org-a"),
         )
     assert r.status_code == 200
     assert "not found" in (r.json().get("answer") or "").lower()
@@ -100,6 +104,7 @@ def test_org_generate_no_collections_returns_structured(org_client: TestClient) 
         r = org_client.post(
             "/api/organizations/org-a/generate",
             json={"query": "hello", "question": "hello", "max_results": 3},
+            headers=org_headers("org-a"),
         )
     assert r.status_code == 200
     assert r.json()["status"] == "empty_scope"

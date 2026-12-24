@@ -91,6 +91,12 @@ def test_vectorstore_load_uses_selected_model_over_module_global(tmp_path: Path)
         "local_rag.models.routing.resolve_embedding_server_url",
         return_value="http://embeddings.test",
     ), patch(
+        "local_rag.models.routing.embedding_inference_configured",
+        return_value=True,
+    ), patch(
+        "local_rag.providers.factory.build_embedding_provider_for_model",
+        return_value=MagicMock(),
+    ), patch(
         "local_rag.providers.embedding.http_inference.HttpEmbeddingProvider",
         return_value=MagicMock(),
     ), patch(

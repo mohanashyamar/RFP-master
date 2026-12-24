@@ -1,4 +1,4 @@
-﻿"""Shared HTTP request authentication helpers for REST and MCP gateways."""
+"""Shared HTTP request authentication helpers for REST and MCP gateways."""
 
 from __future__ import annotations
 

@@ -8,8 +8,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from api.deps.org_scope import require_project_in_org
+from api.deps.org_scope import require_project_member_in_org
 from api.main import app
+from tests.http_auth import admin_headers, install_api_keys
 
 client = TestClient(app)
 
@@ -19,10 +20,11 @@ def _allow_project(project_id: str) -> str:
 
 
 @pytest.fixture
-def allow_project_in_org() -> Iterator[None]:
-    app.dependency_overrides[require_project_in_org] = _allow_project
+def allow_project_in_org(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    install_api_keys(monkeypatch, "org-a")
+    app.dependency_overrides[require_project_member_in_org] = _allow_project
     yield
-    app.dependency_overrides.pop(require_project_in_org, None)
+    app.dependency_overrides.pop(require_project_member_in_org, None)
 
 
 def test_start_returns_200(allow_project_in_org: None) -> None:
@@ -33,7 +35,7 @@ def test_start_returns_200(allow_project_in_org: None) -> None:
         "api.routes.project_runtime.get_registry",
         return_value=mock_registry,
     ):
-        r = client.post("/api/projects/demo/start")
+        r = client.post("/api/projects/demo/start", headers=admin_headers())
     assert r.status_code == 200
     assert r.json()["status"] == "started"
     assert r.json()["project_id"] == "demo"
@@ -46,7 +48,7 @@ def test_start_already_running_returns_409(allow_project_in_org: None) -> None:
         "api.routes.project_runtime.get_registry",
         return_value=mock_registry,
     ):
-        r = client.post("/api/projects/demo/start")
+        r = client.post("/api/projects/demo/start", headers=admin_headers())
     assert r.status_code == 409
 
 
@@ -54,7 +56,7 @@ def test_stop_not_running_returns_404(allow_project_in_org: None) -> None:
     mock_registry = MagicMock()
     mock_registry.stop.return_value = False
     with patch("api.routes.project_runtime.get_registry", return_value=mock_registry):
-        r = client.post("/api/projects/demo/stop")
+        r = client.post("/api/projects/demo/stop", headers=admin_headers())
     assert r.status_code == 404
 
 
@@ -69,14 +71,15 @@ def test_runtime_status_running(allow_project_in_org: None) -> None:
         "cache_warning": False,
     }
     with patch("api.routes.project_runtime.get_registry", return_value=mock_registry):
-        r = client.get("/api/projects/demo/runtime-status")
+        r = client.get("/api/projects/demo/runtime-status", headers=admin_headers())
     assert r.status_code == 200
     body = r.json()
     assert body["running"] is True
     assert body["chunk_count"] == 42
 
 
-def test_list_projects_includes_running_ids() -> None:
+def test_list_projects_includes_running_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_api_keys(monkeypatch, "org-a")
     with patch("api.routes.projects.list_projects", return_value=["demo"]), patch(
         "api.routes.projects.load_manifest",
     ) as mock_load, patch(
@@ -92,6 +95,6 @@ def test_list_projects_includes_running_ids() -> None:
         manifest.status = "ready"
         mock_load.return_value = manifest
         mock_get_reg.return_value.list_running.return_value = ["demo"]
-        r = client.get("/api/projects")
+        r = client.get("/api/projects", headers=admin_headers())
     assert r.status_code == 200
     assert r.json()["running_project_ids"] == ["demo"]

@@ -85,7 +85,8 @@ def test_set_active_manifest_emits_deprecation() -> None:
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        state.set_active_manifest({})
+        with pytest.raises(RuntimeError, match="set_active_manifest\\(\\) is disabled"):
+            state.set_active_manifest({})
     assert any(issubclass(w.category, DeprecationWarning) for w in caught)
 
 

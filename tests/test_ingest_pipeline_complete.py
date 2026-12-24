@@ -78,10 +78,15 @@ def test_file_skip_uses_ingest_state(tmp_path: Path, monkeypatch: pytest.MonkeyP
         encoding="utf-8",
     )
     monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
-    save_file_hashes("demo", {"docs/a.txt": "abc123"})
-    assert should_skip_unchanged_file("demo", "docs/a.txt", "abc123", clean_first=False)
-    assert not should_skip_unchanged_file("demo", "docs/a.txt", "changed", clean_first=False)
-    state = load_file_hashes("demo")
+    monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: projects / "_workspace")
+    save_file_hashes("demo", {"docs/a.txt": "abc123"}, org_id="org-a")
+    assert should_skip_unchanged_file(
+        "demo", "docs/a.txt", "abc123", org_id="org-a", clean_first=False
+    )
+    assert not should_skip_unchanged_file(
+        "demo", "docs/a.txt", "changed", org_id="org-a", clean_first=False
+    )
+    state = load_file_hashes("demo", org_id="org-a")
     assert state["docs/a.txt"] == "abc123"
 
 

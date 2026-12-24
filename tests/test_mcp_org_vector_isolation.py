@@ -61,6 +61,10 @@ def test_build_chroma_where_includes_org_id() -> None:
 def test_mcp_search_where_clause_is_org_scoped(dual_org_env, monkeypatch: pytest.MonkeyPatch) -> None:
     from services.mcp_gateway import server
 
+    from local_rag.security.api_key_registry import bind_request_api_key_org_roles, bind_request_api_key_scope
+
+    bind_request_api_key_scope(frozenset({"org-a", "org-b"}))
+    bind_request_api_key_org_roles({"org-a": "member", "org-b": "member"})
     server._startup_done.set()
     captured: list[dict | None] = []
 

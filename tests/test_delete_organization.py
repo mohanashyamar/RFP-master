@@ -39,7 +39,13 @@ def test_delete_organization_removes_root_and_record(org_workspace) -> None:
         parent_id=root.id,
         project_id="coll-x",
     )
-    removed = delete_organization("temp-org", hard_projects=False)
+    from unittest.mock import patch
+
+    with patch("local_rag.vectorstore.chroma_client.purge_org_chroma"), patch(
+        "local_rag.org.metadata_ops.purge_project_chunks",
+        return_value=0,
+    ):
+        removed = delete_organization("temp-org", hard_projects=False)
     assert "coll-x" in removed
     manifest = load_workspace()
     assert manifest.organization_by_id("temp-org") is None

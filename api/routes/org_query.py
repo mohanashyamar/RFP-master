@@ -118,9 +118,9 @@ async def query_organization(
     req: OrgQueryRequest,
 ) -> dict[str, Any]:
     """Primary org query: search by default; set generate=true for a full answer."""
-    with org_scoped_execution(org_id, scope_node_id=req.scope_node_id) as scope:
-        where = build_chroma_where(_filters_from_request(req), scope.org_id, scope.project_ids)
-        try:
+    try:
+        with org_scoped_execution(org_id, scope_node_id=req.scope_node_id) as scope:
+            where = build_chroma_where(_filters_from_request(req), scope.org_id, scope.project_ids)
             if req.generate:
                 payload = await run_org_generate(
                     scope,
@@ -146,8 +146,8 @@ async def query_organization(
             emit_usage_event(org_id=org_id, event_type="search", metadata={"max_results": req.max_results})
             _record_query_audit(org_id, req, action="search")
             return payload
-        except OrgIsolationError as exc:
-            raise_from_exception(exc, status_code=403)
+    except OrgIsolationError as exc:
+        raise_from_exception(exc, status_code=403)
 
 
 @router.post("/{org_id}/query/stream", responses=_ORG_STREAM_RESPONSES)

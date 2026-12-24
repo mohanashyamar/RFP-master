@@ -20,4 +20,4 @@ def test_stage_folder_to_staging_copies_supported_files(tmp_path: Path) -> None:
     staged = stage_folder_to_staging(source, staging)
     assert len(staged) == 2
     assert (staging / "a.txt").is_file()
-    assert (staging / "b.md").is_file()
+    assert (staging / "nested" / "b.md").is_file()

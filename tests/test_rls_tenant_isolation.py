@@ -27,7 +27,7 @@ _MIGRATION_PATH = (
 def test_008_migration_revision_chain() -> None:
     text = _MIGRATION_PATH.read_text(encoding="utf-8")
     assert 'revision: str = "008"' in text
-    assert 'down_revision: Union[str, None] = "007"' in text
+    assert 'down_revision: str | None = "007"' in text
     assert "ENABLE ROW LEVEL SECURITY" in text
     assert "smartd_app" in text
     assert "smartd_admin" in text
@@ -92,6 +92,7 @@ def test_reset_connection_rls_resets_role(monkeypatch: pytest.MonkeyPatch) -> No
     assert "RESET ROLE" in str(conn.execute.call_args.args[0])
 
 
+@pytest.mark.postgres
 @pytest.mark.skipif(
     not os.getenv("DATABASE_URL", "").strip(),
     reason="DATABASE_URL required for live RLS integration test",

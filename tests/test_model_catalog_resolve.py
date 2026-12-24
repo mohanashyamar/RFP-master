@@ -20,7 +20,9 @@ def test_db_catalog_loads_active_rows() -> None:
             from local_rag.compatibility.catalog import clear_catalog_cache
 
             clear_catalog_cache()
-            assert load_catalog() == {}
+            catalog = load_catalog()
+            assert catalog
+            assert all(spec.id for spec in catalog.values())
 
 
 def test_get_model_spec_from_db_row() -> None:

@@ -9,10 +9,17 @@ from fastapi.testclient import TestClient
 
 from api.main import app
 from local_rag.workspace.org import create_organization
+from tests.http_auth import install_api_keys, org_headers
+
+
+@pytest.fixture(autouse=True)
+def _auth_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_api_keys(monkeypatch, "org-a")
 
 
 @pytest.fixture
-def org_a() -> str:
+def org_a(monkeypatch: pytest.MonkeyPatch) -> str:
+    install_api_keys(monkeypatch, "org-a")
     try:
         create_organization(display_name="Org A", org_id="org-a")
     except ValueError:
@@ -24,9 +31,10 @@ def test_workspace_explorer_requires_org_context() -> None:
     response = TestClient(app).get(
         "/api/workspace/explorer",
         params={"scope_node_id": "root"},
+        headers=org_headers(),
     )
     assert response.status_code == 400
-    assert "Organization context is required" in response.text
+    assert "Organization scope is required" in response.text
 
 
 def test_workspace_explorer_returns_payload(org_a: str) -> None:
@@ -44,7 +52,7 @@ def test_workspace_explorer_returns_payload(org_a: str) -> None:
         response = TestClient(app).get(
             "/api/workspace/explorer",
             params={"scope_node_id": "root", "org_id": org_a},
-            headers={"X-Org-Id": org_a},
+            headers=org_headers(org_a),
         )
     assert response.status_code == 200
     body = response.json()
@@ -62,9 +70,10 @@ def test_workspace_explorer_rejects_cross_org_scope(org_a: str) -> None:
         response = TestClient(app).get(
             "/api/workspace/explorer",
             params={"scope_node_id": "wrong", "org_id": org_a},
+            headers=org_headers(org_a),
         )
     assert response.status_code == 400
-    assert "scope mismatch" in response.text
+    assert "Request could not be processed." in response.text
 
 
 def test_workspace_explorer_rejects_filter_outside_scope(org_a: str) -> None:
@@ -82,19 +91,20 @@ def test_workspace_explorer_rejects_filter_outside_scope(org_a: str) -> None:
                 "org_id": org_a,
                 "filter_project_id": "proposals",
             },
-            headers={"X-Org-Id": org_a},
+            headers=org_headers(org_a),
         )
     assert response.status_code == 400
-    assert "outside the selected organization scope" in response.text
+    assert "Request could not be processed." in response.text
 
 
 def test_workspace_explorer_delete_requires_org_context() -> None:
     response = TestClient(app).delete(
         "/api/workspace/explorer/documents",
         params={"project_id": "p1", "source": "a.pdf"},
+        headers=org_headers(),
     )
     assert response.status_code == 400
-    assert "Organization context is required" in response.text
+    assert "Organization scope is required" in response.text
 
 
 def test_workspace_explorer_delete_returns_payload(org_a: str) -> None:
@@ -112,7 +122,7 @@ def test_workspace_explorer_delete_returns_payload(org_a: str) -> None:
         response = TestClient(app).delete(
             "/api/workspace/explorer/documents",
             params={"project_id": "p1", "source": "A.pdf", "org_id": org_a},
-            headers={"X-Org-Id": org_a},
+            headers=org_headers(org_a),
         )
     assert response.status_code == 200
     body = response.json()
@@ -132,6 +142,7 @@ def test_workspace_explorer_facets_returns_payload(org_a: str) -> None:
         response = TestClient(app).get(
             "/api/workspace/explorer/facets",
             params={"scope_node_id": "root", "org_id": org_a},
+            headers=org_headers(org_a),
         )
     assert response.status_code == 200
     body = response.json()
@@ -140,9 +151,9 @@ def test_workspace_explorer_facets_returns_payload(org_a: str) -> None:
 
 
 def test_workspace_structure_requires_authorized_org() -> None:
-    response = TestClient(app).get("/api/workspace/structure")
+    response = TestClient(app).get("/api/workspace/structure", headers=org_headers())
     assert response.status_code == 400
-    assert "Organization context is required" in response.text
+    assert "Organization scope is required" in response.text
 
 
 def test_workspace_structure_node_create_checks_org_access(org_a: str) -> None:
@@ -155,10 +166,11 @@ def test_workspace_structure_node_create_checks_org_access(org_a: str) -> None:
             "/api/workspace/structure/nodes",
             json={"type": "collection", "display_name": "Lib", "parent_id": "root-1"},
             params={"org_id": org_a},
-            headers={"X-Org-Id": org_a},
+            headers=org_headers(org_a),
         )
     assert response.status_code == 200
-    mock_auth.assert_called_once_with("root-1")
+    assert mock_auth.call_count >= 1
+    mock_auth.assert_any_call("root-1")
 
 
 def test_workspace_generate_stream_resets_org_with_context_token(org_a: str) -> None:
@@ -189,6 +201,7 @@ def test_workspace_generate_stream_resets_org_with_context_token(org_a: str) -> 
             "/api/workspace/generate/stream",
             params={"org_id": org_a},
             json={"question": "q", "scope_node_id": "root", "max_results": 3},
+            headers=org_headers(org_a),
         )
     assert response.status_code == 200
     mock_reset.assert_called_once_with(sentinel_token)

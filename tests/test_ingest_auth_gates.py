@@ -186,9 +186,9 @@ def test_start_ingest_uses_validated_org_in_queue_payload(
 ) -> None:
     captured: dict[str, object] = {}
 
-    def _fake_dispatch(**kwargs) -> dict[str, str]:
-        captured["org_id"] = kwargs.get("org_id")
-        captured["queue_payload_org"] = kwargs.get("org_id")
+    def _fake_dispatch(request) -> dict[str, str]:
+        captured["org_id"] = getattr(request, "org_id", None)
+        captured["queue_payload_org"] = getattr(request, "org_id", None)
         return {"status": "started", "job_id": "job-1", "queue": False}
 
     monkeypatch.setattr("api.services.ingest_start.dispatch_project_ingest_start", _fake_dispatch)

@@ -60,11 +60,13 @@ def test_apply_project_warns_when_env_retrieval_preset_set(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.setenv("RETRIEVAL_PRESET", "higher_accuracy")
-    with caplog.at_level("WARNING"):
-        from local_rag.project.loader import _warn_retrieval_preset_env_deprecated
+    from local_rag.project.loader import _warn_retrieval_preset_env_deprecated
 
+    with patch("local_rag.project.loader.log.warning") as warn:
         _warn_retrieval_preset_env_deprecated("balanced")
-    assert any("RETRIEVAL_PRESET" in r.message and "ignored" in r.message for r in caplog.records)
+    assert warn.called
+    assert "RETRIEVAL_PRESET" in warn.call_args.args[0]
+    assert "ignored" in warn.call_args.args[0]
 
 
 def test_compose_chroma_service_has_profile() -> None:
@@ -73,10 +75,11 @@ def test_compose_chroma_service_has_profile() -> None:
     assert 'profiles: ["chroma"]' in chroma_section
 
 
-def test_compose_postgres_has_pgvector_profile() -> None:
-    text = (ROOT / "docker-compose.raas.yml").read_text(encoding="utf-8")
-    postgres_section = text.split("  postgres:", 1)[1].split("\n  api:", 1)[0]
-    assert 'profiles: ["pgvector"]' in postgres_section
+def test_compose_postgres_starts_without_a_profile() -> None:
+    text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    postgres_section = text.split("  postgres:", 1)[1].split("\n  chroma:", 1)[0]
+    assert "pgvector/pgvector" in postgres_section
+    assert "profiles:" not in postgres_section
 
 
 def test_compose_yml_does_not_set_retrieval_preset() -> None:

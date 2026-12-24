@@ -12,6 +12,7 @@ from local_rag.workspace.schema import (
     NODE_DIVISION,
     NODE_ORGANIZATION,
     NODE_TEAM,
+    OrganizationRecord,
     StructureNode,
     new_node_id,
 )
@@ -30,10 +31,17 @@ def project_roots(tmp_path, monkeypatch):
     ws_dir = projects / "_workspace"
     ws_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: ws_dir)
-    (ws_dir / "workspace.yaml").write_text(
-        "schema_version: 2\norganization:\n  display_name: Test\nstructure:\n  nodes: []\n",
-        encoding="utf-8",
-    )
+    from local_rag.workspace.loader import clear_workspace_cache, save_workspace
+    from local_rag.workspace.schema import WorkspaceManifest
+
+    clear_workspace_cache()
+    save_workspace(WorkspaceManifest(
+        schema_version=3,
+        organization={},
+        organizations=[],
+        nodes=[],
+        structure_schema={"node_types": ["organization", "division", "team", "collection"]},
+    ))
     return projects
 
 
@@ -41,8 +49,17 @@ def _seed_org_and_collection(ws, *, project_id: str, display_name: str) -> str:
     org_id = new_node_id()
     div_id = new_node_id()
     team_id = new_node_id()
+    if not any(org.id == "org-dup" for org in ws.organizations):
+        ws.organizations.append(OrganizationRecord(id="org-dup", display_name="Org"))
     ws.nodes.extend([
-        StructureNode(id=org_id, type=NODE_ORGANIZATION, display_name="Org", parent_id=None, sort_order=0),
+        StructureNode(
+            id=org_id,
+            type=NODE_ORGANIZATION,
+            display_name="Org",
+            parent_id=None,
+            sort_order=0,
+            org_id="org-dup",
+        ),
         StructureNode(id=div_id, type=NODE_DIVISION, display_name="Div", parent_id=org_id, sort_order=0),
         StructureNode(id=team_id, type=NODE_TEAM, display_name="Team", parent_id=div_id, sort_order=0),
         StructureNode(

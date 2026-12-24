@@ -61,6 +61,9 @@ def test_ensure_workspace_orgs_chroma_provisions_all(monkeypatch) -> None:
     assert provision.call_count == 2
 
 
-def test_ensure_workspace_orgs_chroma_noop_without_http(monkeypatch) -> None:
+def test_ensure_workspace_orgs_chroma_requires_http(monkeypatch) -> None:
+    import pytest
+
     monkeypatch.delenv("CHROMA_HOST", raising=False)
-    assert ensure_workspace_orgs_chroma() == []
+    with pytest.raises(RuntimeError, match="CHROMA_HOST is required"):
+        ensure_workspace_orgs_chroma()

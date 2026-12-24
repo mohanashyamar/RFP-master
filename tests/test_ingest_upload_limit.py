@@ -10,6 +10,7 @@ import pytest
 from fastapi import UploadFile
 
 from api import ingest_contract
+from api.deps.org_scope import ProjectOrgScope
 
 
 def test_upload_too_large_detail_returns_message() -> None:
@@ -41,7 +42,12 @@ async def test_upload_project_files_stages_under_project_uploads(
         lambda _ns: (ns_job, __import__("threading").Lock()),
     )
     file = UploadFile(filename="doc.txt", file=BytesIO(b"hello world"))
-    result = await project_ingest.upload_project_files(project_id="alpha-kb", files=[file])
+    scope = ProjectOrgScope(project_id="alpha-kb", org_id="org-a")
+    result = await project_ingest.upload_project_files(
+        project_id="alpha-kb",
+        scope=scope,
+        files=[file],
+    )
     assert len(result["files"]) == 1
     assert (uploads / "doc.txt").is_file()
 
@@ -63,5 +69,6 @@ def test_list_project_ingest_files_uses_project_id(
         },
     )
     monkeypatch.setattr(project_ingest, "project_uploads_dir", lambda _pid: uploads)
-    result = project_ingest.list_project_ingest_files(project_id="alpha-kb")
+    scope = ProjectOrgScope(project_id="alpha-kb", org_id="org-a")
+    result = project_ingest.list_project_ingest_files(project_id="alpha-kb", scope=scope)
     assert result["files"][0]["name"] == "doc.txt"

@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite --port 3000",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run && node --test src/lib/product-storage-keys.test.mjs src/pages/builder/canvas/canvas-layout-merge.test.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -26,11 +27,16 @@
   },
   "devDependencies": {
     "@tanstack/react-query-devtools": "^5.100.11",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.4.20",
     "cross-env": "^7.0.3",
+    "jsdom": "^31.3.0",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.14",
-    "vite": "^6.4.2"
+    "vite": "^6.4.2",
+    "vitest": "^5.1.2"
   }
 }

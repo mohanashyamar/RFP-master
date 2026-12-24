@@ -16,6 +16,7 @@ from local_rag.workspace.schema import NODE_DIVISION, NODE_TEAM
 from local_rag.workspace.structure_completeness import assert_org_structure_complete
 from local_rag.workspace.structure_floating import is_structure_floating, list_unplaced_nodes
 from local_rag.workspace.validator import validate_workspace, _validate_unplaced_nodes
+from tests.http_auth import install_api_keys, org_headers
 
 
 @pytest.fixture
@@ -25,6 +26,7 @@ def isolated_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
     monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: projects / "_workspace")
     monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
+    install_api_keys(monkeypatch, "default")
     if workspace_path().is_file():
         workspace_path().unlink()
     save_manifest(new_project_manifest("alpha-kb", display_name="Alpha"))
@@ -68,7 +70,7 @@ def test_get_structure_reports_incomplete(isolated_workspace: Path) -> None:
     client = TestClient(app)
     response = client.get(
         "/api/workspace/structure",
-        headers={"X-Org-Id": root.org_id},
+        headers=org_headers(root.org_id),
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -101,7 +103,7 @@ def test_org_search_blocked_when_unplaced(isolated_workspace: Path) -> None:
         response = client.post(
             f"/api/organizations/{root.org_id}/search",
             json={"query": "policy", "max_results": 3},
-            headers={"X-Org-Id": root.org_id},
+            headers=org_headers(root.org_id),
         )
     assert response.status_code == 400, response.text
     assert "must be placed" in response.json()["detail"]

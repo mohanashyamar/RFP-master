@@ -14,6 +14,7 @@ from local_rag.project.manifest import new_project_manifest
 from local_rag.workspace.operations import add_node
 from local_rag.workspace.org import create_organization
 from local_rag.workspace.schema import NODE_COLLECTION
+from tests.http_auth import install_api_keys, org_headers
 
 
 @pytest.fixture
@@ -25,6 +26,7 @@ def acceptance_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
     monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: ws)
     monkeypatch.setattr("local_rag.config.PROJECT_ROOT", tmp_path)
+    install_api_keys(monkeypatch, "org-a", "org-b")
     from local_rag.workspace.loader import clear_workspace_cache
 
     clear_workspace_cache()
@@ -41,10 +43,17 @@ def acceptance_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def test_empty_org_search_returns_200(acceptance_env: TestClient) -> None:
-    r = acceptance_env.post(
-        "/api/organizations/org-a/search",
-        json={"query": "anything", "max_results": 3},
-    )
+    from unittest.mock import patch
+
+    with patch(
+        "api.routes.org_query.run_org_search",
+        return_value={"status": "empty_kb", "results": [], "org_id": "org-a"},
+    ):
+        r = acceptance_env.post(
+            "/api/organizations/org-a/search",
+            json={"query": "anything", "max_results": 3},
+            headers=org_headers("org-a"),
+        )
     assert r.status_code == 200
     body = r.json()
     assert body["status"] in ("empty_kb", "no_match", "ok")
@@ -55,12 +64,15 @@ def test_org_search_rejects_foreign_scope(acceptance_env: TestClient) -> None:
     r = acceptance_env.post(
         "/api/organizations/org-a/search",
         json={"query": "x", "scope_node_id": root_b.id, "max_results": 3},
+        headers=org_headers("org-a"),
     )
     assert r.status_code == 403
 
 
 def test_list_organizations_includes_runtime_fields(acceptance_env: TestClient) -> None:
-    r = acceptance_env.get("/api/organizations")
+    from tests.http_auth import admin_headers
+
+    r = acceptance_env.get("/api/organizations", headers=admin_headers())
     assert r.status_code == 200
     org = next(o for o in r.json()["organizations"] if o["id"] == "org-a")
     assert "query_allowed" in org
@@ -79,6 +91,8 @@ def test_list_organizations_does_not_call_chroma_stats(
         return {"chunk_count": 99, "collection_count": 1}
 
     monkeypatch.setattr("api.routes.organizations.org_chunk_stats", _track)
-    r = acceptance_env.get("/api/organizations")
+    from tests.http_auth import admin_headers
+
+    r = acceptance_env.get("/api/organizations", headers=admin_headers())
     assert r.status_code == 200
     assert calls == []

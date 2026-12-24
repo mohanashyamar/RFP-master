@@ -50,6 +50,9 @@ def test_duplicate_content_hash_removes_excess_old_ids(monkeypatch: pytest.Monke
         "local_rag.security.document_acl.acl_fields_for_ingest",
         lambda: {"access_mode": "open"},
     )
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+
+    org_token = set_active_org_id("org-test")
     collection = MagicMock()
     collection.get.return_value = {
         "ids": ["chunk_a", "chunk_b"],
@@ -83,6 +86,7 @@ def test_duplicate_content_hash_removes_excess_old_ids(monkeypatch: pytest.Monke
         ingested_at="2026-01-01T00:00:00Z",
         batch_add=batch_add,
     )
+    reset_active_org_id(org_token)
     assert added == 0
     assert deleted == 1
     assert removed_ids == ["chunk_b"]

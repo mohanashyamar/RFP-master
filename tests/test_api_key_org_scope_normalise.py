@@ -24,7 +24,7 @@ _MIGRATION_PATH = (
 def test_009_migration_revision_chain() -> None:
     text = _MIGRATION_PATH.read_text(encoding="utf-8")
     assert 'revision: str = "009"' in text
-    assert 'down_revision: Union[str, None] = "008"' in text
+    assert 'down_revision: str | None = "008"' in text
     assert "DROP COLUMN IF EXISTS org_scope" in text
     assert "org_scope_wildcard" in text
 

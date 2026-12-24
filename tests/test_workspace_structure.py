@@ -254,7 +254,10 @@ def test_delete_collection_hard(isolated_workspace: Path) -> None:
     )[1]
     pid = coll.project_id
     assert pid
-    delete_node(coll.id, cascade=True, hard_project=True)
+    from unittest.mock import patch
+
+    with patch("local_rag.org.metadata_ops.purge_project_chunks", return_value=0):
+        delete_node(coll.id, cascade=True, hard_project=True)
     assert load_manifest(pid) is None
 
 
@@ -318,7 +321,10 @@ def test_delete_collection_archives_when_cascade_soft(isolated_workspace: Path) 
     assert pid
     live_dir = project_dir(pid)
     assert live_dir.is_dir()
-    delete_node(coll.id, cascade=True, hard_project=False)
+    from unittest.mock import patch
+
+    with patch("local_rag.org.metadata_ops.purge_project_chunks", return_value=0):
+        delete_node(coll.id, cascade=True, hard_project=False)
     assert not live_dir.is_dir()
     assert (live_dir.parent / f"{pid}.archived").is_dir()
     assert load_manifest(pid) is None

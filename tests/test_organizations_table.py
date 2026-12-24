@@ -19,7 +19,7 @@ _MIGRATION_PATH = (
 def test_007_migration_revision_chain() -> None:
     text = _MIGRATION_PATH.read_text(encoding="utf-8")
     assert 'revision: str = "007"' in text
-    assert 'down_revision: Union[str, None] = "006"' in text
+    assert 'down_revision: str | None = "006"' in text
 
 
 def test_sync_api_key_orgs_writes_join_rows() -> None:
@@ -59,17 +59,52 @@ def _admin_test_app():
     )
 
 
+def _stub_postgres_keys(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
+    def _keys_from_env():
+        from local_rag.security.api_key_registry import _parse_scoped_keys
+
+        return _parse_scoped_keys(raw) if raw else ({}, {})
+
+    monkeypatch.setattr(
+        "local_rag.security.postgres_api_keys.load_postgres_api_key_registries",
+        _keys_from_env,
+    )
+    monkeypatch.setattr(
+        "local_rag.security.postgres_api_keys.touch_api_key_last_used",
+        lambda _key_hash: None,
+    )
+    from local_rag.security.api_key_cache import invalidate_api_key_cache
+
+    invalidate_api_key_cache()
+
+
 def test_admin_soft_delete_requires_platform_admin(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PROJECT_STORE", "postgres")
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@localhost/db")
+    _stub_postgres_keys(monkeypatch, "")
     client = TestClient(_admin_test_app())
     response = client.delete("/api/admin/organizations/test-org")
+    assert response.status_code == 401
+
+
+def test_admin_soft_delete_rejects_org_scoped_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PROJECT_STORE", "postgres")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@localhost/db")
+    monkeypatch.setenv("SMARTD_API_KEYS", '{"tenant-key": ["test-org"]}')
+    _stub_postgres_keys(monkeypatch, '{"tenant-key": ["test-org"]}')
+    client = TestClient(_admin_test_app())
+    response = client.delete(
+        "/api/admin/organizations/test-org",
+        headers={"X-API-Key": "tenant-key"},
+    )
     assert response.status_code == 403
 
 
 def test_admin_soft_delete_invokes_service(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PROJECT_STORE", "postgres")
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@localhost/db")
+    monkeypatch.setenv("SMARTD_API_KEYS", '{"admin-key": ["*"]}')
+    _stub_postgres_keys(monkeypatch, '{"admin-key": ["*"]}')
     monkeypatch.setattr(
         "api.deps.admin.get_request_api_key_scope",
         lambda: frozenset({"*"}),
@@ -79,7 +114,10 @@ def test_admin_soft_delete_invokes_service(monkeypatch: pytest.MonkeyPatch) -> N
         return_value={"org_id": "test-org", "status": "inactive", "revoked_keys": 2},
     ) as mock_delete:
         client = TestClient(_admin_test_app())
-        response = client.delete("/api/admin/organizations/test-org")
+        response = client.delete(
+            "/api/admin/organizations/test-org",
+            headers={"X-API-Key": "admin-key"},
+        )
     assert response.status_code == 200
     assert response.json()["revoked_keys"] == 2
     mock_delete.assert_called_once_with("test-org")

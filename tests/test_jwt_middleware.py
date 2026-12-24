@@ -48,7 +48,11 @@ def test_bearer_token_allows_scoped_request(jwt_env: None) -> None:
         org_roles={"org-a": "member"},
         token_version=1,
     )
-    with patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot):
+    with (
+        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),
+        patch("api.middleware.api_key.get_user_by_id", return_value=None),
+        patch("local_rag.security.user_store.get_user_by_id", return_value=None),
+    ):
         response = _client().get("/api/projects/demo", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200
 
@@ -65,7 +69,11 @@ def test_bearer_token_rejects_without_scope_match(jwt_env: None) -> None:
         org_roles={"org-b": "member"},
         token_version=1,
     )
-    with patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot):
+    with (
+        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),
+        patch("api.middleware.api_key.get_user_by_id", return_value=None),
+        patch("local_rag.security.user_store.get_user_by_id", return_value=None),
+    ):
         response = _client().get("/api/projects/demo", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200
 
@@ -90,7 +98,11 @@ def test_bearer_takes_precedence_over_missing_api_key(jwt_env: None) -> None:
         org_roles={},
         token_version=3,
     )
-    with patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot):
+    with (
+        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),
+        patch("api.middleware.api_key.get_user_by_id", return_value=None),
+        patch("local_rag.security.user_store.get_user_by_id", return_value=None),
+    ):
         response = _client().get("/api/projects/demo", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200
 
@@ -124,7 +136,11 @@ def test_must_change_password_blocks_api_until_changed(jwt_env: None) -> None:
         token_version=1,
         must_change_password=True,
     )
-    with patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot):
+    with (
+        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),
+        patch("api.middleware.api_key.get_user_by_id", return_value=None),
+        patch("local_rag.security.user_store.get_user_by_id", return_value=None),
+    ):
         blocked = _client().get("/api/projects/demo", headers={"Authorization": f"Bearer {token}"})
         allowed = _client().get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert blocked.status_code == 403

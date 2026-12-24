@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from local_rag.vectorstore.chroma_client import purge_org_chroma
 
 
-def test_purge_org_chroma_noop_without_chroma_host(monkeypatch) -> None:
+def test_purge_org_chroma_requires_chroma_host(monkeypatch) -> None:
     monkeypatch.delenv("CHROMA_HOST", raising=False)
-    assert purge_org_chroma("test-org") == []
+    with pytest.raises(RuntimeError, match="CHROMA_HOST is required"):
+        purge_org_chroma("test-org")
 
 
 def test_purge_org_chroma_deletes_listed_collections(monkeypatch) -> None:

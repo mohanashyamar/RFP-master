@@ -38,7 +38,8 @@ def test_jwt_platform_admin_can_list_keys(jwt_env: None) -> None:
     )
     with (
         patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),
-        patch.dict("os.environ", {"PROJECT_STORE": "filesystem"}, clear=False),
+        patch("api.middleware.api_key.get_user_by_id", return_value=None),
+        patch("local_rag.security.user_store.get_user_by_id", return_value=None),
     ):
         response = _client().get(
             "/api/admin/keys",
