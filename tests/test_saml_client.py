@@ -51,6 +51,7 @@ def test_fetch_saml_metadata_parses_sso_url(monkeypatch: pytest.MonkeyPatch) -> 
             return _Response()
 
     monkeypatch.setattr("local_rag.security.saml_client.httpx.Client", lambda **kwargs: _Client())
+    monkeypatch.setattr("local_rag.security.saml_client.require_allowed_egress_url", lambda url: None)
     metadata = fetch_saml_metadata("https://idp.example.com/metadata.xml")
     assert metadata.entity_id == "https://idp.example.com/metadata"
     assert metadata.sso_url == "https://idp.example.com/sso"
@@ -83,10 +84,11 @@ def test_build_saml_authorization_url(monkeypatch: pytest.MonkeyPatch) -> None:
         updated_at=None,
     )
     state = create_saml_state_token(org_id="acme")
-    url = build_saml_authorization_url(row, state=state)
+    url, request_id = build_saml_authorization_url(row, state=state)
     assert url.startswith("https://idp.example.com/sso?")
     assert "SAMLRequest=" in url
     assert "RelayState=" in url
+    assert request_id.startswith("_")
 
 
 def test_org_sso_enabled_for_saml(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,18 +1,26 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useSafeNavigate } from '../hooks/useSafeNavigate'
 import { resolvePostLoginDestination } from '../lib/post-login-redirect'
 import { exchangeSsoToken } from '../studio/auth-api'
 
+const readExchangeToken = () => {
+  const hash = window.location.hash.startsWith('#')
+    ? window.location.hash.slice(1)
+    : window.location.hash
+  return (new URLSearchParams(hash).get('exchange') || '').trim()
+}
+
 const SsoCallbackPage = () => {
-  const [searchParams] = useSearchParams()
   const { loadProfile } = useAuth()
   const navigate = useSafeNavigate('/app/home')
   const [error, setError] = useState('')
 
   useEffect(() => {
-    const token = (searchParams.get('exchange') || '').trim()
+    const token = readExchangeToken()
+    if (window.location.hash) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
+    }
     if (!token) {
       setError('Missing SSO exchange token.')
       return
@@ -26,7 +34,7 @@ const SsoCallbackPage = () => {
       .catch((err) => {
         setError(err instanceof Error ? err.message : 'SSO sign-in failed.')
       })
-  }, [searchParams, loadProfile, navigate])
+  }, [loadProfile, navigate])
 
   if (error) {
     return (

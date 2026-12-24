@@ -500,6 +500,32 @@ def test_me_returns_multi_org_grants(auth_env: None) -> None:
     assert {item["org_id"] for item in body["org_memberships"]} == {"acme", "beta"}
 
 
+def test_password_login_rejected_when_org_forces_sso(auth_env: None) -> None:
+    user = _FakeUser(
+        id="tenant-1",
+        email="tenant@acme.test",
+        display_name="Tenant",
+        is_active=True,
+        is_platform_admin=False,
+        token_version=1,
+        password_hash=fixture_stub_stored_hash(),
+    )
+    with (
+        patch("api.routes.auth.get_user_by_email", return_value=user),
+        patch("api.routes.auth.verify_password_or_dummy", return_value=True),
+        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("acme")),
+        patch("local_rag.security.sso_policy.password_login_blocked_for_org", return_value=True),
+        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object())),
+    ):
+        client = _auth_client()
+        response = client.post(
+            "/api/auth/login",
+            json=_email_login_json("tenant@acme.test"),
+        )
+    assert response.status_code == 403
+    assert "SSO" in str(response.json()["detail"])
+
+
 def test_email_login_single_org_grant_for_audit(auth_env: None) -> None:
     user = _FakeUser(
         id="tenant-1",

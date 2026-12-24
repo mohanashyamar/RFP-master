@@ -8,19 +8,22 @@ import time
 import uuid
 import zlib
 from dataclasses import dataclass
-from typing import Any
 from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
 
 import httpx
 
 from local_rag.db.org_sso_config_store import OrgSsoConfigRow
+from local_rag.db.sso_login_store import remember_saml_assertion
+from local_rag.runtime.dev_mode import is_dev_mode
+from local_rag.security.egress_policy import require_allowed_egress_url
 from local_rag.security.oidc_client import create_sso_state_token, new_sso_nonce
+from local_rag.security.saml_assertion import SAML_NS, validate_saml_assertion
 
 # W3C XML namespace identifier (not used as a network endpoint).
 _W3C_XMLDSIG_NS = "".join(("http", "://", "www.w3.org/2000/09/xmldsig#"))
 
-SAML_NS = {
+_METADATA_NS = {
     "md": "urn:oasis:names:tc:SAML:2.0:metadata",
     "ds": _W3C_XMLDSIG_NS,
     "samlp": "urn:oasis:names:tc:SAML:2.0:protocol",
@@ -55,6 +58,7 @@ def fetch_saml_metadata(metadata_url: str) -> SamlIdpMetadata:
     url = (metadata_url or "").strip()
     if not url:
         raise ValueError("saml_metadata_url is required for SAML.")
+    require_allowed_egress_url(url)
     with httpx.Client(timeout=20.0) as client:
         response = client.get(url)
         response.raise_for_status()
@@ -63,15 +67,18 @@ def fetch_saml_metadata(metadata_url: str) -> SamlIdpMetadata:
     entity_id = (root.attrib.get("entityID") or "").strip()
     if not entity_id:
         raise ValueError("SAML metadata is missing entityID.")
-    sso_nodes = root.findall(".//md:SingleSignOnService[@Binding='urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect']", SAML_NS)
+    sso_nodes = root.findall(
+        ".//md:SingleSignOnService[@Binding='urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect']",
+        _METADATA_NS,
+    )
     if not sso_nodes:
-        sso_nodes = root.findall(".//md:SingleSignOnService", SAML_NS)
+        sso_nodes = root.findall(".//md:SingleSignOnService", _METADATA_NS)
     if not sso_nodes:
         raise ValueError("SAML metadata is missing SingleSignOnService.")
     sso_url = (sso_nodes[0].attrib.get("Location") or "").strip()
     if not sso_url:
         raise ValueError("SAML metadata SSO Location is missing.")
-    cert_node = root.find(".//ds:X509Certificate", SAML_NS)
+    cert_node = root.find(".//ds:X509Certificate", _METADATA_NS)
     certificate_pem = None
     if cert_node is not None and (cert_node.text or "").strip():
         body = "".join(cert_node.text.split())
@@ -79,7 +86,7 @@ def fetch_saml_metadata(metadata_url: str) -> SamlIdpMetadata:
     return SamlIdpMetadata(entity_id=entity_id, sso_url=sso_url, certificate_pem=certificate_pem)
 
 
-def build_saml_authorization_url(row: OrgSsoConfigRow, *, state: str) -> str:
+def build_saml_authorization_url(row: OrgSsoConfigRow, *, state: str) -> tuple[str, str]:
     metadata = fetch_saml_metadata(str(row.saml_metadata_url or ""))
     request_id = f"_{uuid.uuid4()}"
     issue_instant = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -96,27 +103,41 @@ def build_saml_authorization_url(row: OrgSsoConfigRow, *, state: str) -> str:
     compressed = zlib.compress(authn_xml.encode("utf-8"))[2:-4]
     encoded = base64.b64encode(compressed).decode("ascii")
     params = {"SAMLRequest": encoded, "RelayState": state}
-    return f"{metadata.sso_url}?{urlencode(params)}"
+    return f"{metadata.sso_url}?{urlencode(params)}", request_id
 
 
-def _verify_saml_signature(xml_root: ET.Element, certificate_pem: str | None) -> None:
-    if os.getenv("SMARTD_SAML_SKIP_SIGNATURE_VERIFY", "").strip().lower() in {"1", "true", "yes"}:
-        return
+def _signature_skip_requested() -> bool:
+    return os.getenv("SMARTD_SAML_SKIP_SIGNATURE_VERIFY", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _verified_saml_root(xml_bytes: bytes, certificate_pem: str | None) -> ET.Element:
+    if _signature_skip_requested():
+        if not is_dev_mode():
+            raise ValueError("SAML signature verification cannot be skipped outside local dev.")
+        return ET.fromstring(xml_bytes)
     if not certificate_pem:
         raise ValueError("SAML IdP certificate is required for response verification.")
     try:
         from signxml import XMLVerifier
     except ImportError as exc:
         raise RuntimeError("signxml is required for SAML SSO (pip install local-rag[raas]).") from exc
-    XMLVerifier().verify(xml_root, x509_cert=certificate_pem)
+    try:
+        verified = XMLVerifier().verify(xml_bytes, x509_cert=certificate_pem)
+    except Exception as exc:
+        raise ValueError("SAML signature verification failed.") from exc
+    if isinstance(verified, list):
+        if not verified:
+            raise ValueError("SAML signature verification failed.")
+        verified = verified[0]
+    return ET.fromstring(verified.signed_data)
 
 
 def _email_from_assertion(root: ET.Element) -> str:
-    for xpath, attr in (
-        (".//saml:Attribute[@Name='email']/saml:AttributeValue", None),
-        (".//saml:Attribute[@Name='mail']/saml:AttributeValue", None),
-        (".//saml:Attribute[@Name='http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress']/saml:AttributeValue", None),
-        (".//saml:NameID", "text"),
+    for xpath in (
+        ".//saml:Attribute[@Name='email']/saml:AttributeValue",
+        ".//saml:Attribute[@Name='mail']/saml:AttributeValue",
+        ".//saml:Attribute[@Name='http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress']/saml:AttributeValue",
+        ".//saml:NameID",
     ):
         node = root.find(xpath, SAML_NS)
         if node is None:
@@ -127,7 +148,12 @@ def _email_from_assertion(root: ET.Element) -> str:
     raise ValueError("SAML assertion did not include an email address.")
 
 
-def parse_saml_response(saml_response_b64: str, row: OrgSsoConfigRow) -> str:
+def parse_saml_response(
+    saml_response_b64: str,
+    row: OrgSsoConfigRow,
+    *,
+    request_id: str,
+) -> str:
     raw = (saml_response_b64 or "").strip()
     if not raw:
         raise ValueError("Missing SAMLResponse.")
@@ -135,15 +161,25 @@ def parse_saml_response(saml_response_b64: str, row: OrgSsoConfigRow) -> str:
         xml_bytes = base64.b64decode(raw)
     except (ValueError, TypeError) as exc:
         raise ValueError("Invalid SAMLResponse encoding.") from exc
-    root = ET.fromstring(xml_bytes)
     metadata = fetch_saml_metadata(str(row.saml_metadata_url or ""))
-    _verify_saml_signature(root, metadata.certificate_pem)
-    status = root.find(".//samlp:StatusCode", SAML_NS)
+    try:
+        verified_root = _verified_saml_root(xml_bytes, metadata.certificate_pem)
+    except ET.ParseError as exc:
+        raise ValueError("Invalid SAMLResponse XML.") from exc
+    status = verified_root.find(".//samlp:StatusCode", SAML_NS)
     if status is not None:
         value = status.attrib.get("Value", "")
         if value and not value.endswith(":Success"):
             raise ValueError("SAML response status was not Success.")
-    return _email_from_assertion(root)
+    assertion_id, expires_at = validate_saml_assertion(
+        verified_root,
+        idp_entity_id=metadata.entity_id,
+        sp_entity_id=sp_entity_id(row),
+        acs_url=saml_acs_uri(),
+        request_id=request_id,
+    )
+    remember_saml_assertion(assertion_id=assertion_id, org_id=row.org_id, expires_at=expires_at)
+    return _email_from_assertion(verified_root)
 
 
 def test_saml_config(row: OrgSsoConfigRow) -> dict[str, object]:

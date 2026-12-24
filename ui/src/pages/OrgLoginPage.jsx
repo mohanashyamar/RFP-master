@@ -38,6 +38,12 @@ const OrgLoginPage = () => {
   const hideOrgField = Boolean(orgFromUrl)
 
   useEffect(() => {
+    if (searchParams.get('sso_error')) {
+      setError('SSO sign-in failed.')
+    }
+  }, [searchParams])
+
+  useEffect(() => {
     const oid = (orgFromUrl || orgId || '').trim().toLowerCase()
     if (!oid) {
       setSsoEnabled(false)

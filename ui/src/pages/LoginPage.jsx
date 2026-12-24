@@ -27,6 +27,12 @@ const LoginPage = () => {
   const [ssoEnabled, setSsoEnabled] = useState(false)
 
   useEffect(() => {
+    if (searchParams.get('sso_error')) {
+      setError('SSO sign-in failed.')
+    }
+  }, [searchParams])
+
+  useEffect(() => {
     if (!orgHint) {
       setSsoEnabled(false)
       return

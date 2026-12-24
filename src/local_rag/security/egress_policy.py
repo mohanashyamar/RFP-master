@@ -135,6 +135,13 @@ def _blocked_result(hostname: str, reason: str) -> EgressValidationResult:
     return EgressValidationResult(allowed=False, reason=reason)
 
 
+def require_allowed_egress_url(url: str) -> None:
+    """Reject outbound URLs that fail the provider egress policy."""
+    result = validate_provider_base_url(url)
+    if not result.allowed:
+        raise ValueError(result.reason or "URL is not allowed.")
+
+
 def validate_provider_base_url(base_url: str) -> EgressValidationResult:
     raw = (base_url or "").strip()
     if not raw:

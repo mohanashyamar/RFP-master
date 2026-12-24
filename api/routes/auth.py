@@ -230,6 +230,22 @@ def _finalize_password_login(
     return _issue_token_pair(user, explicit_org_id=explicit_org_id)
 
 
+def _reject_force_sso_password_login(user: User) -> None:
+    if user.is_platform_admin:
+        return
+    from local_rag.security.sso_policy import password_login_blocked_for_org
+
+    for grant in get_user_org_grants(user.id):
+        if password_login_blocked_for_org(grant.org_id):
+            raise HTTPException(
+                status_code=403,
+                detail=problem_detail(
+                    code=ErrorCode.INVALID_CREDENTIALS,
+                    detail="Password login is disabled. Use SSO for this organization.",
+                ),
+            )
+
+
 def _invalid_credentials_response() -> HTTPException:
     return HTTPException(
         status_code=401,
@@ -294,6 +310,7 @@ def login(request: Request, body: LoginRequest) -> TokenResponse:
         email=str(body.email),
         password=body.password,
     )
+    _reject_force_sso_password_login(user)
     from local_rag.db.audit import audit_login
 
     audit_login(

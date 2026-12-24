@@ -19,6 +19,8 @@ _STORE_TABLES = (
     "user_org_grants",
     "organizations",
     "org_sso_config",
+    "sso_login_attempts",
+    "saml_seen_assertions",
     "vector_db_catalog",
     "vector_backend_config",
     "ingest_documents",

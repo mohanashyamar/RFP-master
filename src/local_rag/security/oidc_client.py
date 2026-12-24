@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-import json
+import hashlib
 import os
 import secrets
 import time
@@ -16,7 +16,21 @@ import httpx
 import jwt
 
 from local_rag.db.org_sso_config_store import OrgSsoConfigRow, decrypt_org_sso_client_secret
+from local_rag.security.egress_policy import require_allowed_egress_url
 from local_rag.security.jwt_auth import _algorithm, _secret_key
+
+_ALLOWED_ID_TOKEN_ALGS = (
+    "RS256",
+    "RS384",
+    "RS512",
+    "ES256",
+    "ES384",
+    "ES512",
+    "PS256",
+    "PS384",
+    "PS512",
+)
+_ID_TOKEN_LEEWAY_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -65,6 +79,7 @@ def fetch_oidc_discovery(discovery_url: str) -> OidcDiscovery:
     if not url:
         raise ValueError("discovery_url is required for OIDC.")
     well_known = url if url.endswith("/.well-known/openid-configuration") else f"{url}/.well-known/openid-configuration"
+    require_allowed_egress_url(well_known)
     with httpx.Client(timeout=15.0) as client:
         response = client.get(well_known)
         response.raise_for_status()
@@ -78,6 +93,12 @@ def fetch_oidc_discovery(discovery_url: str) -> OidcDiscovery:
         raise ValueError("OIDC discovery document is missing required endpoints.")
     userinfo = str(payload.get("userinfo_endpoint") or "").strip() or None
     jwks = str(payload.get("jwks_uri") or "").strip() or None
+    if not jwks:
+        raise ValueError("OIDC discovery document is missing jwks_uri.")
+    require_allowed_egress_url(token_endpoint)
+    require_allowed_egress_url(jwks)
+    if userinfo:
+        require_allowed_egress_url(userinfo)
     return OidcDiscovery(
         issuer=issuer,
         authorization_endpoint=auth_endpoint,
@@ -105,32 +126,58 @@ def parse_sso_state_token(state: str) -> tuple[str, str]:
     return org_id, nonce
 
 
-def build_authorization_url(row: OrgSsoConfigRow, *, state: str) -> str:
+def new_pkce_verifier() -> str:
+    return secrets.token_urlsafe(64)
+
+
+def pkce_s256_challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
+def build_authorization_url(
+    row: OrgSsoConfigRow,
+    *,
+    state: str,
+    nonce: str,
+    code_challenge: str,
+) -> str:
     discovery = fetch_oidc_discovery(str(row.discovery_url or ""))
     client_id = str(row.client_id or "").strip()
+    nonce_value = (nonce or "").strip()
+    challenge = (code_challenge or "").strip()
     if not client_id:
         raise ValueError("client_id is required for OIDC.")
+    if not nonce_value or not challenge:
+        raise ValueError("OIDC nonce and PKCE challenge are required.")
     params = {
         "response_type": "code",
         "client_id": client_id,
         "redirect_uri": oidc_redirect_uri(),
         "scope": "openid email profile",
         "state": state,
+        "nonce": nonce_value,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
     }
     return f"{discovery.authorization_endpoint}?{urlencode(params)}"
 
 
-def exchange_oidc_code(row: OrgSsoConfigRow, *, code: str) -> dict[str, Any]:
+def exchange_oidc_code(row: OrgSsoConfigRow, *, code: str, code_verifier: str) -> dict[str, Any]:
     discovery = fetch_oidc_discovery(str(row.discovery_url or ""))
     client_id = str(row.client_id or "").strip()
     client_secret = decrypt_org_sso_client_secret(row)
+    verifier = (code_verifier or "").strip()
     if not client_id:
         raise ValueError("client_id is required for OIDC.")
+    if not verifier:
+        raise ValueError("OIDC PKCE verifier is required.")
     data = {
         "grant_type": "authorization_code",
         "code": code,
         "redirect_uri": oidc_redirect_uri(),
         "client_id": client_id,
+        "code_verifier": verifier,
     }
     if client_secret:
         data["client_secret"] = client_secret
@@ -173,14 +220,70 @@ def _email_from_userinfo(access_token: str, discovery: OidcDiscovery) -> str | N
     return _email_from_claim_dict(profile)
 
 
-def resolve_oidc_email(token_payload: dict[str, Any], row: OrgSsoConfigRow) -> str:
-    id_token = str(token_payload.get("id_token") or "").strip()
-    if id_token:
-        email = _email_from_claim_dict(_decode_unverified_jwt_payload(id_token))
-        if email:
-            return email
-    access_token = str(token_payload.get("access_token") or "").strip()
+def verify_oidc_id_token(
+    id_token: str,
+    *,
+    discovery: OidcDiscovery,
+    client_id: str,
+    nonce: str,
+) -> dict[str, Any]:
+    token = (id_token or "").strip()
+    expected_nonce = (nonce or "").strip()
+    audience = (client_id or "").strip()
+    if not token:
+        raise ValueError("OIDC response did not include an ID token.")
+    if not expected_nonce:
+        raise ValueError("OIDC nonce is missing.")
+    if not audience:
+        raise ValueError("client_id is required for OIDC.")
+    if not discovery.jwks_uri:
+        raise ValueError("OIDC discovery document is missing jwks_uri.")
+    try:
+        header = jwt.get_unverified_header(token)
+    except jwt.PyJWTError as exc:
+        raise ValueError("OIDC ID token is invalid.") from exc
+    algorithm = str(header.get("alg") or "").strip()
+    if algorithm not in _ALLOWED_ID_TOKEN_ALGS:
+        raise ValueError("OIDC ID token algorithm is not allowed.")
+    require_allowed_egress_url(discovery.jwks_uri)
+    try:
+        signing_key = jwt.PyJWKClient(discovery.jwks_uri).get_signing_key_from_jwt(token)
+        claims = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=list(_ALLOWED_ID_TOKEN_ALGS),
+            audience=audience,
+            issuer=discovery.issuer,
+            leeway=_ID_TOKEN_LEEWAY_SECONDS,
+            options={"require": ["exp", "iss", "aud"]},
+        )
+    except jwt.PyJWTError as exc:
+        raise ValueError("OIDC ID token verification failed.") from exc
+    if not isinstance(claims, dict):
+        raise ValueError("OIDC ID token verification failed.")
+    token_nonce = str(claims.get("nonce") or "").strip()
+    if not token_nonce or token_nonce != expected_nonce:
+        raise ValueError("OIDC nonce mismatch.")
+    return claims
+
+
+def resolve_oidc_email(
+    token_payload: dict[str, Any],
+    row: OrgSsoConfigRow,
+    *,
+    nonce: str,
+) -> str:
     discovery = fetch_oidc_discovery(str(row.discovery_url or ""))
+    claims = verify_oidc_id_token(
+        str(token_payload.get("id_token") or ""),
+        discovery=discovery,
+        client_id=str(row.client_id or ""),
+        nonce=nonce,
+    )
+    email = _email_from_claim_dict(claims)
+    if email:
+        return email
+    access_token = str(token_payload.get("access_token") or "").strip()
     email = _email_from_userinfo(access_token, discovery)
     if email:
         return email
@@ -207,20 +310,6 @@ def parse_sso_exchange_token(token: str) -> tuple[str, str]:
 
 def new_sso_nonce() -> str:
     return secrets.token_urlsafe(16)
-
-
-def _decode_unverified_jwt_payload(token: str) -> dict[str, Any]:
-    parts = token.split(".")
-    if len(parts) < 2:
-        return {}
-    payload = parts[1]
-    padding = "=" * (-len(payload) % 4)
-    try:
-        raw = base64.urlsafe_b64decode(payload + padding)
-        parsed = json.loads(raw.decode("utf-8"))
-    except json.JSONDecodeError:
-        return {}
-    return dict(parsed) if isinstance(parsed, dict) else {}
 
 
 def test_oidc_config(row: OrgSsoConfigRow) -> dict[str, object]:
