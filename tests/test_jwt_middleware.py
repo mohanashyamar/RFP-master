@@ -86,6 +86,45 @@ def test_invalid_bearer_returns_401_even_with_api_key_required(jwt_env: None) ->
     assert response.status_code == 401
 
 
+def test_bearer_sign_in_works_when_production_has_no_api_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from local_rag.runtime.security_flags import reset_runtime_security_flags_for_tests
+
+    monkeypatch.setenv("JWT_SECRET_KEY", "j" * 32)
+    monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "prod-docker")
+    monkeypatch.delenv("SMARTD_API_KEY", raising=False)
+    monkeypatch.delenv("SMARTD_API_KEYS", raising=False)
+    monkeypatch.delenv("SMARTD_ALLOW_INSECURE_API", raising=False)
+    reset_runtime_security_flags_for_tests()
+    token, _jti = create_access_token(
+        "user-1",
+        token_version=1,
+        is_platform_admin=False,
+    )
+    snapshot = UserScopeSnapshot(
+        is_active=True,
+        is_platform_admin=False,
+        org_roles={"org-a": "member"},
+        token_version=1,
+    )
+    with (
+        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),
+        patch("api.middleware.api_key.get_user_by_id", return_value=None),
+        patch("local_rag.security.user_store.get_user_by_id", return_value=None),
+    ):
+        signed_in = _client().get(
+            "/api/projects/demo",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        anonymous = _client().get("/api/projects/demo")
+    reset_runtime_security_flags_for_tests()
+    assert signed_in.status_code == 200
+    assert anonymous.status_code == 401
+    assert anonymous.json()["detail"] == "Authentication required."
+    assert "SMARTD_" not in anonymous.text
+
+
 def test_bearer_takes_precedence_over_missing_api_key(jwt_env: None) -> None:
     token, _jti = create_access_token(
         "admin-1",

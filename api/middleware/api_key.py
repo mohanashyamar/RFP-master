@@ -202,14 +202,14 @@ def _unauthenticated_mutation_response(request: Request) -> JSONResponse | None:
 
 
 def _missing_api_key_response() -> JSONResponse:
+    log.error(
+        "[security] Production API key registry is empty. "
+        "Configure Postgres-backed API keys or SMARTD_API_KEYS. "
+        "SMARTD_ALLOW_INSECURE_API is for non-production only."
+    )
     return JSONResponse(
-        status_code=503,
-        content={
-            "detail": (
-                "Postgres-backed API keys or SMARTD_API_KEYS is required in production. "
-                "Set SMARTD_ALLOW_INSECURE_API=true for dev only."
-            ),
-        },
+        status_code=401,
+        content={"detail": "Authentication required."},
     )
 
 

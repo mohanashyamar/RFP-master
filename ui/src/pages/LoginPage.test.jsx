@@ -56,6 +56,7 @@ describe('LoginPage', () => {
     expect(screen.getByLabelText('Email address')).toBeInTheDocument()
     expect(screen.getByLabelText('Password')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.getByText(/Password reset is not available here/)).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Try the demo' })).not.toBeInTheDocument()
     })

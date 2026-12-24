@@ -24,6 +24,10 @@ def _client() -> TestClient:
     def search() -> dict[str, str]:
         return {"ok": "true"}
 
+    @app.get("/api/auth/trial")
+    def trial() -> dict[str, str]:
+        return {"enabled": "false"}
+
     return TestClient(app)
 
 
@@ -100,3 +104,28 @@ def test_exempt_paths_includes_docs_in_dev_mode() -> None:
     with patch("api.middleware.api_key.is_dev_mode", return_value=True):
         paths = _exempt_paths()
     assert "/docs" in paths
+
+
+def test_production_without_api_keys_returns_401_without_internal_names() -> None:
+    from local_rag.runtime.security_flags import reset_runtime_security_flags_for_tests
+
+    reset_runtime_security_flags_for_tests()
+    with patch.dict(
+        os.environ,
+        {"SMARTD_DEPLOY_PROFILE": "prod-docker"},
+        clear=False,
+    ):
+        os.environ.pop("SMARTD_API_KEY", None)
+        os.environ.pop("SMARTD_API_KEYS", None)
+        os.environ.pop("SMARTD_ALLOW_INSECURE_API", None)
+        reset_runtime_security_flags_for_tests()
+        client = _client()
+        response = client.get("/api/search")
+        assert response.status_code == 401
+        detail = response.json()["detail"]
+        assert detail == "Authentication required."
+        assert "SMARTD_" not in detail
+        trial = client.get("/api/auth/trial")
+        assert trial.status_code == 200
+        assert "SMARTD_" not in trial.text
+    reset_runtime_security_flags_for_tests()
