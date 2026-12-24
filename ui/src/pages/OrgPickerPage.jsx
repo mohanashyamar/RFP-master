@@ -24,7 +24,7 @@ SingleOrgRedirect.propTypes = {
 }
 
 const OrgPickerPage = () => {
-  const { isAuthenticated, isLoading, orgGrants, user } = useAuth()
+  const { isAuthenticated, isLoading, orgGrants, user, logout } = useAuth()
   const navigate = useSafeNavigate('/login')
   const location = useLocation()
   const [orgs, setOrgs] = useState([])
@@ -67,6 +67,10 @@ const OrgPickerPage = () => {
 
   if (!isLoading && user?.must_change_password) {
     return <Navigate to="/change-password" replace />
+  }
+
+  if (!isLoading && user?.mfa_enrollment_required) {
+    return <Navigate to="/enroll-mfa" replace />
   }
 
   if (!isLoading && grantSet.size === 0) {
@@ -122,6 +126,13 @@ const OrgPickerPage = () => {
             ))}
           </ul>
         )}
+        <button
+          type="button"
+          onClick={() => logout()}
+          className="mt-6 block w-full text-center text-sm text-slate-600 hover:underline"
+        >
+          Sign out
+        </button>
       </div>
     </div>
   )

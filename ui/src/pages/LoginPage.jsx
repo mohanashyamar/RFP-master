@@ -7,8 +7,7 @@ import { useSafeNavigate } from '../hooks/useSafeNavigate'
 import { resolveApiUrl } from '../lib/api-base-url'
 import { showBootstrapLogin } from '../lib/bootstrap-login'
 import { getSsoStatus } from '../lib/org-admin-api'
-import { resolvePostLoginDestination } from '../lib/post-login-redirect'
-import { sanitizeInternalPath } from '../lib/safe-internal-path'
+import { resolvePostLoginDestination, resolveSignedInRedirect } from '../lib/post-login-redirect'
 import { readWorkspaceOrgHint } from '../lib/workspace-sign-in-url'
 import { AuthApiError } from '../studio/auth-api'
 import { STUDIO_TITLE } from '../studio/copy'
@@ -89,8 +88,7 @@ const LoginPage = () => {
   }, [orgHint])
 
   if (!isLoading && isAuthenticated) {
-    const destination = resolvePostLoginDestination(user, orgHint)
-    const redirectTo = sanitizeInternalPath(location.state?.from, destination.path)
+    const redirectTo = resolveSignedInRedirect(user, location.state?.from, orgHint)
     return <Navigate to={redirectTo} replace />
   }
 
@@ -105,7 +103,7 @@ const LoginPage = () => {
         navigate('/login/welcome', { replace: true })
         return
       }
-      const redirectTo = sanitizeInternalPath(location.state?.from, destination.path)
+      const redirectTo = resolveSignedInRedirect(profile, location.state?.from, orgHint)
       navigate(redirectTo, { replace: true })
     } catch (err) {
       if (err instanceof AuthApiError && err.code === 'MFA_REQUIRED') {
@@ -114,10 +112,14 @@ const LoginPage = () => {
         return
       }
       const message = err instanceof Error ? err.message : 'Login failed.'
-      if (message === 'Invalid credentials.') {
+      if (mfaStep && message.includes('authenticator code')) {
+        setError('That authenticator code did not match. Try again.')
+      } else if (message === 'Invalid credentials.') {
         setError('That email or password did not match. Check both and try again.')
-      } else if (message.includes('Too many login attempts')) {
+      } else if (message.includes('Too many login attempts') || message.includes('Rate limit exceeded')) {
         setError('Too many sign-in attempts. Wait a minute, then try again.')
+      } else if (message.includes('Password login is disabled')) {
+        setError('This organization requires SSO. Use Sign in with SSO, or open the sign-in link from your organization.')
       } else {
         setError(message)
       }
@@ -141,7 +143,7 @@ const LoginPage = () => {
       navigate(destination.path, { replace: true })
     } catch (err) {
       const message = err instanceof Error ? err.message : 'The demo could not start.'
-      if (message.includes('Too many trial sessions')) {
+      if (message.includes('Too many trial sessions') || message.includes('Rate limit exceeded')) {
         setError('Too many demo sessions were started from this network. Wait a minute, then try again or sign in.')
       } else if (message.includes('not ready')) {
         setError('The demo workspace is still being prepared. Wait a moment and try again.')
@@ -261,6 +263,10 @@ const LoginPage = () => {
             {submitting ? 'Signing in…' : 'Sign in'}
           </Button>
         </form>
+        <p className="mt-4 text-sm text-slate-600">
+          Password reset is not available here. If you forgot your password, ask your organization
+          administrator to send a new invitation or set a temporary password.
+        </p>
         {ssoEnabled && orgHint && (
           <a
             href={resolveApiUrl(`/api/auth/sso/${encodeURIComponent(orgHint)}/authorize`)}

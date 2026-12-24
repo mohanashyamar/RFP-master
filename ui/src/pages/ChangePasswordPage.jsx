@@ -1,18 +1,13 @@
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/button'
-import { buildTenantRoutes } from '../components/navigation/nav-routes'
 import { useAuth } from '../context/AuthContext'
-import { getActiveOrgId } from '../lib/active-org-id'
+import { resolvePostLoginDestination } from '../lib/post-login-redirect'
 
-const homeAfterChange = (profile) => {
-  if (profile?.is_platform_admin) return '/admin'
-  const orgId = getActiveOrgId() || profile?.org_grants?.[0] || ''
-  return orgId ? buildTenantRoutes(orgId).home : '/app/home'
-}
+const homeAfterChange = (profile) => resolvePostLoginDestination(profile).path
 
 const ChangePasswordPage = () => {
-  const { changePassword, user, isLoading } = useAuth()
+  const { changePassword, logout, user, isLoading } = useAuth()
   const navigate = useNavigate()
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -101,6 +96,13 @@ const ChangePasswordPage = () => {
             {submitting ? 'Updating…' : 'Update password'}
           </Button>
         </form>
+        <button
+          type="button"
+          onClick={() => logout()}
+          className="mt-4 block w-full text-center text-sm text-slate-600 hover:underline"
+        >
+          Sign out
+        </button>
       </div>
     </div>
   )

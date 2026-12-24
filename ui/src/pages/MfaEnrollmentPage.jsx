@@ -2,17 +2,13 @@ import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/button'
 import { useAuth } from '../context/AuthContext'
-import { buildTenantRoutes } from '../components/navigation/nav-routes'
-import { getActiveOrgId } from '../lib/active-org-id'
+import { resolvePostLoginDestination } from '../lib/post-login-redirect'
 import { confirmMfa, setupMfa } from '../studio/auth-api'
 
-const homeAfterMfa = (profile) => {
-  const orgId = getActiveOrgId() || profile?.org_grants?.[0] || ''
-  return orgId ? buildTenantRoutes(orgId).home : '/app/home'
-}
+const homeAfterMfa = (profile) => resolvePostLoginDestination(profile).path
 
 const MfaEnrollmentPage = () => {
-  const { user, isLoading, loadProfile } = useAuth()
+  const { user, isLoading, loadProfile, logout } = useAuth()
   const navigate = useNavigate()
   const [secret, setSecret] = useState('')
   const [provisioningUri, setProvisioningUri] = useState('')
@@ -103,6 +99,13 @@ const MfaEnrollmentPage = () => {
             Confirm MFA
           </Button>
         </form>
+        <button
+          type="button"
+          onClick={() => logout()}
+          className="block w-full text-center text-sm text-slate-600 hover:underline"
+        >
+          Sign out
+        </button>
       </div>
     </div>
   )

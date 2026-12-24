@@ -4,15 +4,9 @@ import { Button } from '../components/ui/button'
 import { useAuth } from '../context/AuthContext'
 import { useSafeNavigate } from '../hooks/useSafeNavigate'
 import { bootstrapLoginDefaults } from '../lib/bootstrap-login'
-import { sanitizeInternalPath } from '../lib/safe-internal-path'
+import { resolveSignedInRedirect } from '../lib/post-login-redirect'
 import { AuthApiError } from '../studio/auth-api'
 import { STUDIO_TITLE } from '../studio/copy'
-
-const postLoginPath = (profile) => {
-  if (profile?.must_change_password) return '/change-password'
-  if (profile?.mfa_enrollment_required) return '/enroll-mfa'
-  return '/admin'
-}
 
 const VendorLoginPage = () => {
   const { login, loginVendor, logout, isAuthenticated, isLoading, user } = useAuth()
@@ -27,7 +21,7 @@ const VendorLoginPage = () => {
   const [submitting, setSubmitting] = useState(false)
 
   if (!isLoading && isAuthenticated && user?.is_platform_admin) {
-    const redirectTo = sanitizeInternalPath(location.state?.from, postLoginPath(user))
+    const redirectTo = resolveSignedInRedirect(user, location.state?.from)
     return <Navigate to={redirectTo} replace />
   }
 
@@ -45,7 +39,7 @@ const VendorLoginPage = () => {
         setError('Vendor platform access requires a platform administrator account.')
         return
       }
-      const redirectTo = sanitizeInternalPath(location.state?.from, postLoginPath(profile))
+      const redirectTo = resolveSignedInRedirect(profile, location.state?.from)
       navigate(redirectTo, { replace: true })
     } catch (err) {
       if (err instanceof AuthApiError && err.code === 'MFA_REQUIRED') {
@@ -54,11 +48,15 @@ const VendorLoginPage = () => {
         return
       }
       const message = err instanceof Error ? err.message : 'Login failed.'
-      setError(
-        message === 'Invalid credentials.'
-          ? 'That admin email or password did not match. Check both and try again, or return to workspace sign-in.'
-          : message,
-      )
+      if (mfaStep && message.includes('authenticator code')) {
+        setError('That authenticator code did not match. Try again.')
+      } else if (message === 'Invalid credentials.') {
+        setError('That admin email or password did not match. Check both and try again, or return to workspace sign-in.')
+      } else if (message.includes('Too many login attempts') || message.includes('Rate limit exceeded')) {
+        setError('Too many sign-in attempts. Wait a minute, then try again.')
+      } else {
+        setError(message)
+      }
     } finally {
       setSubmitting(false)
     }
@@ -73,7 +71,7 @@ const VendorLoginPage = () => {
         </p>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-medium text-slate-700">
-            <span className="block">Email</span>
+            <span className="block">Email or bootstrap username</span>
             <input
               type="text"
               autoComplete="username"
@@ -81,7 +79,7 @@ const VendorLoginPage = () => {
               value={emailOrUsername}
               onChange={(e) => setEmailOrUsername(e.target.value)}
               className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600"
-              aria-label="Vendor email or bootstrap username"
+              aria-label="Email or bootstrap username"
             />
           </label>
           <label className="block text-sm font-medium text-slate-700">

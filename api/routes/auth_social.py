@@ -34,6 +34,7 @@ _ERROR_CODES = frozenset({"failed", "unverified_email", "account_exists", "force
 
 class SocialExchangeRequest(BaseModel):
     exchange_token: str = Field(min_length=10)
+    mfa_code: str | None = None
 
 
 def _public_ui_url() -> str:
@@ -155,5 +156,8 @@ def social_exchange(body: SocialExchangeRequest) -> TokenResponse:
             status_code=401,
             detail=problem_detail(code=ErrorCode.INVALID_CREDENTIALS, detail="Account is inactive."),
         )
+    from api.services.login_mfa import require_login_mfa
+
+    require_login_mfa(user, body.mfa_code)
     log.info("Social login success user_id=%s", user.id)
     return _issue_token_pair(user)

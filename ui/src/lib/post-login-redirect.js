@@ -1,6 +1,7 @@
 import { buildTenantRoutes } from '../components/navigation/nav-routes'
 import { setActiveOrgIdCache } from './active-org-id'
 import { getStoredValue, setStoredValue } from './product-storage-keys.js'
+import { sanitizeInternalPath } from './safe-internal-path'
 
 const LAST_ORG_SUFFIX = 'last-org-id'
 
@@ -46,4 +47,26 @@ export const resolvePostLoginDestination = (profile, preferredOrgId = '') => {
     return { path: buildTenantRoutes(preferred).home, orgId: preferred }
   }
   return { path: '/login/select-org' }
+}
+
+/**
+ * Keep a deep-link only when it belongs to the account that just signed in.
+ * A previous session can leave /login with another person's page in history state.
+ */
+export const resolveSignedInRedirect = (profile, from, preferredOrgId = '') => {
+  const destination = resolvePostLoginDestination(profile, preferredOrgId)
+  if (profile?.must_change_password || profile?.mfa_enrollment_required) {
+    return destination.path
+  }
+  const candidate = sanitizeInternalPath(from, '')
+  if (!candidate || candidate.startsWith('/login')) {
+    return destination.path
+  }
+  if (profile?.is_platform_admin) {
+    return candidate.startsWith('/admin') ? candidate : destination.path
+  }
+  if (candidate.startsWith('/admin')) {
+    return destination.path
+  }
+  return candidate
 }

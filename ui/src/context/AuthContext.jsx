@@ -80,9 +80,14 @@ export const AuthProvider = ({ children }) => {
   }, [loadProfile])
 
   const logout = useCallback(async () => {
-    await logoutApi()
-    clearTrialSession()
-    setUser(null)
+    try {
+      await logoutApi()
+    } catch {
+      // Tokens are already cleared. The UI must still leave the signed-in state.
+    } finally {
+      clearTrialSession()
+      setUser(null)
+    }
   }, [])
 
   const expireSession = useCallback(() => {

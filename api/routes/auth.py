@@ -239,21 +239,9 @@ def _finalize_password_login(
     explicit_org_id: str | None = None,
     mfa_code: str | None = None,
 ) -> TokenResponse:
-    from local_rag.security.auth_policy import mfa_required_for_user
-    from local_rag.security.user_mfa_store import is_user_mfa_verified, verify_user_mfa_code
+    from api.services.login_mfa import require_login_mfa
 
-    if mfa_required_for_user(user, explicit_org_id=explicit_org_id) and is_user_mfa_verified(user.id):
-        code = (mfa_code or "").strip()
-        if not code:
-            raise HTTPException(
-                status_code=401,
-                detail=problem_detail(
-                    code=ErrorCode.MFA_REQUIRED,
-                    detail="Multi-factor authentication code required.",
-                ),
-            )
-        if not verify_user_mfa_code(user.id, code):
-            raise _invalid_credentials_response()
+    require_login_mfa(user, mfa_code, explicit_org_id=explicit_org_id)
     return _issue_token_pair(user, explicit_org_id=explicit_org_id)
 
 

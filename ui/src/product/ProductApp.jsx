@@ -101,6 +101,7 @@ const tenantAdminAuditPage = wrap(<TenantAdminAuditPage />)
 const requireOrgMembers = <RequireOrgAdmin permission="members" />
 const requireOrgSettings = <RequireOrgAdmin permission="settings" />
 const requireOrgIngest = <RequireOrgAdmin permission="ingest" />
+const requireOrgStructure = <RequireOrgAdmin permission="structure" />
 const OrgPathRedirect = ({ suffix }) => {
   const { orgId } = useParams()
   return <Navigate to={`/app/orgs/${encodeURIComponent(orgId)}/${suffix}`} replace />
@@ -159,8 +160,10 @@ export default function ProductApp() {
       <Route element={requireAuth}>
         <Route path="/change-password" element={changePasswordPage} />
         <Route path="/enroll-mfa" element={mfaEnrollmentPage} />
-        <Route element={tenantLayout}>
-          <Route path="/onboarding" element={onboardingPage} />
+        <Route element={requireOrgStructure}>
+          <Route element={tenantLayout}>
+            <Route path="/onboarding" element={onboardingPage} />
+          </Route>
         </Route>
         <Route element={requireVendor}>
           <Route element={vendorLayout}>

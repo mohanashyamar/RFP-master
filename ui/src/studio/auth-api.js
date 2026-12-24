@@ -154,19 +154,23 @@ export const acceptInvitation = (body) =>
     body: JSON.stringify(body),
   })
 
-export const exchangeSocialToken = async (exchangeToken) => {
+export const exchangeSocialToken = async (exchangeToken, mfaCode = '') => {
+  const body = { exchange_token: exchangeToken }
+  if (mfaCode) body.mfa_code = mfaCode
   const data = await authFetchJson('/api/auth/social/exchange', {
     method: 'POST',
-    body: JSON.stringify({ exchange_token: exchangeToken }),
+    body: JSON.stringify(body),
   })
   setAuthTokens(data)
   return data
 }
 
-export const exchangeSsoToken = async (exchangeToken) => {
+export const exchangeSsoToken = async (exchangeToken, mfaCode = '') => {
+  const body = { exchange_token: exchangeToken }
+  if (mfaCode) body.mfa_code = mfaCode
   const data = await authFetchJson('/api/auth/sso/exchange', {
     method: 'POST',
-    body: JSON.stringify({ exchange_token: exchangeToken }),
+    body: JSON.stringify(body),
   })
   setAuthTokens(data)
   return data

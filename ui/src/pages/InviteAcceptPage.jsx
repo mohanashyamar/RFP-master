@@ -77,9 +77,22 @@ const InviteAcceptPage = () => {
         </div>
 
         {error && (
-          <p className="mt-4 text-sm text-red-600" role="alert">
-            {error}
-          </p>
+          <div className="mt-4 space-y-3">
+            <p className="text-sm text-red-600" role="alert">
+              {error}
+            </p>
+            {!preview && !done && (
+              <div className="space-y-2 text-sm text-slate-600">
+                <p>
+                  Ask the person who invited you to send a new invitation. If you already have an
+                  account, sign in with that account.
+                </p>
+                <Link to="/login" className="block text-center text-sm text-indigo-600 hover:underline">
+                  Go to sign in
+                </Link>
+              </div>
+            )}
+          </div>
         )}
 
         {done && (

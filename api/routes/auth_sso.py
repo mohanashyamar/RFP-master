@@ -42,6 +42,7 @@ router = APIRouter(prefix="/api/auth/sso", tags=["auth", "sso"])
 
 class SsoExchangeRequest(BaseModel):
     exchange_token: str = Field(min_length=10)
+    mfa_code: str | None = None
 
 
 def _public_ui_url() -> str:
@@ -49,8 +50,20 @@ def _public_ui_url() -> str:
     return base or "http://localhost:3000"
 
 
-def _sso_error_redirect() -> RedirectResponse:
-    return RedirectResponse(url=f"{_public_ui_url()}/login?sso_error=1", status_code=302)
+def _sso_error_redirect(org_id: str = "") -> RedirectResponse:
+    query = "sso_error=1"
+    trimmed = (org_id or "").strip()
+    if trimmed:
+        query += f"&org={quote(trimmed)}"
+    return RedirectResponse(url=f"{_public_ui_url()}/login?{query}", status_code=302)
+
+
+def _org_from_sso_state(state: str) -> str:
+    try:
+        org_id, _nonce = parse_sso_state_token(state)
+    except ValueError:
+        return ""
+    return org_id
 
 
 def _sso_success_redirect(exchange: str) -> RedirectResponse:
@@ -130,9 +143,9 @@ def sso_callback(
     _ensure_identity_ready()
     if error:
         log.warning("[security] SSO callback returned an identity-provider error")
-        return _sso_error_redirect()
+        return _sso_error_redirect(_org_from_sso_state(state or ""))
     if not code or not state:
-        raise HTTPException(status_code=400, detail="Missing OIDC code or state.")
+        return _sso_error_redirect(_org_from_sso_state(state or ""))
     try:
         attempt = _require_consumed_attempt(state, provider=SSO_PROVIDER_OIDC)
         row = get_org_sso_config(attempt.org_id)
@@ -152,7 +165,7 @@ def sso_callback(
         return _sso_success_redirect(exchange)
     except ValueError as exc:
         log.warning("[security] SSO callback failed: %s", exc)
-        return _sso_error_redirect()
+        return _sso_error_redirect(_org_from_sso_state(state or ""))
 
 
 @router.post("/saml/acs", responses=RESPONSE_400)
@@ -162,7 +175,7 @@ async def saml_acs(request: Request) -> RedirectResponse:
     saml_response = str(form.get("SAMLResponse") or "").strip()
     relay_state = str(form.get("RelayState") or "").strip()
     if not saml_response or not relay_state:
-        raise HTTPException(status_code=400, detail="Missing SAMLResponse or RelayState.")
+        return _sso_error_redirect(_org_from_sso_state(relay_state))
     try:
         attempt = _require_consumed_attempt(relay_state, provider=SSO_PROVIDER_SAML)
         row = get_org_sso_config(attempt.org_id)
@@ -181,7 +194,7 @@ async def saml_acs(request: Request) -> RedirectResponse:
         return _sso_success_redirect(exchange)
     except ValueError as exc:
         log.warning("[security] SAML ACS failed: %s", exc)
-        return _sso_error_redirect()
+        return _sso_error_redirect(_org_from_sso_state(relay_state))
 
 
 @router.post("/exchange", responses=RESPONSE_401)
@@ -208,8 +221,10 @@ def sso_exchange(body: SsoExchangeRequest) -> TokenResponse:
             status_code=401,
             detail=problem_detail(code=ErrorCode.INVALID_CREDENTIALS, detail="Organization grant missing."),
         )
+    from api.services.login_mfa import require_login_mfa
     from local_rag.db.audit import audit_login
 
+    require_login_mfa(user, body.mfa_code, explicit_org_id=org_id)
     audit_login(user_id=user.id, org_id=org_id, actor_ip="sso")
     log.info("SSO login success user_id=%s org=%s", user.id, org_id)
     return _issue_token_pair(user, explicit_org_id=org_id)

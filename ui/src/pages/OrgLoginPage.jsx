@@ -81,7 +81,18 @@ const OrgLoginPage = () => {
         setError('Enter the code from your authenticator app.')
         return
       }
-      setError(err instanceof Error ? err.message : 'Login failed.')
+      const message = err instanceof Error ? err.message : 'Login failed.'
+      if (mfaStep && message.includes('authenticator code')) {
+        setError('That authenticator code did not match. Try again.')
+      } else if (message === 'Invalid credentials.') {
+        setError('That organization account or password did not match. Check both and try again.')
+      } else if (message.includes('Too many login attempts') || message.includes('Rate limit exceeded')) {
+        setError('Too many sign-in attempts. Wait a minute, then try again.')
+      } else if (message.includes('Password login is disabled')) {
+        setError('This organization requires SSO. Use Sign in with SSO.')
+      } else {
+        setError(message)
+      }
     } finally {
       setSubmitting(false)
     }

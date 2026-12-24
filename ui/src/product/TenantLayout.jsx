@@ -35,7 +35,7 @@ export const TenantLayout = () => {
           canManageMembers={role.canManageMembers}
           canManageSettings={role.canManageSettings}
           canManageIngest={role.canManageIngest}
-          showGuidedSetup={!user?.is_trial}
+          showGuidedSetup={!user?.is_trial && role.canManageStructure}
         />
       )}
       mainClass={mainClass}
