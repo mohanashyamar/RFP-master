@@ -1,4 +1,4 @@
-import { refreshSession } from '../studio/auth-api'
+import { AuthApiError, refreshSession } from '../studio/auth-api'
 import { parseApiDetail } from '../studio/api-errors'
 import { resolveApiUrl } from './api-base-url'
 import { buildApiHeaders } from './api-headers'
@@ -93,8 +93,11 @@ export const fetchWithAuthRetry = async ({
       } else {
         await ensureAccessToken()
       }
-    } catch {
-      clearAuthSession()
+    } catch (err) {
+      const status = err instanceof AuthApiError ? err.status : 0
+      if (status === 401 || status === 403) {
+        clearAuthSession()
+      }
       await throwFromResponse(res, url, method)
     }
     res = await doFetch()

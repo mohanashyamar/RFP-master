@@ -9,7 +9,7 @@ import {
 
 const SAMPLE_QUESTION = 'What are Lumen Sample Company support hours?'
 
-const STEPS = [
+const VISITOR_STEPS = [
   {
     id: 'documents',
     title: 'See the sample documents',
@@ -30,11 +30,33 @@ const STEPS = [
   },
 ]
 
+const MEMBER_STEPS = [
+  {
+    id: 'documents',
+    title: 'Open a library',
+    detail: 'Choose a library and confirm its documents are indexed.',
+    action: 'Open documents',
+  },
+  {
+    id: 'ask',
+    title: 'Ask a question',
+    detail: 'Ask in plain language, then generate an answer from those documents.',
+    action: 'Ask a question',
+  },
+  {
+    id: 'citation',
+    title: 'Open a citation',
+    detail: 'After the answer appears, select a cited source to open the matching passage.',
+    action: '',
+  },
+]
+
 export const VisitorOnboarding = ({ documentsTo, askTo, userId, audience = 'visitor' }) => {
   const [progress, setProgress] = useState(() => readOnboardingProgress(userId))
   const [tourStep, setTourStep] = useState(0)
   const completed = onboardingCompletedCount(progress)
   const visitor = audience === 'visitor'
+  const steps = visitor ? VISITOR_STEPS : MEMBER_STEPS
   const tourOpen = !progress.tourDismissed
 
   if (progress.dismissed) {
@@ -68,7 +90,9 @@ export const VisitorOnboarding = ({ documentsTo, askTo, userId, audience = 'visi
             Quick tour, step {tourStep + 1} of 3
           </h3>
           <p className="mt-1 text-sm text-slate-700">
-            {tourStep === 0 && 'Start with the sample documents. They are already indexed.'}
+            {tourStep === 0 && (visitor
+              ? 'Start with the sample documents. They are already indexed.'
+              : 'Start with a library. Open its documents to see what is indexed.')}
             {tourStep === 1 && 'Ask a question in plain language. The answer uses those documents.'}
             {tourStep === 2 && 'Open a citation to read the passage behind the answer.'}
           </p>
@@ -117,9 +141,10 @@ export const VisitorOnboarding = ({ documentsTo, askTo, userId, audience = 'visi
         </p>
       </div>
       <ol className="space-y-3">
-        {STEPS.map((step, index) => {
+        {steps.map((step, index) => {
           const done = Boolean(progress[step.id])
-          const href = step.id === 'documents' ? documentsTo : `${askTo}?q=${encodeURIComponent(SAMPLE_QUESTION)}`
+          const askHref = visitor ? `${askTo}?q=${encodeURIComponent(SAMPLE_QUESTION)}` : askTo
+          const href = step.id === 'documents' ? documentsTo : askHref
           return (
             <li key={step.id} className="rounded-lg border border-white bg-white px-4 py-3">
               <p className="text-sm font-medium text-slate-900">

@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { clearOrgContext } from '../lib/active-org-id'
 import { clearAuthSession, hasAuthSession } from '../lib/auth-session'
 import {
+  AuthApiError,
   changePassword as changePasswordApi,
   fetchMe,
   login as loginApi,
@@ -16,40 +17,66 @@ import { clearTrialSession, markTrialSession, rememberSessionEnd, isTrialSession
 
 const AuthContext = createContext(null)
 
+const credentialFailure = (err) =>
+  err instanceof AuthApiError && (err.status === 401 || err.status === 403)
+
+const wait = (ms) => new Promise((resolve) => {
+  setTimeout(resolve, ms)
+})
+
+const dropStoredSession = () => {
+  if (isTrialSessionMarked()) rememberSessionEnd('trial_expired')
+  clearAuthSession()
+  clearTrialSession()
+}
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [sessionHold, setSessionHold] = useState(false)
 
   const loadProfile = useCallback(async () => {
     const profile = await fetchMe()
     setUser(profile)
+    setSessionHold(false)
     return profile
   }, [])
 
-  useEffect(() => {
-    let cancelled = false
-    const bootstrap = async () => {
-      if (!hasAuthSession()) {
-        if (!cancelled) setIsLoading(false)
-        return
-      }
+  const bootstrapSession = useCallback(async () => {
+    if (!hasAuthSession()) {
+      setSessionHold(false)
+      setIsLoading(false)
+      return
+    }
+    setIsLoading(true)
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        await refreshSession()
+        try {
+          await refreshSession()
+        } catch (err) {
+          if (credentialFailure(err) || !(err instanceof AuthApiError)) throw err
+        }
         await loadProfile()
-      } catch {
-        if (isTrialSessionMarked()) rememberSessionEnd('trial_expired')
-        clearAuthSession()
-        clearTrialSession()
-        if (!cancelled) setUser(null)
-      } finally {
-        if (!cancelled) setIsLoading(false)
+        setIsLoading(false)
+        return
+      } catch (err) {
+        if (credentialFailure(err) || !(err instanceof AuthApiError)) {
+          dropStoredSession()
+          setUser(null)
+          setSessionHold(false)
+          setIsLoading(false)
+          return
+        }
+        if (attempt < 2) await wait(400 * (attempt + 1))
       }
     }
-    bootstrap()
-    return () => {
-      cancelled = true
-    }
+    setSessionHold(true)
+    setIsLoading(false)
   }, [loadProfile])
+
+  useEffect(() => {
+    bootstrapSession()
+  }, [bootstrapSession])
 
   const login = useCallback(async (email, password, mfaCode = '') => {
     await loginApi(email, password, mfaCode)
@@ -93,9 +120,7 @@ export const AuthProvider = ({ children }) => {
   }, [])
 
   const expireSession = useCallback(() => {
-    if (isTrialSessionMarked()) rememberSessionEnd('trial_expired')
-    clearAuthSession()
-    clearTrialSession()
+    dropStoredSession()
     setUser(null)
   }, [])
 
@@ -118,6 +143,8 @@ export const AuthProvider = ({ children }) => {
       mustChangePassword,
       mfaEnrollmentRequired,
       isLoading,
+      sessionHold,
+      retrySession: bootstrapSession,
       login,
       startTrial,
       loginVendor,
@@ -128,7 +155,7 @@ export const AuthProvider = ({ children }) => {
       refreshProfile: loadProfile,
       loadProfile,
     }
-  }, [user, isLoading, login, startTrial, loginVendor, loginOrg, changePassword, logout, expireSession, loadProfile])
+  }, [user, isLoading, sessionHold, login, startTrial, loginVendor, loginOrg, changePassword, logout, expireSession, loadProfile, bootstrapSession])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

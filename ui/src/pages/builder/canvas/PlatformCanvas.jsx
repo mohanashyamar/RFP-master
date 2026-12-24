@@ -22,7 +22,7 @@ export function PlatformCanvas({ view = 'structure' }) {
   const compactChrome = showStructure
   const { organizations, activeOrgId, setActiveOrgId } = useOrg()
   const canvasOrgId = activeOrgId
-  const { canManageStructure, canManageMembers } = useOrgRole(canvasOrgId)
+  const { canManageStructure, canManageMembers, isOrgAdmin } = useOrgRole(canvasOrgId)
   const structureReadOnly = !canManageStructure
 
   const {
@@ -56,7 +56,7 @@ export function PlatformCanvas({ view = 'structure' }) {
       getPlatformDesign(canvasOrgId),
       listModelsForRole('embedding', { orgId: canvasOrgId }),
       listModelsForRole('rerank', { orgId: canvasOrgId }),
-      listCredentials(),
+      isOrgAdmin ? listCredentials() : Promise.resolve({ credentials: [] }),
     ])
       .then(([d, emb, rnk, creds]) => {
         setDesign(d.design)
@@ -64,7 +64,7 @@ export function PlatformCanvas({ view = 'structure' }) {
         setCredentials(creds.credentials || [])
       })
       .catch((e) => console.error('Failed to load platform design:', e.message))
-  }, [canvasOrgId])
+  }, [canvasOrgId, isOrgAdmin])
 
   const structure = structureData?.structure
   const structureIssues = structureData?.issues ?? []

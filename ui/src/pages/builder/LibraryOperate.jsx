@@ -142,13 +142,14 @@ export default function LibraryOperate({ projectId, displayName, includeConnect 
         <h2 className="text-lg font-semibold text-slate-900">{displayName || projectId}</h2>
         <ProjectStatusBadge status={runtimeRunning ? 'running' : 'stopped'} />
         <span className="text-xs text-slate-500">
-          Pipeline tab: choose embedding/rerank and Save. Indexing applies the compiled manifest (including
-          your model). Start warms this library in memory.
+          {ingestReadOnly
+            ? 'This library is available for search. Pipeline and indexing stay with an administrator.'
+            : 'Pipeline tab: choose embedding/rerank and Save. Indexing applies the compiled manifest (including your model). Start warms this library in memory.'}
         </span>
-        {runtimeRunning ? (
+        {ingestReadOnly ? null : runtimeRunning ? (
           <button
             type="button"
-            disabled={busy || ingestReadOnly}
+            disabled={busy}
             onClick={handleStop}
             title="Unload this library from memory (warm cache)"
             className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg disabled:opacity-50"
@@ -158,7 +159,7 @@ export default function LibraryOperate({ projectId, displayName, includeConnect 
         ) : (
           <button
             type="button"
-            disabled={busy || ingestReadOnly}
+            disabled={busy}
             onClick={handleStart}
             title="Preload this library in memory for faster per-library queries"
             className="px-3 py-1.5 text-sm border border-emerald-600 text-emerald-800 rounded-lg disabled:opacity-50"

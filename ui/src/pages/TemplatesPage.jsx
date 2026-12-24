@@ -44,7 +44,7 @@ function isTemplateDraftDirty(draft, detail, detailLoading) {
   )
 }
 
-export default function TemplatesPage({ embedded = false, onDirtyChange }) {
+export default function TemplatesPage({ embedded = false, readOnly = false, onDirtyChange }) {
   const { data, isLoading } = usePromptTemplatesList()
   const { saveTemplate, removeTemplate } = usePromptTemplateMutations()
   const templates = data?.templates || []
@@ -78,6 +78,7 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
   }, [draft, detail, detailLoading, onDirtyChange])
 
   const handleNew = () => {
+    if (readOnly) return
     setSelectedId(null)
     setDraft(emptyDraft())
     setIdError('')
@@ -110,6 +111,7 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
   }
 
   const handleSave = async () => {
+    if (readOnly) return
     if (draft.is_builtin) {
       toast.message('Built-in templates cannot be overwritten. Use “Save as new”.')
       return
@@ -130,7 +132,7 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
   handleSaveRef.current = handleSave
 
   useEffect(() => {
-    if (!embedded) return
+    if (!embedded || readOnly) return
     const onKeyDown = (event) => {
       const mod = event.metaKey || event.ctrlKey
       if (!mod || event.key.toLowerCase() !== 's') return
@@ -141,9 +143,10 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
     }
     globalThis.addEventListener('keydown', onKeyDown)
     return () => globalThis.removeEventListener('keydown', onKeyDown)
-  }, [embedded, draft, detail, detailLoading])
+  }, [embedded, readOnly, draft, detail, detailLoading])
 
   const handleSaveAsNew = async () => {
+    if (readOnly) return
     if (!runValidation()) return
     const baseId = draft.id.trim() || slugFromLabel(draft.label)
     const newId = `${baseId}_copy`.slice(0, 64)
@@ -166,14 +169,14 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
   }
 
   const handleDelete = async () => {
-    if (!selectedId || draft.is_builtin) return
+    if (readOnly || !selectedId || draft.is_builtin) return
     if (!globalThis.confirm(`Delete template "${draft.label}"?`)) return
     await removeTemplate.mutateAsync(selectedId)
     handleNew()
   }
 
   const editorBusy = saveTemplate.isPending || removeTemplate.isPending || detailLoading
-  const showEditor = draft.isNew || selectedId
+  const showEditor = readOnly ? Boolean(selectedId) : (draft.isNew || selectedId)
 
   return (
     <div className="space-y-6">
@@ -190,7 +193,7 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
           </Button>
         </div>
       )}
-      {embedded && (
+      {embedded && !readOnly && (
         <div className="flex justify-end">
           <Button type="button" size="sm" onClick={handleNew}>
             + New template
@@ -230,7 +233,7 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
             {detailLoading && !draft.isNew && (
               <p className="text-sm text-slate-500">Loading template…</p>
             )}
-            {draft.is_builtin && (
+            {draft.is_builtin && !readOnly && (
               <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
                 Built-in template — edit fields then use “Save as new” to create your own copy.
               </p>
@@ -240,8 +243,9 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
               <input
                 type="text"
                 value={draft.label}
+                disabled={readOnly}
                 onChange={(e) => handleLabelChange(e.target.value)}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm disabled:bg-slate-50"
               />
             </label>
             <label className="block text-sm">
@@ -249,7 +253,7 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
               <input
                 type="text"
                 value={draft.id}
-                disabled={!draft.isNew || draft.is_builtin}
+                disabled={readOnly || !draft.isNew || draft.is_builtin}
                 onChange={(e) => {
                   setDraft((d) => ({ ...d, id: e.target.value, idTouched: true }))
                   setIdError('')
@@ -267,8 +271,9 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
               <input
                 type="text"
                 value={draft.domain}
+                disabled={readOnly}
                 onChange={(e) => setDraft((d) => ({ ...d, domain: e.target.value }))}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm disabled:bg-slate-50"
               />
             </label>
             <label className="block text-sm">
@@ -276,8 +281,9 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
               <textarea
                 rows={6}
                 value={draft.answer_system}
+                disabled={readOnly}
                 onChange={(e) => setDraft((d) => ({ ...d, answer_system: e.target.value }))}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"
+                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono disabled:bg-slate-50"
               />
             </label>
             <label className="block text-sm">
@@ -285,11 +291,12 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
               <textarea
                 rows={4}
                 value={draft.user_template}
+                disabled={readOnly}
                 onChange={(e) => {
                   setDraft((d) => ({ ...d, user_template: e.target.value }))
                   setUserTemplateError('')
                 }}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono"
+                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono disabled:bg-slate-50"
               />
               {userTemplateError && (
                 <p className="text-xs text-red-600 mt-1" role="alert">
@@ -301,6 +308,7 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
                 <code className="bg-slate-100 px-1 rounded">{'{{context}}'}</code>
               </p>
             </label>
+            {readOnly ? null : (
             <div className="flex flex-wrap gap-2">
               {!draft.is_builtin && (
                 <Button type="button" disabled={editorBusy} onClick={handleSave}>
@@ -330,10 +338,11 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
                 </Button>
               )}
             </div>
+            )}
           </div>
         ) : (
           <p className="text-sm text-slate-500 border border-dashed border-slate-300 rounded-xl p-6">
-            Select a template to edit, or create a new one.
+            {readOnly ? 'Select a template to review it.' : 'Select a template to edit, or create a new one.'}
           </p>
         )}
       </div>
@@ -343,10 +352,12 @@ export default function TemplatesPage({ embedded = false, onDirtyChange }) {
 
 TemplatesPage.propTypes = {
   embedded: PropTypes.bool,
+  readOnly: PropTypes.bool,
   onDirtyChange: PropTypes.func,
 }
 
 TemplatesPage.defaultProps = {
   embedded: false,
+  readOnly: false,
   onDirtyChange: undefined,
 }

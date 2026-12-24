@@ -6,8 +6,11 @@ import {
   revokeMyMcpApiKey,
   rotateMyMcpApiKey,
 } from '../../lib/org-admin-api'
+import { useAuth } from '../../context/AuthContext'
 
 export const MyMcpKeysPanel = ({ orgId }) => {
+  const { user } = useAuth()
+  const readOnly = Boolean(user?.is_trial)
   const [keys, setKeys] = useState([])
   const [label, setLabel] = useState('')
   const [createdSecret, setCreatedSecret] = useState('')
@@ -101,8 +104,9 @@ export const MyMcpKeysPanel = ({ orgId }) => {
     <div className="border border-slate-200 rounded-xl p-4 space-y-3">
       <h3 className="text-sm font-semibold text-slate-900">My MCP keys</h3>
       <p className="text-xs text-slate-500">
-        Create a personal API key for MCP clients (Cursor, Claude Desktop). Keys are scoped to you
-        and this organization only.
+        {readOnly
+          ? 'Demo sessions can review connection details. Creating a personal MCP key needs a full account.'
+          : 'Create a personal API key for MCP clients (Cursor, Claude Desktop). Keys are scoped to you and this organization only.'}
       </p>
       {panelMessage && (
         <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
@@ -119,26 +123,28 @@ export const MyMcpKeysPanel = ({ orgId }) => {
           {createdSecret}
         </div>
       )}
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="flex-1 min-w-40">
-          <span className="block text-xs font-medium text-slate-600">Label (optional)</span>
-          <input
-            type="text"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            className="mt-1 w-full border border-slate-300 rounded-md px-2 py-1 text-sm"
-            aria-label="MCP key label"
-          />
-        </label>
-        <button
-          type="button"
-          disabled={panelBusy}
-          onClick={handleCreate}
-          className="text-xs px-3 py-1.5 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50"
-        >
-          {panelBusy ? 'Working…' : 'Create key'}
-        </button>
-      </div>
+      {readOnly ? null : (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex-1 min-w-40">
+            <span className="block text-xs font-medium text-slate-600">Label (optional)</span>
+            <input
+              type="text"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              className="mt-1 w-full border border-slate-300 rounded-md px-2 py-1 text-sm"
+              aria-label="MCP key label"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={panelBusy}
+            onClick={handleCreate}
+            className="text-xs px-3 py-1.5 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {panelBusy ? 'Working…' : 'Create key'}
+          </button>
+        </div>
+      )}
       <ul className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
         {keys.length === 0 ? (
           <li className="py-2 px-3 text-xs text-slate-500">No personal MCP keys yet.</li>
@@ -147,7 +153,7 @@ export const MyMcpKeysPanel = ({ orgId }) => {
             <li key={key.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
               <span className="flex-1 font-medium text-slate-800">{key.label || `Key ${key.id}`}</span>
               <span className="text-slate-500">{key.revoked_at ? 'Revoked' : 'Active'}</span>
-              {!key.revoked_at && (
+              {!readOnly && !key.revoked_at && (
                 <>
                   <button
                     type="button"

@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { PageHeader } from '../../../components/PageHeader'
 import { OrgAiBehaviorPanel } from '../../../components/org/OrgAiBehaviorPanel'
 import { OrgApiKeysPanel } from '../../../components/org/OrgApiKeysPanel'
+import { OrgAuditEventsPanel } from '../../../components/org/OrgAuditEventsPanel'
 import { OrgAuditRetentionPanel } from '../../../components/org/OrgAuditRetentionPanel'
 import { OrgConnectorsPanel } from '../../../components/org/OrgConnectorsPanel'
 import { OrgIngestConfigPanel } from '../../../components/org/OrgIngestConfigPanel'
@@ -143,8 +144,11 @@ export const TenantAdminAuditPage = () => {
     <div className="space-y-4">
       <PageHeader
         title="Audit"
-        description="How long this organization keeps audit records."
+        description="Recent organization activity and how long audit records are kept."
       />
+      <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <OrgAuditEventsPanel orgId={activeOrgId} />
+      </section>
       <section className="rounded-xl border border-slate-200 bg-white p-5">
         <OrgAuditRetentionPanel orgId={activeOrgId} readOnly={!role.canManageSettings} />
       </section>

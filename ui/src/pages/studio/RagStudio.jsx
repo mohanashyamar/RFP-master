@@ -18,6 +18,7 @@ import {
 } from '../../studio/api'
 import { listActiveModels } from '../../studio/model-catalog-api'
 import { useOrg } from '../../context/OrgContext'
+import { useOrgRole } from '../../hooks/useOrgRole'
 import {
   getStorageProfiles,
   getStructure,
@@ -36,6 +37,7 @@ const mergeCorpusTags = (defaults, existing) => ({
 
 export default function RagStudio({ initialStep = 1, onStepChange }) {
   const { activeOrgId } = useOrg()
+  const { canManageSettings } = useOrgRole(activeOrgId)
   const [step, setStep] = useState(initialStep)
   const [embeddingModels, setEmbeddingModels] = useState([])
   const [rerankerModels, setRerankerModels] = useState([])
@@ -545,7 +547,7 @@ export default function RagStudio({ initialStep = 1, onStepChange }) {
 
       {renderStep()}
 
-      <ItManifestPanel projectId={projectId} />
+      {canManageSettings ? <ItManifestPanel projectId={projectId} /> : null}
 
       <footer className="mt-8 flex flex-wrap gap-3">
         {step > 1 && (

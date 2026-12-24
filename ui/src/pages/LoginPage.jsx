@@ -27,6 +27,7 @@ const LoginPage = () => {
   const [ssoEnabled, setSsoEnabled] = useState(false)
   const [trialEnabled, setTrialEnabled] = useState(false)
   const [trialStarting, setTrialStarting] = useState(false)
+  const [signInOptionsError, setSignInOptionsError] = useState('')
   const [socialProviders, setSocialProviders] = useState([])
 
   useEffect(() => {
@@ -53,7 +54,10 @@ const LoginPage = () => {
         if (!cancelled) setTrialEnabled(Boolean(status?.enabled))
       })
       .catch(() => {
-        if (!cancelled) setTrialEnabled(false)
+        if (!cancelled) {
+          setTrialEnabled(false)
+          setSignInOptionsError('The demo could not be checked. Refresh the page to try again.')
+        }
       })
     return () => {
       cancelled = true
@@ -70,7 +74,10 @@ const LoginPage = () => {
         }
       })
       .catch(() => {
-        if (!cancelled) setSocialProviders([])
+        if (!cancelled) {
+          setSocialProviders([])
+          setSignInOptionsError('Sign-in options could not be checked. Refresh the page to try again.')
+        }
       })
     return () => {
       cancelled = true
@@ -174,6 +181,11 @@ const LoginPage = () => {
         <p className="mt-4 text-sm text-slate-500">
           Search indexed documents, review passages, and generate grounded answers.
         </p>
+        {signInOptionsError && (
+          <p className="mt-4 text-sm text-slate-700" role="status">
+            {signInOptionsError}
+          </p>
+        )}
         {trialEnabled && (
           <div className="mt-6 rounded-xl border border-indigo-100 bg-indigo-50 p-4">
             <Button

@@ -1,12 +1,16 @@
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { VisitorOnboarding } from './VisitorOnboarding'
 
 describe('VisitorOnboarding', () => {
   beforeEach(() => {
     localStorage.clear()
+  })
+
+  afterEach(() => {
+    cleanup()
   })
 
   it('walks the visitor tour and links the sample documents', async () => {
@@ -28,5 +32,29 @@ describe('VisitorOnboarding', () => {
     )
     await user.click(screen.getByRole('button', { name: 'Next' }))
     expect(screen.getByText('Quick tour, step 2 of 3')).toBeInTheDocument()
+  })
+
+  it('uses organization wording for a member', () => {
+    render(
+      <MemoryRouter>
+        <VisitorOnboarding
+          documentsTo="/app/orgs/org-a/documents"
+          askTo="/app/orgs/org-a/query"
+          userId="member-1"
+          audience="member"
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('Get started')).toBeInTheDocument()
+    expect(screen.getByText('Start with a library. Open its documents to see what is indexed.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open documents' })).toHaveAttribute(
+      'href',
+      '/app/orgs/org-a/documents',
+    )
+    expect(screen.getByRole('link', { name: 'Ask a question' })).toHaveAttribute(
+      'href',
+      '/app/orgs/org-a/query',
+    )
+    expect(screen.queryByText(/sample handbook/i)).not.toBeInTheDocument()
   })
 })

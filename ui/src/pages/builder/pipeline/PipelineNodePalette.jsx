@@ -3,7 +3,12 @@ import { useMemo, useState } from 'react'
 import { writePipelineBlockDragId } from '../../../lib/product-storage-keys'
 import { filterPaletteSections } from './pipeline-palette-catalog'
 
-export const PipelineNodePalette = ({ selectedBlockId, onSelectBlock, optionalOnCanvas = [] }) => {
+export const PipelineNodePalette = ({
+  selectedBlockId,
+  onSelectBlock,
+  optionalOnCanvas = [],
+  readOnly = false,
+}) => {
   const [query, setQuery] = useState('')
   const sections = useMemo(() => filterPaletteSections(query), [query])
   const onCanvasSet = new Set(optionalOnCanvas)
@@ -17,7 +22,7 @@ export const PipelineNodePalette = ({ selectedBlockId, onSelectBlock, optionalOn
   }
 
   const handleDragStart = (event, entry) => {
-    if (entry.kind !== 'optional' || onCanvasSet.has(entry.id)) return
+    if (readOnly || entry.kind !== 'optional' || onCanvasSet.has(entry.id)) return
     writePipelineBlockDragId(event.dataTransfer, entry.id)
     event.dataTransfer.effectAllowed = 'copy'
   }
@@ -46,14 +51,14 @@ export const PipelineNodePalette = ({ selectedBlockId, onSelectBlock, optionalOn
                 <li key={`${section.id}-${entry.id}`}>
                   <button
                     type="button"
-                    draggable={entry.kind === 'optional' && !onCanvas}
+                    draggable={!readOnly && entry.kind === 'optional' && !onCanvas}
                     onDragStart={(e) => handleDragStart(e, entry)}
                     onClick={() => handleSelect(entry)}
                     className={`w-full text-left text-xs px-2 py-1.5 rounded-lg transition-colors ${
                       active && entry.kind === 'block'
                         ? 'bg-indigo-600 text-white'
                         : 'text-slate-700 hover:bg-white border border-transparent hover:border-slate-200'
-                    } ${entry.kind === 'optional' && !onCanvas ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                    } ${!readOnly && entry.kind === 'optional' && !onCanvas ? 'cursor-grab active:cursor-grabbing' : ''}`}
                   >
                     <span className="font-medium">{entry.label}</span>
                     {entry.hint && (
@@ -73,7 +78,9 @@ export const PipelineNodePalette = ({ selectedBlockId, onSelectBlock, optionalOn
         </div>
       ))}
       <p className="text-[10px] text-slate-500 px-1">
-        Drag extensions onto the canvas between connected core blocks.
+        {readOnly
+          ? 'Pipeline settings are read-only for this account.'
+          : 'Drag extensions onto the canvas between connected core blocks.'}
       </p>
     </div>
   )
@@ -83,4 +90,5 @@ PipelineNodePalette.propTypes = {
   selectedBlockId: PropTypes.string,
   onSelectBlock: PropTypes.func.isRequired,
   optionalOnCanvas: PropTypes.arrayOf(PropTypes.string),
+  readOnly: PropTypes.bool,
 }

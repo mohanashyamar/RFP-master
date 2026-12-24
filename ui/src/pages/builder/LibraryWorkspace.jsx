@@ -9,6 +9,7 @@ import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { useSafeNavigate } from '../../hooks/useSafeNavigate'
 import { sanitizeInternalPath } from '../../lib/safe-internal-path'
 import { useTenantRoutes } from '../../hooks/useTenantRoutes'
+import { useOrgRole } from '../../hooks/useOrgRole'
 import { listProjects } from '../../studio/api'
 import { LIBRARY_TABS } from '../../studio/copy'
 import { studioNavTabClass } from '../../lib/studio-nav-tabs'
@@ -22,6 +23,7 @@ export const LibraryWorkspace = () => {
   const navigate = useSafeNavigate(routes.libraries)
   const queryClient = useQueryClient()
   const { activeOrgId } = useOrg()
+  const { canManageStructure } = useOrgRole(activeOrgId)
   const { setActiveLibrary } = useLibrary()
   const { data: structureData, refetch } = useWorkspaceStructure(activeOrgId)
   const { data: projectsData } = useQuery({
@@ -90,13 +92,15 @@ export const LibraryWorkspace = () => {
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            onClick={() => setDuplicateOpen(true)}
-            className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg hover:bg-white text-slate-700"
-          >
-            Duplicate library
-          </button>
+          {canManageStructure ? (
+            <button
+              type="button"
+              onClick={() => setDuplicateOpen(true)}
+              className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg hover:bg-white text-slate-700"
+            >
+              Duplicate library
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => navigate(routes.libraries)}

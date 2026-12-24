@@ -54,6 +54,7 @@ const InviteAcceptPage = () => {
     }
   }
 
+  const orgLabel = preview?.org_display_name || preview?.org_id || done?.org_display_name || done?.org_id
   const loginHref = preview?.org_id
     ? `/login?org=${encodeURIComponent(preview.org_id)}`
     : '/login'
@@ -98,7 +99,7 @@ const InviteAcceptPage = () => {
         {done && (
           <div className="mt-6 space-y-3">
             <p className="text-sm text-slate-700">
-              You now have access to {done.org_id} as {done.role}. Sign in to continue.
+              You now have access to {done.org_display_name || done.org_id} as {done.role}. Sign in to continue.
             </p>
             {done.next === 'sso' && ssoHref ? (
               <a
@@ -119,7 +120,7 @@ const InviteAcceptPage = () => {
           <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
             <p className="text-sm text-slate-600">
               Invitation for <span className="font-medium text-slate-800">{preview.email}</span>
-              {' '}to join {preview.org_id} as {preview.role}.
+              {' '}to join {orgLabel} as {preview.role}.
             </p>
             {!preview.existing_user && (
               <label className="block text-sm font-medium text-slate-700">
@@ -146,6 +147,9 @@ const InviteAcceptPage = () => {
                   className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600"
                   aria-label="New password"
                 />
+                <span className="mt-1 block text-xs font-normal text-slate-500">
+                  Use at least 8 characters.
+                </span>
               </label>
             )}
             {preview.force_sso && (

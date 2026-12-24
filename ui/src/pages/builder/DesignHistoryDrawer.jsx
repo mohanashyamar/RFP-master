@@ -9,6 +9,7 @@ export const DesignHistoryDrawer = ({
   open,
   projectId,
   busy,
+  readOnly = false,
   onClose,
   onRestore,
 }) => {
@@ -76,6 +77,7 @@ export const DesignHistoryDrawer = ({
             ×
           </button>
         </div>
+        {readOnly ? null : (
         <div className="px-4 py-3 border-b border-slate-100 space-y-2">
           <label className="text-xs font-medium text-slate-600" htmlFor="snapshot-name">
             Save named snapshot
@@ -100,6 +102,7 @@ export const DesignHistoryDrawer = ({
             </button>
           </div>
         </div>
+        )}
         <div className="flex-1 overflow-y-auto px-4 py-2">
           {loading && <p className="text-sm text-slate-500">Loading…</p>}
           {error && <p className="text-sm text-red-700 bg-red-50 p-2 rounded">{error}</p>}
@@ -111,8 +114,10 @@ export const DesignHistoryDrawer = ({
               <li key={row.snapshot_id}>
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={() => onRestore(row.snapshot_id)}
+                  disabled={busy || readOnly}
+                  onClick={() => {
+                    if (!readOnly) onRestore(row.snapshot_id)
+                  }}
                   className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50 border border-transparent hover:border-slate-200 disabled:opacity-50"
                 >
                   <span className="text-sm font-medium text-slate-900 block">{row.name}</span>
@@ -134,6 +139,7 @@ DesignHistoryDrawer.propTypes = {
   open: PropTypes.bool,
   projectId: PropTypes.string,
   busy: PropTypes.bool,
+  readOnly: PropTypes.bool,
   onClose: PropTypes.func.isRequired,
   onRestore: PropTypes.func.isRequired,
 }

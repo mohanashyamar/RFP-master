@@ -155,6 +155,7 @@ export const PipelineBlockInspector = ({
         <span className="block">Embedding override</span>
         <select
           className="mt-1 w-full border rounded px-2 py-1"
+          disabled={busy}
           value={overrides.embedding?.model_id || ''}
           onChange={(e) =>
             setDesign((d) => ({
@@ -178,6 +179,7 @@ export const PipelineBlockInspector = ({
         <span className="block">Rerank override</span>
         <select
           className="mt-1 w-full border rounded px-2 py-1"
+          disabled={busy}
           value={overrides.rerank?.model_id || ''}
           onChange={(e) =>
             setDesign((d) => ({

@@ -63,7 +63,15 @@ export const OrgProvider = ({ children }) => {
   const [activeOrgId, setActiveOrgId] = useState(() => routeOrgId || getActiveOrgId())
   const userSelectedOrgRef = useRef('')
   const lastSyncedRouteOrgRef = useRef(null)
-  const { isAuthenticated, isPlatformAdmin, orgGrants, expireSession } = useAuth()
+  const {
+    isAuthenticated,
+    isPlatformAdmin,
+    orgGrants,
+    expireSession,
+    mustChangePassword,
+    mfaEnrollmentRequired,
+  } = useAuth()
+  const accountReady = isAuthenticated && !mustChangePassword && !mfaEnrollmentRequired
 
   const {
     data,
@@ -75,7 +83,7 @@ export const OrgProvider = ({ children }) => {
     queryKey: ['organizations'],
     queryFn: listOrganizations,
     refetchInterval: 10_000,
-    enabled: isAuthenticated,
+    enabled: accountReady,
     retry: shouldRetryOrganizationQuery,
   })
 

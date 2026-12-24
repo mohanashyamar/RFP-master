@@ -86,6 +86,17 @@ describe('LoginPage', () => {
     expect(screen.queryByText(/Dev tools/)).not.toBeInTheDocument()
   })
 
+  it('explains when the demo check fails', async () => {
+    fetchTrialStatus.mockRejectedValue(new Error('Rate limit exceeded.'))
+    render(
+      <MemoryRouter>
+        <LoginPage />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('The demo could not be checked. Refresh the page to try again.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try the demo' })).not.toBeInTheDocument()
+  })
+
   it('shows one SSO action after an SSO error', async () => {
     getSsoStatus.mockResolvedValue({ enabled: true })
     render(

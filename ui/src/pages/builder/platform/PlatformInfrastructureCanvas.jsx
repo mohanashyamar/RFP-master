@@ -110,11 +110,16 @@ export function PlatformInfrastructureCanvas({
   }, [design, selected, orgId, setNodes, setEdges])
 
   const refreshCredentials = useCallback(async () => {
+    if (readOnly) {
+      setCredentials([])
+      onCredentialsChange?.([])
+      return
+    }
     const creds = await listCredentials()
     const list = creds.credentials || []
     setCredentials(list)
     onCredentialsChange?.(list)
-  }, [onCredentialsChange])
+  }, [onCredentialsChange, readOnly])
 
   const handleSave = async (options = {}) => {
     if (readOnly || !orgId || !design) return

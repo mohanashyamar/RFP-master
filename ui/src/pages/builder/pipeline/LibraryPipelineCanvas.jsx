@@ -20,6 +20,7 @@ import {
 import { listModelsForRole } from '../../../studio/model-catalog-api'
 import { fetchCapabilities } from '../../../studio/api'
 import { useOrg } from '../../../context/OrgContext'
+import { useOrgRole } from '../../../hooks/useOrgRole'
 import { useCanvasPositions } from '../../../hooks/useCanvasPositions'
 import { COPY } from '../../../studio/copy'
 import { readTemplateDragId, readPipelineBlockDragId } from '../../../lib/product-storage-keys.js'
@@ -62,6 +63,8 @@ export const LibraryPipelineCanvas = ({
   onDirtyChange,
 }) => {
   const { activeOrgId } = useOrg()
+  const { canManageStructure } = useOrgRole(activeOrgId)
+  const readOnly = !canManageStructure
   const [design, setDesign] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -151,7 +154,7 @@ export const LibraryPipelineCanvas = ({
       buildPipelineNodes(design, selected, projectId, { templateDropActive: templateDragActive }),
     )
     setEdges(buildPipelineEdges(design.canvas?.edges))
-  }, [design, selected, projectId, templateDropActive, setNodes, setEdges])
+  }, [design, selected, projectId, templateDragActive, setNodes, setEdges])
 
   const persistDesign = async (payload, options = {}) => {
     const res = await saveLibraryDesign(projectId, payload, true, {
@@ -172,7 +175,7 @@ export const LibraryPipelineCanvas = ({
   }
 
   const handleSave = async (options = {}) => {
-    if (!projectId || !design) return
+    if (readOnly || !projectId || !design) return
     setBusy(true)
     setError('')
     setMessage('')
@@ -201,7 +204,7 @@ export const LibraryPipelineCanvas = ({
   }
 
   const handleReset = async () => {
-    if (!projectId) return
+    if (readOnly || !projectId) return
     if (!globalThis.confirm('Reset all pipeline settings to defaults for this library?')) return
     setBusy(true)
     setError('')
@@ -251,27 +254,6 @@ export const LibraryPipelineCanvas = ({
     takeSnapshot(historyState())
   }, [takeSnapshot, historyState])
 
-  useEffect(() => {
-    const onKeyDown = (event) => {
-      handlePipelineCanvasKeyDown(event, {
-        handleSave,
-        handleUndo,
-        handleRedo,
-        setSpotlightOpen,
-        setShortcutsOpen,
-        nodes,
-        setNodes,
-        takeSnapshot,
-        historyState,
-        clipboardRef,
-        toast,
-        handleFitView,
-      })
-    }
-    globalThis.addEventListener('keydown', onKeyDown)
-    return () => globalThis.removeEventListener('keydown', onKeyDown)
-  }, [handleSave, handleUndo, handleRedo, nodes, setNodes, takeSnapshot, historyState, handleFitView])
-
   const onNodeContextMenu = useCallback((event, node) => {
     event.preventDefault()
     setContextMenu({
@@ -305,6 +287,7 @@ export const LibraryPipelineCanvas = ({
   const handleCanvasDrop = async (event) => {
     event.preventDefault()
     setTemplateDragActive(false)
+    if (readOnly) return
     if (handlePaletteBlockDrop(event)) return
     if (!projectId) return
     const templateId = readTemplateDragId(event.dataTransfer)
@@ -349,6 +332,27 @@ export const LibraryPipelineCanvas = ({
     if (inst) inst.fitView({ padding: 0.2, duration: 200 })
   }
 
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      handlePipelineCanvasKeyDown(event, {
+        handleSave,
+        handleUndo,
+        handleRedo,
+        setSpotlightOpen,
+        setShortcutsOpen,
+        nodes,
+        setNodes,
+        takeSnapshot,
+        historyState,
+        clipboardRef,
+        toast,
+        handleFitView,
+      })
+    }
+    globalThis.addEventListener('keydown', onKeyDown)
+    return () => globalThis.removeEventListener('keydown', onKeyDown)
+  }, [handleSave, handleUndo, handleRedo, nodes, setNodes, takeSnapshot, historyState, handleFitView])
+
   const handleTraceDone = (payload) => {
     const traces = payload?.traces
     if (!traces?.length) {
@@ -387,7 +391,7 @@ export const LibraryPipelineCanvas = ({
   }
 
   const handleRestoreSnapshot = async (snapshotId) => {
-    if (!projectId) return
+    if (readOnly || !projectId) return
     setBusy(true)
     setError('')
     try {
@@ -417,7 +421,7 @@ export const LibraryPipelineCanvas = ({
 
   const handleRemoveOptionalBlock = useCallback(
     (blockId) => {
-      if (!isOptionalPipelineBlock(blockId)) return
+      if (readOnly || !isOptionalPipelineBlock(blockId)) return
       takeSnapshot(historyState())
       const result = removeOptionalBlockFromGraph({ blockId, nodes, edges })
       const canvas = serializePipelineCanvas(result.nodes, result.edges)
@@ -427,11 +431,12 @@ export const LibraryPipelineCanvas = ({
       if (selected === blockId) setSelected('ingest')
       setContextMenu(null)
     },
-    [nodes, edges, takeSnapshot, historyState, selected, setNodes, setEdges],
+    [nodes, edges, takeSnapshot, historyState, selected, setNodes, setEdges, readOnly],
   )
 
   const handlePaletteBlockDrop = useCallback(
     (event) => {
+      if (readOnly) return false
       const blockId = readPipelineBlockDragId(event.dataTransfer)
       if (!blockId) return false
       const container = canvasContainerRef.current
@@ -469,7 +474,7 @@ export const LibraryPipelineCanvas = ({
       setMessage(`Added ${blockId} to the pipeline canvas.`)
       return true
     },
-    [nodes, edges, design?.blocks, takeSnapshot, historyState, setNodes, setEdges],
+    [nodes, edges, design?.blocks, takeSnapshot, historyState, setNodes, setEdges, readOnly],
   )
 
   const tracedEdges = useMemo(() => {
@@ -517,11 +522,13 @@ export const LibraryPipelineCanvas = ({
         <StudioCanvasToolbar
           isDirty={isDirty}
           busy={busy}
-          onSave={handleSave}
-          onReset={handleReset}
+          onSave={readOnly ? undefined : handleSave}
+          onReset={readOnly ? undefined : handleReset}
+          saveDisabled={readOnly}
+          showReset={!readOnly}
           onFitView={handleFitView}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
+          onUndo={readOnly ? undefined : handleUndo}
+          onRedo={readOnly ? undefined : handleRedo}
           canUndo={canUndo}
           canRedo={canRedo}
           onExportPng={handleExportPng}
@@ -535,6 +542,7 @@ export const LibraryPipelineCanvas = ({
           selectedBlockId={selected}
           onSelectBlock={setSelected}
           optionalOnCanvas={optionalOnCanvas}
+          readOnly={readOnly}
         />
       }
       inspector={
@@ -547,7 +555,7 @@ export const LibraryPipelineCanvas = ({
           design={design}
           setDesign={setDesign}
           updateBlock={updateBlock}
-          busy={busy}
+          busy={busy || readOnly}
           llmConfigured={llmConfigured}
         />
       }
@@ -579,8 +587,8 @@ export const LibraryPipelineCanvas = ({
           onDragOver={handleCanvasDragOver}
           onDrop={handleCanvasDrop}
           nodeTypes={NODE_TYPES}
-          nodesDraggable
-          nodesConnectable
+          nodesDraggable={!readOnly}
+          nodesConnectable={!readOnly}
           elementsSelectable
           multiSelectionKeyCode="Shift"
           selectionOnDrag
@@ -634,6 +642,7 @@ export const LibraryPipelineCanvas = ({
       projectId={projectId}
       busy={busy}
       onClose={() => setHistoryOpen(false)}
+      readOnly={readOnly}
       onRestore={handleRestoreSnapshot}
     />
     <CanvasSpotlight

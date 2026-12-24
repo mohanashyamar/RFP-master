@@ -91,8 +91,8 @@ const librariesShell = <LibrariesShell />
 const librariesList = <LibrariesList />
 const libraryWorkspace = <LibraryWorkspace />
 const navigateToDocuments = <Navigate to="documents" replace />
-const libraryDocumentsPage = <LibraryDocumentsPage />
-const libraryDesignPage = <LibraryDesignPage />
+const libraryDocumentsPage = wrap(<LibraryDocumentsPage />)
+const libraryDesignPage = wrap(<LibraryDesignPage />)
 const libraryConnectPage = <LibraryConnectPage />
 const tenantDocumentExplorer = wrap(<TenantDocumentExplorer />)
 const queryPage = wrap(<QueryPage />)

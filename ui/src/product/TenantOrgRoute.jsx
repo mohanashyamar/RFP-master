@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react'
-import { Navigate, Outlet, useLocation, useParams } from 'react-router-dom'
+import { Link, Outlet, useParams } from 'react-router-dom'
 import { buildTenantRoutes } from '../components/navigation/nav-routes'
 import { useOrg } from '../context/OrgContext'
 import { setActiveOrgIdCache } from '../lib/active-org-id'
@@ -7,7 +7,6 @@ import { setActiveOrgIdCache } from '../lib/active-org-id'
 /** Validates :orgId in URL, syncs X-Org-Id cache, and renders tenant child routes. */
 export const TenantOrgRoute = () => {
   const { orgId } = useParams()
-  const location = useLocation()
   const { organizations, isLoading, orgLoadError } = useOrg()
 
   useLayoutEffect(() => {
@@ -48,7 +47,17 @@ export const TenantOrgRoute = () => {
   if (!allowed) {
     const fallbackId = organizations[0].id
     const target = buildTenantRoutes(fallbackId).home
-    return <Navigate to={target} replace state={{ from: location.pathname }} />
+    return (
+      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-900">
+        <p className="font-semibold">This organization is not available</p>
+        <p className="mt-1 text-amber-800">
+          You do not have access to {orgId}. Open an organization you belong to.
+        </p>
+        <Link to={target} className="mt-3 inline-flex text-indigo-700 font-medium hover:underline">
+          Go to your organization
+        </Link>
+      </div>
+    )
   }
 
   return <Outlet />

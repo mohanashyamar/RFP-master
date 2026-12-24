@@ -4,16 +4,17 @@ import { clearAuthSession, getRefreshToken, setAuthTokens } from '../lib/auth-se
 import { parseApiDetail } from './api-errors'
 
 export class AuthApiError extends Error {
-  constructor(message, code = '') {
+  constructor(message, code = '', status = 0) {
     super(message)
     this.name = 'AuthApiError'
     this.code = code
+    this.status = status
   }
 }
 
 const parseAuthError = async (res) => {
   const bodyText = await res.text()
-  if (!bodyText) return new AuthApiError(res.statusText || 'Request failed')
+  if (!bodyText) return new AuthApiError(res.statusText || 'Request failed', '', res.status)
   try {
     const err = JSON.parse(bodyText)
     const detail = err.detail
@@ -21,11 +22,12 @@ const parseAuthError = async (res) => {
       return new AuthApiError(
         parseApiDetail(detail.detail || detail),
         String(detail.code || ''),
+        res.status,
       )
     }
-    return new AuthApiError(parseApiDetail(detail))
+    return new AuthApiError(parseApiDetail(detail), '', res.status)
   } catch {
-    return new AuthApiError(bodyText.slice(0, 500))
+    return new AuthApiError(bodyText.slice(0, 500), '', res.status)
   }
 }
 

@@ -11,6 +11,7 @@ export const GeneratorBehaviorProfileSection = ({
   projectId,
   behaviorProfileId,
   hasPromptOverrideFiles,
+  readOnly = false,
   onLinked,
   onOverridesCleared,
 }) => {
@@ -31,7 +32,7 @@ export const GeneratorBehaviorProfileSection = ({
   }, [])
 
   const handleLinkProfile = async () => {
-    if (!projectId || !selectedId) return
+    if (readOnly || !projectId || !selectedId) return
     setBusy(true)
     setError('')
     setMessage('')
@@ -47,7 +48,7 @@ export const GeneratorBehaviorProfileSection = ({
   }
 
   const handleClearOverrides = async () => {
-    if (!projectId) return
+    if (readOnly || !projectId) return
     setBusy(true)
     setError('')
     setMessage('')
@@ -88,6 +89,7 @@ export const GeneratorBehaviorProfileSection = ({
         <select
           className="mt-1 w-full border rounded px-2 py-1 text-sm"
           value={selectedId}
+          disabled={readOnly}
           onChange={(e) => setSelectedId(e.target.value)}
         >
           <option value="">None</option>
@@ -104,7 +106,7 @@ export const GeneratorBehaviorProfileSection = ({
           type="button"
           size="sm"
           variant="outline"
-          disabled={busy || !selectedId}
+          disabled={readOnly || busy || !selectedId}
           onClick={handleLinkProfile}
         >
           Link profile
@@ -113,7 +115,7 @@ export const GeneratorBehaviorProfileSection = ({
           type="button"
           size="sm"
           variant="outline"
-          disabled={busy || !behaviorProfileId}
+          disabled={readOnly || busy || !behaviorProfileId}
           onClick={handleClearOverrides}
         >
           Clear local overrides
@@ -129,6 +131,7 @@ GeneratorBehaviorProfileSection.propTypes = {
   projectId: PropTypes.string,
   behaviorProfileId: PropTypes.string,
   hasPromptOverrideFiles: PropTypes.bool,
+  readOnly: PropTypes.bool,
   onLinked: PropTypes.func.isRequired,
   onOverridesCleared: PropTypes.func.isRequired,
 }
@@ -137,4 +140,5 @@ GeneratorBehaviorProfileSection.defaultProps = {
   projectId: '',
   behaviorProfileId: '',
   hasPromptOverrideFiles: false,
+  readOnly: false,
 }
