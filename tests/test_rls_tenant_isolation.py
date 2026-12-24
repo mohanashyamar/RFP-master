@@ -97,10 +97,11 @@ def test_reset_connection_rls_resets_role(monkeypatch: pytest.MonkeyPatch) -> No
     not os.getenv("DATABASE_URL", "").strip(),
     reason="DATABASE_URL required for live RLS integration test",
 )
-def test_live_rls_user_org_grants_adversarial() -> None:
+def test_live_rls_user_org_grants_adversarial(monkeypatch: pytest.MonkeyPatch) -> None:
     """With org-a set, unfiltered SELECT on user_org_grants must not return org-b rows."""
     from local_rag.db.postgres import get_postgres_connection, is_postgres_store_enabled
 
+    monkeypatch.setenv("PROJECT_STORE", "postgres")
     if not is_postgres_store_enabled():
         pytest.skip("PROJECT_STORE=postgres required")
     org_a = "rls-test-org-a"

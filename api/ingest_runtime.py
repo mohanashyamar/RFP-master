@@ -189,8 +189,10 @@ def _run_pipeline_for_project(
             raise FileNotFoundError(f"Project not found: {project_id}")
         if resolved_org:
             from local_rag.org.runtime import manifest_with_resolved_index
+            from local_rag.project.manifest import ProjectManifest
 
-            manifest = manifest_with_resolved_index(manifest, resolved_org)
+            if isinstance(manifest, ProjectManifest):
+                manifest = manifest_with_resolved_index(manifest, resolved_org)
         snapshot = RuntimeSnapshot.from_manifest(manifest)
         manifest_dict = manifest.to_dict()
         ctx = RAGContext.for_snapshot(snapshot, manifest_dict)

@@ -42,6 +42,7 @@ def test_corpus_tags_doc_tags_override_global(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_duplicate_content_hash_removes_excess_old_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ACTIVE_VECTOR_BACKEND", "chroma")
     monkeypatch.setattr(
         "local_rag.ingest.chunk_meta.scope_fields_for_active_project",
         lambda: {"org_id": "org-test", "project_id": "proj-test"},

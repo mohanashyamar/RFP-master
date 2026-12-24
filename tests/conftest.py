@@ -62,6 +62,10 @@ def _local_dev_deploy_profile(monkeypatch):
     from local_rag.runtime.security_flags import reset_runtime_security_flags_for_tests
 
     monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "dev-docker")
+    # A developer shell may export PROJECT_STORE=postgres. Unit tests that
+    # isolate workspace.yaml must not read or overwrite that shared store.
+    # Tests that need Postgres set PROJECT_STORE again in their own fixture.
+    monkeypatch.setenv("PROJECT_STORE", "yaml")
     reset_runtime_security_flags_for_tests()
 
 
@@ -89,8 +93,10 @@ def _reset_rag_config_state() -> Iterator[None]:
 
     clear_active_rag_config()
     from local_rag.org.context import set_active_org_id
+    from local_rag.workspace.loader import clear_workspace_cache
 
     set_active_org_id(None)
+    clear_workspace_cache()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
         set_active_manifest(None)

@@ -18,7 +18,8 @@ from local_rag.ingest.file_state import FileHashTracker
 from local_rag.ingest.source_removal import remove_chunks_for_source
 
 
-def test_remove_chunks_for_source_deletes_ids() -> None:
+def test_remove_chunks_for_source_deletes_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ACTIVE_VECTOR_BACKEND", "chroma")
     collection = MagicMock()
     with patch(
         "local_rag.ingest.source_removal.existing_chunks_for_source",

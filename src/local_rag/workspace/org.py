@@ -69,12 +69,12 @@ def create_organization(
     storage_profile: str = "local",
     org_id: str | None = None,
 ) -> tuple[WorkspaceManifest, OrganizationRecord, StructureNode]:
-    from local_rag.workspace.loader import workspace_path
     from local_rag.org.storage import validate_org_id_segment
 
-    if workspace_path().is_file():
-        manifest = load_workspace()
-    else:
+    try:
+        # Postgres is the source of truth even when workspace.yaml is absent.
+        manifest = load_workspace(create_if_missing=False)
+    except FileNotFoundError:
         manifest = WorkspaceManifest(
             schema_version=3,
             organizations=[],

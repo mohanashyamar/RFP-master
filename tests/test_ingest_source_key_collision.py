@@ -8,7 +8,8 @@ from unittest.mock import MagicMock, patch
 from local_rag.ingest.incremental import apply_incremental_ingest
 
 
-def test_basename_collision_does_not_delete_other_path_chunks(tmp_path: Path) -> None:
+def test_basename_collision_does_not_delete_other_path_chunks(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("ACTIVE_VECTOR_BACKEND", "chroma")
     collection = MagicMock()
     staging = tmp_path / "stage"
     staging.mkdir()
