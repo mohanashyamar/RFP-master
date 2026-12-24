@@ -4,7 +4,7 @@ import { canDropOnParent } from '../../studio/structure-rules-utils'
 const STRUCTURE_ADD_OPTIONS = [
   { type: 'division', label: 'Division' },
   { type: 'team', label: 'Team' },
-  { type: 'collection', label: 'Collection' },
+  { type: 'collection', label: 'Library' },
 ]
 
 export const OrgStructurePalette = ({

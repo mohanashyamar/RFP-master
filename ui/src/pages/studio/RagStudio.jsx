@@ -280,7 +280,7 @@ export default function RagStudio({ initialStep = 1, onStepChange }) {
                 htmlFor={inputId}
                 className={`flex items-start gap-3 border rounded-xl p-4 cursor-pointer ${
                   storageProfile === profile.id
-                    ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-200'
+                    ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-600'
                     : 'border-slate-200'
                 }`}
               >
@@ -314,7 +314,7 @@ export default function RagStudio({ initialStep = 1, onStepChange }) {
       if (!projectId) {
         return (
           <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-4">
-            Select a collection in the Structure step before uploading files.
+            Select a library in the Structure step before uploading files.
           </p>
         )
       }

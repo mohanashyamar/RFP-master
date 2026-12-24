@@ -5,7 +5,7 @@ import PropTypes from 'prop-types'
 const stepDotTextClass = (active, done) => {
   if (active) return 'text-indigo-700 font-medium'
   if (done) return 'text-slate-600'
-  return 'text-slate-400'
+  return 'text-slate-500'
 }
 
 const stepDotMarkerClass = (active, done) => {

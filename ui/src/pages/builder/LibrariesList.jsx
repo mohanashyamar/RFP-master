@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
 import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
+import { PageHeader } from '../../components/PageHeader'
 import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 import { listProjects } from '../../studio/api'
 import { NAV } from '../../studio/copy'
@@ -21,7 +22,7 @@ const renderLibrariesBody = (libraries, filteredLibraries, runningIds, routes) =
   if (libraries.length === 0) {
     return (
       <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600 space-y-3">
-        <p>No libraries yet. Add a collection in Organization structure first.</p>
+        <p>No libraries yet. Add a library in Organization structure first.</p>
         <Link
           to={routes.organizationStructure}
           className="inline-flex text-indigo-600 font-medium hover:underline"
@@ -108,13 +109,10 @@ export const LibrariesList = () => {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900">{NAV.libraries}</h2>
-        <p className="text-sm text-slate-600 mt-1">
-          Document collections for <strong>{activeOrg?.display_name || activeOrgId}</strong>.
-          Upload and index files per library.
-        </p>
-      </div>
+      <PageHeader
+        title="Libraries"
+        description={`Libraries for ${activeOrg?.display_name || activeOrgId}. Upload and index files in each library.`}
+      />
       {libraries.length > 0 && (
         <div className="flex flex-col sm:flex-row gap-2">
           <label className="flex-1">

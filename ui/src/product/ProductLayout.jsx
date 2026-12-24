@@ -1,6 +1,5 @@
 import { useMemo } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
-import LogPanel from '../components/LogPanel'
 import { AppNav } from '../components/navigation/AppNav'
 import { Breadcrumbs } from '../components/navigation/Breadcrumbs'
 import { buildBreadcrumbs } from '../components/navigation/build-breadcrumbs'
@@ -67,7 +66,6 @@ export const ProductLayout = () => {
         <Breadcrumbs items={breadcrumbs} />
         <Outlet />
       </main>
-      <LogPanel />
     </div>
   )
 }

@@ -8,10 +8,10 @@ export function childContextPrefix({ hasChildren, isDivision, isTeam, childCount
 
 export function cascadeArchiveDescription({ hasChildren, isCollection }) {
   if (hasChildren) {
-    return 'Deletes this node and all child teams/collections (archives libraries).'
+    return 'Deletes this node and all child teams and libraries.'
   }
   if (isCollection) {
-    return 'Archives documents and removes the collection from the tree.'
+    return 'Archives documents and removes the library from the tree.'
   }
   return 'Removes this node from the organization tree.'
 }

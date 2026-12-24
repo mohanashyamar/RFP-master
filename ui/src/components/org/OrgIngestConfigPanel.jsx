@@ -118,7 +118,7 @@ export const OrgIngestConfigPanel = ({ orgId, readOnly }) => {
               className="w-full border border-slate-300 rounded-md px-2 py-1.5 text-sm disabled:bg-slate-50"
             />
             {(field.key === 'max_file_bytes' || field.key === 'max_staged_bytes') && (
-              <span className="text-slate-400">{formatBytes(config[field.key])}</span>
+              <span className="text-slate-500">{formatBytes(config[field.key])}</span>
             )}
           </label>
         ))}

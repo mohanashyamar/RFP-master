@@ -19,7 +19,7 @@ export const QueryHistoryList = ({ history, onSelect, onClear }) => {
       <button
         type="button"
         onClick={onClear}
-        className="text-xs text-slate-400 hover:text-slate-600"
+        className="text-xs text-slate-500 hover:text-slate-600"
       >
         Clear
       </button>

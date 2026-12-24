@@ -70,7 +70,7 @@ export const DesignHistoryDrawer = ({
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 text-lg leading-none"
+            className="text-slate-500 hover:text-slate-600 text-lg leading-none"
             aria-label="Close history"
           >
             ×

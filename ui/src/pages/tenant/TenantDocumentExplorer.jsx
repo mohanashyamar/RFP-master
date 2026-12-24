@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { PageHeader } from '../../components/PageHeader'
 import { buildTenantRoutes } from '../../components/navigation/nav-routes'
 import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
@@ -128,11 +129,11 @@ export const TenantDocumentExplorer = () => {
   const hasOrgCollections = structureNodes.some((node) => node.project_id)
   let emptyStateMessage = 'No indexed documents match these filters.'
   if (isProjectFilterUnknown) {
-    emptyStateMessage = `Collection "${filterProjectId}" was not found in this workspace.`
+    emptyStateMessage = `Library "${filterProjectId}" was not found in this workspace.`
   } else if (isProjectFilterOutOfScope) {
-    emptyStateMessage = `Collection "${filterProjectId}" belongs to a different organization than the current scope.`
+    emptyStateMessage = `Library "${filterProjectId}" belongs to a different organization than the current scope.`
   } else if (!hasOrgCollections) {
-    emptyStateMessage = 'No collections exist in this organization scope yet.'
+    emptyStateMessage = 'No libraries exist in this organization scope yet.'
   }
   let statusText = `${total.toLocaleString()} document(s)`
   if (!canQueryExplorer) {
@@ -165,16 +166,14 @@ export const TenantDocumentExplorer = () => {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900">Indexed documents</h2>
-        <p className="text-sm text-slate-600 mt-1">
-          Browse indexed documents across collections in this organization.
-        </p>
-      </div>
+      <PageHeader
+        title="All documents"
+        description="Browse indexed documents across libraries in this organization."
+      />
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
           <label className="text-sm">
-            <span className="text-slate-700 font-medium">Collection</span>
+            <span className="text-slate-700 font-medium">Library</span>
             <select
               value={filters.filter_project_id}
               onChange={(e) => {
@@ -183,7 +182,7 @@ export const TenantDocumentExplorer = () => {
               }}
               className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5"
             >
-              <option value="">All collections</option>
+              <option value="">All libraries</option>
               {facetOptions(facetData?.facets, 'project_id').map((item) => (
                 <option key={item.value} value={item.value}>
                   {item.value} ({item.count})
@@ -213,7 +212,7 @@ export const TenantDocumentExplorer = () => {
                 className="border border-slate-300 rounded-lg px-2 py-1.5"
               >
                 <option value="source">Source</option>
-                <option value="project_id">Collection</option>
+                <option value="project_id">Library</option>
                 <option value="doc_type">Type</option>
                 <option value="doc_year">Year</option>
                 <option value="chunk_count">Chunks</option>
@@ -268,7 +267,7 @@ export const TenantDocumentExplorer = () => {
               <thead className="bg-slate-50 border-b border-slate-200">
                 <tr>
                   <th className="text-left px-3 py-2">Source</th>
-                  <th className="text-left px-3 py-2">Collection</th>
+                  <th className="text-left px-3 py-2">Library</th>
                   <th className="text-left px-3 py-2">Type</th>
                   <th className="text-left px-3 py-2">Team</th>
                   <th className="text-left px-3 py-2">Year</th>
@@ -353,7 +352,7 @@ export const TenantDocumentExplorer = () => {
           <div className="bg-white rounded-xl shadow-xl p-6 max-w-md w-full mx-4 space-y-4">
             <p className="text-sm text-slate-700">
               Remove <span className="font-medium">{deleteTarget.source}</span> from the search index?
-              This deletes {Number(deleteTarget.chunk_count || 0).toLocaleString()} chunk(s) for collection{' '}
+              This deletes {Number(deleteTarget.chunk_count || 0).toLocaleString()} chunk(s) for library{' '}
               {deleteTarget.project_display_name || deleteTarget.project_id}.
             </p>
             <label className="flex items-start gap-2 text-sm text-slate-700">
@@ -363,7 +362,7 @@ export const TenantDocumentExplorer = () => {
                 onChange={(e) => setRemoveUpload(e.target.checked)}
                 className="mt-0.5"
               />
-              <span>Also delete the uploaded file from the collection uploads folder (if present).</span>
+              <span>Also delete the uploaded file from the library uploads folder (if present).</span>
             </label>
             <div className="flex justify-end gap-3">
               <button

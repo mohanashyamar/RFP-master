@@ -28,7 +28,7 @@ const LoginPage = () => {
 
   useEffect(() => {
     if (searchParams.get('sso_error')) {
-      setError('SSO sign-in failed.')
+      setError('SSO sign-in did not finish. Start SSO again, or sign in with your email and password.')
     }
   }, [searchParams])
 
@@ -106,7 +106,7 @@ const LoginPage = () => {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               onKeyDown={handleKeyDown}
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600"
               aria-label="Email address"
             />
           </label>
@@ -119,7 +119,7 @@ const LoginPage = () => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               onKeyDown={handleKeyDown}
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600"
               aria-label="Password"
             />
           </label>
@@ -133,16 +133,24 @@ const LoginPage = () => {
                 required
                 value={mfaCode}
                 onChange={(e) => setMfaCode(e.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600"
                 aria-label="MFA code"
               />
             </label>
           )}
           {error && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-red-700" role="alert">
               {error}
             </p>
           )}
+          {searchParams.get('sso_error') && ssoEnabled && orgHint ? (
+            <a
+              href={resolveApiUrl(`/api/auth/sso/${encodeURIComponent(orgHint)}/authorize`)}
+              className="block text-center text-sm text-indigo-700 hover:underline"
+            >
+              Try SSO again
+            </a>
+          ) : null}
           <Button type="submit" className="w-full" disabled={submitting || isLoading} aria-label="Sign in">
             {submitting ? 'Signing in…' : 'Sign in'}
           </Button>

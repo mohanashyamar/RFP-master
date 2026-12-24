@@ -12,7 +12,7 @@ export const StructureToolbar = ({
   if (readOnly) {
     return (
       <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-        Structure is read-only for your role. Contact an org admin to change divisions, teams, or collections.
+        Structure is read-only for your role. Contact an org admin to change divisions, teams, or libraries.
       </p>
     )
   }

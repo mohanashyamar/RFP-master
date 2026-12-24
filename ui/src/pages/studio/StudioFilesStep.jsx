@@ -336,7 +336,7 @@ export const StudioFilesStep = ({
           aria-expanded={folderOpen}
         >
           {COPY.folderSyncTitle}
-          <span className="text-slate-400" aria-hidden>{folderOpen ? '▾' : '▸'}</span>
+          <span className="text-slate-500" aria-hidden>{folderOpen ? '▾' : '▸'}</span>
         </button>
         {folderOpen && (
           <div className="p-4 space-y-2 border-t border-slate-200">

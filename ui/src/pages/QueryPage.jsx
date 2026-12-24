@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useTenantRoutes } from '../hooks/useTenantRoutes'
 import { useQuery } from '@tanstack/react-query'
 import { useLibrary } from '../context/LibraryContext'
-import { NAV } from '../studio/copy'
+import { PageHeader } from '../components/PageHeader'
 import { AnswerSources } from '../components/AnswerSources'
 import { CopyButton } from '../components/CopyButton'
 import { FeedbackButtons } from '../components/FeedbackButtons'
@@ -89,7 +89,7 @@ export default function QueryPage() {
   const [sourceOptions, setSourceOptions] = useState([])
   const historyKey = `product-query-${projectId || scopeNodeId || 'none'}`
   const { history, pushQuery, clearHistory } = useQueryHistory(historyKey)
-  const { beginStream, endStream } = useStreamAbort()
+  const { beginStream, endStream, abortStream } = useStreamAbort()
 
   const kbReady = health?.db_ready !== false
   const activeProjectId = useScope ? '' : projectId
@@ -194,12 +194,12 @@ export default function QueryPage() {
   }
 
   return (
-    <div className="space-y-5 max-w-5xl">
+    <div className="space-y-5">
+      <PageHeader
+        title="Ask"
+        description="Search passages or generate a grounded answer from indexed documents."
+      />
       <div>
-        <h2 className="text-lg font-semibold text-slate-900">{NAV.search} your knowledge base</h2>
-        <p className="text-sm text-slate-600 mt-1">
-          Search passages or generate a grounded answer from indexed documents.
-        </p>
         {contextProjectId && (
           <p className="text-xs text-slate-500 mt-2">
             Context:{' '}
@@ -336,6 +336,15 @@ export default function QueryPage() {
           >
             {generating ? 'Generating…' : 'Generate answer'}
           </button>
+          {generating ? (
+            <button
+              type="button"
+              onClick={abortStream}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+            >
+              Stop
+            </button>
+          ) : null}
         </div>
         <p className="text-xs text-slate-500">{query.trim().length}/4000 characters</p>
       </div>

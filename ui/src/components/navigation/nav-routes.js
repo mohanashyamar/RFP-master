@@ -17,12 +17,19 @@ export const buildTenantRoutes = (orgId) => {
   return {
     home: `${base}/home`,
     connection: `${base}/connection`,
+    connect: `${base}/connect`,
     organization: `${base}/organization`,
     organizationStructure: `${base}/organization/structure`,
     organizationInfrastructure: `${base}/organization/infrastructure`,
     libraries: `${base}/libraries`,
     documents: `${base}/documents`,
     search: `${base}/query`,
+    ask: `${base}/ask`,
+    adminMembers: `${base}/admin/members`,
+    adminSecurity: `${base}/admin/security`,
+    adminModels: `${base}/admin/models`,
+    adminIngest: `${base}/admin/ingest`,
+    adminAudit: `${base}/admin/audit`,
     libraryTab: (projectId, tab = 'documents') =>
       `${base}/libraries/${enc(projectId)}/${tab}`,
     libraryDocuments: (projectId) => `${base}/libraries/${enc(projectId)}/documents`,
@@ -48,6 +55,7 @@ export const VENDOR_ROUTES = {
   vectorDb: '/admin/vector-db',
   platform: '/admin/platform',
   audit: '/admin/audit',
+  logs: '/admin/logs',
   onboarding: '/onboarding',
 }
 
@@ -66,22 +74,11 @@ export const ROUTES = {
   onboarding: VENDOR_ROUTES.onboarding,
 }
 
-export const WIDE_LAYOUT_PREFIXES = [
-  '/organization',
-  '/builder',
-  '/app/organization',
-  '/app/orgs/',
-  '/libraries/',
-  '/app/libraries/',
-]
+export const isCanvasLayoutPath = (pathname) =>
+  pathname.includes('/organization/structure') || pathname.includes('/organization/infrastructure')
 
 export const isWideLayoutPath = (pathname) =>
-  WIDE_LAYOUT_PREFIXES.some((prefix) => {
-    if (prefix.endsWith('/')) {
-      return pathname.startsWith(prefix) && pathname.length > prefix.length
-    }
-    return pathname === prefix || pathname.startsWith(`${prefix}/`)
-  })
+  isCanvasLayoutPath(pathname) || pathname.includes('/documents')
 
 export const libraryTabFromPath = (pathname) => {
   const match = pathname.match(/\/libraries\/[^/]+\/(documents|design|connect)/)
@@ -104,7 +101,12 @@ export const remapTenantPathToOrg = (pathname, search, orgId) => {
   const routes = buildTenantRoutes(orgId)
   const fallback = routes.home
   if (/^\/app\/orgs\/[^/]+\/home/.exec(safePathname)) return fallback
-  if (safePathname.includes('/connection')) return routes.connection
+  if (safePathname.includes('/connection') || safePathname.includes('/connect')) return routes.connect
+  if (safePathname.includes('/admin/members')) return routes.adminMembers
+  if (safePathname.includes('/admin/security')) return routes.adminSecurity
+  if (safePathname.includes('/admin/models')) return routes.adminModels
+  if (safePathname.includes('/admin/ingest')) return routes.adminIngest
+  if (safePathname.includes('/admin/audit')) return routes.adminAudit
   if (safePathname.includes('/organization/infrastructure')) return routes.organizationInfrastructure
   if (safePathname.includes('/organization')) {
     return sanitizeInternalPath(routes.organizationStructure + search, fallback)
@@ -120,6 +122,8 @@ export const remapTenantPathToOrg = (pathname, search, orgId) => {
   if (safePathname.includes('/documents')) {
     return sanitizeInternalPath(routes.documents + search, fallback)
   }
-  if (safePathname.includes('/query')) return sanitizeInternalPath(routes.search + search, fallback)
+  if (safePathname.includes('/query') || safePathname.includes('/ask')) {
+    return sanitizeInternalPath(routes.search + search, fallback)
+  }
   return fallback
 }

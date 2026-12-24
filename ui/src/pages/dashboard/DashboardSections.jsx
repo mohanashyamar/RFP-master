@@ -26,7 +26,7 @@ function StatCard({ label, value, sub, ok }) {
         {ok !== undefined && <StatusPill ok={ok} />}
       </div>
       <p className="text-2xl font-bold text-slate-900 mt-2">{value ?? '—'}</p>
-      {sub && <p className="text-xs text-slate-400 mt-0.5">{sub}</p>}
+      {sub && <p className="text-xs text-slate-500 mt-0.5">{sub}</p>}
     </div>
   )
 }
@@ -86,7 +86,7 @@ export const DashboardIndexedDocuments = ({ sourceFiles }) => {
         {sourceFiles.map((src) => (
           <li key={src} className="flex items-center gap-2 text-sm text-slate-700">
             <svg
-              className="w-3.5 h-3.5 text-slate-400 flex-shrink-0"
+              className="w-3.5 h-3.5 text-slate-500 flex-shrink-0"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"

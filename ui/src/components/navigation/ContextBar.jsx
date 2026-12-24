@@ -35,7 +35,7 @@ export const ContextBar = () => {
     orgWarmCount,
     orgLibraryIds.length,
   )
-  let orgStatusClass = 'text-slate-400'
+  let orgStatusClass = 'text-slate-500'
   if (orgStatusLabel.startsWith('blocked') || orgStatusLabel === 'error') {
     orgStatusClass = 'text-red-600'
   } else if (orgStatusLabel.startsWith('warm')) {
@@ -128,7 +128,7 @@ export const ContextBar = () => {
           >
             {libraryLabel}
           </Link>
-          <span className={`ml-1.5 ${libraryRunning ? 'text-emerald-700' : 'text-slate-400'}`}>
+          <span className={`ml-1.5 ${libraryRunning ? 'text-emerald-700' : 'text-slate-500'}`}>
             ({libraryRunning ? 'warm' : 'cold'})
           </span>
         </span>

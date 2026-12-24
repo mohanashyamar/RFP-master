@@ -2,7 +2,7 @@ import PropTypes from 'prop-types'
 const STATES = {
   done:     { icon: '✅', cls: 'text-emerald-700' },
   warn:     { icon: '⚠️', cls: 'text-amber-600' },
-  todo:     { icon: '○', cls: 'text-slate-400' },
+  todo:     { icon: '○', cls: 'text-slate-500' },
 }
 
 function Step({ num, label, state, onClick }) {

@@ -3,7 +3,7 @@ export function Label({ children, hint }) {
   return (
     <div className="mb-1">
       <span className="text-xs font-medium text-slate-700">{children}</span>
-      {hint && <span className="text-xs text-slate-400 ml-1">({hint})</span>}
+      {hint && <span className="text-xs text-slate-500 ml-1">({hint})</span>}
     </div>
   )
 }
@@ -45,7 +45,7 @@ export function Card({ title, description, children, right }) {
       <div className="flex items-start justify-between mb-5">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-          {description && <p className="text-xs text-slate-400 mt-0.5">{description}</p>}
+          {description && <p className="text-xs text-slate-500 mt-0.5">{description}</p>}
         </div>
         {right}
       </div>

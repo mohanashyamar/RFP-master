@@ -1,6 +1,7 @@
 import PropTypes from 'prop-types'
 import { useInferenceStack } from '../context/InferenceStackContext'
 import { HomeOnboardingChecklist } from '../components/HomeOnboardingChecklist'
+import { PageHeader } from '../components/PageHeader'
 import {
   DashboardIndexedDocuments,
   DashboardStatGrid,
@@ -52,12 +53,11 @@ function Dashboard({ vendorMode = false }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold text-slate-800">
-          {dashboardTitle(vendorMode)}
-        </h2>
-        <DashboardRefreshButton loading={loading} onRefresh={() => refetch()} />
-      </div>
+      <PageHeader
+        title={dashboardTitle(vendorMode)}
+        description="Deployment health, tenants, and setup for this server."
+        actions={<DashboardRefreshButton loading={loading} onRefresh={() => refetch()} />}
+      />
 
       {loadError && (
         <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">

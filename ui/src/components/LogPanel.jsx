@@ -35,7 +35,7 @@ const copyButtonLabel = (copyState) => {
 function LogLine({ entry }) {
   const levelColor = LEVEL_TEXT[entry.level]  ?? 'text-slate-300'
   const rowBg      = LEVEL_ROW_BG[entry.level] ?? ''
-  const badge      = SOURCE_BADGE[entry.source] ?? 'text-slate-400 bg-slate-800'
+  const badge      = SOURCE_BADGE[entry.source] ?? 'text-slate-200 bg-slate-800'
   const levelLabel = (entry.level ?? 'INFO').slice(0, 4)
 
   return (
@@ -86,6 +86,7 @@ function useBackendLogStream(addEntry, setConnected) {
 
     const connect = async () => {
       try {
+        if (controller.signal.aborted) return
         setConnected(true)
         await subscribeAuthenticatedSse('/api/logs/stream', {
           signal: controller.signal,
@@ -97,21 +98,19 @@ function useBackendLogStream(addEntry, setConnected) {
             }
           },
           onError: () => {
+            if (controller.signal.aborted) return
             setConnected(false)
-            if (!controller.signal.aborted) {
-              retryTimer = globalThis.setTimeout(() => {
-                void connect()
-              }, 3000)
-            }
+            retryTimer = globalThis.setTimeout(() => {
+              void connect()
+            }, 3000)
           },
         })
       } catch {
+        if (controller.signal.aborted) return
         setConnected(false)
-        if (!controller.signal.aborted) {
-          retryTimer = globalThis.setTimeout(() => {
-            void connect()
-          }, 3000)
-        }
+        retryTimer = globalThis.setTimeout(() => {
+          void connect()
+        }, 3000)
       }
     }
 
@@ -146,8 +145,8 @@ function matchesLogEntry(entry, filters) {
 }
 
 // ── Main component ─────────────────────────────────────────────────────────────
-export default function LogPanel() {
-  const [open,       setOpen]       = useState(() => localStorage.getItem('logpanel') === 'open')
+export default function LogPanel({ embedded = false }) {
+  const [open,       setOpen]       = useState(() => embedded || localStorage.getItem('logpanel') === 'open')
   const [logs,       setLogs]       = useState([])
   const [filter,     setFilter]     = useState('ALL')
   const [connected,  setConnected]  = useState(false)
@@ -168,8 +167,8 @@ export default function LogPanel() {
 
   // ── Persist open / closed ────────────────────────────────────────────────────
   useEffect(() => {
-    localStorage.setItem('logpanel', open ? 'open' : 'closed')
-  }, [open])
+    if (!embedded) localStorage.setItem('logpanel', open ? 'open' : 'closed')
+  }, [open, embedded])
 
   const addEntry = useBatchedLogAppend(setLogs, pausedRef, MAX_ENTRIES)
 
@@ -214,7 +213,8 @@ export default function LogPanel() {
 
   return (
     <LogPanelShell
-      open={open}
+      embedded={embedded}
+      open={embedded || open}
       setOpen={setOpen}
       connected={connected}
       counts={counts}
@@ -332,6 +332,7 @@ LogPanelFilterBar.propTypes = {
 }
 
 function LogPanelShell({
+  embedded,
   open,
   setOpen,
   connected,
@@ -363,10 +364,12 @@ function LogPanelShell({
 }) {
   return (
     <div
-      className="fixed top-0 right-0 h-screen z-50 flex transition-transform duration-300 ease-in-out"
-      style={{ transform: open ? 'translateX(0)' : 'translateX(calc(100% - 2rem))' }}
+      className={embedded
+        ? 'flex h-[70vh] w-full overflow-hidden rounded-xl border border-slate-700'
+        : 'fixed top-0 right-0 z-50 flex h-screen transition-transform duration-300 ease-in-out'}
+      style={embedded ? undefined : { transform: open ? 'translateX(0)' : 'translateX(calc(100% - 2rem))' }}
     >
-      {/* ── Toggle tab ────────────────────────────────────────────────────────── */}
+      {!embedded && (
       <button
         onClick={() => setOpen(v => !v)}
         title={open ? 'Hide log panel' : 'Show log panel'}
@@ -375,28 +378,25 @@ function LogPanelShell({
                    flex flex-col items-center justify-center gap-2
                    border-y border-l border-slate-600 transition-colors"
       >
-        {/* Connection indicator */}
         <span className={`w-2 h-2 rounded-full flex-shrink-0 ${
           connected ? 'bg-green-400 shadow-[0_0_4px_#4ade80]' : 'bg-red-500'
         }`} />
-        {/* Label */}
         <span
           className="text-[10px] font-semibold tracking-widest uppercase"
           style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
         >
           {open ? '▶ hide' : 'logs ◀'}
         </span>
-        {/* Error count badge */}
         {(counts.ERROR ?? 0) > 0 && (
           <span className="text-[10px] font-bold text-red-400 tabular-nums">
             {counts.ERROR > 99 ? '99+' : counts.ERROR}
           </span>
         )}
       </button>
+      )}
 
-      {/* ── Panel body ────────────────────────────────────────────────────────── */}
-      <div className="w-[420px] h-full bg-slate-950 border-l border-slate-700
-                      flex flex-col shadow-2xl overflow-hidden">
+      <div className={`${embedded ? 'w-full' : 'w-[420px]'} h-full bg-slate-950 border-l border-slate-700
+                      flex flex-col shadow-2xl overflow-hidden`}>
 
         {/* Header */}
         <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800 flex-shrink-0 bg-slate-900">
@@ -531,6 +531,7 @@ function LogPanelShell({
 }
 
 LogPanelShell.propTypes = {
+  embedded: PropTypes.bool,
   open: PropTypes.bool.isRequired,
   setOpen: PropTypes.func.isRequired,
   connected: PropTypes.bool.isRequired,
@@ -559,6 +560,10 @@ LogPanelShell.propTypes = {
   handleCopy: PropTypes.func.isRequired,
   copyState: PropTypes.oneOf(['idle', 'copied', 'failed']).isRequired,
   setLogs: PropTypes.func.isRequired,
+}
+
+LogPanel.propTypes = {
+  embedded: PropTypes.bool,
 }
 
 LogLine.propTypes = {

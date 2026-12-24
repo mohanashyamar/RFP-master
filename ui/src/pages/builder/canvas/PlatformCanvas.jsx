@@ -117,7 +117,7 @@ export function PlatformCanvas({ view = 'structure' }) {
 
   if (structureLoading) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-400 text-sm">
+      <div className="flex items-center justify-center h-64 text-slate-500 text-sm">
         Loading workspace structure…
       </div>
     )

@@ -12,7 +12,7 @@ const linkClass = (active) =>
 
 const NavGroup = ({ label, children }) => (
   <div className="flex items-center gap-1">
-    <span className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold px-1 hidden lg:inline">
+    <span className="text-[10px] uppercase tracking-wide text-slate-500 font-semibold px-1 hidden lg:inline">
       {label}
     </span>
     {children}

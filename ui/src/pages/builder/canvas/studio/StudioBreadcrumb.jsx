@@ -23,7 +23,7 @@ export const StudioBreadcrumb = ({ items, onNavigate }) => {
             >
               {item.label}
             </button>
-            <span className="text-slate-400">›</span>
+            <span className="text-slate-500">›</span>
           </span>
         )
       })}

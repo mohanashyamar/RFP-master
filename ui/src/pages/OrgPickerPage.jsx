@@ -110,7 +110,7 @@ const OrgPickerPage = () => {
                 <button
                   type="button"
                   onClick={() => handleSelectOrg(org.id)}
-                  className="w-full rounded-md border border-slate-300 px-4 py-3 text-left text-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                  className="w-full rounded-md border border-slate-300 px-4 py-3 text-left text-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600"
                   aria-label={`Open workspace ${org.display_name || org.id}`}
                 >
                   <span className="font-medium text-slate-900">{org.display_name || org.id}</span>

@@ -4,7 +4,7 @@ export const DEFAULT_ADD_OPTIONS = [
   { type: 'team', label: 'Team', parent_types: ['organization', 'division'] },
   {
     type: 'collection',
-    label: 'Collection',
+    label: 'Library',
     parent_types: ['organization', 'division', 'team'],
   },
 ]

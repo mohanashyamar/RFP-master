@@ -187,7 +187,7 @@ export default function Settings({ variant = 'dev' }) {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-slate-400 text-sm py-12 justify-center">
+      <div className="flex items-center gap-2 text-slate-500 text-sm py-12 justify-center">
         <div className="w-4 h-4 border-2 border-slate-200 border-t-indigo-500 rounded-full animate-spin" />
         Loading settings…
       </div>
@@ -369,7 +369,7 @@ export default function Settings({ variant = 'dev' }) {
       )}
 
       <div className="flex justify-end gap-3 pt-1 pb-6">
-        <p className="text-xs text-slate-400 self-center">
+        <p className="text-xs text-slate-500 self-center">
           {restartRequired ? 'Restart required — use buttons above.' : 'Settings from this page are written to .env'}
         </p>
         <button

@@ -1,6 +1,8 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import PropTypes from 'prop-types'
+import { Navigate, Route, Routes, useParams } from 'react-router-dom'
 
 import { RequireAuth } from '../components/auth/RequireAuth'
+import { RequireOrgAdmin } from '../components/auth/RequireOrgAdmin'
 import { RequireVendor } from '../components/auth/RequireVendor'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { BootstrapRoute } from '../components/auth/BootstrapRoute'
@@ -17,6 +19,14 @@ import VendorLoginPage from '../pages/VendorLoginPage'
 import { VendorModelCatalog } from '../pages/admin/VendorModelCatalog'
 import { VendorVectorDbPanel } from '../pages/admin/VendorVectorDbPanel'
 import { VendorPlatformSettings } from '../pages/admin/VendorPlatformSettings'
+import { VendorLogsPage } from '../pages/admin/VendorLogsPage'
+import {
+  TenantAdminAuditPage,
+  TenantAdminIngestPage,
+  TenantAdminMembersPage,
+  TenantAdminModelsPage,
+  TenantAdminSecurityPage,
+} from '../pages/tenant/admin/TenantAdminPages'
 import { PlatformCanvas } from '../pages/builder/canvas/PlatformCanvas'
 import { LibrariesList } from '../pages/builder/LibrariesList'
 import { LibrariesShell } from '../pages/builder/LibrariesShell'
@@ -77,7 +87,23 @@ const adminDashboard = wrap(<Dashboard vendorMode />)
 const vendorModelCatalog = wrap(<VendorModelCatalog />)
 const vendorVectorDbPanel = wrap(<VendorVectorDbPanel />)
 const vendorPlatformSettings = wrap(<VendorPlatformSettings />)
+const vendorLogsPage = wrap(<VendorLogsPage />)
 const auditLogPanel = wrap(<AuditLogPanel />)
+const tenantAdminMembersPage = wrap(<TenantAdminMembersPage />)
+const tenantAdminSecurityPage = wrap(<TenantAdminSecurityPage />)
+const tenantAdminModelsPage = wrap(<TenantAdminModelsPage />)
+const tenantAdminIngestPage = wrap(<TenantAdminIngestPage />)
+const tenantAdminAuditPage = wrap(<TenantAdminAuditPage />)
+const requireOrgMembers = <RequireOrgAdmin permission="members" />
+const requireOrgSettings = <RequireOrgAdmin permission="settings" />
+const requireOrgIngest = <RequireOrgAdmin permission="ingest" />
+const OrgPathRedirect = ({ suffix }) => {
+  const { orgId } = useParams()
+  return <Navigate to={`/app/orgs/${encodeURIComponent(orgId)}/${suffix}`} replace />
+}
+OrgPathRedirect.propTypes = { suffix: PropTypes.string.isRequired }
+const redirectToConnect = <OrgPathRedirect suffix="connect" />
+const redirectToAsk = <OrgPathRedirect suffix="query" />
 const tenantOrgRoute = <TenantOrgRoute />
 const tenantLayout = <TenantLayout />
 const tenantHomePage = wrap(<TenantHomePage />)
@@ -137,13 +163,27 @@ export default function ProductApp() {
             <Route path="/admin/vector-db" element={vendorVectorDbPanel} />
             <Route path="/admin/platform" element={vendorPlatformSettings} />
             <Route path="/admin/audit" element={auditLogPanel} />
+            <Route path="/admin/logs" element={vendorLogsPage} />
           </Route>
         </Route>
 
         <Route path="/app/orgs/:orgId" element={tenantOrgRoute}>
           <Route element={tenantLayout}>
             <Route path="home" element={tenantHomePage} />
-            <Route path="connection" element={tenantConnectionPage} />
+            <Route path="connect" element={tenantConnectionPage} />
+            <Route path="connection" element={redirectToConnect} />
+            <Route path="ask" element={redirectToAsk} />
+            <Route element={requireOrgMembers}>
+              <Route path="admin/members" element={tenantAdminMembersPage} />
+            </Route>
+            <Route element={requireOrgSettings}>
+              <Route path="admin/security" element={tenantAdminSecurityPage} />
+              <Route path="admin/models" element={tenantAdminModelsPage} />
+              <Route path="admin/audit" element={tenantAdminAuditPage} />
+            </Route>
+            <Route element={requireOrgIngest}>
+              <Route path="admin/ingest" element={tenantAdminIngestPage} />
+            </Route>
             <Route path="organization" element={organizationLayout}>
               <Route index element={navigateToStructure} />
               <Route path="structure" element={structureCanvas} />
@@ -165,6 +205,8 @@ export default function ProductApp() {
 
         <Route path="/app/home" element={legacyHome} />
         <Route path="/app/connection" element={legacyConnection} />
+        <Route path="/app/connect" element={legacyConnection} />
+        <Route path="/app/ask" element={legacyQuery} />
         <Route path="/app/organization" element={legacyOrganization} />
         <Route path="/app/organization/structure" element={legacyOrganizationStructure} />
         <Route path="/app/organization/infrastructure" element={legacyOrganizationInfrastructure} />

@@ -122,7 +122,7 @@ export const OrgConnectionDetails = ({
         aria-expanded={open}
       >
         <span>Connection details</span>
-        <span className="text-slate-400 font-normal normal-case" aria-hidden="true">
+        <span className="text-slate-500 font-normal normal-case" aria-hidden="true">
           {open ? ' ▾' : ' ▸'}
         </span>
       </button>
@@ -164,7 +164,7 @@ export const OrgConnectionDetails = ({
                 <CopyButton text={copyAllText} label="Copy all" className="bg-indigo-50 border-indigo-200 text-indigo-800" />
               </div>
               <DetailRow label="Org ID" value={data.org_id} />
-              <DetailRow label="Collection" value={data.chroma_collection} />
+              <DetailRow label="Chroma collection" value={data.chroma_collection} />
               {showDevInference && (
                 <DetailRow label="Vector DB" value={data.vector_db_path} />
               )}
