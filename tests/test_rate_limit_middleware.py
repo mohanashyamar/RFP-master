@@ -57,6 +57,19 @@ def test_rate_limit_identity_ignores_forwarded_ip_from_untrusted_peer(monkeypatc
     assert _rate_limit_identity(request) == "ip:10.0.0.8"
 
 
+def test_rate_limit_identity_ignores_spoofed_forwarded_prefix(monkeypatch) -> None:
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "10.0.0.8")
+    request = _request({"X-Forwarded-For": "198.51.100.23, 203.0.113.9"})
+    assert _rate_limit_identity(request) == "ip:203.0.113.9"
+
+
+def test_general_rate_limit_default_allows_interactive_browsing(monkeypatch) -> None:
+    from local_rag.security.rate_limit.policy import RateLimitPolicyKind, policy_for_kind
+
+    monkeypatch.delenv("RATE_LIMIT_PER_MINUTE", raising=False)
+    assert policy_for_kind(RateLimitPolicyKind.GENERAL).limit_per_minute == 600
+
+
 def test_health_paths_are_rate_limit_exempt() -> None:
     from api.middleware.rate_limit import _RATE_LIMIT_EXEMPT_PATHS
 

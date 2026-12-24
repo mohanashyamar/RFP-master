@@ -103,6 +103,6 @@ def policy_for_kind(kind: RateLimitPolicyKind) -> RateLimitPolicy:
         )
     return RateLimitPolicy(
         kind=kind,
-        limit_per_minute=_env_int("RATE_LIMIT_PER_MINUTE", "120"),
+        limit_per_minute=_env_int("RATE_LIMIT_PER_MINUTE", "600"),
         fail_closed=False,
     )

@@ -15,7 +15,7 @@ TIER_PRESETS: dict[str, dict[str, int]] = {
         "ingest_org_start_per_minute": 15,
     },
     "growth": {
-        "general_per_minute": 120,
+        "general_per_minute": 600,
         "login_per_minute": 10,
         "ingest_start_per_minute": 10,
         "ingest_org_start_per_minute": 30,

@@ -83,6 +83,11 @@ def test_client_ip_uses_forwarded_header_from_trusted_proxy(monkeypatch: pytest.
     assert resolve_client_ip(_request("10.0.0.2", "198.51.100.2, 10.0.0.2")) == "198.51.100.2"
 
 
+def test_client_ip_uses_address_appended_by_trusted_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "10.0.0.2")
+    assert resolve_client_ip(_request("10.0.0.2", "198.51.100.23, 203.0.113.9")) == "203.0.113.9"
+
+
 def test_client_ip_uses_forwarded_header_from_trusted_proxy_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

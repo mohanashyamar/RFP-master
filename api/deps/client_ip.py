@@ -1,4 +1,4 @@
-"""Resolve the client IP used for trial-start rate limits."""
+"""Resolve the client IP used for trial-start and anonymous rate limits."""
 
 from __future__ import annotations
 
@@ -24,6 +24,20 @@ def _trusted_proxy_ips() -> set[str]:
     return ips
 
 
+def _forwarded_client_ip(header: str, trusted: set[str]) -> str:
+    """Return the rightmost address that is not a trusted proxy.
+
+    nginx may append the real peer after a client-supplied X-Forwarded-For
+    value. The leftmost value is therefore attacker-controlled. Walking from
+    the right skips trusted hops and returns the address the trusted proxy saw.
+    """
+    hops = [item.strip() for item in header.split(",") if item.strip()]
+    for address in reversed(hops):
+        if address not in trusted:
+            return address
+    return ""
+
+
 def resolve_client_ip(request: Request) -> str:
     """Return the caller IP.
 
@@ -35,8 +49,9 @@ def resolve_client_ip(request: Request) -> str:
     peer = ""
     if request.client is not None:
         peer = (request.client.host or "").strip()
-    if peer and peer in _trusted_proxy_ips():
-        forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    trusted = _trusted_proxy_ips()
+    if peer and peer in trusted:
+        forwarded = _forwarded_client_ip(request.headers.get("x-forwarded-for") or "", trusted)
         if forwarded:
             return forwarded
     return peer or "unknown"
