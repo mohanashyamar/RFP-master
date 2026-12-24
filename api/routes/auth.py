@@ -282,7 +282,9 @@ def _authenticate_password_login(
             ),
         )
     user = get_user_by_email(email)
-    password_hash = user.password_hash if user is not None else None
+    password_hash = None
+    if user is not None and getattr(user, "password_login_enabled", True) and user.password_hash:
+        password_hash = user.password_hash
     if not verify_password_or_dummy(password, password_hash):
         log_auth_login_failure(email=email, reason="invalid_password", client_ip=client_ip)
         raise _invalid_credentials_response()

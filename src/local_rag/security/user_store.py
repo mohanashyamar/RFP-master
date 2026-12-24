@@ -29,9 +29,10 @@ class User:
     is_active: bool
     is_platform_admin: bool
     token_version: int
-    password_hash: str
+    password_hash: str | None
     must_change_password: bool = False
     password_changed_at: datetime | None = None
+    password_login_enabled: bool = True
 
 
 @dataclass(frozen=True)
@@ -56,15 +57,17 @@ def _row_to_user(row: tuple) -> User:
         is_active=bool(row[3]),
         is_platform_admin=bool(row[4]),
         token_version=int(row[5]),
-        password_hash=str(row[6]),
+        password_hash=str(row[6]) if row[6] else None,
         must_change_password=must_change,
         password_changed_at=changed_at,
+        password_login_enabled=bool(row[9]) if len(row) > 9 else True,
     )
 
 
 _USER_COLUMNS = (
     "id, email, display_name, is_active, is_platform_admin, "
-    "token_version, password_hash, must_change_password, password_changed_at"
+    "token_version, password_hash, must_change_password, password_changed_at, "
+    "password_login_enabled"
 )
 
 
@@ -123,6 +126,38 @@ def create_user(
             set_user_org_grants(user.id, org_ids, conn=conn)
         conn.commit()
     log.info("[auth] User created user_id=%s", user.id)
+    return user
+
+
+def create_user_without_password(
+    email: str,
+    *,
+    display_name: str | None = None,
+    org_ids: list[OrgGrant] | list[str] | None = None,
+) -> User:
+    """Create an SSO-only user. Password login stays disabled until a password is set."""
+    _require_postgres()
+    normalized = _normalize_email(email)
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        row = conn.execute(
+            f"""
+            INSERT INTO users (
+                email, password_hash, display_name, is_platform_admin,
+                must_change_password, password_login_enabled
+            )
+            VALUES (%s, NULL, %s, false, false, false)
+            RETURNING {_USER_COLUMNS}
+            """,
+            (normalized, display_name),
+        ).fetchone()
+        if row is None:
+            raise RuntimeError("Failed to create user.")
+        user = _row_to_user(row)
+        if org_ids:
+            set_user_org_grants(user.id, org_ids, conn=conn)
+        conn.commit()
+    log.info("[auth] SSO-only user created user_id=%s", user.id)
     return user
 
 

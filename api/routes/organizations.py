@@ -311,9 +311,9 @@ class ReplaceOrgMembersRequest(BaseModel):
 class InviteOrgMemberRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=254)
     role: str = Field(default="member", min_length=1, max_length=32)
-    password: str | None = Field(default=None, min_length=8, max_length=128)
+    password: str | None = Field(default=None, max_length=128)
     display_name: str | None = Field(default=None, max_length=128)
-    provision_mcp_key: bool = Field(default=True)
+    provision_mcp_key: bool = Field(default=False)
 
 
 @router.post(
@@ -322,72 +322,23 @@ class InviteOrgMemberRequest(BaseModel):
     responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409),
 )
 async def invite_organization_member(org_id: str, req: InviteOrgMemberRequest) -> dict[str, Any]:
+    """Create a pending invitation. Password and MCP key fields are ignored."""
     assert_caller_may_access_org(org_id)
     require_org_members_admin(org_id)
-    from local_rag.security.org_role_permissions import normalize_user_org_role_for_org
-    from local_rag.security.user_store import (
-        OrgGrant,
-        create_user,
-        get_user_by_email,
-        get_user_by_id,
-        upsert_user_org_grant,
-    )
+    from api.services.org_invitation_service import InvitationRejected, create_org_invitation
 
     _require_postgres_for_org_members()
-    if load_workspace().organization_by_id(org_id) is None:
-        raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
-    email = str(req.email).strip().lower()
-    if not email:
-        raise HTTPException(status_code=400, detail="Email is required.")
-    role = normalize_user_org_role_for_org(req.role, org_id)
     principal = get_request_principal()
     actor = getattr(principal, "user_id", None) if principal else None
-    existing = get_user_by_email(email)
-    if existing is not None:
-        if existing.is_platform_admin:
-            raise HTTPException(status_code=400, detail="Platform administrators cannot be org members.")
-        upsert_user_org_grant(existing.id, org_id, role)
-        user = get_user_by_id(existing.id)
-        log.info("Org member grant upserted org_id=%s user_id=%s role=%s actor=%s", org_id, existing.id, role, actor or "api-key")
-    else:
-        if not req.password:
-            raise HTTPException(
-                status_code=400,
-                detail="password is required when inviting a user that does not exist yet.",
-            )
-        user = create_user(
-            email,
-            req.password,
-            display_name=req.display_name,
-            org_ids=[OrgGrant(org_id=org_id, role=role)],
-            must_change_password=True,
+    try:
+        return create_org_invitation(
+            org_id,
+            email=str(req.email),
+            role=req.role,
+            invited_by=actor,
         )
-        log.info("Org member invited (new user) org_id=%s user_id=%s email=%.3s*** role=%s actor=%s", org_id, user.id, email, role, actor or "api-key")
-    response: dict[str, Any] = {
-        "org_id": org_id,
-        "member": {
-            "user_id": user.id,
-            "email": user.email,
-            "display_name": user.display_name,
-            "role": role,
-        },
-    }
-    if req.provision_mcp_key and user is not None:
-        from local_rag.security.api_key_cache import invalidate_api_key_cache
-        from local_rag.security.personal_api_keys import insert_user_org_api_key
-
-        try:
-            key_id, key_secret, _key_hash = insert_user_org_api_key(
-                org_id,
-                user_id=user.id,
-                label="Invite MCP key",
-                actor_user_id=actor,
-            )
-            invalidate_api_key_cache()
-            response["mcp_api_key"] = {"id": key_id, "key_secret": key_secret}
-        except Exception as exc:
-            log.warning("Invite MCP key provision failed org=%s user=%s: %s", org_id, user.id, exc)
-    return response
+    except InvitationRejected as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 @router.get("/{org_id}/members", responses=_ORG_ROUTE_RESPONSES)

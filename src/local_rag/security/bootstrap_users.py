@@ -29,7 +29,7 @@ def _bootstrap_org_ids() -> list[str]:
 
 def _reset_bootstrap_password(user: User) -> None:
     """Restore dev bootstrap credentials when the stored password drifted."""
-    if verify_password(BOOTSTRAP_DEFAULT_SECRET, user.password_hash):
+    if user.password_hash and verify_password(BOOTSTRAP_DEFAULT_SECRET, user.password_hash):
         return
     password_hashed = hash_password(BOOTSTRAP_DEFAULT_SECRET)
     with get_postgres_connection(bypass_rls=True) as conn:

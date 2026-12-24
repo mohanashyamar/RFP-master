@@ -129,6 +129,18 @@ export const confirmMfa = (code) =>
     body: JSON.stringify({ code }),
   })
 
+export const previewInvitation = (token) =>
+  authFetchJson('/api/auth/invitations/preview', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  })
+
+export const acceptInvitation = (body) =>
+  authFetchJson('/api/auth/invitations/accept', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+
 export const exchangeSsoToken = async (exchangeToken) => {
   const data = await authFetchJson('/api/auth/sso/exchange', {
     method: 'POST',

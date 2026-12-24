@@ -55,6 +55,8 @@ from api.routes import (
 
     auth,
 
+    auth_invitations,
+
     config,
 
     dev_stack,
@@ -114,6 +116,8 @@ from api.routes import (
     org_audit_events,
 
     auth_sso,
+
+    org_invitations,
 
     org_query,
 
@@ -278,6 +282,10 @@ app = create_api_app(
         org_audit_events.router,
 
         auth_sso.router,
+
+        auth_invitations.router,
+
+        org_invitations.router,
 
         project_runtime.router,
 

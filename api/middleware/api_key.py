@@ -62,6 +62,8 @@ def _exempt_paths() -> frozenset[str]:
         "/api/auth/refresh",
         "/api/auth/sso/callback",
         "/api/auth/sso/exchange",
+        "/api/auth/invitations/preview",
+        "/api/auth/invitations/accept",
     }
     if not _metrics_requires_auth():
         paths.add("/metrics")

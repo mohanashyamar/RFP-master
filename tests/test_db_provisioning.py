@@ -21,6 +21,7 @@ _STORE_TABLES = (
     "org_sso_config",
     "sso_login_attempts",
     "saml_seen_assertions",
+    "org_invitations",
     "vector_db_catalog",
     "vector_backend_config",
     "ingest_documents",

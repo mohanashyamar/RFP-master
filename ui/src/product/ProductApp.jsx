@@ -7,6 +7,7 @@ import { BootstrapRoute } from '../components/auth/BootstrapRoute'
 import ChangePasswordPage from '../pages/ChangePasswordPage'
 import MfaEnrollmentPage from '../pages/MfaEnrollmentPage'
 import SsoCallbackPage from '../pages/SsoCallbackPage'
+import InviteAcceptPage from '../pages/InviteAcceptPage'
 import LoginNoAccessPage from '../pages/LoginNoAccessPage'
 import LoginPage from '../pages/LoginPage'
 import LoginPortalPage from '../pages/LoginPortalPage'
@@ -67,6 +68,7 @@ const rootRedirect = <RootRedirect />
 const changePasswordPage = wrap(<ChangePasswordPage />)
 const mfaEnrollmentPage = wrap(<MfaEnrollmentPage />)
 const ssoCallbackPage = wrap(<SsoCallbackPage />)
+const inviteAcceptPage = wrap(<InviteAcceptPage />)
 const onboardingPage = wrap(<OnboardingWizardPage />)
 const requireAuth = <RequireAuth />
 const requireVendor = <RequireVendor />
@@ -119,6 +121,7 @@ export default function ProductApp() {
       <Route path="/login/no-access" element={loginNoAccessPage} />
       <Route path="/login/select-org" element={orgPickerPage} />
       <Route path="/login/sso/callback" element={ssoCallbackPage} />
+      <Route path="/invite/accept" element={inviteAcceptPage} />
       <Route path="/" element={rootRedirect} />
 
       <Route element={requireAuth}>
