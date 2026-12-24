@@ -48,6 +48,8 @@ x-api-shared-env: &api-shared-env
   INGEST_PARSE_MAX_SECTION_BYTES: ${INGEST_PARSE_MAX_SECTION_BYTES:-33554432}
   INGEST_PARSE_MAX_FILE_BYTES: ${INGEST_PARSE_MAX_FILE_BYTES:-134217728}
   MODELS_ROOT: ${MODELS_ROOT:-/models}
+  TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
+  TRUSTED_PROXY_HOSTS: ${TRUSTED_PROXY_HOSTS:-ui}
 
 x-api-volumes: &api-volumes
   - smartd-projects:/app/projects
@@ -134,6 +136,7 @@ services:
       TRANSFORMERS_OFFLINE: ${MODEL_SERVER_HF_OFFLINE:-false}
       # Lazy load: models load on first /embed or /rerank for the model id the org/project requests.
       MODEL_SERVER_PRELOAD: ${MODEL_SERVER_PRELOAD:-false}
+      MODEL_SERVER_DOWNLOAD_ON_START: ${MODEL_SERVER_DOWNLOAD_ON_START:-true}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
       RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}
     volumes: *model-server-volumes

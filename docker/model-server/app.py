@@ -11,19 +11,21 @@ from pydantic import BaseModel, Field
 
 from catalog_download import (
     delete_catalog_storage,
+    ensure_local_weights,
     get_catalog_download_progress,
     start_catalog_download,
 )
 from common import (
     default_embed_id,
     default_rerank_id,
+    download_on_start_enabled,
     listen_host,
     listen_port,
     log_model_load_context,
     preload_enabled,
-    resolve_local_model_ref,
     scan_local_model_ids,
     server_id,
+    startup_embedding_models,
 )
 
 app = FastAPI(title="SmartD Model Server")
@@ -63,7 +65,7 @@ def _get_embedder(model_id: str) -> Any:
             return _embedders[mid]
         from sentence_transformers import SentenceTransformer
 
-        encoder = SentenceTransformer(resolve_local_model_ref(mid), trust_remote_code=True)
+        encoder = SentenceTransformer(ensure_local_weights(mid, "embedding"), trust_remote_code=True)
         _embedders[mid] = encoder
         return encoder
 
@@ -75,7 +77,7 @@ def _get_reranker(model_id: str) -> Any:
             return _rerankers[mid]
         from sentence_transformers import CrossEncoder
 
-        cross = CrossEncoder(resolve_local_model_ref(mid), trust_remote_code=True)
+        cross = CrossEncoder(ensure_local_weights(mid, "reranking"), trust_remote_code=True)
         _rerankers[mid] = cross
         return cross
 
@@ -83,6 +85,9 @@ def _get_reranker(model_id: str) -> Any:
 @app.on_event("startup")
 def _startup() -> None:
     log_model_load_context("combined")
+    if download_on_start_enabled():
+        for model_id in startup_embedding_models():
+            ensure_local_weights(model_id, "embedding")
     if preload_enabled():
         _get_embedder(default_embed_id())
         _get_reranker(default_rerank_id())

@@ -107,6 +107,21 @@ def preload_enabled() -> bool:
     return os.getenv("MODEL_SERVER_PRELOAD", "false").strip().lower() in {"1", "true", "yes"}
 
 
+def download_on_start_enabled() -> bool:
+    return os.getenv("MODEL_SERVER_DOWNLOAD_ON_START", "true").strip().lower() in {"1", "true", "yes"}
+
+
+def startup_embedding_models() -> list[str]:
+    models = ["BAAI/bge-small-en-v1.5", default_embed_id()]
+    extra = os.getenv("MODEL_SERVER_STARTUP_MODELS", "")
+    models.extend(item.strip() for item in extra.split(",") if item.strip())
+    unique: list[str] = []
+    for model_id in models:
+        if model_id not in unique:
+            unique.append(model_id)
+    return unique
+
+
 def listen_port(default: str = "8002") -> int:
     return int(os.getenv("MODEL_SERVER_PORT", default))
 

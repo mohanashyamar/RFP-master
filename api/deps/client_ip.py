@@ -3,21 +3,34 @@
 from __future__ import annotations
 
 import os
+import socket
 
 from starlette.requests import Request
 
 
 def _trusted_proxy_ips() -> set[str]:
-    raw = os.getenv("TRUSTED_PROXY_IPS", "")
-    return {item.strip() for item in raw.split(",") if item.strip()}
+    ips = {item.strip() for item in os.getenv("TRUSTED_PROXY_IPS", "").split(",") if item.strip()}
+    for host in os.getenv("TRUSTED_PROXY_HOSTS", "").split(","):
+        name = host.strip()
+        if not name:
+            continue
+        try:
+            for info in socket.getaddrinfo(name, None):
+                address = info[4][0]
+                if address:
+                    ips.add(address)
+        except OSError:
+            continue
+    return ips
 
 
 def resolve_client_ip(request: Request) -> str:
     """Return the caller IP.
 
     ``X-Forwarded-For`` is used only when the direct peer is listed in
-    ``TRUSTED_PROXY_IPS``. Otherwise the socket address is used, so a visitor
-    cannot pick their own rate-limit bucket by sending a forwarded header.
+    ``TRUSTED_PROXY_IPS`` or resolves from ``TRUSTED_PROXY_HOSTS``. Otherwise
+    the socket address is used, so a visitor cannot pick their own rate-limit
+    bucket by sending a forwarded header.
     """
     peer = ""
     if request.client is not None:

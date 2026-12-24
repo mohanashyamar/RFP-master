@@ -83,6 +83,18 @@ def test_client_ip_uses_forwarded_header_from_trusted_proxy(monkeypatch: pytest.
     assert resolve_client_ip(_request("10.0.0.2", "198.51.100.2, 10.0.0.2")) == "198.51.100.2"
 
 
+def test_client_ip_uses_forwarded_header_from_trusted_proxy_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+    monkeypatch.setenv("TRUSTED_PROXY_HOSTS", "ui")
+    monkeypatch.setattr(
+        "api.deps.client_ip.socket.getaddrinfo",
+        lambda host, _port: [(None, None, None, None, ("10.0.0.2", 0))] if host == "ui" else [],
+    )
+    assert resolve_client_ip(_request("10.0.0.2", "198.51.100.2, 10.0.0.2")) == "198.51.100.2"
+
+
 def _trial_client() -> TestClient:
     app = FastAPI()
     app.include_router(auth_trial.router)

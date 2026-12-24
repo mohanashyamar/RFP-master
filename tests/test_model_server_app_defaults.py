@@ -33,6 +33,7 @@ def model_server_module(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setenv("RERANKER_MODEL", "BAAI/bge-reranker-v2-m3")
     monkeypatch.setenv("LOCAL_MODELS_DIR", str(tmp_path / "local"))
     monkeypatch.setenv("MODEL_SERVER_PRELOAD", "false")
+    monkeypatch.setenv("MODEL_SERVER_DOWNLOAD_ON_START", "false")
     _load_module("catalog_paths", PATHS_PATH)
     _load_module("catalog_download", CATALOG_PATH)
     common = _load_module("common", COMMON_PATH)

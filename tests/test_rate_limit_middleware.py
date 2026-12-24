@@ -39,6 +39,24 @@ def test_rate_limit_identity_uses_forwarded_ip_for_trusted_proxy(monkeypatch) ->
     assert _rate_limit_identity(request) == "ip:203.0.113.9"
 
 
+def test_rate_limit_identity_uses_forwarded_ip_for_trusted_proxy_host(monkeypatch) -> None:
+    monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+    monkeypatch.setenv("TRUSTED_PROXY_HOSTS", "ui")
+    monkeypatch.setattr(
+        "api.deps.client_ip.socket.getaddrinfo",
+        lambda host, _port: [(None, None, None, None, ("10.0.0.8", 0))] if host == "ui" else [],
+    )
+    request = _request({"X-Forwarded-For": "203.0.113.9, 10.0.0.8"})
+    assert _rate_limit_identity(request) == "ip:203.0.113.9"
+
+
+def test_rate_limit_identity_ignores_forwarded_ip_from_untrusted_peer(monkeypatch) -> None:
+    monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+    monkeypatch.delenv("TRUSTED_PROXY_HOSTS", raising=False)
+    request = _request({"X-Forwarded-For": "203.0.113.9"})
+    assert _rate_limit_identity(request) == "ip:10.0.0.8"
+
+
 def test_health_paths_are_rate_limit_exempt() -> None:
     from api.middleware.rate_limit import _RATE_LIMIT_EXEMPT_PATHS
 
