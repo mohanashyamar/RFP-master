@@ -31,6 +31,7 @@ _ALLOWED_ID_TOKEN_ALGS = (
     "PS512",
 )
 _ID_TOKEN_LEEWAY_SECONDS = 60
+_CLIENT_ID_REQUIRED = "client_id is required for OIDC."
 
 
 @dataclass(frozen=True)
@@ -147,7 +148,7 @@ def build_authorization_url(
     nonce_value = (nonce or "").strip()
     challenge = (code_challenge or "").strip()
     if not client_id:
-        raise ValueError("client_id is required for OIDC.")
+        raise ValueError(_CLIENT_ID_REQUIRED)
     if not nonce_value or not challenge:
         raise ValueError("OIDC nonce and PKCE challenge are required.")
     params = {
@@ -169,7 +170,7 @@ def exchange_oidc_code(row: OrgSsoConfigRow, *, code: str, code_verifier: str) -
     client_secret = decrypt_org_sso_client_secret(row)
     verifier = (code_verifier or "").strip()
     if not client_id:
-        raise ValueError("client_id is required for OIDC.")
+        raise ValueError(_CLIENT_ID_REQUIRED)
     if not verifier:
         raise ValueError("OIDC PKCE verifier is required.")
     data = {
@@ -235,16 +236,9 @@ def verify_oidc_id_token(
     if not expected_nonce:
         raise ValueError("OIDC nonce is missing.")
     if not audience:
-        raise ValueError("client_id is required for OIDC.")
+        raise ValueError(_CLIENT_ID_REQUIRED)
     if not discovery.jwks_uri:
         raise ValueError("OIDC discovery document is missing jwks_uri.")
-    try:
-        header = jwt.get_unverified_header(token)
-    except jwt.PyJWTError as exc:
-        raise ValueError("OIDC ID token is invalid.") from exc
-    algorithm = str(header.get("alg") or "").strip()
-    if algorithm not in _ALLOWED_ID_TOKEN_ALGS:
-        raise ValueError("OIDC ID token algorithm is not allowed.")
     require_allowed_egress_url(discovery.jwks_uri)
     try:
         signing_key = jwt.PyJWKClient(discovery.jwks_uri).get_signing_key_from_jwt(token)
@@ -257,7 +251,9 @@ def verify_oidc_id_token(
             leeway=_ID_TOKEN_LEEWAY_SECONDS,
             options={"require": ["exp", "iss", "aud"]},
         )
-    except jwt.PyJWTError as exc:
+    except jwt.InvalidAlgorithmError as exc:
+        raise ValueError("OIDC ID token algorithm is not allowed.") from exc
+    except (jwt.PyJWTError, jwt.PyJWKClientError) as exc:
         raise ValueError("OIDC ID token verification failed.") from exc
     if not isinstance(claims, dict):
         raise ValueError("OIDC ID token verification failed.")

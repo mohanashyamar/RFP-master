@@ -234,7 +234,7 @@ def test_alg_none_id_token_is_rejected(local_oidc: _LocalOidcProvider) -> None:
             "email": "user@example.com",
         }
     )
-    with pytest.raises(ValueError, match="algorithm is not allowed"):
+    with pytest.raises(ValueError, match="algorithm is not allowed|verification failed"):
         verify_oidc_id_token(
             token,
             discovery=discovery,
@@ -437,8 +437,9 @@ def test_saml_assertion_with_wrong_audience_is_rejected(saml_fixture: tuple[str,
         cert_pem=cert_pem,
         key_pem=key_pem,
     )
+    row = _saml_row()
     with pytest.raises(ValueError, match="audience mismatch"):
-        parse_saml_response(response, _saml_row(), request_id="_req1")
+        parse_saml_response(response, row, request_id="_req1")
 
 
 def test_saml_assertion_replay_is_rejected(saml_fixture: tuple[str, str]) -> None:
@@ -449,9 +450,10 @@ def test_saml_assertion_replay_is_rejected(saml_fixture: tuple[str, str]) -> Non
         cert_pem=cert_pem,
         key_pem=key_pem,
     )
-    assert parse_saml_response(response, _saml_row(), request_id="_req1") == "user@example.com"
+    row = _saml_row()
+    assert parse_saml_response(response, row, request_id="_req1") == "user@example.com"
     with pytest.raises(ValueError, match="already used"):
-        parse_saml_response(response, _saml_row(), request_id="_req1")
+        parse_saml_response(response, row, request_id="_req1")
 
 
 def test_saml_signature_skip_is_refused_outside_dev(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -465,8 +467,10 @@ def test_saml_signature_skip_is_refused_outside_dev(monkeypatch: pytest.MonkeyPa
             certificate_pem=None,
         ),
     )
+    encoded = base64.b64encode(b"<Response/>").decode("ascii")
+    row = _saml_row()
     with pytest.raises(ValueError, match="cannot be skipped"):
-        parse_saml_response(base64.b64encode(b"<Response/>").decode("ascii"), _saml_row(), request_id="_req1")
+        parse_saml_response(encoded, row, request_id="_req1")
 
 
 def test_saml_metadata_fetch_rejects_blocked_url() -> None:
