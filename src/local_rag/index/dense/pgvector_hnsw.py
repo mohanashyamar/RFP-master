@@ -142,7 +142,7 @@ def ensure_hnsw_index(
         """
         CREATE INDEX IF NOT EXISTS {index_name}
             ON {table}
-            USING hnsw (embedding vector_cosine_ops)
+            USING hnsw ((embedding::vector({embedding_dim})) vector_cosine_ops)
             WITH (m = 16, ef_construction = 64)
             WHERE collection = {collection}
               AND org_id = {org_id}

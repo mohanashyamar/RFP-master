@@ -1,0 +1,47 @@
+"""General API rate-limit buckets and health-check exemptions."""
+
+from __future__ import annotations
+
+from api.middleware.rate_limit import _rate_limit_identity
+from starlette.requests import Request
+
+
+def _request(headers: dict[str, str], client_host: str = "10.0.0.8") -> Request:
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/api/projects",
+        "raw_path": b"/api/projects",
+        "query_string": b"",
+        "headers": [(key.lower().encode("latin-1"), value.encode("latin-1")) for key, value in headers.items()],
+        "client": (client_host, 1234),
+        "server": ("test", 80),
+    }
+    return Request(scope)
+
+
+def test_rate_limit_identity_prefers_api_key() -> None:
+    request = _request({"X-API-Key": "org-key", "Authorization": "Bearer user-token"})
+    assert _rate_limit_identity(request) == "key:org-key"
+
+
+def test_rate_limit_identity_uses_bearer_token() -> None:
+    request = _request({"Authorization": "Bearer user-token"})
+    assert _rate_limit_identity(request) == "bearer:user-token"
+
+
+def test_rate_limit_identity_uses_forwarded_ip_for_trusted_proxy(monkeypatch) -> None:
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "10.0.0.8")
+    request = _request({"X-Forwarded-For": "203.0.113.9, 10.0.0.8"})
+    assert _rate_limit_identity(request) == "ip:203.0.113.9"
+
+
+def test_health_paths_are_rate_limit_exempt() -> None:
+    from api.middleware.rate_limit import _RATE_LIMIT_EXEMPT_PATHS
+
+    assert "/api/health/live" in _RATE_LIMIT_EXEMPT_PATHS
+    assert "/api/health/ready" in _RATE_LIMIT_EXEMPT_PATHS
+    assert "/api/health" in _RATE_LIMIT_EXEMPT_PATHS

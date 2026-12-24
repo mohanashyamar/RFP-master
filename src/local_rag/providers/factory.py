@@ -41,9 +41,9 @@ def _active_manifest_dict(manifest: dict[str, Any] | None) -> dict[str, Any] | N
     return None
 
 
-def _model_server_payload_id(repo_id: str, row) -> str:
-    if row is not None and row.local_dir:
-        return row.local_dir
+def _model_server_payload_id(repo_id: str, _row) -> str:
+    # The model server resolves hub ids to catalog directories. Sending a
+    # catalog path fails the whole embed call when that directory is absent.
     return repo_id
 
 
