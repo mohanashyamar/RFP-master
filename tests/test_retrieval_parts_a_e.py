@@ -106,6 +106,29 @@ def test_rerank_fallback_propagates_plugin_contract_violation() -> None:
         )
 
 
+def test_rerank_failure_falls_back_to_vector_scores() -> None:
+    reranker = MagicMock()
+    reranker.is_ready.return_value = True
+    reranker.rerank.side_effect = RuntimeError("rerank server unavailable")
+    hit = SearchResult(
+        document="Support hours are Monday to Friday.",
+        source="lumen-handbook.md",
+        doc_type="md",
+        page=1,
+        vector_score=0.034,
+    )
+    ranked, reranker_used = _rerank_with_fallback(
+        reranker,
+        query="support hours",
+        raw_results=[hit],
+        top_n=1,
+        instruction="",
+        rerank_query=None,
+    )
+    assert reranker_used is False
+    assert ranked[0].rerank_score == 0.034
+
+
 def test_vector_only_fallback_accepts_rrf_scores_without_reranker() -> None:
     """RRF scores (~0.02) must not fail the cross-encoder confidence gate."""
     from local_rag.retrieval import _resolve_retrieval_status

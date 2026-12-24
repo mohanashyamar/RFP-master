@@ -58,3 +58,25 @@ def test_get_projects_ignores_invalid_dirs(projects_root: Path, monkeypatch: pyt
     ids = {p["project_id"] for p in r.json()["projects"]}
     assert "demo" in ids
     assert "test.archived" not in ids
+
+
+def test_get_projects_scopes_to_org_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    captured: dict[str, str] = {}
+
+    def _allow(org_id: str) -> str:
+        captured["org_id"] = org_id
+        return org_id
+
+    monkeypatch.setattr("api.deps.api_key_scope.assert_caller_may_access_org", _allow)
+    monkeypatch.setattr("local_rag.workspace.org.project_ids_for_org", lambda _org_id: [])
+    monkeypatch.setattr("local_rag.project.loader.list_projects", lambda: [])
+
+    client = TestClient(app)
+    response = client.get("/api/projects", headers={"X-Org-Id": "rag-studio-demo"})
+    assert response.status_code == 200
+    assert captured["org_id"] == "rag-studio-demo"
+    assert response.json()["org_id"] == "rag-studio-demo"

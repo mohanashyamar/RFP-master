@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
+import { consumeSessionEndReason } from '../../lib/trial-session'
 
 export const RequireAuth = () => {
   const { isAuthenticated, isLoading, mustChangePassword, mfaEnrollmentRequired } = useAuth()
@@ -14,7 +15,9 @@ export const RequireAuth = () => {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    const reason = consumeSessionEndReason()
+    const loginPath = reason === 'trial_expired' ? '/login?reason=trial_expired' : '/login'
+    return <Navigate to={loginPath} replace state={{ from: location.pathname }} />
   }
 
   if (mustChangePassword && location.pathname !== '/change-password') {

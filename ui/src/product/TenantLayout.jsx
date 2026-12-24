@@ -11,7 +11,7 @@ import { AppShell } from './AppShell'
 export const TenantLayout = () => {
   const { pathname } = useLocation()
   const { organizations, activeOrgId } = useOrg()
-  const { isPlatformAdmin } = useAuth()
+  const { isPlatformAdmin, user } = useAuth()
   const routes = useTenantRoutes()
   const role = useOrgRole(activeOrgId)
   const activeOrg = organizations.find((org) => org.id === activeOrgId)
@@ -35,10 +35,19 @@ export const TenantLayout = () => {
           canManageMembers={role.canManageMembers}
           canManageSettings={role.canManageSettings}
           canManageIngest={role.canManageIngest}
+          showGuidedSetup={!user?.is_trial}
         />
       )}
       mainClass={mainClass}
-      banner={isPlatformAdmin ? <TenantSupportBanner /> : null}
+      banner={
+        isPlatformAdmin ? (
+          <TenantSupportBanner />
+        ) : user?.is_trial ? (
+          <p className="border-b border-indigo-100 bg-indigo-50 px-4 py-2 text-sm text-indigo-900">
+            Trial session: read-only sample workspace. Uploads and settings are turned off.
+          </p>
+        ) : null
+      }
     />
   )
 }

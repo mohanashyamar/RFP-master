@@ -142,6 +142,7 @@ class MeResponse(BaseModel):
     must_change_password: bool = False
     mfa_enrolled: bool = False
     mfa_enrollment_required: bool = False
+    is_trial: bool = False
 
 
 def _ensure_identity_ready() -> None:
@@ -176,7 +177,12 @@ def _login_audit_org_id(user: User, explicit_org_id: str | None = None) -> str:
     return grants[0].org_id if grants else platform_org_id()
 
 
-def _issue_token_pair(user: User, *, explicit_org_id: str | None = None) -> TokenResponse:
+def _issue_token_pair(
+    user: User,
+    *,
+    explicit_org_id: str | None = None,
+    refresh_expires_at: datetime | None = None,
+) -> TokenResponse:
     from local_rag.security.auth_policy import (
         mfa_enrollment_required,
         password_change_required_for_age,
@@ -186,13 +192,34 @@ def _issue_token_pair(user: User, *, explicit_org_id: str | None = None) -> Toke
 
     access_mins = resolve_access_expire_minutes(user, explicit_org_id=explicit_org_id)
     session_mins = resolve_session_timeout_minutes(user, explicit_org_id=explicit_org_id)
+    from local_rag.security.trial_access import is_trial_user, trial_session_minutes
+
+    trial_deadline = refresh_expires_at
+    if is_trial_user(user):
+        session_mins = trial_session_minutes()
+        access_mins = min(access_mins, session_mins)
+        if trial_deadline is not None:
+            from local_rag.security.trial_access import trial_minutes_remaining
+
+            remaining = trial_minutes_remaining(trial_deadline)
+            if remaining < 1:
+                raise HTTPException(
+                    status_code=401,
+                    detail="This trial session has ended. Start the demo again from the sign-in page.",
+                )
+            session_mins = remaining
+            access_mins = min(access_mins, remaining)
     access_token, _jti = create_access_token(
         user.id,
         token_version=user.token_version,
         is_platform_admin=user.is_platform_admin,
         expire_minutes=access_mins,
     )
-    refresh_token, _record = issue_refresh_token(user.id, expire_minutes=session_mins)
+    refresh_token, _record = issue_refresh_token(
+        user.id,
+        expire_minutes=session_mins,
+        expires_at=trial_deadline if is_trial_user(user) else None,
+    )
     must_change = user.must_change_password or password_change_required_for_age(
         user,
         explicit_org_id=explicit_org_id,
@@ -429,7 +456,10 @@ def refresh_tokens(body: RefreshRequest) -> TokenResponse:
         raise HTTPException(status_code=403, detail="Account is inactive.")
     revoke_refresh_token(body.refresh_token)
     log.debug("Tokens refreshed user_id=%s", user.id)
-    return _issue_token_pair(user)
+    from local_rag.security.trial_access import is_trial_user
+
+    trial_deadline = record.expires_at if is_trial_user(user) else None
+    return _issue_token_pair(user, refresh_expires_at=trial_deadline)
 
 
 @router.post("/logout", responses=RESPONSE_503)
@@ -504,6 +534,9 @@ def get_me(current: Annotated[AuthenticatedUser, Depends(require_authenticated_u
         mfa_enroll_required = mfa_enrollment_required(user)
     from api.services.org_custom_roles_service import get_org_access
 
+    from local_rag.security.trial_access import is_trial_user
+
+    trial_user = is_trial_user(user)
     memberships: list[OrgGrantResponse] = []
     for grant in grants:
         access = get_org_access(grant.org_id, grant.role)
@@ -511,11 +544,11 @@ def get_me(current: Annotated[AuthenticatedUser, Depends(require_authenticated_u
             OrgGrantResponse(
                 org_id=grant.org_id,
                 role=grant.role,
-                permissions=list(access["permissions"]),
-                can_manage_structure=bool(access["can_manage_structure"]),
-                can_manage_members=bool(access["can_manage_members"]),
-                can_manage_settings=bool(access["can_manage_settings"]),
-                can_manage_ingest=bool(access["can_manage_ingest"]),
+                permissions=[] if trial_user else list(access["permissions"]),
+                can_manage_structure=False if trial_user else bool(access["can_manage_structure"]),
+                can_manage_members=False if trial_user else bool(access["can_manage_members"]),
+                can_manage_settings=False if trial_user else bool(access["can_manage_settings"]),
+                can_manage_ingest=False if trial_user else bool(access["can_manage_ingest"]),
             )
         )
     return MeResponse(
@@ -528,6 +561,7 @@ def get_me(current: Annotated[AuthenticatedUser, Depends(require_authenticated_u
         must_change_password=must_change,
         mfa_enrolled=is_user_mfa_verified(current.user_id),
         mfa_enrollment_required=mfa_enroll_required,
+        is_trial=trial_user,
     )
 
 

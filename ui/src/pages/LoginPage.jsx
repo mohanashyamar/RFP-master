@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/ui/button'
 import { useAuth } from '../context/AuthContext'
+import { fetchTrialStatus } from '../studio/auth-api'
 import { useSafeNavigate } from '../hooks/useSafeNavigate'
 import { resolveApiUrl } from '../lib/api-base-url'
 import { showBootstrapLogin } from '../lib/bootstrap-login'
@@ -13,7 +14,7 @@ import { AuthApiError } from '../studio/auth-api'
 import { STUDIO_TITLE } from '../studio/copy'
 
 const LoginPage = () => {
-  const { login, isAuthenticated, isLoading, user } = useAuth()
+  const { login, startTrial, isAuthenticated, isLoading, user } = useAuth()
   const navigate = useSafeNavigate('/app/home')
   const location = useLocation()
   const [searchParams] = useSearchParams()
@@ -25,12 +26,30 @@ const LoginPage = () => {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [ssoEnabled, setSsoEnabled] = useState(false)
+  const [trialEnabled, setTrialEnabled] = useState(false)
+  const [trialStarting, setTrialStarting] = useState(false)
 
   useEffect(() => {
     if (searchParams.get('sso_error')) {
       setError('SSO sign-in did not finish. Start SSO again, or sign in with your email and password.')
+    } else if (searchParams.get('reason') === 'trial_expired') {
+      setError('Your trial session ended. Start the demo again, or sign in with your own account.')
     }
   }, [searchParams])
+
+  useEffect(() => {
+    let cancelled = false
+    fetchTrialStatus()
+      .then((status) => {
+        if (!cancelled) setTrialEnabled(Boolean(status?.enabled))
+      })
+      .catch(() => {
+        if (!cancelled) setTrialEnabled(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     if (!orgHint) {
@@ -67,7 +86,14 @@ const LoginPage = () => {
         setError('Enter the code from your authenticator app.')
         return
       }
-      setError(err instanceof Error ? err.message : 'Login failed.')
+      const message = err instanceof Error ? err.message : 'Login failed.'
+      if (message === 'Invalid credentials.') {
+        setError('That email or password did not match. Check both and try again.')
+      } else if (message.includes('Too many login attempts')) {
+        setError('Too many sign-in attempts. Wait a minute, then try again.')
+      } else {
+        setError(message)
+      }
     } finally {
       setSubmitting(false)
     }
@@ -76,6 +102,29 @@ const LoginPage = () => {
   const handleKeyDown = (event) => {
     if (event.key === 'Enter') {
       void handleSubmit(event)
+    }
+  }
+
+  const handleTrial = async () => {
+    setError('')
+    setTrialStarting(true)
+    try {
+      const profile = await startTrial()
+      const destination = resolvePostLoginDestination(profile)
+      navigate(destination.path, { replace: true })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'The demo could not start.'
+      if (message.includes('Too many trial sessions')) {
+        setError('Too many demo sessions were started from this network. Wait a minute, then try again or sign in.')
+      } else if (message.includes('not ready')) {
+        setError('The demo workspace is still being prepared. Wait a moment and try again.')
+      } else if (message.includes('not enabled')) {
+        setError('The demo is not available right now. Sign in with your email and password.')
+      } else {
+        setError(message)
+      }
+    } finally {
+      setTrialStarting(false)
     }
   }
 
@@ -96,6 +145,22 @@ const LoginPage = () => {
         <p className="mt-4 text-sm text-slate-500">
           Search indexed documents, review passages, and generate grounded answers.
         </p>
+        {trialEnabled && (
+          <div className="mt-6 rounded-xl border border-indigo-100 bg-indigo-50 p-4">
+            <Button
+              type="button"
+              className="w-full"
+              disabled={trialStarting || submitting || isLoading}
+              onClick={handleTrial}
+              aria-label="Try the demo"
+            >
+              {trialStarting ? 'Starting the demo…' : 'Try the demo'}
+            </Button>
+            <p className="mt-2 text-xs text-slate-600">
+              Opens a read-only sample workspace. No account or password is required.
+            </p>
+          </div>
+        )}
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-medium text-slate-700">
             <span className="block">Email</span>

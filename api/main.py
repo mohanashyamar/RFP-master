@@ -55,6 +55,8 @@ from api.routes import (
 
     auth,
 
+    auth_trial,
+
     auth_invitations,
 
     config,
@@ -157,6 +159,13 @@ from api.services.org_runtime import shutdown_org_registry
 
 from api.services.project_runtime import shutdown_project_registry
 
+
+def _on_startup() -> None:
+    start_audit_retention_scheduler()
+    from api.services.demo_workspace import schedule_demo_workspace_seed
+
+    schedule_demo_workspace_seed()
+
 from local_rag.logger import log
 
 
@@ -200,6 +209,8 @@ app = create_api_app(
     routers=[
 
         auth.router,
+
+        auth_trial.router,
 
         v1.router,
 
@@ -317,7 +328,7 @@ app = create_api_app(
 
     on_shutdown=_shutdown_runtimes,
 
-    on_startup=start_audit_retention_scheduler,
+    on_startup=_on_startup,
 
 )
 

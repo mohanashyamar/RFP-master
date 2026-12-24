@@ -9,7 +9,9 @@ import {
   loginVendor as loginVendorApi,
   logout as logoutApi,
   refreshSession,
+  startTrial as startTrialApi,
 } from '../studio/auth-api'
+import { clearTrialSession, markTrialSession, rememberSessionEnd, isTrialSessionMarked } from '../lib/trial-session'
 
 const AuthContext = createContext(null)
 
@@ -34,7 +36,9 @@ export const AuthProvider = ({ children }) => {
         await refreshSession()
         await loadProfile()
       } catch {
+        if (isTrialSessionMarked()) rememberSessionEnd('trial_expired')
         clearAuthSession()
+        clearTrialSession()
         if (!cancelled) setUser(null)
       } finally {
         if (!cancelled) setIsLoading(false)
@@ -48,16 +52,25 @@ export const AuthProvider = ({ children }) => {
 
   const login = useCallback(async (email, password, mfaCode = '') => {
     await loginApi(email, password, mfaCode)
+    clearTrialSession()
+    return loadProfile()
+  }, [loadProfile])
+
+  const startTrial = useCallback(async () => {
+    await startTrialApi()
+    markTrialSession()
     return loadProfile()
   }, [loadProfile])
 
   const loginVendor = useCallback(async (username, password, mfaCode = '') => {
     await loginVendorApi(username, password, mfaCode)
+    clearTrialSession()
     return loadProfile()
   }, [loadProfile])
 
   const loginOrg = useCallback(async (username, orgId, password, mfaCode = '') => {
     await loginOrgApi(username, orgId, password, mfaCode)
+    clearTrialSession()
     return loadProfile()
   }, [loadProfile])
 
@@ -68,11 +81,14 @@ export const AuthProvider = ({ children }) => {
 
   const logout = useCallback(async () => {
     await logoutApi()
+    clearTrialSession()
     setUser(null)
   }, [])
 
   const expireSession = useCallback(() => {
+    if (isTrialSessionMarked()) rememberSessionEnd('trial_expired')
     clearAuthSession()
+    clearTrialSession()
     setUser(null)
   }, [])
 
@@ -96,6 +112,7 @@ export const AuthProvider = ({ children }) => {
       mfaEnrollmentRequired,
       isLoading,
       login,
+      startTrial,
       loginVendor,
       loginOrg,
       changePassword,
@@ -104,7 +121,7 @@ export const AuthProvider = ({ children }) => {
       refreshProfile: loadProfile,
       loadProfile,
     }
-  }, [user, isLoading, login, loginVendor, loginOrg, changePassword, logout, expireSession, loadProfile])
+  }, [user, isLoading, login, startTrial, loginVendor, loginOrg, changePassword, logout, expireSession, loadProfile])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

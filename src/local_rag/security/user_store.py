@@ -399,12 +399,24 @@ def deactivate_user(user_id: str) -> None:
     bump_token_version(user_id)
 
 
-def issue_refresh_token(user_id: str, *, expire_minutes: int | None = None) -> tuple[str, RefreshTokenRecord]:
-    """Persist hashed refresh token; return ``(plaintext, record)`` once."""
+def issue_refresh_token(
+    user_id: str,
+    *,
+    expire_minutes: int | None = None,
+    expires_at: datetime | None = None,
+) -> tuple[str, RefreshTokenRecord]:
+    """Persist hashed refresh token; return ``(plaintext, record)`` once.
+
+    ``expires_at`` keeps an existing deadline. Trial refresh uses it so a
+    renewed token cannot outlive the original trial session.
+    """
     _require_postgres()
     plaintext = secrets.token_urlsafe(48)
     token_hash = hash_api_key_secret(plaintext)
-    expires_at = datetime.now(UTC) + timedelta(minutes=refresh_expire_minutes(expire_minutes))
+    if expires_at is None:
+        expires_at = datetime.now(UTC) + timedelta(minutes=refresh_expire_minutes(expire_minutes))
+    elif expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
     with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         row = conn.execute(

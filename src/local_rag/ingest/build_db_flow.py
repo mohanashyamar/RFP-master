@@ -431,7 +431,7 @@ def _ingest_into_collection(
             chroma_col, stats, clean_first=options.clean_first, cfg=cfg, dense_store=bm25_store,
         )
     emit_progress("done", _PROGRESS_TOTAL, _PROGRESS_TOTAL)
-    if not dry_run:
+    if not options.dry_run:
         _log_ingest_complete(
             stats,
             collection,

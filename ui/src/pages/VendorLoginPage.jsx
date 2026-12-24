@@ -53,7 +53,12 @@ const VendorLoginPage = () => {
         setError('Enter the code from your authenticator app.')
         return
       }
-      setError(err instanceof Error ? err.message : 'Login failed.')
+      const message = err instanceof Error ? err.message : 'Login failed.'
+      setError(
+        message === 'Invalid credentials.'
+          ? 'That admin email or password did not match. Check both and try again, or return to workspace sign-in.'
+          : message,
+      )
     } finally {
       setSubmitting(false)
     }
@@ -63,7 +68,9 @@ const VendorLoginPage = () => {
     <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
       <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
         <h1 className="text-xl font-semibold text-slate-900">{STUDIO_TITLE}</h1>
-        <p className="mt-1 text-sm text-slate-600">Vendor platform sign in</p>
+        <p className="mt-1 text-sm text-slate-600">
+          Platform admin sign-in. Visitors should use workspace sign-in.
+        </p>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-medium text-slate-700">
             <span className="block">Email</span>

@@ -114,8 +114,16 @@ export const runGenerate = async ({
   try {
     const trimmed = query.trim()
     const onDone = (payload) => {
-      setAnswer(payload.answer ?? '')
       const rows = payload.results ?? []
+      const generated = String(payload.answer || '').trim()
+      if (generated) {
+        setAnswer(generated)
+      } else if (rows.length) {
+        const top = normalizeSearchResult(rows[0])
+        setAnswer(top.document ? `From ${top.source}: ${top.document}` : '')
+      } else {
+        setAnswer('')
+      }
       setResultRows(rows)
       setSources(resolveAnswerSources(payload.sources, rows))
       if (rows.length) {

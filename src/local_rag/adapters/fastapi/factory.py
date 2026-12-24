@@ -162,6 +162,9 @@ async def _run_api_shutdown(
 
 
 def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -> None:
+    from api.middleware.trial_readonly import TrialReadonlyMiddleware
+
+    application.add_middleware(TrialReadonlyMiddleware)
     application.add_middleware(_api_key_middleware_class())
     application.add_middleware(RateLimitMiddleware)
     from api.middleware.request_log import RequestLoggingMiddleware

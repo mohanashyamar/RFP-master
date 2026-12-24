@@ -98,7 +98,7 @@ const OrgPickerPage = () => {
         <p className="mt-1 text-sm text-slate-600">Choose a workspace</p>
         {error && (
           <p className="mt-3 text-sm text-red-600" role="alert">
-            {error}
+            {error} Choose a workspace below, or sign out and sign in again.
           </p>
         )}
         {loadingOrgs ? (

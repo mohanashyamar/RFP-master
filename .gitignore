@@ -76,6 +76,7 @@ claude_desktop_config.backup.json
 # Runtime UI snapshots (auto-written on library design save)
 projects/**/design.snapshots/
 projects/snap-test-lib/
+projects/rag-studio-demo/
 
 # OS generated files
 .DS_Store

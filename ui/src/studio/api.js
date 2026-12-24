@@ -6,10 +6,12 @@ export { requestJson as request } from '../lib/api-client'
 export const fetchCapabilities = () => requestJson('/api/environment/capabilities')
 export const listProjects = (orgId) => {
   const options = {}
-  if (orgId) {
-    options.headers = buildOrgRequestHeaders(orgId)
+  const id = String(orgId || '').trim()
+  if (id) {
+    options.headers = buildOrgRequestHeaders(id)
   }
-  return requestJson('/api/projects', options)
+  const path = id ? `/api/projects?org_id=${encodeURIComponent(id)}` : '/api/projects'
+  return requestJson(path, options)
 }
 export const getProject = (id, options) =>
   requestJson(`/api/projects/${encodeURIComponent(id)}`, options)

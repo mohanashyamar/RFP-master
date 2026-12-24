@@ -41,6 +41,17 @@ const authFetchJson = async (path, options = {}) => {
   return res.json()
 }
 
+export const fetchTrialStatus = () => authFetchJson('/api/auth/trial')
+
+export const startTrial = async () => {
+  const data = await authFetchJson('/api/auth/trial', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+  setAuthTokens(data)
+  return data
+}
+
 export const login = async (email, password, mfaCode = '') => {
   const body = { email, password }
   if (mfaCode) body.mfa_code = mfaCode

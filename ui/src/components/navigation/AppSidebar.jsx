@@ -29,6 +29,7 @@ export const TenantSidebar = ({
   canManageMembers,
   canManageSettings,
   canManageIngest,
+  showGuidedSetup = true,
   onNavigate,
 }) => (
   <nav className="flex flex-col gap-1" aria-label="Organization workspace" onClick={onNavigate}>
@@ -83,11 +84,13 @@ export const TenantSidebar = ({
         ) : null}
       </NavGroup>
     ) : null}
-    <div className="mt-3 border-t border-slate-200 pt-3">
-      <NavLink to="/onboarding" className={linkClass}>
-        {NAV.guidedSetup}
-      </NavLink>
-    </div>
+    {showGuidedSetup ? (
+      <div className="mt-3 border-t border-slate-200 pt-3">
+        <NavLink to="/onboarding" className={linkClass}>
+          {NAV.guidedSetup}
+        </NavLink>
+      </div>
+    ) : null}
   </nav>
 )
 
@@ -97,6 +100,7 @@ TenantSidebar.propTypes = {
   canManageMembers: PropTypes.bool,
   canManageSettings: PropTypes.bool,
   canManageIngest: PropTypes.bool,
+  showGuidedSetup: PropTypes.bool,
   onNavigate: PropTypes.func,
 }
 

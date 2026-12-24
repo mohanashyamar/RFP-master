@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../../components/PageHeader'
 import { buildTenantRoutes } from '../../components/navigation/nav-routes'
 import { useOrg } from '../../context/OrgContext'
+import { useOrgRole } from '../../hooks/useOrgRole'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import {
   deleteExplorerDocument,
@@ -38,6 +39,7 @@ export const TenantDocumentExplorer = () => {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { activeOrgId } = useOrg()
+  const { canWrite } = useOrgRole(activeOrgId)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [removeUpload, setRemoveUpload] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
@@ -158,7 +160,9 @@ export const TenantDocumentExplorer = () => {
       await queryClient.invalidateQueries({ queryKey: ['documents-explorer'] })
       await queryClient.invalidateQueries({ queryKey: ['documents-explorer-facets'] })
     } catch (err) {
-      setDeleteError(err.message || 'Delete failed.')
+      setDeleteError(
+        `${err.message || 'Delete failed.'} This workspace may be read-only. Return to Home or ask a question instead.`,
+      )
     } finally {
       setDeleteBusy(false)
     }
@@ -285,17 +289,21 @@ export const TenantDocumentExplorer = () => {
                     <td className="px-3 py-2">{row.doc_year || '—'}</td>
                     <td className="px-3 py-2 text-right">{Number(row.chunk_count || 0).toLocaleString()}</td>
                     <td className="px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDeleteError('')
-                          setRemoveUpload(false)
-                          setDeleteTarget(row)
-                        }}
-                        className="text-red-700 hover:underline text-xs font-medium"
-                      >
-                        Delete
-                      </button>
+                      {canWrite ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteError('')
+                            setRemoveUpload(false)
+                            setDeleteTarget(row)
+                          }}
+                          className="text-red-700 hover:underline text-xs font-medium"
+                        >
+                          Delete
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-500">Read-only</span>
+                      )}
                     </td>
                   </tr>
                 ))}

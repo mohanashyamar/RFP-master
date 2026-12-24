@@ -4,14 +4,28 @@ import { libraryLabelForProject } from '../lib/retrieval-status'
 const passageKey = (row, index) =>
   row.chunk_id || `${row.project_id || ''}-${row.source}-${index}`
 
-export const SearchPassageList = ({ passages, libraries, showLibrary = false }) => {
+export const SearchPassageList = ({
+  passages,
+  libraries,
+  showLibrary = false,
+  highlightSource = '',
+}) => {
   if (!passages?.length) return null
   return (
     <ul className="mt-3 space-y-3 text-sm text-slate-700 max-h-[28rem] overflow-y-auto">
       {passages.map((row, index) => {
         const score = row.rerank_score ?? row.score
         return (
-          <li key={passageKey(row, index)} className="rounded-lg border border-slate-100 bg-slate-50/70 p-3">
+          <li
+            key={passageKey(row, index)}
+            id={`citation-${index}`}
+            data-citation-source={row.source}
+            className={`rounded-lg border p-3 ${
+              highlightSource && row.source === highlightSource
+                ? 'border-indigo-400 bg-indigo-50'
+                : 'border-slate-100 bg-slate-50/70'
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
               <span className="text-xs font-medium text-slate-600 truncate">{row.source}</span>
               {score != null && score !== '' && (
@@ -40,4 +54,5 @@ SearchPassageList.propTypes = {
   passages: PropTypes.arrayOf(PropTypes.object).isRequired,
   libraries: PropTypes.arrayOf(PropTypes.object),
   showLibrary: PropTypes.bool,
+  highlightSource: PropTypes.string,
 }

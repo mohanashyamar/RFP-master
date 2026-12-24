@@ -9,6 +9,8 @@ import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { deriveWarmState } from '../../lib/org-status'
 import { listProjects } from '../../studio/api'
 import { useOrgRole } from '../../hooks/useOrgRole'
+import { useAuth } from '../../context/AuthContext'
+import { VisitorOnboarding } from '../../components/VisitorOnboarding'
 
 const recentQuestions = () => {
   const questions = []
@@ -33,6 +35,8 @@ export const TenantHomePage = () => {
   const routes = useTenantRoutes()
   const { organizations, activeOrgId } = useOrg()
   const { canManageStructure } = useOrgRole(activeOrgId)
+  const { user } = useAuth()
+  const isTrial = Boolean(user?.is_trial)
   const activeOrg = organizations.find((org) => org.id === activeOrgId)
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
   const { data: projectsData } = useQuery({
@@ -76,7 +80,14 @@ export const TenantHomePage = () => {
         </div>
       </section>
 
-      <HomeOnboardingChecklist />
+      {isTrial ? (
+        <VisitorOnboarding
+          documentsTo={libraries[0]?.project_id ? routes.libraryDocuments(libraries[0].project_id) : routes.documents}
+          askTo={routes.search}
+        />
+      ) : (
+        <HomeOnboardingChecklist />
+      )}
 
       <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
         <h2 className="text-sm font-medium text-slate-800">Library status</h2>

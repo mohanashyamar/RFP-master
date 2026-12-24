@@ -86,10 +86,23 @@ export default function QueryPage() {
   const [searching, setSearching] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState('')
+  const [openCitation, setOpenCitation] = useState('')
   const [sourceOptions, setSourceOptions] = useState([])
   const historyKey = `product-query-${projectId || scopeNodeId || 'none'}`
   const { history, pushQuery, clearHistory } = useQueryHistory(historyKey)
   const { beginStream, endStream, abortStream } = useStreamAbort()
+
+  useEffect(() => {
+    const preset = (searchParams.get('q') || '').trim()
+    if (preset) setQuery(preset)
+  }, [searchParams])
+
+  const openCitedSource = (source) => {
+    setOpenCitation(source)
+    const match = passages.findIndex((row) => row.source === source)
+    const target = document.getElementById(`citation-${match >= 0 ? match : 0}`)
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
 
   const kbReady = health?.db_ready !== false
   const activeProjectId = useScope ? '' : projectId
@@ -361,7 +374,7 @@ export default function QueryPage() {
       )}
       {error && (
         <p className="text-sm text-red-700 bg-red-50 border border-red-200 p-3 rounded-lg" role="alert">
-          {error}
+          {error} Try the question again, or return to Home and start from the sample steps.
         </p>
       )}
       {showStatusBanner && (
@@ -381,7 +394,17 @@ export default function QueryPage() {
             {answer || (generating ? '…' : '')}
             {generating && <span className="inline-block w-2 h-4 bg-indigo-400 animate-pulse ml-0.5 align-middle" />}
           </p>
-          <AnswerSources sources={sources} results={resultRows} tone="indigo" />
+          <AnswerSources
+            sources={sources}
+            results={resultRows}
+            tone="indigo"
+            onOpen={openCitedSource}
+          />
+          {openCitation ? (
+            <p className="text-xs text-indigo-800" role="status">
+              Opened citation {openCitation}. The matching passage is highlighted below.
+            </p>
+          ) : null}
           <FeedbackButtons
             query={query}
             answer={answer}
@@ -401,6 +424,7 @@ export default function QueryPage() {
             passages={passages}
             libraries={libraries}
             showLibrary={useScope}
+            highlightSource={openCitation}
           />
         </details>
       )}

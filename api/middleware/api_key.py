@@ -59,6 +59,7 @@ def _exempt_paths() -> frozenset[str]:
         "/api/auth/login",
         "/api/auth/login/vendor",
         "/api/auth/login/org",
+        "/api/auth/trial",
         "/api/auth/refresh",
         "/api/auth/sso/callback",
         "/api/auth/sso/exchange",

@@ -97,7 +97,7 @@ export const StudioFilesStep = ({
   }, [projectId])
 
   const refreshReindexFlag = useCallback(async () => {
-    if (!activeOrgId || !projectId) {
+    if (!activeOrgId || !projectId || readOnly) {
       setReindexRequired(false)
       return
     }
@@ -107,7 +107,7 @@ export const StudioFilesStep = ({
     } catch {
       setReindexRequired(false)
     }
-  }, [activeOrgId, projectId])
+  }, [activeOrgId, projectId, readOnly])
 
   const handleJobCompletion = useCallback((snapshot) => {
     loadFiles()

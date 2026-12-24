@@ -32,7 +32,7 @@ export const resolveAnswerSources = (sources, results) => {
   return sourcesFromResults(results)
 }
 
-export const AnswerSources = ({ sources, results, className, tone = 'default' }) => {
+export const AnswerSources = ({ sources, results, className, tone = 'default', onOpen }) => {
   const items = resolveAnswerSources(sources, results)
   if (!items.length) return null
   const labelClass =
@@ -46,13 +46,25 @@ export const AnswerSources = ({ sources, results, className, tone = 'default' })
       >
         {items.map((name) => (
           <li key={name}>
-            <Badge
-              variant="secondary"
-              className="max-w-[240px] truncate"
-              title={name}
-            >
-              {name}
-            </Badge>
+            {onOpen ? (
+              <button
+                type="button"
+                onClick={() => onOpen(name)}
+                className="max-w-[240px] truncate rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-indigo-800 ring-1 ring-indigo-200 hover:bg-indigo-50"
+                title={`Open citation ${name}`}
+                aria-label={`Open citation ${name}`}
+              >
+                {name}
+              </button>
+            ) : (
+              <Badge
+                variant="secondary"
+                className="max-w-[240px] truncate"
+                title={name}
+              >
+                {name}
+              </Badge>
+            )}
           </li>
         ))}
       </ul>
@@ -68,4 +80,5 @@ AnswerSources.propTypes = {
   results: PropTypes.arrayOf(PropTypes.object),
   className: PropTypes.string,
   tone: PropTypes.oneOf(['default', 'indigo']),
+  onOpen: PropTypes.func,
 }

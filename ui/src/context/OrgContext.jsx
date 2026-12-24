@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useSafeNavigate } from '../hooks/useSafeNavigate'
+import { consumeSessionEndReason } from '../lib/trial-session'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from './AuthContext'
 import { parseRouteOrgId, remapTenantPathToOrg } from '../components/navigation/nav-routes'
@@ -81,7 +82,8 @@ export const OrgProvider = ({ children }) => {
   useEffect(() => {
     if (!isError || !(error instanceof ApiHttpError) || !error.isAuthError) return
     expireSession()
-    navigate('/login', { replace: true })
+    const reason = consumeSessionEndReason()
+    navigate(reason === 'trial_expired' ? '/login?reason=trial_expired' : '/login', { replace: true })
   }, [isError, error, expireSession, navigate])
 
   const organizations = useMemo(() => {
