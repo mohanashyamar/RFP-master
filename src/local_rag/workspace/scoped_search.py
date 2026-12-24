@@ -69,6 +69,11 @@ def _search_one_project(
     manifest = load_manifest(project_id)
     if manifest is None:
         return project_id, [], "no_manifest"
+    org_id, _node_id = resolve_project_org_context(project_id)
+    if org_id:
+        from local_rag.org.runtime import manifest_with_resolved_index
+
+        manifest = manifest_with_resolved_index(manifest, org_id)
     snapshot = RuntimeSnapshot.from_manifest(manifest)
     manifest_dict = manifest.to_dict() if hasattr(manifest, "to_dict") else manifest
     try:

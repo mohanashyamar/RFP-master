@@ -6,7 +6,7 @@ from typing import Any
 
 from local_rag.index.backend import ChromaBm25Backend, IndexBackend
 from local_rag.index.backends_extra import PgVectorBm25Backend, QdrantBm25Backend
-from local_rag.index.vector_engine import resolve_active_vector_backend
+from local_rag.index.vector_engine import _VALID_BACKENDS, resolve_active_vector_backend
 
 _BACKENDS: dict[str, type] = {
     "chroma": ChromaBm25Backend,
@@ -56,16 +56,20 @@ def _backend_fingerprint(index_config: dict[str, Any] | None, name: str) -> str:
 
 
 def resolve_backend_name(index_config: dict[str, Any] | None) -> str:
-    if not index_config:
-        from local_rag.org.context import get_active_org_id
-
-        return resolve_active_vector_backend(None, org_id=get_active_org_id())
-    manifest_backend = index_config.get("backend")
-    if manifest_backend is not None and str(manifest_backend).strip():
-        return str(manifest_backend).strip().lower()
+    from local_rag.db.vector_db_catalog_resolve import resolve_catalog_db_type
     from local_rag.org.context import get_active_org_id
 
-    return resolve_active_vector_backend(None, org_id=get_active_org_id())
+    org_id = get_active_org_id()
+    catalog_type = resolve_catalog_db_type(org_id)
+    if catalog_type in _VALID_BACKENDS:
+        return catalog_type
+    if index_config:
+        manifest_backend = index_config.get("backend")
+        if manifest_backend is not None and str(manifest_backend).strip():
+            name = str(manifest_backend).strip().lower()
+            if name in _VALID_BACKENDS:
+                return name
+    return resolve_active_vector_backend(None, org_id=org_id)
 
 
 def get_index_backend(index_config: dict[str, Any] | None = None) -> IndexBackend:

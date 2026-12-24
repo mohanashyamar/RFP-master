@@ -184,6 +184,9 @@ def _index_sample_documents(org_id: str, project_id: str) -> None:
     manifest = load_manifest(project_id)
     if manifest is None:
         raise RuntimeError("Demo library manifest was not created.")
+    from local_rag.org.runtime import manifest_with_resolved_index
+
+    manifest = manifest_with_resolved_index(manifest, org_id)
     uploads = project_uploads_dir(project_id)
     staging = uploads.parent / "trial-staging"
     previous_project = get_active_project_id()

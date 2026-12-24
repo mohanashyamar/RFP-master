@@ -6,7 +6,9 @@ from local_rag import config, vectorstore
 from local_rag.index.types import KBStatus
 from local_rag.org.storage import org_vector_db_path, project_collection_name
 from local_rag.project.loader import load_manifest
+from local_rag.org.runtime import manifest_with_resolved_index
 from local_rag.runtime_config.snapshot import RuntimeSnapshot, runtime_snapshot_context
+from local_rag.runtime_config.state import request_manifest_context
 from local_rag.workspace.org import project_ids_for_org
 
 
@@ -31,8 +33,9 @@ def read_org_kb_status(org_id: str) -> KBStatus:
         manifest = load_manifest(project_id)
         if manifest is None:
             continue
+        manifest = manifest_with_resolved_index(manifest, org_id)
         snapshot = RuntimeSnapshot.from_manifest(manifest)
-        with runtime_snapshot_context(snapshot):
+        with request_manifest_context(manifest), runtime_snapshot_context(snapshot):
             vectorstore.sync_vectorstore_if_kb_rebuilt_externally()
             if not vectorstore.is_ready():
                 vectorstore.load()

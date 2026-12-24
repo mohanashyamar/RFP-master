@@ -7,7 +7,9 @@ from local_rag.vectorstore import bump_kb_revision_marker, get_db
 
 def get_chunk_count() -> int:
     """Return indexed chunk count for the active store binding."""
-    return get_db().count()
+    from local_rag.vectorstore.search import status
+
+    return int(status().chunk_count or 0)
 
 
 def delete_chunks_by_source(source: str, *, org_id: str | None = None, project_id: str | None = None) -> int:
@@ -95,8 +97,13 @@ def reset_store_binding() -> None:
 
 
 def reload_store(*, force: bool = False) -> bool:
-    """Reload embedding model and Chroma binding."""
-    return get_db().load(force=force)
+    """Reload the active dense backend and BM25 sidecar."""
+    from local_rag.index.runtime_status import active_backend_name
+    from local_rag.vectorstore.search import load
+
+    if active_backend_name() == "chroma":
+        return get_db().load(force=force)
+    return load()
 
 
 def reset_store_binding_for_path(db_path: str, collection_name: str) -> None:

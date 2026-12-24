@@ -18,16 +18,38 @@ from local_rag.vectorstore.search_expansion import (
 )
 
 
+def _active_backend() -> str:
+    from local_rag.index.runtime_status import active_backend_name
+
+    return active_backend_name()
+
+
 def is_ready() -> bool:
-    return get_db().is_ready()
+    if _active_backend() == "chroma":
+        return get_db().is_ready()
+    from local_rag.index.runtime_status import active_vector_store_ready
+
+    return active_vector_store_ready()
 
 
 def load() -> bool:
-    return get_db().load()
+    if _active_backend() == "chroma":
+        return get_db().load()
+    from local_rag.index.bm25_sidecar import get_bm25_sidecar
+    from local_rag.index.runtime_status import load_active_vector_store
+
+    loaded = load_active_vector_store()
+    if loaded:
+        get_bm25_sidecar().reload_payload()
+    return loaded
 
 
 def status():
-    return get_db().status()
+    if _active_backend() == "chroma":
+        return get_db().status()
+    from local_rag.index.runtime_status import active_vector_store_status
+
+    return active_vector_store_status()
 
 
 def expand_query_for_search(

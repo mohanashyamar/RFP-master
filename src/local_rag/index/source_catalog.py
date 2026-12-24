@@ -111,6 +111,16 @@ def project_indexed_sources(project_id: str) -> tuple[dict[str, dict[str, Any]],
         )
         return {}, set()
     collection = str(index_block.get("collection", "kb")).strip() or "kb"
+    backend = str(index_block.get("backend", "chroma")).strip().lower() or "chroma"
+    if backend in {"pgvector", "qdrant"}:
+        from local_rag.index.dense.source_listing import dense_indexed_sources
+        from local_rag.org.storage import require_project_org_id
+
+        return dense_indexed_sources(
+            backend,
+            collection=collection,
+            org_id=require_project_org_id(project_id),
+        )
     path_rel = str(index_block.get("path", "")).strip()
     db_path = active_project_root() / path_rel if path_rel else Path(".")
     tenant = str(index_block.get("tenant", "")).strip() or None
@@ -135,6 +145,15 @@ def _load_indexed_sources_from_vectorstore() -> tuple[dict[str, dict[str, Any]],
         )
         return {}, set()
     try:
+        from local_rag.index.runtime_status import active_backend_name
+
+        if active_backend_name() != "chroma":
+            status = vectorstore.status()
+            sources = {
+                name: {"doc_hash": "", "chunk_count": 0}
+                for name in (status.source_files or [])
+            }
+            return sources, set()
         data = vectorstore.get_db()._collection.get(include=["metadatas"])
         sources = aggregate_indexed_sources(data.get("metadatas") or [])
         hashes = {info["doc_hash"] for info in sources.values() if info.get("doc_hash")}
