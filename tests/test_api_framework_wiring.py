@@ -69,11 +69,11 @@ def test_builder_apply_blocking_detail_is_json_string() -> None:
     from local_rag.compatibility import CompatibilityIssue
     from local_rag.project import ProjectManifest
 
-    from api.deps.org_scope import require_project_member_in_org
+    from api.deps.org_scope import require_project_admin_in_org
 
     client = _app_with_router(
         builder.router,
-        {require_project_member_in_org: lambda: "demo"},
+        {require_project_admin_in_org: lambda: "demo"},
     )
     manifest = ProjectManifest(
         project_id="demo",

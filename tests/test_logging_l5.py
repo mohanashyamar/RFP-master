@@ -70,6 +70,36 @@ def test_log_tail_returns_last_lines(tmp_path, monkeypatch) -> None:
     assert body["total"] == 5
 
 
+def test_postgres_audit_entries_include_table_fields(monkeypatch) -> None:
+    event = {
+        "id": 91,
+        "event_time": "2026-12-24T08:22:10+00:00",
+        "action": "retrieval_event",
+        "resource_id": "8f64a6e18cb967a7bad6f07b1098fab3318cc231615416bd56a04aaed748a42c",
+        "metadata": {
+            "tool": "scoped_search",
+            "status": "ok",
+            "sources": ["lumen-handbook.md"],
+            "top_score": 0.0344,
+            "query_hash": "8f64a6e18cb967a7bad6f07b1098fab3318cc231615416bd56a04aaed748a42c",
+            "result_count": 3,
+        },
+    }
+    monkeypatch.setattr("local_rag.db.postgres.is_postgres_store_enabled", lambda: True)
+    monkeypatch.setattr("local_rag.db.audit.query_data_audit_log", lambda **_kwargs: [event])
+    monkeypatch.setattr("api.routes.logs.retrieval_audit_active", lambda: True)
+
+    response = _client().get("/api/logs/audit?limit=5")
+    assert response.status_code == 200
+    entry = response.json()["entries"][0]
+    assert entry["ts"] == event["event_time"]
+    assert entry["tool"] == "scoped_search"
+    assert entry["status"] == "ok"
+    assert entry["result_count"] == 3
+    assert entry["query_sha256_16"] == "8f64a6e18cb967a7"
+    assert entry["sources"] == ["lumen-handbook.md"]
+
+
 def test_log_routes_require_platform_admin() -> None:
     client = _client(admin=False)
     assert client.get("/api/logs/status").status_code == 403

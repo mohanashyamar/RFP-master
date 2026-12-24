@@ -74,6 +74,16 @@ def _personal_mcp_key_details(
     personal_mcp_key_secret: str | None = None
     if not is_postgres_store_enabled():
         return api_key_placeholder, personal_mcp_key_note, personal_mcp_key_id, personal_mcp_key_secret
+    from local_rag.security.request_principal import get_request_principal
+    from local_rag.security.trial_access import is_trial_email
+
+    principal = get_request_principal()
+    if principal is not None and is_trial_email(principal.email):
+        personal_mcp_key_note = (
+            "Demo sessions can review connection details. "
+            "Creating a personal MCP key needs a full account."
+        )
+        return api_key_placeholder, personal_mcp_key_note, personal_mcp_key_id, personal_mcp_key_secret
     key_id, secret, created = get_or_create_active_personal_key(org_id, user_id=user_id)
     personal_mcp_key_id = key_id
     if created and secret:

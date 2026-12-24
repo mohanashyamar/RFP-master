@@ -171,6 +171,25 @@ def require_org_ingest_admin(org_id: str) -> None:
     raise _forbidden("Organization ingest configuration access required.")
 
 
+def require_platform_or_org_admin() -> None:
+    """Allow a platform admin or a user who administers at least one organization."""
+    require_api_authenticated()
+    if not _role_checks_enabled():
+        return
+    if _is_platform_scope():
+        return
+    principal = get_request_principal()
+    if principal is not None:
+        if principal.is_platform_admin:
+            return
+        snapshot = load_user_scope_snapshot(principal.user_id)
+        if snapshot is not None and any(
+            user_role_is_admin(role) for role in snapshot.org_roles.values()
+        ):
+            return
+    raise _forbidden("Organization admin access required.")
+
+
 def require_org_members_admin(org_id: str) -> None:
     """Allow org administrators and roles with members:manage."""
     _enforce_authenticated_or_insecure_dev()

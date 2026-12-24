@@ -172,12 +172,26 @@ def _open_invitation(token: str) -> OrgInvitation:
     return invitation
 
 
+def _org_display_name(org_id: str) -> str:
+    try:
+        from local_rag.workspace.loader import load_workspace
+
+        org = load_workspace().organization_by_id(org_id)
+        name = str(getattr(org, "display_name", "") or "").strip()
+        if name:
+            return name
+    except Exception:
+        log.debug("Invitation org display name unavailable org_id=%s", org_id)
+    return org_id
+
+
 def preview_invitation(token: str) -> dict[str, Any]:
     invitation = _open_invitation(token)
     existing = get_user_by_email(invitation.email)
     force_sso = password_login_blocked_for_org(invitation.org_id)
     return {
         "org_id": invitation.org_id,
+        "org_display_name": _org_display_name(invitation.org_id),
         "email": invitation.email,
         "role": invitation.role,
         "expires_at": _iso(invitation.expires_at),
@@ -252,6 +266,7 @@ def accept_invitation(
     )
     payload: dict[str, Any] = {
         "org_id": invitation.org_id,
+        "org_display_name": _org_display_name(invitation.org_id),
         "email": invitation.email,
         "role": invitation.role,
         "force_sso": force_sso,

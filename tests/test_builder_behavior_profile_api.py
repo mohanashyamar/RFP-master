@@ -8,13 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.deps.org_role import require_api_authenticated
-from api.deps.org_scope import require_project_member_in_org
+from api.deps.org_scope import require_project_admin_in_org
 from api.main import app
 
 
 @pytest.fixture
 def client() -> TestClient:
-    app.dependency_overrides[require_project_member_in_org] = lambda: "lib1"
+    app.dependency_overrides[require_project_admin_in_org] = lambda: "lib1"
     app.dependency_overrides[require_api_authenticated] = lambda: None
     with patch("api.middleware.api_key._unauthenticated_mutation_response", return_value=None):
         yield TestClient(app)

@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps.admin import require_platform_admin
-from api.deps.org_role import require_api_authenticated
+from api.deps.org_role import require_api_authenticated, require_platform_or_org_admin
 from api.errors import raise_from_exception
 from api.openapi_responses import RESPONSE_400, RESPONSE_403, RESPONSE_502, merge_responses
 from local_rag.design.credentials import list_credentials
@@ -40,6 +40,6 @@ async def get_models(
 
 @router.get("/credentials", responses=RESPONSE_403)
 async def get_credentials(
-    _: Annotated[None, Depends(require_api_authenticated)],
+    _: Annotated[None, Depends(require_platform_or_org_admin)],
 ) -> dict[str, Any]:
     return {"credentials": list_credentials()}

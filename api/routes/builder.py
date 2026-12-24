@@ -30,7 +30,7 @@ from pydantic import BaseModel, Field
 from api.deps.admin import require_platform_admin
 from api.deps.api_key_scope import assert_caller_may_access_org
 from api.deps.org_role import require_api_authenticated, require_org_admin, require_org_reader
-from api.deps.org_scope import require_project_member_in_org, require_project_reader_in_org
+from api.deps.org_scope import require_project_admin_in_org, require_project_reader_in_org
 
 from local_rag.design.compiler import compile_all, compile_library, compile_platform
 from local_rag.logger import log
@@ -498,7 +498,7 @@ def _platform_for_library(project_id: str) -> Any:
 @router.get("/libraries/{project_id}/design")
 async def get_library_design(
     response: Response,
-    project_id: Annotated[str, Depends(require_project_member_in_org)],
+    project_id: Annotated[str, Depends(require_project_reader_in_org)],
 ) -> dict[str, Any]:
     design = load_library_design(project_id, create_if_missing=True)
     platform = _platform_for_library(project_id)
@@ -516,7 +516,7 @@ async def get_library_design(
 
 @router.put("/libraries/{project_id}/design", responses=merge_responses(RESPONSE_409))
 async def put_library_design(
-    project_id: Annotated[str, Depends(require_project_member_in_org)],
+    project_id: Annotated[str, Depends(require_project_admin_in_org)],
     body: LibraryDesignBody,
     compile_after: Annotated[bool, Query(alias="compile")] = True,
     if_match: Annotated[str | None, Header(alias="If-Match")] = None,
@@ -549,7 +549,7 @@ async def put_library_design(
 
 @router.post("/libraries/{project_id}/design/reset", responses=RESPONSE_404)
 async def post_reset_library_design(
-    project_id: Annotated[str, Depends(require_project_member_in_org)],
+    project_id: Annotated[str, Depends(require_project_admin_in_org)],
 ) -> dict[str, Any]:
     return reset_library_settings(project_id)
 
@@ -567,7 +567,7 @@ async def get_library_design_history(
 
 @router.post("/libraries/{project_id}/design/snapshot")
 async def post_library_design_snapshot(
-    project_id: Annotated[str, Depends(require_project_member_in_org)],
+    project_id: Annotated[str, Depends(require_project_admin_in_org)],
     body: DesignSnapshotBody,
 ) -> dict[str, Any]:
     from local_rag.design.snapshots import create_library_design_snapshot
@@ -602,7 +602,7 @@ async def get_library_design_history_snapshot(
 
 @router.post("/libraries/{project_id}/design/compile")
 async def post_compile_library_design(
-    project_id: Annotated[str, Depends(require_project_member_in_org)],
+    project_id: Annotated[str, Depends(require_project_admin_in_org)],
 ) -> dict[str, Any]:
     design = load_library_design(project_id, create_if_missing=True)
     platform = _platform_for_library(project_id)
@@ -620,7 +620,7 @@ async def post_compile_library_design(
 
 @router.post("/libraries/{project_id}/apply", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def post_apply_library(
-    project_id: Annotated[str, Depends(require_project_member_in_org)],
+    project_id: Annotated[str, Depends(require_project_admin_in_org)],
 ) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     if manifest is None:
@@ -647,7 +647,7 @@ async def post_apply_library(
 
 @router.get("/libraries/{project_id}/prompts")
 async def get_library_prompts(
-    project_id: Annotated[str, Depends(require_project_member_in_org)],
+    project_id: Annotated[str, Depends(require_project_reader_in_org)],
 ) -> dict[str, Any]:
     manifest = load_manifest(project_id)
     prompts = {}
@@ -724,7 +724,7 @@ def _apply_prompt_body_to_manifest(project_id: str, body: PromptsBody) -> None:
 
 @router.put("/libraries/{project_id}/prompts")
 async def put_library_prompts(
-    project_id: Annotated[str, Depends(require_project_member_in_org)],
+    project_id: Annotated[str, Depends(require_project_admin_in_org)],
     body: PromptsBody,
 ) -> dict[str, Any]:
     if body.clear_prompt_overrides:
@@ -739,7 +739,7 @@ async def put_library_prompts(
 
 @router.post("/libraries/{project_id}/prompt-templates/{template_id}/assign", responses=RESPONSE_404)
 async def assign_library_prompt_template(
-    project_id: Annotated[str, Depends(require_project_member_in_org)],
+    project_id: Annotated[str, Depends(require_project_admin_in_org)],
     template_id: str,
 ) -> dict[str, Any]:
     from local_rag.org.storage import require_project_org_id
@@ -802,7 +802,7 @@ async def assign_library_prompt_template(
     responses=RESPONSE_404,
 )
 async def assign_library_behavior_profile(
-    project_id: Annotated[str, Depends(require_project_member_in_org)],
+    project_id: Annotated[str, Depends(require_project_admin_in_org)],
     profile_id: str,
 ) -> dict[str, Any]:
     from local_rag.org.storage import require_project_org_id
@@ -843,7 +843,7 @@ async def assign_library_behavior_profile(
 
 @router.post("/libraries/{project_id}/prompts/clear-overrides")
 async def clear_library_prompt_overrides(
-    project_id: Annotated[str, Depends(require_project_member_in_org)],
+    project_id: Annotated[str, Depends(require_project_admin_in_org)],
 ) -> dict[str, Any]:
     _clear_project_prompt_override_files(project_id)
     design = load_library_design(project_id, create_if_missing=False)

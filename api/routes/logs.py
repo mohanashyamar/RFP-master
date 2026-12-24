@@ -45,6 +45,29 @@ from local_rag.retrieval_audit import _audit_path, retrieval_audit_active, rotat
 
 router = APIRouter(prefix="/api/logs", tags=["logs"])
 
+
+def _audit_entry_for_ui(event: dict) -> dict:
+    """Map Postgres retrieval rows onto the JSONL audit table fields."""
+    if event.get("ts") and event.get("tool"):
+        return event
+    metadata = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
+    query_hash = str(
+        event.get("query_sha256_16")
+        or metadata.get("query_hash")
+        or event.get("resource_id")
+        or ""
+    )
+    return {
+        **event,
+        "ts": event.get("ts") or event.get("event_time"),
+        "tool": event.get("tool") or metadata.get("tool"),
+        "status": event.get("status") or metadata.get("status"),
+        "result_count": event.get("result_count", metadata.get("result_count")),
+        "top_score": event.get("top_score", metadata.get("top_score")),
+        "query_sha256_16": query_hash[:16],
+        "sources": event.get("sources") or metadata.get("sources") or [],
+    }
+
 _HEARTBEAT_INTERVAL = 15.0   # seconds between keep-alive SSE comments
 _QUEUE_MAXSIZE      = 200    # per-client buffer; slow clients are dropped
 
@@ -133,7 +156,11 @@ async def get_retrieval_audit(
     row_limit = max(1, min(limit, 500))
     if is_postgres_store_enabled():
         events = query_data_audit_log(action="retrieval_event", limit=row_limit)
-        return {"enabled": enabled, "source": "postgres", "entries": events}
+        return {
+            "enabled": enabled,
+            "source": "postgres",
+            "entries": [_audit_entry_for_ui(event) for event in events],
+        }
     path = _audit_path()
     if not path.is_file():
         return {"enabled": enabled, "source": "jsonl", "entries": []}
