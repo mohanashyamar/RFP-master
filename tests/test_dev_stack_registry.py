@@ -38,6 +38,10 @@ def test_apply_ports_sets_cors_from_ui(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_public_stack_urls_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SMARTD_PUBLIC_UI_URL", raising=False)
+    monkeypatch.delenv("SMARTD_PUBLIC_API_URL", raising=False)
+    monkeypatch.delenv("SMARTD_PUBLIC_MCP_URL", raising=False)
+    monkeypatch.delenv("SMARTD_PUBLIC_CHROMA_URL", raising=False)
     monkeypatch.setenv("SMARTD_HTTP_PORT", "3000")
     monkeypatch.setenv("SMARTD_API_PORT", "9000")
     monkeypatch.setenv("MCP_HOST_PORT", "9081")
