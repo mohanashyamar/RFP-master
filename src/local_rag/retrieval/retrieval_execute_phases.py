@@ -170,6 +170,7 @@ def maybe_apply_multi_hop(
         query_variant_mode=retrieval_cfg.query_variant_mode,
         raw_results=raw_results,
         retrieval_ms=retrieval_ms,
+        diagnostics=diagnostics,
     )
     trace.end("multi_hop", subquery_count=subquery_count, merged_candidates=len(raw_results))
     return raw_results, diagnostics, retrieval_ms, True

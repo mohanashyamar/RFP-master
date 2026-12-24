@@ -243,23 +243,9 @@ def count_org_active_jobs(org_id: str) -> int:
         return len(_ORG_ACTIVE_LOCAL.get(oid, set()))
 
 
-def _reserve_redis_org_slot(oid: str, ns: str, max_concurrent: int) -> bool:
-    client = _redis_client()
-    key = _org_active_key(oid)
-    if client.sismember(key, ns):
-        return True
-    if int(client.scard(key) or 0) >= max_concurrent:
-        with _ORG_ACTIVE_LOCAL_LOCK:
-            active = _ORG_ACTIVE_LOCAL.get(oid, set())
-            active.discard(ns)
-            if not active:
-                _ORG_ACTIVE_LOCAL.pop(oid, None)
-        return False
-    client.sadd(key, ns)
-    return True
-
-
 def try_acquire_org_concurrency(org_id: str, namespace: str, max_concurrent: int) -> bool:
+    from api.jobs.ingest_org_slot import release_local_org_slot, reserve_redis_org_slot
+
     oid = (org_id or "").strip()
     ns = (namespace or "").strip()
     if not oid or not ns:
@@ -273,12 +259,17 @@ def try_acquire_org_concurrency(org_id: str, namespace: str, max_concurrent: int
         active.add(ns)
     if os.getenv("REDIS_URL", "").strip():
         try:
-            return _reserve_redis_org_slot(oid, ns, max_concurrent)
+            reserved = reserve_redis_org_slot(_redis_client(), _org_active_key(oid), ns, max_concurrent)
         except Exception:
             log.warning(
-                "Org concurrency check failed (Redis error) — limit may be bypassed org=%s ns=%s",
+                "Org concurrency check failed (Redis error) — reservation refused org=%s ns=%s",
                 oid, ns, exc_info=True,
             )
+            release_local_org_slot(_ORG_ACTIVE_LOCAL, _ORG_ACTIVE_LOCAL_LOCK, oid, ns)
+            return False
+        if not reserved:
+            release_local_org_slot(_ORG_ACTIVE_LOCAL, _ORG_ACTIVE_LOCAL_LOCK, oid, ns)
+        return reserved
     return True
 
 

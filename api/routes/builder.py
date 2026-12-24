@@ -19,7 +19,6 @@ from api.openapi_responses import (
     RESPONSE_503,
 )
 
-
 import json
 from typing import Annotated, Any
 
@@ -343,6 +342,7 @@ async def get_platform_design(
     oid = (org_id or "").strip()
     if oid:
         require_org_reader(oid)
+        assert_caller_may_access_org(oid)
     else:
         require_platform_admin()
     design = load_platform_design(org_id=org_id)

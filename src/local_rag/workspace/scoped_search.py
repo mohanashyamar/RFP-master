@@ -95,7 +95,9 @@ def _search_one_project(
                 outcome=outcome,
                 extra={"project_id": project_id},
             )
-            if outcome.status not in {"ok", "no_match"}:
+            if outcome.status != "ok":
+                if outcome.status == "no_match":
+                    return project_id, [], "no_match"
                 return project_id, [], outcome.status
             hits = [
                 ScopedSearchHit(project_id=project_id, result=hit)

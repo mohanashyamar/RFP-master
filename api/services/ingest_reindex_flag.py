@@ -66,5 +66,11 @@ def evaluate_reindex_after_design_save(project_id: str) -> None:
     prior = ""
     if hasattr(manifest, "to_dict"):
         prior = str((manifest.to_dict().get("ingest") or {}).get("config_fingerprint") or "")
+    if not prior:
+        from local_rag.ingest.file_state import stored_ingest_config_fingerprint
+        from local_rag.org.storage import resolve_project_org_context
+
+        org_id, _node_id = resolve_project_org_context(project_id)
+        prior = stored_ingest_config_fingerprint(project_id, org_id=org_id)
     if prior and prior != current:
         mark_reindex_required(project_id, reason="ingest_config_changed", fingerprint=current)

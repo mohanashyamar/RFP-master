@@ -170,6 +170,35 @@ def _pdf_table_mode() -> str:
     return str(active_rag_config().ingest.pdf_table_mode or "auto").strip().lower()
 
 
+def _page_text_excluding_tables(page) -> str:
+    """Extract prose after removing table regions already indexed as sheets."""
+    tables = []
+    try:
+        tables = list(page.find_tables() or [])
+    except Exception:
+        tables = []
+    if not tables:
+        return (page.extract_text() or "").strip()
+    bboxes = [tuple(table.bbox) for table in tables if getattr(table, "bbox", None)]
+    if not bboxes:
+        return (page.extract_text() or "").strip()
+
+    def _outside_tables(obj: dict) -> bool:
+        if obj.get("object_type") != "char":
+            return True
+        x = (float(obj["x0"]) + float(obj["x1"])) / 2
+        y = (float(obj["top"]) + float(obj["bottom"])) / 2
+        for x0, top, x1, bottom in bboxes:
+            if x0 <= x <= x1 and top <= y <= bottom:
+                return False
+        return True
+
+    try:
+        return (page.filter(_outside_tables).extract_text() or "").strip()
+    except Exception:
+        return (page.extract_text() or "").strip()
+
+
 def _pdf_page_table_sheets(page, page_num: int) -> list[tuple[str, pd.DataFrame]]:
     sheets: list[tuple[str, pd.DataFrame]] = []
     for table_idx, table in enumerate(page.extract_tables() or [], start=1):
@@ -220,7 +249,7 @@ def _parse_pdf(filepath: str) -> Generator[tuple[str, dict], None, None]:
                 for sheet_label, df in _pdf_page_table_sheets(page, page_num):
                     yield from yield_sheet_chunks(name, ext, {sheet_label: df})
                     table_count += 1
-                page_text = (page.extract_text() or "").strip()
+                page_text = _page_text_excluding_tables(page)
                 if page_text and len(page_text) >= 40:
                     prose_parts.append(page_text)
     except Exception as exc:

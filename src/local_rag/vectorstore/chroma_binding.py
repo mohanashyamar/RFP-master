@@ -274,7 +274,13 @@ class VectorStoreManager:
             if self._collection is None:
                 return 0
             before = self._collection.count()
-            self._collection.delete(where={"source": {"$eq": source}})
+            where: dict = {"source": {"$eq": source}}
+            from local_rag.org.context import get_active_org_id
+
+            org_id = (get_active_org_id() or "").strip()
+            if org_id:
+                where = {"$and": [where, {"org_id": {"$eq": org_id}}]}
+            self._collection.delete(where=where)
             after = self._collection.count()
             return max(0, before - after)
 

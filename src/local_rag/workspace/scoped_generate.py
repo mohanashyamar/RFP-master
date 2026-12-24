@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from local_rag.generation.config import generation_from_manifest
 from local_rag.generation.pipeline import GenerationPipeline
 from local_rag.generation.prompts import build_user_message
 from local_rag.generation.runtime import generation_llm_env
@@ -170,7 +169,7 @@ async def stream_scoped_answer(
         yield "Information not found in knowledge base."
         return
     pipeline = GenerationPipeline(ctx.manifest)
-    gen_cfg = generation_from_manifest(ctx.manifest)
+    gen_cfg = pipeline.config
     if not gen_cfg.enabled:
         yield (
             "[GENERATION NOT CONFIGURED] No LLM provider is set up for this project "

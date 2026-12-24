@@ -337,7 +337,9 @@ def _matches_contains(value: Any, needle: str) -> bool:
     if isinstance(value, list):
         return needle in {str(item) for item in value}
     haystack = "" if value is None else str(value)
-    return needle in haystack
+    if "," in haystack:
+        return needle in {part.strip() for part in haystack.split(",") if part.strip()}
+    return haystack == needle
 
 
 def _matches_field_predicate(metadata: dict[str, Any], key: str, predicate: Any) -> bool:

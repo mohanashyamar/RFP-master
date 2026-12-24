@@ -248,11 +248,13 @@ def _build_incremental_add_batch(
     doc_hash: str,
     ingested_at: str,
     scope_fields: dict,
+    index_offset: int = 0,
 ) -> tuple[list[str], list[dict], list[str]]:
     embed_texts: list[str] = []
     metas: list[dict] = []
     ids: list[str] = []
-    for chunk_index, item in enumerate(to_add):
+    for offset, item in enumerate(to_add):
+        chunk_index = index_offset + offset
         embed_texts.append(item["embed_text"])
         metas.append(
             chunk_item_to_index_meta(

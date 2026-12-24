@@ -109,6 +109,19 @@ def _load_hashes_if_fingerprint_matches(path: Path) -> dict[str, str]:
     return hashes
 
 
+def stored_ingest_config_fingerprint(
+    project_id: str,
+    *,
+    org_id: str | None = None,
+) -> str:
+    """Return the ingest fingerprint saved with the project's file-hash state."""
+    if not org_id:
+        return ""
+    path = ingest_state_path(project_id, org_id=org_id)
+    _hashes, fingerprint = _read_state_payload(path)
+    return fingerprint or ""
+
+
 def load_file_hashes(
     project_id: str,
     *,

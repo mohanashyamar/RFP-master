@@ -152,12 +152,14 @@ def _apply_config_reload(value_changed_keys: list[str]) -> tuple[list[str], bool
     live_apply_keys = sorted(set(value_changed_keys) & _LIVE_APPLY_SAFE_KEYS)
     restart_required = bool(restart_required_keys)
     applied_live = False
+    reloaded = False
     if value_changed_keys:
         try:
             _reload_config_only()
+            reloaded = True
         except Exception as exc:
             log.error("Config reload failed after disk write keys=%s error=%s", value_changed_keys, exc, exc_info=True)
-        if live_apply_keys and not restart_required:
+        if live_apply_keys and not restart_required and reloaded:
             applied_live = True
     return live_apply_keys, applied_live
 

@@ -188,7 +188,18 @@ def test_collection_prompt(
 
     if require_project_org_id(project_id) != org_id:
         raise ValueError("Project does not belong to this organization.")
-    outcome = execute_retrieval_strict(query=question, max_results=max_results)
+    from local_rag.index.filters import build_index_filter
+
+    where = build_index_filter(
+        org_id=org_id,
+        project_scope=project_id,
+        require_org_id=True,
+    )
+    outcome = execute_retrieval_strict(
+        query=question,
+        max_results=max_results,
+        where=where,
+    )
     filtered = [
         res
         for res in outcome.results

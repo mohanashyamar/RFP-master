@@ -36,6 +36,25 @@ def query_cache_enabled() -> bool:
         return query_cache_active(mode)
 
 
+def _active_store_identity() -> str:
+    """Identify the bound collection so cached hits cannot cross projects."""
+    try:
+        from local_rag.runtime_config.access import active_rag_config
+
+        cfg = active_rag_config()
+        return "|".join(
+            [
+                str(cfg.active_vector_db_path()),
+                cfg.active_collection_name(),
+                str(cfg.active_bm25_path()),
+                cfg.active_tenant() or "",
+                cfg.active_database() or "",
+            ]
+        )
+    except Exception:
+        return ""
+
+
 def _cache_maxsize() -> int:
     raw = os.getenv("QUERY_CACHE_MAX_ENTRIES", "256").strip()
     try:
@@ -74,7 +93,7 @@ class HybridQueryCache:
         digest = hashlib.sha256(
             (
                 f"{query.strip()}|{where_blob}|{top_k}|"
-                f"{rrf_dense_weight}|{rrf_sparse_weight}"
+                f"{rrf_dense_weight}|{rrf_sparse_weight}|{_active_store_identity()}"
             ).encode("utf-8"),
         ).hexdigest()
         return (embedding_model, digest, read_kb_revision_marker())

@@ -12,7 +12,6 @@ from fastapi import HTTPException
 from api.errors import raise_from_exception
 
 from local_rag import llm, vectorstore
-from local_rag.generation.config import generation_from_manifest
 from local_rag.generation.pipeline import GenerationPipeline
 from local_rag.generation.prompts import build_user_message
 from local_rag.generation.runtime import generation_llm_env
@@ -295,7 +294,7 @@ async def project_generate_event_stream(
                 yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **_no_match_payload(req, outcome)})}\n\n"
                 return
             pipeline = GenerationPipeline(manifest_dict, ctx=rag_ctx, org_id=org_id)
-            gen_cfg = generation_from_manifest(manifest_dict)
+            gen_cfg = pipeline.config
             if not gen_cfg.enabled:
                 payload = _results_payload(req, outcome, None, generation_ms=0.0)
                 yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **payload})}\n\n"
