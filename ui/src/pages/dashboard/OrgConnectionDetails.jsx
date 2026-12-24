@@ -81,7 +81,7 @@ export const OrgConnectionDetails = ({
     const lines = [
       `Organization: ${data.display_name || orgDisplayName} (${data.org_id})`,
       `Org ID: ${data.org_id}`,
-      `Chroma collection: ${data.chroma_collection}`,
+      `Search collection: ${data.chroma_collection}`,
       ...(showDevInference ? [`Vector DB: ${data.vector_db_path}`] : []),
       `Libraries: ${(data.project_ids || []).join(', ') || '(none)'}`,
       '',
@@ -164,7 +164,7 @@ export const OrgConnectionDetails = ({
                 <CopyButton text={copyAllText} label="Copy all" className="bg-indigo-50 border-indigo-200 text-indigo-800" />
               </div>
               <DetailRow label="Org ID" value={data.org_id} />
-              <DetailRow label="Chroma collection" value={data.chroma_collection} />
+              <DetailRow label="Search collection" value={data.chroma_collection} />
               {showDevInference && (
                 <DetailRow label="Vector DB" value={data.vector_db_path} />
               )}

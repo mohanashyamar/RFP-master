@@ -1,7 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LoginPage from './LoginPage'
 
 const login = vi.fn()
@@ -31,6 +31,7 @@ vi.mock('../lib/org-admin-api', () => ({
 }))
 
 import { fetchSocialProviders, fetchTrialStatus } from '../studio/auth-api'
+import { getSsoStatus } from '../lib/org-admin-api'
 
 describe('LoginPage', () => {
   beforeEach(() => {
@@ -38,6 +39,11 @@ describe('LoginPage', () => {
     startTrial.mockReset()
     fetchTrialStatus.mockResolvedValue({ enabled: false })
     fetchSocialProviders.mockResolvedValue({ providers: [] })
+    getSsoStatus.mockResolvedValue({ enabled: false })
+  })
+
+  afterEach(() => {
+    cleanup()
   })
 
   it('renders email and password sign-in', async () => {
@@ -66,5 +72,27 @@ describe('LoginPage', () => {
     const trial = await screen.findByRole('button', { name: 'Try the demo' })
     await user.click(trial)
     expect(startTrial).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not offer bootstrap sign-in on the visitor page', async () => {
+    render(
+      <MemoryRouter>
+        <LoginPage />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('heading', { name: 'RAG Studio' })).toBeInTheDocument()
+    expect(screen.queryByText('bootstrap sign-in')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Dev tools/)).not.toBeInTheDocument()
+  })
+
+  it('shows one SSO action after an SSO error', async () => {
+    getSsoStatus.mockResolvedValue({ enabled: true })
+    render(
+      <MemoryRouter initialEntries={['/login?org=org-a&sso_error=1']}>
+        <LoginPage />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('link', { name: 'Try SSO again' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sign in with SSO' })).not.toBeInTheDocument()
   })
 })

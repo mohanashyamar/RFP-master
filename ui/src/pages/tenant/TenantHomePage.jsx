@@ -61,7 +61,11 @@ export const TenantHomePage = () => {
     <div className="space-y-6">
       <PageHeader
         title="Home"
-        description={`Overview of ${activeOrg.display_name}: setup, libraries, and recent questions.`}
+        description={
+          isTrial || !canManageStructure
+            ? 'Libraries and recent questions.'
+            : 'Libraries, setup, and recent questions.'
+        }
         actions={
           <Link
             to={routes.search}

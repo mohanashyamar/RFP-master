@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { clearOrgContext } from '../lib/active-org-id'
 import { clearAuthSession, hasAuthSession } from '../lib/auth-session'
 import {
   changePassword as changePasswordApi,
@@ -86,6 +87,7 @@ export const AuthProvider = ({ children }) => {
       // Tokens are already cleared. The UI must still leave the signed-in state.
     } finally {
       clearTrialSession()
+      clearOrgContext()
       setUser(null)
     }
   }, [])

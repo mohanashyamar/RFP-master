@@ -91,14 +91,14 @@ export const StackUrlsCard = () => {
             <UrlRow label="Studio" value={publicUrls.ui} />
             <UrlRow label="API" value={publicUrls.api} />
             <UrlRow label="MCP" value={publicUrls.mcp} />
-            <UrlRow label="Chroma" value={publicUrls.chroma} />
+            <UrlRow label="Vector database" value={publicUrls.chroma} />
           </div>
           <details className="text-xs">
             <summary className="cursor-pointer text-slate-600 font-medium">
               Worker / backend (Docker network)
             </summary>
             <div className="mt-2 pl-1">
-              <UrlRow label="Chroma" value={internal.chroma} />
+              <UrlRow label="Vector database" value={internal.chroma} />
               <UrlRow label="Redis" value={internal.redis} />
               {Object.entries(internal)
                 .filter(([key]) => key.startsWith('model-server-'))

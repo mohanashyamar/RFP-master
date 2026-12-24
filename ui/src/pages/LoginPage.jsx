@@ -251,14 +251,6 @@ const LoginPage = () => {
               {error}
             </p>
           )}
-          {searchParams.get('sso_error') && ssoEnabled && orgHint ? (
-            <a
-              href={resolveApiUrl(`/api/auth/sso/${encodeURIComponent(orgHint)}/authorize`)}
-              className="block text-center text-sm text-indigo-700 hover:underline"
-            >
-              Try SSO again
-            </a>
-          ) : null}
           <Button type="submit" className="w-full" disabled={submitting || isLoading} aria-label="Sign in">
             {submitting ? 'Signing in…' : 'Sign in'}
           </Button>
@@ -272,7 +264,7 @@ const LoginPage = () => {
             href={resolveApiUrl(`/api/auth/sso/${encodeURIComponent(orgHint)}/authorize`)}
             className="mt-4 block text-center text-sm text-indigo-600 hover:underline"
           >
-            Sign in with SSO
+            {searchParams.get('sso_error') ? 'Try SSO again' : 'Sign in with SSO'}
           </a>
         )}
         {showBootstrapLogin && (

@@ -1,12 +1,13 @@
 import PropTypes from 'prop-types'
 import { useInferenceStack } from '../context/InferenceStackContext'
-import { HomeOnboardingChecklist } from '../components/HomeOnboardingChecklist'
 import { PageHeader } from '../components/PageHeader'
 import {
   DashboardIndexedDocuments,
   DashboardStatGrid,
 } from './dashboard/DashboardSections'
 import {
+  API_OFFLINE_DEV_HINT,
+  API_OFFLINE_MESSAGE,
   dashboardTitle,
   isApiReachable,
   resolveDashboardLoadError,
@@ -23,10 +24,10 @@ function DashboardApiOfflineAlert({ show }) {
   return (
     <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 text-sm text-amber-800">
       <p className="font-semibold mb-1">API server is not running</p>
-      <p className="text-xs">
-        Run <code className="font-mono bg-amber-100 px-1 rounded">uvicorn api.main:app --host 0.0.0.0 --port 8000</code> from
-        the project root, then refresh.
-      </p>
+      <p className="text-xs">{API_OFFLINE_MESSAGE}</p>
+      {import.meta.env.DEV ? (
+        <p className="text-xs mt-1">{API_OFFLINE_DEV_HINT}</p>
+      ) : null}
     </div>
   )
 }
@@ -55,7 +56,7 @@ function Dashboard({ vendorMode = false }) {
     <div className="space-y-6">
       <PageHeader
         title={dashboardTitle(vendorMode)}
-        description="Deployment health, tenants, and setup for this server."
+        description="Deployment health and tenants on this server."
         actions={<DashboardRefreshButton loading={loading} onRefresh={() => refetch()} />}
       />
 
@@ -81,8 +82,6 @@ function Dashboard({ vendorMode = false }) {
           llmSet={llmSet}
         />
       )}
-
-      {vendorMode && <HomeOnboardingChecklist />}
 
       {vendorMode && <OrganizationsPanel />}
 

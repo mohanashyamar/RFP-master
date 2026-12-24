@@ -53,8 +53,7 @@ const formatCatalogError = (error) => {
   const message = error?.message || 'Request failed'
   if (message.includes('Platform admin credentials required')) {
     return (
-      'Vendor platform sign-in is required for the global model catalog. Sign out, then sign in at '
-      + '/login/vendor using admin@vendor.local (not your organization account).'
+      'Platform administrator sign-in is required for the global model catalog. Sign out, then sign in at /login/vendor.'
     )
   }
   return message

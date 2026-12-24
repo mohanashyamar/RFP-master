@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation } from 'react-router-dom'
 import { Button } from '../components/ui/button'
 import { useAuth } from '../context/AuthContext'
 import { useSafeNavigate } from '../hooks/useSafeNavigate'
-import { bootstrapLoginDefaults } from '../lib/bootstrap-login'
+import { bootstrapLoginDefaults, showBootstrapLogin } from '../lib/bootstrap-login'
 import { resolveSignedInRedirect } from '../lib/post-login-redirect'
 import { AuthApiError } from '../studio/auth-api'
 import { STUDIO_TITLE } from '../studio/copy'
@@ -13,6 +13,7 @@ const VendorLoginPage = () => {
   const navigate = useSafeNavigate('/admin')
   const location = useLocation()
   const defaults = bootstrapLoginDefaults()
+  const identityLabel = showBootstrapLogin ? 'Email or bootstrap username' : 'Email'
   const [emailOrUsername, setEmailOrUsername] = useState(defaults.username)
   const [password, setPassword] = useState('')
   const [mfaCode, setMfaCode] = useState('')
@@ -71,7 +72,7 @@ const VendorLoginPage = () => {
         </p>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <label className="block text-sm font-medium text-slate-700">
-            <span className="block">Email or bootstrap username</span>
+            <span className="block">{identityLabel}</span>
             <input
               type="text"
               autoComplete="username"
@@ -79,7 +80,7 @@ const VendorLoginPage = () => {
               value={emailOrUsername}
               onChange={(e) => setEmailOrUsername(e.target.value)}
               className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600"
-              aria-label="Email or bootstrap username"
+              aria-label={identityLabel}
             />
           </label>
           <label className="block text-sm font-medium text-slate-700">

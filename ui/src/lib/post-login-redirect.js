@@ -1,4 +1,4 @@
-import { buildTenantRoutes } from '../components/navigation/nav-routes'
+import { buildTenantRoutes, parseRouteOrgId } from '../components/navigation/nav-routes'
 import { setActiveOrgIdCache } from './active-org-id'
 import { getStoredValue, setStoredValue } from './product-storage-keys.js'
 import { sanitizeInternalPath } from './safe-internal-path'
@@ -66,6 +66,11 @@ export const resolveSignedInRedirect = (profile, from, preferredOrgId = '') => {
     return candidate.startsWith('/admin') ? candidate : destination.path
   }
   if (candidate.startsWith('/admin')) {
+    return destination.path
+  }
+  const routeOrgId = parseRouteOrgId(candidate.split('?')[0])
+  const grants = Array.isArray(profile?.org_grants) ? profile.org_grants : []
+  if (routeOrgId && !grants.includes(routeOrgId)) {
     return destination.path
   }
   return candidate
