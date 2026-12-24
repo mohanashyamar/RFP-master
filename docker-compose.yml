@@ -171,6 +171,7 @@ services:
         required: false
       chroma:
         condition: service_healthy
+        required: false
       redis:
         condition: service_healthy
       bge:
@@ -213,6 +214,7 @@ services:
         required: false
       chroma:
         condition: service_healthy
+        required: false
       redis:
         condition: service_healthy
       bge:
@@ -275,6 +277,7 @@ services:
         condition: service_healthy
       chroma:
         condition: service_healthy
+        required: false
       bge:
         condition: service_healthy
     expose:
