@@ -63,6 +63,9 @@ def _exempt_paths() -> frozenset[str]:
         "/api/auth/refresh",
         "/api/auth/sso/callback",
         "/api/auth/sso/exchange",
+        "/api/auth/social/providers",
+        "/api/auth/social/callback",
+        "/api/auth/social/exchange",
         "/api/auth/invitations/preview",
         "/api/auth/invitations/accept",
     }
@@ -327,7 +330,12 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
         metrics_response = await self._handle_metrics(request, call_next)
         if metrics_response is not None:
             return metrics_response
-        if path in _exempt_paths() or path.startswith("/api/auth/sso/") or not path.startswith("/api"):
+        if (
+            path in _exempt_paths()
+            or path.startswith("/api/auth/sso/")
+            or path.startswith("/api/auth/social/")
+            or not path.startswith("/api")
+        ):
             return await call_next(request)
         bearer_response = await self._handle_bearer_auth(request, call_next)
         if bearer_response is not None:

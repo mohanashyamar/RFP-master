@@ -9,6 +9,8 @@ import { BootstrapRoute } from '../components/auth/BootstrapRoute'
 import ChangePasswordPage from '../pages/ChangePasswordPage'
 import MfaEnrollmentPage from '../pages/MfaEnrollmentPage'
 import SsoCallbackPage from '../pages/SsoCallbackPage'
+import SocialCallbackPage from '../pages/SocialCallbackPage'
+import LoginWelcomePage from '../pages/LoginWelcomePage'
 import InviteAcceptPage from '../pages/InviteAcceptPage'
 import LoginNoAccessPage from '../pages/LoginNoAccessPage'
 import LoginPage from '../pages/LoginPage'
@@ -74,6 +76,8 @@ const vendorLoginPage = wrap(<VendorLoginPage />)
 const orgLoginPage = wrap(<BootstrapRoute><OrgLoginPage /></BootstrapRoute>)
 const orgPickerPage = wrap(<OrgPickerPage />)
 const loginNoAccessPage = wrap(<LoginNoAccessPage />)
+const loginWelcomePage = wrap(<LoginWelcomePage />)
+const socialCallbackPage = wrap(<SocialCallbackPage />)
 const rootRedirect = <RootRedirect />
 const changePasswordPage = wrap(<ChangePasswordPage />)
 const mfaEnrollmentPage = wrap(<MfaEnrollmentPage />)
@@ -145,8 +149,10 @@ export default function ProductApp() {
       <Route path="/login/portal" element={loginPortalPage} />
       <Route path="/login/org" element={orgLoginPage} />
       <Route path="/login/no-access" element={loginNoAccessPage} />
+      <Route path="/login/welcome" element={loginWelcomePage} />
       <Route path="/login/select-org" element={orgPickerPage} />
       <Route path="/login/sso/callback" element={ssoCallbackPage} />
+      <Route path="/login/social/callback" element={socialCallbackPage} />
       <Route path="/invite/accept" element={inviteAcceptPage} />
       <Route path="/" element={rootRedirect} />
 

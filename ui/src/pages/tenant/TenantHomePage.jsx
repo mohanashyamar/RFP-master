@@ -84,9 +84,17 @@ export const TenantHomePage = () => {
         <VisitorOnboarding
           documentsTo={libraries[0]?.project_id ? routes.libraryDocuments(libraries[0].project_id) : routes.documents}
           askTo={routes.search}
+          userId={user?.user_id}
         />
-      ) : (
+      ) : canManageStructure ? (
         <HomeOnboardingChecklist />
+      ) : (
+        <VisitorOnboarding
+          documentsTo={libraries[0]?.project_id ? routes.libraryDocuments(libraries[0].project_id) : routes.documents}
+          askTo={routes.search}
+          userId={user?.user_id}
+          audience="member"
+        />
       )}
 
       <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
@@ -129,14 +137,21 @@ export const TenantHomePage = () => {
           )}
         </div>
         {libraries.length === 0 && !canManageStructure ? (
-          <p className="text-sm text-slate-600">No libraries are available in this organization yet.</p>
+          <p className="text-sm text-slate-600">
+            No libraries are available yet. Ask an administrator to add one, then return here.
+          </p>
         ) : null}
       </section>
 
       <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
         <h2 className="text-sm font-medium text-slate-800">Recent activity</h2>
         {recent.length === 0 ? (
-          <p className="text-sm text-slate-600">Questions you ask in this browser will show up here.</p>
+          <p className="text-sm text-slate-600">
+            Questions you ask in this browser will show up here.{' '}
+            <Link to={routes.search} className="font-medium text-indigo-700 hover:underline">
+              Ask a question
+            </Link>
+          </p>
         ) : (
           <ul className="space-y-2">
             {recent.map((question) => (

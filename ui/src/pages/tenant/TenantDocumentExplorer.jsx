@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../../components/PageHeader'
 import { buildTenantRoutes } from '../../components/navigation/nav-routes'
 import { useOrg } from '../../context/OrgContext'
+import { useAuth } from '../../context/AuthContext'
+import { markOnboardingStep } from '../../lib/onboarding-progress'
 import { useOrgRole } from '../../hooks/useOrgRole'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import {
@@ -39,7 +41,12 @@ export const TenantDocumentExplorer = () => {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { activeOrgId } = useOrg()
+  const { user } = useAuth()
   const { canWrite } = useOrgRole(activeOrgId)
+
+  useEffect(() => {
+    markOnboardingStep(user?.user_id, 'documents')
+  }, [user?.user_id])
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [removeUpload, setRemoveUpload] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
@@ -263,7 +270,17 @@ export const TenantDocumentExplorer = () => {
           </p>
         )}
         {!error && rows.length === 0 && !isLoading && canQueryExplorer && (
-          <p className="m-4 text-sm text-slate-600">{emptyStateMessage}</p>
+          <div className="m-4 space-y-2">
+            <p className="text-sm text-slate-600">{emptyStateMessage}</p>
+            {activeOrgId ? (
+              <Link
+                to={buildTenantRoutes(activeOrgId).search}
+                className="inline-block text-sm font-medium text-indigo-700 hover:underline"
+              >
+                Ask a question
+              </Link>
+            ) : null}
+          </div>
         )}
         {rows.length > 0 && (
           <div className="overflow-auto">

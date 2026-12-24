@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/ui/button'
 import { useAuth } from '../context/AuthContext'
-import { fetchTrialStatus } from '../studio/auth-api'
+import { fetchSocialProviders, fetchTrialStatus } from '../studio/auth-api'
 import { useSafeNavigate } from '../hooks/useSafeNavigate'
 import { resolveApiUrl } from '../lib/api-base-url'
 import { showBootstrapLogin } from '../lib/bootstrap-login'
@@ -28,12 +28,22 @@ const LoginPage = () => {
   const [ssoEnabled, setSsoEnabled] = useState(false)
   const [trialEnabled, setTrialEnabled] = useState(false)
   const [trialStarting, setTrialStarting] = useState(false)
+  const [socialProviders, setSocialProviders] = useState([])
 
   useEffect(() => {
+    const socialError = searchParams.get('social_error')
     if (searchParams.get('sso_error')) {
       setError('SSO sign-in did not finish. Start SSO again, or sign in with your email and password.')
     } else if (searchParams.get('reason') === 'trial_expired') {
       setError('Your trial session ended. Start the demo again, or sign in with your own account.')
+    } else if (socialError === 'unverified_email') {
+      setError('That sign-in provider did not confirm a verified email. Use a verified account, or sign in with email and password.')
+    } else if (socialError === 'account_exists') {
+      setError('An account already uses this email. Sign in with that account. Social sign-in was not connected.')
+    } else if (socialError === 'force_sso') {
+      setError('Your organization requires its own sign-in. Open the sign-in link from your organization.')
+    } else if (socialError) {
+      setError('Social sign-in did not finish. Try again, or sign in with your email and password.')
     }
   }, [searchParams])
 
@@ -45,6 +55,23 @@ const LoginPage = () => {
       })
       .catch(() => {
         if (!cancelled) setTrialEnabled(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    fetchSocialProviders()
+      .then((payload) => {
+        if (!cancelled) {
+          const enabled = (payload?.providers || []).filter((provider) => provider.enabled)
+          setSocialProviders(enabled)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSocialProviders([])
       })
     return () => {
       cancelled = true
@@ -75,7 +102,7 @@ const LoginPage = () => {
       const profile = await login(email.trim(), password, mfaCode.trim())
       const destination = resolvePostLoginDestination(profile, orgHint)
       if (destination.reason === 'no_org_grants' && !profile?.is_platform_admin) {
-        navigate('/login/no-access', { replace: true })
+        navigate('/login/welcome', { replace: true })
         return
       }
       const redirectTo = sanitizeInternalPath(location.state?.from, destination.path)
@@ -159,6 +186,20 @@ const LoginPage = () => {
             <p className="mt-2 text-xs text-slate-600">
               Opens a read-only sample workspace. No account or password is required.
             </p>
+          </div>
+        )}
+        {socialProviders.length > 0 && (
+          <div className="mt-6 space-y-2">
+            <p className="text-sm font-medium text-slate-700">Or continue with</p>
+            {socialProviders.map((provider) => (
+              <a
+                key={provider.id}
+                href={resolveApiUrl(`/api/auth/social/${provider.id}/authorize`)}
+                className="flex w-full items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+              >
+                Sign in with {provider.label}
+              </a>
+            ))}
           </div>
         )}
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>

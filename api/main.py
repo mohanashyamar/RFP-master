@@ -119,6 +119,8 @@ from api.routes import (
 
     auth_sso,
 
+    auth_social,
+
     org_invitations,
 
     org_query,
@@ -293,6 +295,8 @@ app = create_api_app(
         org_audit_events.router,
 
         auth_sso.router,
+
+        auth_social.router,
 
         auth_invitations.router,
 

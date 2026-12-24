@@ -13,6 +13,8 @@ import { SearchPassageList } from '../components/SearchPassageList'
 import { useQueryHistory } from '../hooks/useQueryHistory'
 import { useStreamAbort } from '../hooks/useStreamAbort'
 import { useOrg } from '../context/OrgContext'
+import { useAuth } from '../context/AuthContext'
+import { markOnboardingStep } from '../lib/onboarding-progress'
 import { useHealth, useWorkspaceStructure } from '../hooks/useApiQuery'
 import { listIngestFiles, listProjects } from '../studio/api'
 import { QueryPageAlerts } from './QueryPageAlerts'
@@ -32,6 +34,7 @@ export default function QueryPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const urlNodeId = searchParams.get('node') || ''
   const { activeOrgId } = useOrg()
+  const { user } = useAuth()
   const { activeProjectId: contextProjectId, activeProjectDisplayName } = useLibrary()
   const { data: health } = useHealth()
   const { data: structureData } = useWorkspaceStructure(activeOrgId)
@@ -98,6 +101,7 @@ export default function QueryPage() {
   }, [searchParams])
 
   const openCitedSource = (source) => {
+    markOnboardingStep(user?.user_id, 'citation')
     setOpenCitation(source)
     const match = passages.findIndex((row) => row.source === source)
     const target = document.getElementById(`citation-${match >= 0 ? match : 0}`)
@@ -149,8 +153,9 @@ export default function QueryPage() {
     setPassages,
   }
 
-  const handleSearchOnly = () =>
-    runSearchOnly({
+  const handleSearchOnly = () => {
+    markOnboardingStep(user?.user_id, 'ask')
+    return runSearchOnly({
       query,
       useScope,
       orgStructureIncomplete,
@@ -167,10 +172,12 @@ export default function QueryPage() {
       setError,
       setters: searchSetters,
     })
+  }
 
   const handleGenerate = async () => {
     const signal = beginStream()
     try {
+      markOnboardingStep(user?.user_id, 'ask')
       await runGenerate({
         query,
         projectId,
@@ -363,8 +370,16 @@ export default function QueryPage() {
       </div>
       {!searching && !generating && !error && !answer && passages.length === 0 && (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-600">
-          Choose a library, enter a question, then search passages or generate an answer.
-          Results and source scores will appear here.
+          <p>Choose a library, enter a question, then generate an answer. Open a citation to see the source passage.</p>
+          {user?.is_trial ? (
+            <button
+              type="button"
+              className="mt-3 text-sm font-medium text-indigo-700 hover:underline"
+              onClick={() => setQuery('What are Lumen Sample Company support hours?')}
+            >
+              Use the sample question
+            </button>
+          ) : null}
         </div>
       )}
       {(searching || generating) && (

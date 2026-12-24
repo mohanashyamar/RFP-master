@@ -43,6 +43,8 @@ const authFetchJson = async (path, options = {}) => {
 
 export const fetchTrialStatus = () => authFetchJson('/api/auth/trial')
 
+export const fetchSocialProviders = () => authFetchJson('/api/auth/social/providers')
+
 export const startTrial = async () => {
   const data = await authFetchJson('/api/auth/trial', {
     method: 'POST',
@@ -151,6 +153,15 @@ export const acceptInvitation = (body) =>
     method: 'POST',
     body: JSON.stringify(body),
   })
+
+export const exchangeSocialToken = async (exchangeToken) => {
+  const data = await authFetchJson('/api/auth/social/exchange', {
+    method: 'POST',
+    body: JSON.stringify({ exchange_token: exchangeToken }),
+  })
+  setAuthTokens(data)
+  return data
+}
 
 export const exchangeSsoToken = async (exchangeToken) => {
   const data = await authFetchJson('/api/auth/sso/exchange', {

@@ -20,6 +20,15 @@ _KNOWN_PROVIDER_HOSTS = frozenset(
         "api.jina.ai",
         "api.cohere.com",
         "generativelanguage.googleapis.com",
+        "accounts.google.com",
+        "oauth2.googleapis.com",
+        "openidconnect.googleapis.com",
+        "www.googleapis.com",
+        "login.microsoftonline.com",
+        "graph.microsoft.com",
+        "github.com",
+        "api.github.com",
+        "appleid.apple.com",
     }
 )
 _AWS_METADATA_IPV4 = ipaddress.IPv4Address((169 << 24) + (254 << 16) + (169 << 8) + 254)

@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useOutletContext, useParams } from 'react-router-dom'
+import { useAuth } from '../../context/AuthContext'
+import { markOnboardingStep } from '../../lib/onboarding-progress'
 import { LibraryBuilder } from './LibraryBuilder'
 import { LibraryConnectTab } from './LibraryConnectTab'
 import LibraryOperate from './LibraryOperate'
@@ -8,7 +10,11 @@ import TemplatesPage from '../TemplatesPage'
 export const LibraryDocumentsPage = () => {
   const { projectId } = useParams()
   const ctx = useOutletContext()
+  const { user } = useAuth()
   const displayName = ctx?.displayName
+  useEffect(() => {
+    markOnboardingStep(user?.user_id, 'documents')
+  }, [user?.user_id])
   return <LibraryOperate projectId={projectId} displayName={displayName} includeConnect={false} />
 }
 

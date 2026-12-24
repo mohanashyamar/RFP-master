@@ -31,7 +31,7 @@ export const resolvePostLoginDestination = (profile, preferredOrgId = '') => {
     ? profile.org_grants.filter((orgId) => String(orgId || '').trim())
     : []
   if (grants.length === 0) {
-    return { path: '/login/no-access', reason: 'no_org_grants' }
+    return { path: '/login/welcome', reason: 'no_org_grants' }
   }
   if (grants.length === 1) {
     const orgId = grants[0]

@@ -104,6 +104,8 @@ def test_exempt_paths_include_auth_login_and_refresh() -> None:
     assert "/api/auth/login/org" in paths
     assert "/api/auth/trial" in paths
     assert "/api/auth/refresh" in paths
+    assert "/api/auth/social/callback" in paths
+    assert "/api/auth/social/exchange" in paths
     assert "/api/auth/invitations/accept" in paths
     assert "/api/auth/invitations/preview" in paths
     assert "/api/auth/register" not in paths
