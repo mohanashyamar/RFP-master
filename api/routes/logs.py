@@ -45,6 +45,29 @@ from local_rag.retrieval_audit import _audit_path, retrieval_audit_active, rotat
 
 router = APIRouter(prefix="/api/logs", tags=["logs"])
 
+
+def _audit_entry_for_ui(event: dict) -> dict:
+    """Map Postgres retrieval rows onto the JSONL audit table fields."""
+    if event.get("ts") and event.get("tool"):
+        return event
+    metadata = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
+    query_hash = str(
+        event.get("query_sha256_16")
+        or metadata.get("query_hash")
+        or event.get("resource_id")
+        or ""
+    )
+    return {
+        **event,
+        "ts": event.get("ts") or event.get("event_time"),
+        "tool": event.get("tool") or metadata.get("tool"),
+        "status": event.get("status") or metadata.get("status"),
+        "result_count": event.get("result_count", metadata.get("result_count")),
+        "top_score": event.get("top_score", metadata.get("top_score")),
+        "query_sha256_16": query_hash[:16],
+        "sources": event.get("sources") or metadata.get("sources") or [],
+    }
+
 _HEARTBEAT_INTERVAL = 15.0   # seconds between keep-alive SSE comments
 _QUEUE_MAXSIZE      = 200    # per-client buffer; slow clients are dropped
 
@@ -79,8 +102,8 @@ def _file_stat(label: str, path: Path) -> dict:
     }
 
 
-@router.get("/status")
-async def get_log_status() -> dict:
+@router.get("/status", responses=RESPONSE_403)
+async def get_log_status(_: Annotated[None, Depends(require_platform_admin)]) -> dict:
     """Return sizes and metadata for active log files and the live buffer."""
     stream = get_logging_stream_stats()
     return {
@@ -102,8 +125,11 @@ async def rotate_logs(_: Annotated[None, Depends(require_platform_admin)]) -> di
     return {"app_log_rotated": app_rotated, "audit_log_rotated": audit_rotated}
 
 
-@router.get("/tail")
-async def tail_log(lines: int = 200) -> dict:
+@router.get("/tail", responses=RESPONSE_403)
+async def tail_log(
+    _: Annotated[None, Depends(require_platform_admin)],
+    lines: int = 200,
+) -> dict:
     """Return the last N lines of logs/app.log."""
     line_count = max(1, min(lines, 2000))
     path = Path(LOG_FILE)
@@ -130,7 +156,11 @@ async def get_retrieval_audit(
     row_limit = max(1, min(limit, 500))
     if is_postgres_store_enabled():
         events = query_data_audit_log(action="retrieval_event", limit=row_limit)
-        return {"enabled": enabled, "source": "postgres", "entries": events}
+        return {
+            "enabled": enabled,
+            "source": "postgres",
+            "entries": [_audit_entry_for_ui(event) for event in events],
+        }
     path = _audit_path()
     if not path.is_file():
         return {"enabled": enabled, "source": "jsonl", "entries": []}
@@ -150,8 +180,11 @@ async def get_retrieval_audit(
     }
 
 
-@router.get("/stream")
-async def stream_logs(request: Request):
+@router.get("/stream", responses=RESPONSE_403)
+async def stream_logs(
+    request: Request,
+    _: Annotated[None, Depends(require_platform_admin)],
+):
     """
     SSE endpoint — connect once and receive all backend log lines in real time.
     The browser's EventSource API reconnects automatically on drop.

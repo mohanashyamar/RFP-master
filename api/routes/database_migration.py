@@ -207,6 +207,7 @@ async def migration_stream(
 @router.get("/backend/active")
 async def active_vector_backend(org_id: Annotated[str, Query(min_length=1)]) -> dict[str, str | None]:
     require_org_reader(org_id)
+    assert_caller_may_access_org(org_id)
     from local_rag.db.vector_backend_config_store import get_vector_backend_config
     from local_rag.db.vector_db_catalog_resolve import resolve_active_vector_db_config
 

@@ -38,7 +38,29 @@ def audit_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     yield TestClient(app)
 
 
-def test_org_reader_can_query_own_audit_events(audit_client: TestClient) -> None:
+def test_org_member_key_cannot_query_audit_events(audit_client: TestClient) -> None:
+    response = audit_client.get(
+        "/api/organizations/org-a/audit-events",
+        headers={"X-API-Key": "key-a"},
+    )
+    assert response.status_code == 403
+
+
+def test_org_admin_can_query_own_audit_events(
+    audit_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from local_rag.security.jwt_auth import create_access_token
+    from local_rag.security.user_scope_cache import UserScopeSnapshot
+
+    monkeypatch.setenv("JWT_SECRET_KEY", "j" * 32)
+    token, _jti = create_access_token("admin-1", token_version=1, is_platform_admin=False)
+    snapshot = UserScopeSnapshot(
+        is_active=True,
+        is_platform_admin=False,
+        org_roles={"org-a": "org_admin"},
+        token_version=1,
+    )
     sample = [
         {
             "id": 1,
@@ -49,17 +71,49 @@ def test_org_reader_can_query_own_audit_events(audit_client: TestClient) -> None
         }
     ]
     with (
-        patch("api.routes.org_audit_events._require_postgres"),
-        patch("api.routes.org_audit_events.query_data_audit_log", return_value=sample),
+        patch("api.routes.org_audit_events._require_postgres", autospec=True),
+        patch("api.routes.org_audit_events.query_data_audit_log", return_value=sample, autospec=True),
+        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.deps.org_role.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.middleware.api_key.get_user_by_id", return_value=None, autospec=True),
+        patch("local_rag.security.user_store.get_user_by_id", return_value=None, autospec=True),
     ):
         response = audit_client.get(
             "/api/organizations/org-a/audit-events",
-            headers={"X-API-Key": "key-a"},
+            headers={"Authorization": f"Bearer {token}"},
         )
     assert response.status_code == 200
     body = response.json()
     assert body["org_id"] == "org-a"
     assert body["count"] == 1
+
+
+def test_org_member_jwt_cannot_query_audit_events(
+    audit_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from local_rag.security.jwt_auth import create_access_token
+    from local_rag.security.user_scope_cache import UserScopeSnapshot
+
+    monkeypatch.setenv("JWT_SECRET_KEY", "j" * 32)
+    token, _jti = create_access_token("member-1", token_version=1, is_platform_admin=False)
+    snapshot = UserScopeSnapshot(
+        is_active=True,
+        is_platform_admin=False,
+        org_roles={"org-a": "member"},
+        token_version=1,
+    )
+    with (
+        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.deps.org_role.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.middleware.api_key.get_user_by_id", return_value=None, autospec=True),
+        patch("local_rag.security.user_store.get_user_by_id", return_value=None, autospec=True),
+    ):
+        response = audit_client.get(
+            "/api/organizations/org-a/audit-events",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    assert response.status_code == 403
 
 
 def test_cross_org_audit_query_denied(audit_client: TestClient) -> None:

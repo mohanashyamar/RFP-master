@@ -24,7 +24,7 @@ SingleOrgRedirect.propTypes = {
 }
 
 const OrgPickerPage = () => {
-  const { isAuthenticated, isLoading, orgGrants, user } = useAuth()
+  const { isAuthenticated, isLoading, orgGrants, user, logout } = useAuth()
   const navigate = useSafeNavigate('/login')
   const location = useLocation()
   const [orgs, setOrgs] = useState([])
@@ -69,6 +69,10 @@ const OrgPickerPage = () => {
     return <Navigate to="/change-password" replace />
   }
 
+  if (!isLoading && user?.mfa_enrollment_required) {
+    return <Navigate to="/enroll-mfa" replace />
+  }
+
   if (!isLoading && grantSet.size === 0) {
     return <Navigate to="/login/no-access" replace />
   }
@@ -98,7 +102,7 @@ const OrgPickerPage = () => {
         <p className="mt-1 text-sm text-slate-600">Choose a workspace</p>
         {error && (
           <p className="mt-3 text-sm text-red-600" role="alert">
-            {error}
+            {error} Choose a workspace below, or sign out and sign in again.
           </p>
         )}
         {loadingOrgs ? (
@@ -110,7 +114,7 @@ const OrgPickerPage = () => {
                 <button
                   type="button"
                   onClick={() => handleSelectOrg(org.id)}
-                  className="w-full rounded-md border border-slate-300 px-4 py-3 text-left text-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                  className="w-full rounded-md border border-slate-300 px-4 py-3 text-left text-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600"
                   aria-label={`Open workspace ${org.display_name || org.id}`}
                 >
                   <span className="font-medium text-slate-900">{org.display_name || org.id}</span>
@@ -122,6 +126,13 @@ const OrgPickerPage = () => {
             ))}
           </ul>
         )}
+        <button
+          type="button"
+          onClick={() => logout()}
+          className="mt-6 block w-full text-center text-sm text-slate-600 hover:underline"
+        >
+          Sign out
+        </button>
       </div>
     </div>
   )

@@ -92,7 +92,7 @@ def test_scoped_stream_yields_generation_failed_on_llm_error() -> None:
                 tokens.append(token)
         joined = "".join(tokens)
         assert GENERATION_FAILED_PREFIX in joined
-        assert "llm down" in joined
+        assert "llm down" not in joined
 
     asyncio.run(_run())
 
@@ -129,10 +129,12 @@ def test_project_generate_where_scopes_project_for_org_store(monkeypatch) -> Non
         "local_rag.org.storage.require_project_org_id",
         lambda _project_id: "org-a",
     )
-    monkeypatch.setattr("api.services.project_generate.build_chroma_where", _fake_build_chroma_where)
+    monkeypatch.setattr(
+        "api.services.project_generate.index_filter_from_request",
+        lambda req, **kwargs: _fake_build_chroma_where(**kwargs),
+    )
     req = GenerateRequest(question="q", max_results=3)
     result = _where_from_request_for_project(req, "project-a", type("M", (), {"index": {}})())
     assert result == {"ok": True}
     assert captured["project_scope"] == "project-a"
     assert captured["org_id"] == "org-a"
-    assert captured["require_org_id"] is True

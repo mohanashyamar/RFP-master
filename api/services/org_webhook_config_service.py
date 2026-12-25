@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from local_rag.branding import app_display_name
+
 from typing import Any
 
 from api.jobs.ingest_webhooks import enqueue_ingest_webhook
@@ -70,7 +72,7 @@ def test_org_webhook(org_id: str) -> dict[str, Any]:
         "event": "ingest_webhook_test",
         "org_id": org_id,
         "status": "ok",
-        "message": "Test delivery from RAG Studio",
+        "message": f"Test delivery from {app_display_name()}",
     }
     enqueue_ingest_webhook(url=url, body=body, org_id=org_id)
     return {"status": "sent", "webhook_url": url}

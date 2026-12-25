@@ -87,15 +87,20 @@ def _get_pool(*, org_id: str | None = None) -> Any:
 @contextmanager
 def get_pgvector_connection(*, bypass_rls: bool = False, org_id: str | None = None) -> Generator[Any, None, None]:
     """Borrow a connection from the pgvector pool with optional RLS session wiring."""
-    from local_rag.db.rls import configure_connection_rls, reset_connection_rls
+    from local_rag.db.rls import (
+        RLSAwareConnection,
+        configure_connection_rls,
+        is_postgres_rls_enabled,
+        reset_connection_rls,
+    )
     from local_rag.org.context import get_active_org_id
 
     oid = org_id if org_id is not None else get_active_org_id()
     pool = _get_pool(org_id=oid)
     with pool.connection() as conn:
         try:
-            configure_connection_rls(conn, bypass_rls=bypass_rls)
-            yield conn
+            configure_connection_rls(conn, bypass_rls=bypass_rls, org_id=oid)
+            yield RLSAwareConnection(conn) if (is_postgres_rls_enabled() and not bypass_rls) else conn
         finally:
             reset_connection_rls(conn)
 

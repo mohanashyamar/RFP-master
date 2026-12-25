@@ -42,9 +42,9 @@ def test_org_admin_can_put_platform_design_with_org_id() -> None:
     app = FastAPI()
     app.include_router(router)
     with (
-        patch("api.routes.builder._require_path_org_admin", return_value="tesla"),
-        patch("api.routes.builder.validate_platform_design", return_value=[]),
-        patch("api.routes.builder.save_platform_settings", return_value={"saved": True, "applied": True}),
+        patch("api.routes.builder._require_path_org_admin", return_value="tesla", autospec=True),
+        patch("api.routes.builder.validate_platform_design", return_value=[], autospec=True),
+        patch("api.routes.builder.save_platform_settings", return_value={"saved": True, "applied": True}, autospec=True),
     ):
         client = TestClient(app)
         response = client.put(
@@ -60,7 +60,7 @@ def test_global_platform_design_put_requires_platform_admin() -> None:
 
     app = FastAPI()
     app.include_router(router)
-    with patch("api.routes.builder.require_platform_admin") as platform_admin:
+    with patch("api.routes.builder.require_platform_admin", autospec=True) as platform_admin:
         platform_admin.side_effect = lambda: (_ for _ in ()).throw(
             __import__("fastapi").HTTPException(status_code=403, detail="Platform admin credentials required.")
         )
@@ -96,9 +96,9 @@ def test_put_platform_design_returns_422_when_models_invalid() -> None:
         remediation="Choose an active embedding and reranker from the catalog.",
     )
     with (
-        patch("api.routes.builder._require_path_org_admin", return_value="tesla"),
-        patch("api.routes.builder.validate_platform_design", return_value=[blocking]),
-        patch("api.routes.builder.save_platform_design") as save_design,
+        patch("api.routes.builder._require_path_org_admin", return_value="tesla", autospec=True),
+        patch("api.routes.builder.validate_platform_design", return_value=[blocking], autospec=True),
+        patch("api.routes.builder.save_platform_design", autospec=True) as save_design,
     ):
         client = TestClient(app)
         response = client.put(

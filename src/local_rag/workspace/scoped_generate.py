@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from local_rag.generation.config import generation_from_manifest
 from local_rag.generation.pipeline import GenerationPipeline
 from local_rag.generation.prompts import build_user_message
 from local_rag.generation.runtime import generation_llm_env
@@ -170,14 +169,11 @@ async def stream_scoped_answer(
         yield "Information not found in knowledge base."
         return
     pipeline = GenerationPipeline(ctx.manifest)
-    gen_cfg = generation_from_manifest(ctx.manifest)
+    gen_cfg = pipeline.config
     if not gen_cfg.enabled:
-        yield (
-            "[GENERATION NOT CONFIGURED] No LLM provider is set up for this project "
-            "(generation.enabled is false in kb.project.yaml). "
-            "Use search_org_knowledge instead — Claude reads the retrieved passages "
-            "and generates the answer directly as the language model."
-        )
+        from local_rag.generation.extractive import synthesize_extractive_answer
+
+        yield synthesize_extractive_answer(question, ctx.ranked_results)
         return
     context = pipeline.compile_context(ctx.ranked_results)
     user_message = build_user_message(
@@ -200,8 +196,16 @@ async def stream_scoped_answer(
         from local_rag.logger import log
 
         log.warning("[scoped_generate] Stream LLM call failed: %s", exc)
-        yield f"{GENERATION_FAILED_PREFIX} {exc}"
+        yield f"{GENERATION_FAILED_PREFIX} The language model request failed."
 
 
-def finalize_scoped_answer(token_parts: list[str]) -> str:
-    return sanitize_generation_answer("".join(token_parts))
+def finalize_scoped_answer(
+    token_parts: list[str],
+    ctx: ScopedGenerateContext | None = None,
+) -> str:
+    from local_rag.generation.grounding import finalize_generated_answer
+
+    context = ""
+    if ctx is not None and ctx.manifest is not None:
+        context = GenerationPipeline(ctx.manifest).compile_context(ctx.ranked_results)
+    return finalize_generated_answer("".join(token_parts), context) or ""

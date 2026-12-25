@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from local_rag.db.rls import commit_preserving_rls
+
 import json
 import os
 from collections.abc import Iterator
@@ -18,9 +20,9 @@ from local_rag.index.engines._helpers import (
     split_pgvector_metadata,
     vector_literal,
 )
-from local_rag.index.filters import IndexFilter
 from local_rag.index.filters_pgvector import translate_index_filter_to_sql
 from local_rag.index.vector_engine import VectorEngine
+from local_rag.index.vector_validation import validate_vector_batch
 from local_rag.logger import log
 from local_rag.org.isolation import OrgIsolationError
 
@@ -37,6 +39,7 @@ def _write_pgvector_row(
     vector: list[float],
     raw_payload: dict[str, Any],
     expected_dimension: int | None,
+    batch_org_id: str,
 ) -> tuple[str, int]:
     if expected_dimension is not None and len(vector) != expected_dimension:
         raise ValueError(
@@ -45,10 +48,12 @@ def _write_pgvector_row(
         )
     payload = dict(raw_payload)
     oid = payload_org_id(payload)
+    if oid != batch_org_id:
+        raise OrgIsolationError(f"cross-org upsert blocked at payload index {index}")
     chunk_id = chunk_id_from_payload(payload, index=index)
     table_fields, json_meta = split_pgvector_metadata(payload)
     row = coerce_metadata_row({**table_fields, **json_meta})
-    org_id = str(row.get("org_id") or oid)
+    row["org_id"] = batch_org_id
     project_id = str(row.get("project_id") or "")
     source = str(row.get("source") or "")
     content_hash = str(row.get("content_hash") or "")
@@ -75,7 +80,7 @@ def _write_pgvector_row(
         """,
         (
             chunk_id,
-            org_id,
+            batch_org_id,
             project_id,
             collection_name,
             source,
@@ -86,7 +91,7 @@ def _write_pgvector_row(
             row_dim,
         ),
     )
-    return org_id, row_dim
+    return batch_org_id, row_dim
 
 
 def _upsert_pgvector_rows(
@@ -98,12 +103,12 @@ def _upsert_pgvector_rows(
     vectors: list[list[float]],
     payloads: list[dict[str, Any]],
     expected_dimension: int | None,
+    batch_org_id: str,
 ) -> tuple[int, str, int]:
     written = 0
-    batch_org_id = ""
     batch_dim = 0
     for index, (doc, vector, raw_payload) in enumerate(zip(documents, vectors, payloads)):
-        org_id, row_dim = _write_pgvector_row(
+        _oid, row_dim = _write_pgvector_row(
             conn,
             table=table,
             collection_name=collection_name,
@@ -112,9 +117,8 @@ def _upsert_pgvector_rows(
             vector=vector,
             raw_payload=raw_payload,
             expected_dimension=expected_dimension,
+            batch_org_id=batch_org_id,
         )
-        if not batch_org_id:
-            batch_org_id = org_id
         if batch_dim <= 0:
             batch_dim = row_dim
         written += 1
@@ -122,7 +126,9 @@ def _upsert_pgvector_rows(
 
 
 def _default_table() -> str:
-    return os.getenv("PGVECTOR_TABLE", "kb_chunks").strip() or "kb_chunks"
+    from local_rag.index.dense.pgvector_store import validate_pgvector_table_name
+
+    return validate_pgvector_table_name(os.getenv("PGVECTOR_TABLE", "kb_chunks").strip() or "kb_chunks")
 
 
 def _validate_upsert_batch(
@@ -130,26 +136,36 @@ def _validate_upsert_batch(
     vectors: list[list[float]],
     documents: list[str],
     payloads: list[dict[str, Any]],
-) -> tuple[str, int]:
+) -> tuple[str, int, str]:
     name = (collection_name or "").strip()
     if not name:
         raise ValueError(_COLLECTION_NAME_REQUIRED)
     count = len(vectors)
     if count != len(documents) or count != len(payloads):
         raise ValueError("vectors, documents, and payloads must have equal length")
-    return name, count
+    if count == 0:
+        return name, 0, ""
+    batch_org_id = payload_org_id(payloads[0])
+    for index, payload in enumerate(payloads):
+        if payload_org_id(payload) != batch_org_id:
+            raise OrgIsolationError(f"cross-org upsert blocked at payload index {index}")
+    return name, count, batch_org_id
 
 
 class PgVectorEngine(VectorEngine):
-    """Direct SQL pgvector driver with org-scoped queries and transactional upserts."""
+    """Direct SQL pgvector driver with org-scoped RLS queries and transactional upserts."""
 
     def __init__(self, *, table: str | None = None) -> None:
-        self._table = table or _default_table()
+        from local_rag.index.dense.pgvector_store import validate_pgvector_table_name
+
+        self._table = validate_pgvector_table_name(table) if table else _default_table()
         self._expected_dimension: int | None = None
 
-    def _connection(self):
+    def _connection(self, *, org_id: str | None = None):
         from local_rag.db.pgvector_pool import get_pgvector_connection
 
+        if org_id is not None:
+            return get_pgvector_connection(org_id=org_id)
         return get_pgvector_connection()
 
     def is_ready(self) -> bool:
@@ -186,7 +202,7 @@ class PgVectorEngine(VectorEngine):
         def _create() -> bool:
             with self._connection() as conn:
                 conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
-                conn.commit()
+                commit_preserving_rls(conn)
             self._expected_dimension = dimension
             log.info(
                 "[pgvector_engine] collection ready collection=%s dimension=%d table=%s",
@@ -205,42 +221,45 @@ class PgVectorEngine(VectorEngine):
         documents: list[str],
         payloads: list[dict[str, Any]],
     ) -> int:
-        name, count = _validate_upsert_batch(collection_name, vectors, documents, payloads)
+        name, count, batch_org_id = _validate_upsert_batch(collection_name, vectors, documents, payloads)
         if count == 0:
             return 0
-        if self._expected_dimension is None and vectors:
-            self._expected_dimension = len(vectors[0])
+        cleaned_vectors, dim = validate_vector_batch(vectors, expected_dim=self._expected_dimension)
+        if self._expected_dimension is None and dim > 0:
+            self._expected_dimension = dim
 
         def _upsert_batch() -> int:
-            with self._connection() as conn:
+            with self._connection(org_id=batch_org_id) as conn:
                 with conn.transaction():
-                    written, batch_org_id, batch_dim = _upsert_pgvector_rows(
+                    written, oid, batch_dim = _upsert_pgvector_rows(
                         conn,
                         table=self._table,
                         collection_name=name,
                         documents=documents,
-                        vectors=vectors,
+                        vectors=cleaned_vectors,
                         payloads=payloads,
                         expected_dimension=self._expected_dimension,
+                        batch_org_id=batch_org_id,
                     )
-            if batch_org_id and batch_dim > 0:
+            if oid and batch_dim > 0:
                 from local_rag.index.dense.pgvector_hnsw import ensure_hnsw_index_for_slice
 
                 ensure_hnsw_index_for_slice(
                     table=self._table,
                     collection=name,
-                    org_id=batch_org_id,
+                    org_id=oid,
                     embedding_dim=batch_dim,
                     embedding_model="",
                 )
             log.info(
-                "[pgvector_engine] upsert complete collection=%s rows=%d",
+                "[pgvector_engine] upsert complete collection=%s org_id=%s rows=%d",
                 name,
+                batch_org_id,
                 written,
             )
             return written
 
-        return run_with_retry("upsert", _upsert_batch, collection_name=name)
+        return run_with_retry("upsert", _upsert_batch, collection_name=name, org_id=batch_org_id)
 
     def query(
         self,
@@ -271,7 +290,7 @@ class PgVectorEngine(VectorEngine):
             """
             bind = [vector_lit, name, oid, *params, vector_lit, top_k]
             hits: list[dict[str, Any]] = []
-            with self._connection() as conn:
+            with self._connection(org_id=oid) as conn:
                 rows = conn.execute(sql, bind).fetchall()
             for chunk_id, document, metadata, score in rows:
                 meta = metadata if isinstance(metadata, dict) else json.loads(metadata or "{}")
@@ -290,10 +309,12 @@ class PgVectorEngine(VectorEngine):
 
     def count(self, collection_name: str, org_id: str) -> int:
         name = (collection_name or "").strip()
+        if not name:
+            raise ValueError(_COLLECTION_NAME_REQUIRED)
         oid = require_non_empty_org_id(org_id, operation="count")
 
         def _count() -> int:
-            with self._connection() as conn:
+            with self._connection(org_id=oid) as conn:
                 row = conn.execute(
                     f"""
                     SELECT COUNT(*) FROM {self._table}
@@ -312,10 +333,13 @@ class PgVectorEngine(VectorEngine):
         batch_size: int = 2000,
     ) -> Iterator[tuple[list[str], list[list[float]], list[str], list[dict[str, Any]]]]:
         name = (collection_name or "").strip()
+        if not name:
+            raise ValueError(_COLLECTION_NAME_REQUIRED)
         oid = require_non_empty_org_id(org_id, operation="iter_batches")
+        capped = max(1, int(batch_size))
         offset = 0
         while True:
-            with self._connection() as conn:
+            with self._connection(org_id=oid) as conn:
                 rows = conn.execute(
                     f"""
                     SELECT chunk_id, document_text, embedding::text, metadata,
@@ -325,12 +349,12 @@ class PgVectorEngine(VectorEngine):
                     ORDER BY chunk_id
                     LIMIT %s OFFSET %s
                     """,
-                    (name, oid, batch_size, offset),
+                    (name, oid, capped, offset),
                 ).fetchall()
             if not rows:
                 break
             yield _pgvector_batch_from_rows(rows, oid)
-            if len(rows) < batch_size:
+            if len(rows) < capped:
                 break
             offset += len(rows)
 

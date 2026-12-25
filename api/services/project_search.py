@@ -51,8 +51,12 @@ def _search_under_scope(
             {
                 "document": r.document,
                 "source": r.source,
+                "doc_type": r.doc_type,
+                "page": r.page,
                 "score": r.rerank_score,
                 "project_id": project_id or None,
+                "bboxes": list(getattr(r, "bboxes", None) or []),
+                "section_heading": str(getattr(r, "section_heading", "") or ""),
             }
             for r in display
         ],
@@ -100,6 +104,12 @@ def run_test_search(project_id: str, req: SearchRequest) -> dict:
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail="Project not found.")
+    from local_rag.org.runtime import manifest_with_resolved_index
+    from local_rag.org.storage import resolve_project_org_context
+
+    org_id, _node_id = resolve_project_org_context(project_id)
+    if org_id:
+        manifest = manifest_with_resolved_index(manifest, org_id)
     snapshot = RuntimeSnapshot.from_manifest(manifest)
     with project_runtime_scope(manifest, snapshot):
         core_config.reload_runtime_config()

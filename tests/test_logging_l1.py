@@ -63,11 +63,11 @@ def test_request_logging_middleware_skips_health() -> None:
 
     app = FastAPI()
     app.add_middleware(RequestLoggingMiddleware)
-    app.add_route("/api/health", homepage, methods=["GET"])
+    app.add_route("/api/health/live", homepage, methods=["GET"])
     client = TestClient(app)
 
     with patch("api.middleware.request_log.log") as mock_log:
-        response = client.get("/api/health")
+        response = client.get("/api/health/live")
     assert response.status_code == 200
     mock_log.info.assert_not_called()
 

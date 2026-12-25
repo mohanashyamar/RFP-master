@@ -229,3 +229,22 @@ def _write_entry(entry: AuditEntry) -> None:
                 ),
             )
         conn.commit()
+def audit_auth_event(
+    *,
+    action: str,
+    user_id: str | None = None,
+    org_id: str | None = None,
+    actor_ip: str | None = None,
+    resource_id: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> None:
+    """Record a structured auth lifecycle audit event (signup, reset, MFA, social, session, lockout)."""
+    audit_log(
+        action=action,
+        org_id=org_id or _PLATFORM_ORG_ID,
+        user_id=user_id,
+        actor_ip=actor_ip,
+        resource_type="auth",
+        resource_id=resource_id or user_id,
+        metadata=metadata,
+    )

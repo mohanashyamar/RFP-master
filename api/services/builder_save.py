@@ -22,6 +22,7 @@ from local_rag.design.loader import (
 )
 from local_rag.design.snapshots import auto_snapshot_on_save
 from local_rag.design.schema import LibraryDesign, PlatformDesign
+from local_rag.design.validator import validate_library_design
 from local_rag.design.versioning import bump_design_version
 from local_rag.org.storage import resolve_project_org_context
 from local_rag.project.loader import apply_project, load_manifest

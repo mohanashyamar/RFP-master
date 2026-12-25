@@ -41,7 +41,7 @@ def test_cors_reads_env_list() -> None:
 
 def test_cors_allows_x_org_id_header_for_preflight() -> None:
     app = FastAPI()
-    with patch("local_rag.adapters.fastapi.factory._load_middleware_class", return_value=ApiKeyMiddleware):
+    with patch("local_rag.adapters.fastapi.factory._api_key_middleware_class", return_value=ApiKeyMiddleware):
         _register_middleware(app, cors_origins=["http://localhost:3000"])
 
     @app.get("/api/ping")

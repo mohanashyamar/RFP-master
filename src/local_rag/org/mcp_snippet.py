@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from local_rag.branding import app_display_name
+
 from typing import Any
 
 from local_rag.workspace.loader import load_workspace
 
 MCP_SERVER_KEY = "smartd-org-kb"
-_SMARTD_PREFIX = "SmartD — "
+def _brand_prefix() -> str:
+    return f"{app_display_name()} — "
 _MCP_REMOTE_PKG = "mcp-remote@0.1.17"
 
 
@@ -25,7 +28,7 @@ def claude_desktop_server_key(org_id: str) -> str:
 def mcp_server_display_key(display_name: str, org_id: str) -> str:
     """Human-readable Cursor mcpServers key; suffix org_id when names collide."""
     name = (display_name or org_id).strip() or org_id
-    base = f"{_SMARTD_PREFIX}{name}"
+    base = f"{_brand_prefix()}{name}"
     manifest = load_workspace(create_if_missing=False)
     if manifest is None:
         return base
@@ -128,7 +131,7 @@ def build_cursor_mcp_config(
             continue
         key = mcp_server_display_key(record.display_name, record.id)
         if key in used_keys and used_keys[key] != record.id:
-            key = f"{_SMARTD_PREFIX}{record.display_name} ({record.id})"
+            key = f"{_brand_prefix()}{record.display_name} ({record.id})"
         used_keys[key] = record.id
         servers[key] = _server_block(record.id, api_key_placeholder=api_key_placeholder)
     return {"mcpServers": servers}

@@ -48,6 +48,7 @@ export const StudioCanvasToolbar = ({
         Redo
       </button>
     )}
+    {onSave ? (
     <button
       type="button"
       disabled={busy || saveDisabled}
@@ -57,6 +58,7 @@ export const StudioCanvasToolbar = ({
     >
       {COPY.saveSettings}
     </button>
+    ) : null}
     {showReset && onReset && (
       <button
         type="button"

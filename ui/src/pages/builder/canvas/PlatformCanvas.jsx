@@ -1,9 +1,6 @@
 import PropTypes from 'prop-types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useSafeNavigate } from '../../../hooks/useSafeNavigate'
-import { sanitizeInternalPath } from '../../../lib/safe-internal-path'
-import { useTenantRoutes } from '../../../hooks/useTenantRoutes'
 import { useOrg } from '../../../context/OrgContext'
 import { useOrgRole } from '../../../hooks/useOrgRole'
 import { OrgIngestDlqPanel } from '../../tenant/OrgIngestDlqPanel'
@@ -17,18 +14,15 @@ import { listModelsForRole } from '../../../studio/model-catalog-api'
 import { PlatformInfrastructureCanvas } from '../platform/PlatformInfrastructureCanvas'
 import { LibraryPipelineCanvas } from '../pipeline/LibraryPipelineCanvas'
 import { NAV } from '../../../studio/copy'
-import { SetupGuideStrip } from './SetupGuideStrip'
 import { OrganizationStructureCanvas } from './OrganizationStructureCanvas'
 
 export function PlatformCanvas({ view = 'structure' }) {
   const showStructure = view === 'structure'
   const showInfrastructure = view === 'infrastructure'
   const compactChrome = showStructure
-  const routes = useTenantRoutes()
-  const navigate = useSafeNavigate(routes.home)
   const { organizations, activeOrgId, setActiveOrgId } = useOrg()
   const canvasOrgId = activeOrgId
-  const { canManageStructure, canManageMembers } = useOrgRole(canvasOrgId)
+  const { canManageStructure, canManageMembers, isOrgAdmin } = useOrgRole(canvasOrgId)
   const structureReadOnly = !canManageStructure
 
   const {
@@ -62,7 +56,7 @@ export function PlatformCanvas({ view = 'structure' }) {
       getPlatformDesign(canvasOrgId),
       listModelsForRole('embedding', { orgId: canvasOrgId }),
       listModelsForRole('rerank', { orgId: canvasOrgId }),
-      listCredentials(),
+      isOrgAdmin ? listCredentials() : Promise.resolve({ credentials: [] }),
     ])
       .then(([d, emb, rnk, creds]) => {
         setDesign(d.design)
@@ -70,7 +64,7 @@ export function PlatformCanvas({ view = 'structure' }) {
         setCredentials(creds.credentials || [])
       })
       .catch((e) => console.error('Failed to load platform design:', e.message))
-  }, [canvasOrgId])
+  }, [canvasOrgId, isOrgAdmin])
 
   const structure = structureData?.structure
   const structureIssues = structureData?.issues ?? []
@@ -80,44 +74,13 @@ export function PlatformCanvas({ view = 'structure' }) {
   const nodesById = buildNodesById(flatNodes)
   const pipelineCollection = flatNodes.find((n) => n.project_id === pipelineProjectId)
 
-  const handleGuideStepClick = useCallback(
-    (step) => {
-      if (step === 'org') {
-        navigate(sanitizeInternalPath(routes.organizationStructure, routes.home))
-        return
-      }
-      navigate(sanitizeInternalPath(routes.organizationInfrastructure, routes.home))
-    },
-    [navigate, routes],
-  )
-
   const handleTreeSelectReady = useCallback((selectFn) => {
     treeSelectRef.current = selectFn
   }, [])
 
-  const dbConfigured = Boolean(design?.blocks?.vector_store?.provider)
-  const hasCollections = flatNodes.some((n) => n.type === 'collection')
-  const modelsConfigured = Boolean(design?.blocks?.embedding_default?.model_id)
-  const orgGuideState = (() => {
-    if (hasCollections) return 'done'
-    if (flatNodes.some((n) => n.type !== 'organization')) return 'warn'
-    return 'todo'
-  })()
-  const connectState = (() => {
-    if ((credentials?.length ?? 0) > 0) return 'done'
-    if (modelsConfigured && hasCollections) return 'warn'
-    return 'todo'
-  })()
-  const guideStates = {
-    dbState: dbConfigured ? 'done' : 'todo',
-    orgState: orgGuideState,
-    modelsState: modelsConfigured ? 'done' : 'todo',
-    connectState,
-  }
-
   if (structureLoading) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-400 text-sm">
+      <div className="flex items-center justify-center h-64 text-slate-500 text-sm">
         Loading workspace structure…
       </div>
     )
@@ -142,9 +105,6 @@ export function PlatformCanvas({ view = 'structure' }) {
   return (
     <div className={`flex flex-col ${compactChrome ? 'flex-1 min-h-0' : ''}`}>
       <div ref={chromeRef}>
-        {(showStructure || showInfrastructure) && (
-          <SetupGuideStrip {...guideStates} onStepClick={handleGuideStepClick} />
-        )}
         {organizations.length > 1 && (
           <div className="px-4 py-2 border-b border-slate-200 bg-white flex items-center gap-2">
             <label htmlFor="platform-org-select" className="text-xs text-slate-500 font-medium">

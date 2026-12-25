@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import threading
 from collections import OrderedDict
@@ -11,15 +13,19 @@ from local_rag.core.context import RAGContext
 from local_rag.generation.pipeline import GenerationPipeline
 
 _CACHE_MAX_SIZE = max(1, int(os.environ.get("GENERATION_PIPELINE_CACHE_MAX_SIZE", "32")))
-_pipeline_cache: OrderedDict[tuple[str, str], GenerationPipeline] = OrderedDict()
+_pipeline_cache: OrderedDict[tuple[str, str, str, str], GenerationPipeline] = OrderedDict()
 _pipeline_cache_lock = threading.RLock()
 
 
-def _cache_key(manifest: dict[str, Any]) -> tuple[str, str]:
+def _cache_key(manifest: dict[str, Any]) -> tuple[str, str, str, str]:
     project_id = str(manifest.get("project_id", ""))
     generation = manifest.get("generation") if isinstance(manifest.get("generation"), dict) else {}
     template_id = str((generation or {}).get("template_id", "general-qa"))
-    return project_id, template_id
+    org_id = str(manifest.get("org_id", "") or "")
+    digest = hashlib.sha256(
+        json.dumps(generation or {}, sort_keys=True, default=str).encode("utf-8"),
+    ).hexdigest()[:16]
+    return project_id, template_id, org_id, digest
 
 
 def _cache_put(key: tuple[str, str], pipeline: GenerationPipeline) -> None:

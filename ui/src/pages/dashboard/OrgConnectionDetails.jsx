@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import PropTypes from 'prop-types'
 import { useQuery } from '@tanstack/react-query'
 import { CopyButton } from '../../components/CopyButton'
+import { EmbedWidgetSnippetPanel } from '../../components/org/EmbedWidgetSnippetPanel'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { showDevInference } from '../../lib/product-mode'
 import { loadOrgConnectionDetails } from '../../studio/org-api'
@@ -81,7 +82,7 @@ export const OrgConnectionDetails = ({
     const lines = [
       `Organization: ${data.display_name || orgDisplayName} (${data.org_id})`,
       `Org ID: ${data.org_id}`,
-      `Chroma collection: ${data.chroma_collection}`,
+      `Search collection: ${data.chroma_collection}`,
       ...(showDevInference ? [`Vector DB: ${data.vector_db_path}`] : []),
       `Libraries: ${(data.project_ids || []).join(', ') || '(none)'}`,
       '',
@@ -122,7 +123,7 @@ export const OrgConnectionDetails = ({
         aria-expanded={open}
       >
         <span>Connection details</span>
-        <span className="text-slate-400 font-normal normal-case" aria-hidden="true">
+        <span className="text-slate-500 font-normal normal-case" aria-hidden="true">
           {open ? ' ▾' : ' ▸'}
         </span>
       </button>
@@ -164,7 +165,7 @@ export const OrgConnectionDetails = ({
                 <CopyButton text={copyAllText} label="Copy all" className="bg-indigo-50 border-indigo-200 text-indigo-800" />
               </div>
               <DetailRow label="Org ID" value={data.org_id} />
-              <DetailRow label="Collection" value={data.chroma_collection} />
+              <DetailRow label="Search collection" value={data.chroma_collection} />
               {showDevInference && (
                 <DetailRow label="Vector DB" value={data.vector_db_path} />
               )}
@@ -183,6 +184,11 @@ export const OrgConnectionDetails = ({
               <DetailRow label="Search URL" value={fullUrls.search} />
               <DetailRow label="Generate URL" value={fullUrls.generate} />
               <DetailRow label="curl example" value={curlForUi} />
+              <EmbedWidgetSnippetPanel
+                orgId={data.org_id}
+                projectIds={data.project_ids || []}
+                apiOrigin={apiOrigin}
+              />
               <p className="text-[10px] font-semibold text-slate-500 uppercase pt-2">MCP (streamable HTTP)</p>
               <DetailRow label="MCP URL" value={data.mcp_url} />
               <DetailRow label="Tool example" value={data.mcp_tool_example} mono />

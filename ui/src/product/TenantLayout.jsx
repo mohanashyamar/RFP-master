@@ -1,75 +1,53 @@
-import { useMemo } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
-import LogPanel from '../components/LogPanel'
-import { Breadcrumbs } from '../components/navigation/Breadcrumbs'
-import { buildBreadcrumbs } from '../components/navigation/build-breadcrumbs'
-import { ContextBar } from '../components/navigation/ContextBar'
-import { AuthUserMenu } from '../components/auth/AuthUserMenu'
-import { TenantNav } from '../components/navigation/TenantNav'
+import { useLocation } from 'react-router-dom'
+import { TenantSidebar } from '../components/navigation/AppSidebar'
 import { TenantSupportBanner } from '../components/navigation/TenantSupportBanner'
-import { isWideLayoutPath, parseLibraryProjectId } from '../components/navigation/nav-routes'
+import { isCanvasLayoutPath, isWideLayoutPath } from '../components/navigation/nav-routes'
+import { useAuth } from '../context/AuthContext'
 import { useOrg } from '../context/OrgContext'
-import { useLibrary } from '../context/LibraryContext'
-import { useWorkspaceStructure } from '../hooks/useApiQuery'
-import { STUDIO_TITLE } from '../studio/copy'
+import { useOrgRole } from '../hooks/useOrgRole'
+import { useTenantRoutes } from '../hooks/useTenantRoutes'
+import { AppShell } from './AppShell'
 
 export const TenantLayout = () => {
   const { pathname } = useLocation()
   const { organizations, activeOrgId } = useOrg()
-  const { activeProjectDisplayName } = useLibrary()
-  const { data: structureData } = useWorkspaceStructure(activeOrgId)
-  const activeOrg = organizations.find((o) => o.id === activeOrgId)
+  const { isPlatformAdmin, user } = useAuth()
+  const routes = useTenantRoutes()
+  const role = useOrgRole(activeOrgId)
+  const activeOrg = organizations.find((org) => org.id === activeOrgId)
+  const showAdmin = role.isOrgAdmin || role.canManageMembers || role.canManageSettings || role.canManageIngest
+  const canvas = isCanvasLayoutPath(pathname)
   const wide = isWideLayoutPath(pathname)
-  const isStructureCanvas = pathname.includes('/organization/structure')
-  const routeProjectId = parseLibraryProjectId(pathname)
-  const libraries = (structureData?.structure?.nodes || []).filter((n) => n.project_id)
-  const libNode = libraries.find((l) => l.project_id === routeProjectId)
-  const libraryName = activeProjectDisplayName || libNode?.display_name
-
-  const breadcrumbs = useMemo(
-    () =>
-      buildBreadcrumbs({
-        pathname,
-        orgName: activeOrg?.display_name,
-        libraryName,
-      }),
-    [pathname, activeOrg?.display_name, libraryName],
-  )
 
   const mainClass = (() => {
-    if (!wide) return 'max-w-6xl mx-auto px-6 py-8'
-    if (isStructureCanvas) {
-      return 'flex-1 min-h-0 overflow-hidden w-full max-w-none px-4 sm:px-6 pt-2 flex flex-col'
-    }
-    return 'w-full max-w-none px-4 sm:px-6 py-6'
+    if (canvas) return 'flex min-h-0 w-full flex-1 flex-col px-4 pt-4 sm:px-6'
+    if (wide) return 'w-full px-4 py-6 sm:px-6'
+    return 'mx-auto w-full max-w-6xl px-4 py-6 sm:px-6'
   })()
 
   return (
-    <div className={`${isStructureCanvas ? 'h-screen flex flex-col' : 'min-h-screen'} bg-slate-50 font-sans`}>
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
-        <div className="max-w-[100rem] mx-auto px-4 sm:px-6 py-4 flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-indigo-600">
-            <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-            </svg>
-          </div>
-          <div className="flex-1 min-w-0">
-            <h1 className="text-base font-semibold text-slate-900 leading-tight">{STUDIO_TITLE}</h1>
-            <p className="text-xs text-slate-500 truncate">
-              {activeOrg ? activeOrg.display_name : 'Organization workspace'}
-            </p>
-          </div>
-          <TenantNav />
-          <AuthUserMenu />
-        </div>
-        <ContextBar />
-      </header>
-      <main className={mainClass}>
-        {!isStructureCanvas && <Breadcrumbs items={breadcrumbs} />}
-        <TenantSupportBanner />
-        <Outlet />
-      </main>
-      <LogPanel />
-    </div>
+    <AppShell
+      subtitle={activeOrg ? activeOrg.display_name : 'Organization workspace'}
+      sidebar={(
+        <TenantSidebar
+          routes={routes}
+          showAdmin={showAdmin}
+          canManageMembers={role.canManageMembers}
+          canManageSettings={role.canManageSettings}
+          canManageIngest={role.canManageIngest}
+          showGuidedSetup={!user?.is_trial && role.canManageStructure}
+        />
+      )}
+      mainClass={mainClass}
+      banner={
+        isPlatformAdmin ? (
+          <TenantSupportBanner />
+        ) : user?.is_trial ? (
+          <p className="border-b border-indigo-100 bg-indigo-50 px-4 py-2 text-sm text-indigo-900">
+            Trial session: read-only sample workspace. Uploads and settings are turned off.
+          </p>
+        ) : null
+      }
+    />
   )
 }

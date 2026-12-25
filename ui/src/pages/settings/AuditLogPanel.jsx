@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { PageHeader } from '../../components/PageHeader'
 import { Button } from '../../components/ui/button'
 import LogStatus from '../../components/LogStatus'
 import { getRetrievalAudit } from '../../studio/logs-api'
@@ -114,31 +115,29 @@ export const AuditLogPanel = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">Retrieval audit log</h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Recent search and retrieval events (query hashes and source filenames only — not full passage text).
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-sm text-slate-600 flex items-center gap-2">
-            <span className="block">Show</span>
-            <select
-              value={limit}
-              onChange={(e) => setLimit(Number(e.target.value))}
-              className="border border-slate-300 rounded-lg px-2 py-1 text-sm"
-            >
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-              <option value={200}>200</option>
-            </select>
-          </label>
-          <Button type="button" variant="outline" size="sm" disabled={loading} onClick={load}>
-            {loading ? 'Loading…' : 'Refresh'}
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Audit log"
+        description="Recent search and retrieval events. Query hashes and source filenames only, not full passage text."
+        actions={(
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-sm text-slate-600">
+              <span className="block">Show</span>
+              <select
+                value={limit}
+                onChange={(e) => setLimit(Number(e.target.value))}
+                className="rounded-lg border border-slate-300 px-2 py-1 text-sm"
+              >
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value={200}>200</option>
+              </select>
+            </label>
+            <Button type="button" variant="outline" size="sm" disabled={loading} onClick={load}>
+              {loading ? 'Loading…' : 'Refresh'}
+            </Button>
+          </div>
+        )}
+      />
       <LogStatus />
       {!enabled && (
         <output className="block text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">

@@ -144,6 +144,7 @@ export function useOrganizationStructureCanvas({
     savedPositionsRef,
     scheduleStructureFit,
     clearHistory,
+    structureReadOnly,
   })
 
   const mutationBusy =
@@ -243,6 +244,7 @@ export function useOrganizationStructureCanvas({
     rfInstanceRef,
     fitViewOptions,
     recordHistory,
+    structureReadOnly,
   })
 
   const handleTreeSelect = useCallback(

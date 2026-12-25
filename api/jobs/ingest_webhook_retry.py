@@ -38,10 +38,10 @@ def deliver_retry(
     log,
 ) -> None:
     url, body, attempt, org_id = retry_fields(entry)
-    client.lrem(retry_key, 1, raw)
     policy = resolve_policy(org_id)
     try:
         post_webhook(url, body, org_id=org_id)
+        client.lrem(retry_key, 1, raw)
         log.info("Ingest webhook retry succeeded url=%s attempt=%d org=%s", url, attempt, org_id)
     except Exception as exc:
         log.warning(
@@ -51,6 +51,7 @@ def deliver_retry(
             org_id,
             exc,
         )
+        client.lrem(retry_key, 1, raw)
         if attempt < policy.max_attempts:
             client.lpush(
                 retry_key,

@@ -32,10 +32,19 @@ class LocalFolderConnector(IngestConnector):
             if p.is_file() and p.suffix.lower() in allowed
         )
         for src in sources:
+            if src.is_symlink():
+                log.warning("[connector:folder] skipped symlink %s", src)
+                continue
+            resolved = src.resolve()
+            try:
+                resolved.relative_to(source_dir)
+            except ValueError:
+                log.warning("[connector:folder] skipped path outside source %s", src)
+                continue
             rel = src.relative_to(source_dir)
             dest = staging_dir / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dest)
+            shutil.copy2(resolved, dest)
             staged.append(dest)
         log.info("[connector:folder] staged %d file(s) from %s", len(staged), source_dir)
         return staged, [staging_dir]

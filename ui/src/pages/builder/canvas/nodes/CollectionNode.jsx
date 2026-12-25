@@ -54,7 +54,7 @@ export function CollectionNode({ data, selected }) {
   const title = editing ? (
     <input
       ref={inputRef}
-      className="nodrag nopan w-full text-sm font-semibold text-slate-900 border border-indigo-400 rounded-md px-1.5 py-0.5 outline-none focus:ring-2 focus:ring-indigo-300"
+      className="nodrag nopan w-full text-sm font-semibold text-slate-900 border border-indigo-400 rounded-md px-1.5 py-0.5 outline-none focus:ring-2 focus:ring-indigo-600"
       value={draft}
       maxLength={64}
       onChange={(e) => setDraft(e.target.value)}
@@ -77,7 +77,7 @@ export function CollectionNode({ data, selected }) {
       isDropTarget={data.isDropTarget}
       isFloating={data.isFloating}
       statusBarClass={barClass}
-      typeLabel="Collection"
+      typeLabel="Library"
       typeIcon={<CollectionTypeIcon />}
       headerExtra={data.isFloating ? <UnplacedBadge className="ml-auto" /> : null}
       renameProps={renameCardA11yProps(startEdit)}
@@ -92,7 +92,7 @@ export function CollectionNode({ data, selected }) {
       title={title}
       subtitle={
         data.childCount > 0 ? (
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-500 mt-0.5">
             {data.childCount} sub-collection{pluralSuffix(data.childCount, 's')}
           </p>
         ) : null

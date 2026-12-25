@@ -27,6 +27,7 @@ class ErrorCode(str, Enum):
     FORBIDDEN = "FORBIDDEN"
     EGRESS_DENIED = "EGRESS_DENIED"
     MFA_REQUIRED = "MFA_REQUIRED"
+    BOT_VERIFICATION_FAILED = "bot_verification_failed"
 
 
 _ERROR_TYPE_BASE = "https://smartd.local/errors"

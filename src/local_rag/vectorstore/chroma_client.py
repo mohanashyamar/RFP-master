@@ -127,7 +127,12 @@ def provision_org_chroma(org_id: str, database_name: str | None = None) -> None:
             admin.create_tenant(name=tenant)
             log.info("[chroma] created tenant %r", tenant)
         except Exception as exc:
-            log.warning("[chroma] create_tenant %r: %s", tenant, exc)
+            try:
+                admin.get_tenant(name=tenant)
+            except Exception as missing:
+                raise RuntimeError(f"Chroma tenant {tenant!r} could not be created.") from missing
+            log.info("[chroma] tenant %r already exists after create race: %s", tenant, exc)
+    admin.get_tenant(name=tenant)
     try:
         admin.get_database(name=db, tenant=tenant)
     except Exception:
@@ -135,7 +140,14 @@ def provision_org_chroma(org_id: str, database_name: str | None = None) -> None:
             admin.create_database(name=db, tenant=tenant)
             log.info("[chroma] created database %r for tenant %r", db, tenant)
         except Exception as exc:
-            log.warning("[chroma] create_database %r@%r: %s", db, tenant, exc)
+            try:
+                admin.get_database(name=db, tenant=tenant)
+            except Exception as missing:
+                raise RuntimeError(
+                    f"Chroma database {db!r} for tenant {tenant!r} could not be created."
+                ) from missing
+            log.info("[chroma] database %r already exists after create race: %s", db, exc)
+    admin.get_database(name=db, tenant=tenant)
 
 
 def ensure_org_chroma(org_id: str, database_name: str | None = None) -> None:

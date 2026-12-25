@@ -51,11 +51,21 @@ export const buildOrgRequestHeaders = (orgId) => {
   return { 'X-Org-Id': id }
 }
 
-export const buildSearchBody = ({ query, maxResults = 8, filters = {} }) => {
+const QUERY_MAX_CHARS = 4000
+
+const requireQueryText = (query, emptyMessage) => {
   const text = String(query || '').trim()
   if (!text) {
-    throw new Error('Query text is required')
+    throw new Error(emptyMessage)
   }
+  if (text.length > QUERY_MAX_CHARS) {
+    throw new Error(`Query must be ${QUERY_MAX_CHARS} characters or fewer`)
+  }
+  return text
+}
+
+export const buildSearchBody = ({ query, maxResults = 8, filters = {} }) => {
+  const text = requireQueryText(query, 'Query text is required')
   return {
     query: text,
     max_results: maxResults,
@@ -70,11 +80,10 @@ export const buildOrgQueryBody = ({
   maxResults = 8,
   generate = false,
   filters = {},
+  agentic = false,
+  agenticMaxSteps,
 }) => {
-  const text = String(query || '').trim()
-  if (!text) {
-    throw new Error('Query text is required')
-  }
+  const text = requireQueryText(query, 'Query text is required')
   const body = {
     query: text,
     max_results: maxResults,
@@ -87,20 +96,32 @@ export const buildOrgQueryBody = ({
   if (generate) {
     body.question = text
   }
+  if (agentic) {
+    body.agentic = true
+    if (agenticMaxSteps != null) body.agentic_max_steps = agenticMaxSteps
+  }
   return body
 }
 
 /** GenerateRequest — project-scoped generate uses `question`. */
-export const buildProjectGenerateBody = ({ query, maxResults = 8, filters = {} }) => {
-  const text = String(query || '').trim()
-  if (!text) {
-    throw new Error('Question text is required')
-  }
-  return {
+export const buildProjectGenerateBody = ({
+  query,
+  maxResults = 8,
+  filters = {},
+  agentic = false,
+  agenticMaxSteps,
+}) => {
+  const text = requireQueryText(query, 'Question text is required')
+  const body = {
     question: text,
     max_results: maxResults,
     ...buildFilterPayload(filters),
   }
+  if (agentic) {
+    body.agentic = true
+    if (agenticMaxSteps != null) body.agentic_max_steps = agenticMaxSteps
+  }
+  return body
 }
 
 const normalizeSourceString = (value) => {

@@ -20,10 +20,14 @@ def test_parse_file_chunks_returns_quarantine_count(tmp_path) -> None:
 
     mock_cfg = MagicMock()
     mock_cfg.return_value.ingest.quarantine_suspicious = True
+    mock_cfg.return_value.ingest.chunk_size_tokens = 512
+    mock_cfg.return_value.ingest.chunk_overlap_tokens = 64
+    mock_cfg.return_value.ingest.min_chunk_chars = 40
     with patch("local_rag.ingest.chunking.parse_file", side_effect=fake_parse), patch(
         "local_rag.runtime_config.access.active_rag_config",
         mock_cfg,
     ):
-        chunks, quarantined = _parse_file_chunks_with_quarantine(str(md))
+        chunks, quarantined, dropped = _parse_file_chunks_with_quarantine(str(md))
     assert len(chunks) >= 1
     assert quarantined == 1
+    assert dropped == 0

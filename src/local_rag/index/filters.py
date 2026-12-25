@@ -37,21 +37,64 @@ def _append_org_filter(conditions: list[dict[str, Any]], org_id: str | None) -> 
         conditions.append({"org_id": {"$eq": str(org_id).strip()}})
 
 
+def _collect_org_id_values(filters: Any, found: set[str], *, depth: int = 0) -> None:
+    if depth > 16 or not isinstance(filters, dict):
+        return
+    org_predicate = filters.get("org_id")
+    if isinstance(org_predicate, dict):
+        if "$eq" in org_predicate:
+            value = org_predicate.get("$eq")
+            if value is not None and str(value).strip():
+                found.add(str(value).strip())
+        if "$in" in org_predicate and isinstance(org_predicate.get("$in"), list):
+            for item in org_predicate["$in"]:
+                if item is not None and str(item).strip():
+                    found.add(str(item).strip())
+    for op in ("$and", "$or"):
+        clauses = filters.get(op)
+        if isinstance(clauses, list):
+            for item in clauses:
+                _collect_org_id_values(item, found, depth=depth + 1)
+
+
+def assert_filter_org_compatible(org_id: str, filters: IndexFilter) -> None:
+    """Reject filter ASTs that reference a different tenant org_id."""
+    if not filters or not isinstance(filters, dict):
+        return
+    expected = (org_id or "").strip()
+    if not expected:
+        return
+    referenced: set[str] = set()
+    _collect_org_id_values(filters, referenced)
+    foreign = referenced - {expected}
+    if foreign:
+        raise OrgIsolationError(
+            f"Filter references foreign org_id(s) {sorted(foreign)!r} outside active tenant {expected!r}."
+        )
+
+
 def org_id_from_index_filter(filters: IndexFilter) -> str | None:
-    """Extract org_id equality from a neutral filter AST, if present."""
+    """Extract unambiguous org_id equality from a neutral filter AST, if present."""
     if not filters or not isinstance(filters, dict):
         return None
+    org_ids: set[str] = set()
+    _extract_and_org_ids(filters, org_ids)
+    if len(org_ids) > 1:
+        raise OrgIsolationError(f"Conflicting org_id predicates in filter: {sorted(org_ids)!r}")
+    return next(iter(org_ids), None)
+
+
+def _extract_and_org_ids(filters: dict[str, Any], out: set[str], *, depth: int = 0) -> None:
+    if depth > 16:
+        return
     org_predicate = filters.get("org_id")
     if isinstance(org_predicate, dict):
         value = org_predicate.get("$eq")
         if value is not None and str(value).strip():
-            return str(value).strip()
+            out.add(str(value).strip())
     for item in filters.get("$and") or []:
         if isinstance(item, dict):
-            found = org_id_from_index_filter(item)
-            if found:
-                return found
-    return None
+            _extract_and_org_ids(item, out, depth=depth + 1)
 
 
 def _append_project_filters(

@@ -32,6 +32,7 @@ export const runSearchOnly = async ({
   scopeNodeId,
   runningIds,
   projectId,
+  maxResults = 8,
   setSearching,
   resetSearchFeedback,
   setError,
@@ -54,7 +55,7 @@ export const runSearchOnly = async ({
         buildOrgQueryBody({
           query: trimmed,
           scopeNodeId,
-          maxResults: 8,
+          maxResults,
           generate: false,
           filters,
         }),
@@ -62,10 +63,10 @@ export const runSearchOnly = async ({
     } else if (runningIds.has(projectId)) {
       res = await searchProject(
         projectId,
-        buildSearchBody({ query: trimmed, maxResults: 8, filters }),
+        buildSearchBody({ query: trimmed, maxResults, filters }),
       )
     } else {
-      const body = buildSearchBody({ query: trimmed, maxResults: 8, filters })
+      const body = buildSearchBody({ query: trimmed, maxResults, filters })
       res = await testSearch(projectId, body.query, body.max_results, buildFilterPayload(filters))
     }
     applySearchResponse(res, setters)
@@ -88,11 +89,15 @@ export const runGenerate = async ({
   filters,
   activeOrgId,
   signal,
+  maxResults = 8,
+  agentic = false,
   setGenerating,
   resetSearchFeedback,
   setAnswer,
   setSources,
   setResultRows,
+  setFaithfulness,
+  setAgenticTrace,
   setError,
   setters,
 }) => {
@@ -109,13 +114,25 @@ export const runGenerate = async ({
   setAnswer('')
   setSources([])
   setResultRows([])
+  if (setFaithfulness) setFaithfulness(null)
+  if (setAgenticTrace) setAgenticTrace(null)
   try {
     const trimmed = query.trim()
     const onDone = (payload) => {
-      setAnswer(payload.answer ?? '')
       const rows = payload.results ?? []
+      const generated = String(payload.answer || '').trim()
+      if (generated) {
+        setAnswer(generated)
+      } else if (rows.length) {
+        const top = normalizeSearchResult(rows[0])
+        setAnswer(top.document ? `From ${top.source}: ${top.document}` : '')
+      } else {
+        setAnswer('')
+      }
       setResultRows(rows)
       setSources(resolveAnswerSources(payload.sources, rows))
+      if (setFaithfulness) setFaithfulness(payload.faithfulness ?? null)
+      if (setAgenticTrace) setAgenticTrace(payload.agentic_trace ?? null)
       if (rows.length) {
         setters.setPassages(rows.map(normalizeSearchResult))
       }
@@ -130,9 +147,10 @@ export const runGenerate = async ({
           buildOrgQueryBody({
             query: trimmed,
             scopeNodeId,
-            maxResults: 8,
+            maxResults,
             generate: true,
             filters,
+            agentic,
           }),
           {
             onToken: (token) => setAnswer((prev) => prev + token),
@@ -146,7 +164,7 @@ export const runGenerate = async ({
         )
       : consumeGenerateStream(
           `/api/projects/${encodeURIComponent(projectId)}/generate/stream`,
-          buildProjectGenerateBody({ query: trimmed, maxResults: 8, filters }),
+          buildProjectGenerateBody({ query: trimmed, maxResults, filters, agentic }),
           {
             onToken: (token) => setAnswer((prev) => prev + token),
             onDone,

@@ -66,9 +66,13 @@ def test_identity_secret_example_has_required_keys() -> None:
     assert "SMARTD_API_KEYS" in text
 
 
+@pytest.mark.kubectl
 def test_kustomize_build_with_generated_secret(tmp_path: Path) -> None:
     import shutil
     import subprocess
+
+    if shutil.which("kubectl") is None:
+        pytest.skip("kubectl is not installed")
 
     secret_src = K8S / "identity.secret.env.example"
     secret_dst = K8S / "identity.secret.env"

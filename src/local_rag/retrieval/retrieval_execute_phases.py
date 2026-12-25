@@ -170,6 +170,7 @@ def maybe_apply_multi_hop(
         query_variant_mode=retrieval_cfg.query_variant_mode,
         raw_results=raw_results,
         retrieval_ms=retrieval_ms,
+        diagnostics=diagnostics,
     )
     trace.end("multi_hop", subquery_count=subquery_count, merged_candidates=len(raw_results))
     return raw_results, diagnostics, retrieval_ms, True
@@ -302,12 +303,31 @@ def maybe_apply_rescue(
     return rescue_phase, retrieval_ms, True
 
 
-def apply_acl_filter(phase: RankedPhase) -> tuple[RankedPhase, int]:
+def _acl_overfetch_top_k(max_results: int) -> int:
+    """Overfetch candidates for non-admin principals so restricted chunks cannot starve top-K."""
+    from local_rag.security.request_principal import get_request_principal
+
+    principal = get_request_principal()
+    if principal is not None and principal.is_platform_admin:
+        return max_results
+    return min(max(max_results * 4, max_results + 20), 200)
+
+
+def apply_acl_filter(
+    phase: RankedPhase,
+    *,
+    retrieval_cfg: RetrievalConfig | None = None,
+    threshold: float | None = None,
+    max_results: int | None = None,
+) -> tuple[RankedPhase, int]:
+    from local_rag.retrieval import _passes_confidence_gate
     from local_rag.security.document_acl import filter_results_by_document_acl
 
     pre_acl_count = len(phase.ranked)
     ranked = filter_results_by_document_acl(phase.ranked)
     acl_filtered_count = pre_acl_count - len(ranked)
+    if max_results is not None and max_results > 0 and len(ranked) > max_results:
+        ranked = ranked[:max_results]
     status = phase.status
     message = phase.message
     top_score = phase.top_score
@@ -316,6 +336,22 @@ def apply_acl_filter(phase: RankedPhase) -> tuple[RankedPhase, int]:
         message = "No authorized results matched your query."
     elif ranked:
         top_score = ranked[0].rerank_score
+        if (
+            phase.reranker_used
+            and retrieval_cfg is not None
+            and threshold is not None
+            and status == "ok"
+            and not _passes_confidence_gate(
+                ranked,
+                threshold,
+                confidence_margin=retrieval_cfg.confidence_margin,
+            )
+        ):
+            status = "no_match"
+            message = (
+                f"Top authorized relevance score below threshold "
+                f"({top_score:.3f} < {threshold:.3f})."
+            )
     return RankedPhase(
         ranked=ranked,
         reranker_used=phase.reranker_used,
@@ -420,10 +456,11 @@ def execute_retrieval_pipeline(
 
     preflight = preflight_kb(skipped_large_corpus=bm25_skipped_large_corpus())
     plan = build_retrieval_plan(query, retrieval_cfg)
+    fetch_k = _acl_overfetch_top_k(max_results)
     raw_results, diagnostics, retrieval_ms, expansion = run_hybrid_search(
         query=query,
         query_variants=query_variants,
-        max_results=max_results,
+        max_results=fetch_k,
         where=where,
         retrieval_cfg=retrieval_cfg,
         plan=plan,
@@ -433,7 +470,7 @@ def execute_retrieval_pipeline(
         trace=trace,
         query=query,
         query_variants=query_variants,
-        max_results=max_results,
+        max_results=fetch_k,
         where=where,
         retrieval_cfg=retrieval_cfg,
         plan=plan,
@@ -447,7 +484,7 @@ def execute_retrieval_pipeline(
         reranker_impl=ctx.reranker,
         query=query,
         raw_results=raw_results,
-        max_results=max_results,
+        max_results=fetch_k,
         retrieval_cfg=retrieval_cfg,
         diagnostics=diagnostics,
         threshold=threshold,
@@ -458,7 +495,7 @@ def execute_retrieval_pipeline(
         trace=trace,
         query=query,
         query_variants=query_variants,
-        max_results=max_results,
+        max_results=fetch_k,
         where=where,
         retrieval_cfg=retrieval_cfg,
         plan=plan,
@@ -475,7 +512,7 @@ def execute_retrieval_pipeline(
             reranker_impl=ctx.reranker,
             query=query,
             raw_results=raw_results,
-            max_results=max_results,
+            max_results=fetch_k,
             retrieval_cfg=retrieval_cfg,
             diagnostics=diagnostics,
             threshold=threshold,
@@ -485,7 +522,7 @@ def execute_retrieval_pipeline(
     phase, retrieval_ms, used_rescue = maybe_apply_rescue(
         query=query,
         query_variants=query_variants,
-        max_results=max_results,
+        max_results=fetch_k,
         where=where,
         retrieval_cfg=retrieval_cfg,
         plan=plan,
@@ -495,7 +532,12 @@ def execute_retrieval_pipeline(
         threshold=threshold,
         retrieval_ms=retrieval_ms,
     )
-    phase, acl_filtered_count = apply_acl_filter(phase)
+    phase, acl_filtered_count = apply_acl_filter(
+        phase,
+        retrieval_cfg=retrieval_cfg,
+        threshold=threshold,
+        max_results=max_results,
+    )
     return finalize_retrieval_outcome(
         query=query,
         plan=plan,

@@ -69,7 +69,7 @@ const SortableRow = ({
       ref={setNodeRef}
       style={style}
       className={`flex items-center gap-2 py-1.5 px-2 rounded-lg cursor-pointer ${
-        isSelected ? 'bg-indigo-100 ring-1 ring-indigo-300' : 'hover:bg-slate-100'
+        isSelected ? 'bg-indigo-100 ring-1 ring-indigo-600' : 'hover:bg-slate-100'
       } ${isDropTarget ? 'ring-2 ring-emerald-400 bg-emerald-50' : ''}`}
       role="treeitem"
       aria-selected={isSelected}
@@ -88,7 +88,7 @@ const SortableRow = ({
       {!readOnly && (
         <button
           type="button"
-          className="text-slate-400 hover:text-slate-600 cursor-grab active:cursor-grabbing px-1"
+          className="text-slate-500 hover:text-slate-600 cursor-grab active:cursor-grabbing px-1"
           aria-label={`Drag ${row.display_name}`}
           {...attributes}
           {...listeners}
@@ -105,7 +105,7 @@ const SortableRow = ({
         {row.display_name}
       </span>
       {row.type === 'collection' && row.project_id && (
-        <span className="text-xs text-slate-400 ml-auto truncate max-w-[8rem]">
+        <span className="text-xs text-slate-500 ml-auto truncate max-w-[8rem]">
           {row.project_id}
         </span>
       )}

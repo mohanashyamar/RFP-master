@@ -10,6 +10,8 @@ from enum import Enum
 class RateLimitPolicyKind(str, Enum):
     GENERAL = "general"
     AUTH_LOGIN = "auth_login"
+    TRIAL_START = "trial_start"
+    INVITATION_PUBLIC = "invitation_public"
     INGEST_START = "ingest_start"
     INGEST_ORG_START = "ingest_org_start"
     MCP_TOOL = "mcp_tool"
@@ -41,6 +43,10 @@ def rate_limit_enabled() -> bool:
 def rate_limit_enabled_for_kind(kind: RateLimitPolicyKind) -> bool:
     if kind == RateLimitPolicyKind.AUTH_LOGIN:
         return rate_limit_enabled() and _env_bool("AUTH_LOGIN_RATE_LIMIT_ENABLED", "1")
+    if kind == RateLimitPolicyKind.TRIAL_START:
+        return rate_limit_enabled() and _env_bool("TRIAL_START_RATE_LIMIT_ENABLED", "1")
+    if kind == RateLimitPolicyKind.INVITATION_PUBLIC:
+        return rate_limit_enabled() and _env_bool("INVITATION_PUBLIC_RATE_LIMIT_ENABLED", "1")
     if kind == RateLimitPolicyKind.INGEST_START:
         return rate_limit_enabled() and _env_bool("INGEST_START_RATE_LIMIT_ENABLED", "1")
     if kind == RateLimitPolicyKind.INGEST_ORG_START:
@@ -74,6 +80,18 @@ def policy_for_kind(kind: RateLimitPolicyKind) -> RateLimitPolicy:
             limit_per_minute=_env_int("AUTH_LOGIN_RATE_LIMIT_PER_MINUTE", "10"),
             fail_closed=auth_login_fail_closed(),
         )
+    if kind == RateLimitPolicyKind.TRIAL_START:
+        return RateLimitPolicy(
+            kind=kind,
+            limit_per_minute=_env_int("TRIAL_START_RATE_LIMIT_PER_MINUTE", "10"),
+            fail_closed=True,
+        )
+    if kind == RateLimitPolicyKind.INVITATION_PUBLIC:
+        return RateLimitPolicy(
+            kind=kind,
+            limit_per_minute=_env_int("INVITATION_PUBLIC_RATE_LIMIT_PER_MINUTE", "20"),
+            fail_closed=True,
+        )
     if kind == RateLimitPolicyKind.INGEST_START:
         return RateLimitPolicy(
             kind=kind,
@@ -94,6 +112,6 @@ def policy_for_kind(kind: RateLimitPolicyKind) -> RateLimitPolicy:
         )
     return RateLimitPolicy(
         kind=kind,
-        limit_per_minute=_env_int("RATE_LIMIT_PER_MINUTE", "120"),
+        limit_per_minute=_env_int("RATE_LIMIT_PER_MINUTE", "600"),
         fail_closed=False,
     )

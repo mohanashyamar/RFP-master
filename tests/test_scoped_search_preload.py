@@ -28,27 +28,31 @@ def test_execute_scoped_search_calls_vectorstore_load_per_project() -> None:
         patch(
             "local_rag.org_registry.get_org_registry",
             return_value=_org_registry_mock(),
+            autospec=True,
         ),
-        patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["a", "b"]),
-        patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-a"),
-        patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest),
-        patch("local_rag.workspace.scoped_search.vectorstore.load", side_effect=fake_load),
-        patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=True),
-        patch("local_rag.workspace.scoped_search.vectorstore.status") as mock_status,
-        patch("local_rag.workspace.scoped_search.execute_retrieval", return_value=ok_outcome),
+        patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["a", "b"], autospec=True),
+        patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-a", autospec=True),
+        patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest, autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.load", side_effect=fake_load, autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=True, autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.status", autospec=True) as mock_status,
+        patch("local_rag.workspace.scoped_search.execute_retrieval", return_value=ok_outcome, autospec=True),
         patch(
             "local_rag.workspace.scoped_search.request_manifest_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+            autospec=True,
         ),
         patch(
             "local_rag.workspace.scoped_search.runtime_snapshot_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+            autospec=True,
         ),
         patch(
             "local_rag.workspace.scoped_search.RuntimeSnapshot.from_manifest",
             return_value=MagicMock(),
+            autospec=True,
         ),
-        patch("local_rag.workspace.scoped_search.RAGContext.for_snapshot", return_value=MagicMock()),
+        patch("local_rag.workspace.scoped_search.RAGContext.for_snapshot", return_value=MagicMock(), autospec=True),
     ):
         mock_status.return_value = MagicMock(chunk_count=5)
         execute_scoped_search(["a", "b"], query="q", max_results=3)

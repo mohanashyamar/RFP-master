@@ -5,7 +5,7 @@ const TYPE_LABELS = {
   organization: 'Organization',
   division: 'Division',
   team: 'Team',
-  collection: 'Collection',
+  collection: 'Library',
 }
 
 const formatSummary = (summary) => {
@@ -178,7 +178,7 @@ export const StructureNodePanel = ({
             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
           />
           <p className="text-xs text-slate-500">
-            Comma-separated principals allowed to search this collection. Leave empty for open access.
+            Comma-separated principals allowed to search this library. Leave empty for open access.
           </p>
         </div>
       )}

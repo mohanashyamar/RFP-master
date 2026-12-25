@@ -2,18 +2,36 @@
 
 from __future__ import annotations
 
+from local_rag.db.rls import commit_preserving_rls
+
 import json
 import os
 from typing import Any
 
 from local_rag.index.chunk_schema import coerce_metadata_row
 from local_rag.index.engines._helpers import payload_org_id, require_non_empty_org_id
-from local_rag.index.filters import IndexFilter, org_id_from_index_filter
+from local_rag.index.filters import (
+    IndexFilter,
+    assert_filter_org_compatible,
+    org_id_from_index_filter,
+)
 from local_rag.index.filters_pgvector import translate_index_filter_to_sql
 from local_rag.index.parent_child import search_result_from_stored_hit
 from local_rag.index.types import SearchResult
+from local_rag.index.vector_validation import (
+    validate_parallel_lengths,
+    validate_sql_identifier,
+    validate_vector,
+    validate_vector_batch,
+)
 from local_rag.ingest.source_key import source_lookup_keys
+from local_rag.org.isolation import OrgIsolationError
 from local_rag.runtime_config.access import active_rag_config
+
+
+def validate_pgvector_table_name(name: str) -> str:
+    """Reject table names that cannot be interpolated as a SQL identifier."""
+    return validate_sql_identifier(name, label="pgvector table name")
 
 
 def _table_name(*, org_id: str | None = None) -> str:
@@ -21,7 +39,7 @@ def _table_name(*, org_id: str | None = None) -> str:
 
     catalog_table = resolve_pgvector_table_from_catalog(org_id)
     if catalog_table:
-        return catalog_table
+        return validate_pgvector_table_name(catalog_table)
     from local_rag.runtime_config.state import get_request_manifest
 
     manifest = get_request_manifest()
@@ -30,12 +48,28 @@ def _table_name(*, org_id: str | None = None) -> str:
         if isinstance(index, dict):
             connection = index.get("connection") or {}
             if isinstance(connection, dict) and connection.get("table"):
-                return str(connection["table"])
-    return os.getenv("PGVECTOR_TABLE", "kb_chunks").strip() or "kb_chunks"
+                return validate_pgvector_table_name(str(connection["table"]))
+    return validate_pgvector_table_name(os.getenv("PGVECTOR_TABLE", "kb_chunks").strip() or "kb_chunks")
 
 
 def _collection_name() -> str:
+    from local_rag.runtime_config.snapshot import get_scoped_request_snapshot
+
+    snap = get_scoped_request_snapshot()
+    if snap is not None:
+        return snap.active_collection_name()
     return active_rag_config().active_collection_name()
+
+
+def _embedding_model_name() -> str:
+    from local_rag.runtime_config.snapshot import get_scoped_request_snapshot
+
+    snap = get_scoped_request_snapshot()
+    if snap is not None:
+        model = snap.get("EMBEDDING_MODEL", "").strip()
+        if model:
+            return model
+    return active_rag_config().models.embedding_model
 
 
 def resolve_pgvector_org_id(
@@ -46,39 +80,51 @@ def resolve_pgvector_org_id(
 ) -> str:
     """Resolve tenant org_id from explicit arg, filter AST, or active request context."""
     if org_id is not None:
-        return require_non_empty_org_id((org_id or "").strip(), operation=operation)
+        oid = require_non_empty_org_id((org_id or "").strip(), operation=operation)
+        assert_filter_org_compatible(oid, filters)
+        return oid
     from_filter = org_id_from_index_filter(filters)
     if from_filter:
-        return require_non_empty_org_id(from_filter, operation=operation)
+        oid = require_non_empty_org_id(from_filter, operation=operation)
+        assert_filter_org_compatible(oid, filters)
+        return oid
     from local_rag.org.context import get_active_org_id
 
-    return require_non_empty_org_id(get_active_org_id() or "", operation=operation)
+    oid = require_non_empty_org_id(get_active_org_id() or "", operation=operation)
+    assert_filter_org_compatible(oid, filters)
+    return oid
 
 
 class PgVectorDenseStore:
     """Dense vector persistence in Postgres pgvector."""
 
     def __init__(self, *, table: str, collection: str, embedding_model: str) -> None:
-        self._table = table
+        self._table = validate_pgvector_table_name(table)
         self._collection = collection
         self._embedding_model = embedding_model
         self._dimension: int | None = None
 
     @classmethod
-    def from_runtime_config(cls, *, catalog_row=None) -> PgVectorDenseStore:
+    def from_runtime_config(
+        cls,
+        *,
+        catalog_row=None,
+        org_id: str | None = None,
+    ) -> PgVectorDenseStore:
         from local_rag.org.context import get_active_org_id
 
-        oid = get_active_org_id()
-        cfg = active_rag_config()
+        oid = (org_id or "").strip() or get_active_org_id()
         return cls(
             table=_table_name(org_id=oid),
-            collection=cfg.active_collection_name(),
-            embedding_model=cfg.models.embedding_model,
+            collection=_collection_name(),
+            embedding_model=_embedding_model_name(),
         )
 
-    def _connection(self):
+    def _connection(self, *, org_id: str | None = None):
         from local_rag.db.pgvector_pool import get_pgvector_connection
 
+        if org_id is not None:
+            return get_pgvector_connection(org_id=org_id)
         return get_pgvector_connection()
 
     def _embedding_provider(self):
@@ -87,7 +133,8 @@ class PgVectorDenseStore:
         return build_embedding_provider_for_model(self._embedding_model)
 
     def _vector_literal(self, embedding: list[float]) -> str:
-        return "[" + ",".join(str(float(v)) for v in embedding) + "]"
+        checked = validate_vector(embedding, label="embedding")
+        return "[" + ",".join(str(v) for v in checked) + "]"
 
     def is_ready(self) -> bool:
         from local_rag.db.pgvector_pool import is_pgvector_dsn_configured
@@ -115,9 +162,10 @@ class PgVectorDenseStore:
         batch_size: int = 5000,
     ):
         oid = resolve_pgvector_org_id(org_id=org_id, operation="iter_all_chunks")
+        capped = max(1, int(batch_size))
         offset = 0
         while True:
-            with self._connection() as conn:
+            with self._connection(org_id=oid) as conn:
                 rows = conn.execute(
                     f"""
                     SELECT chunk_id, document_text, metadata
@@ -126,7 +174,7 @@ class PgVectorDenseStore:
                     ORDER BY chunk_id
                     LIMIT %s OFFSET %s
                     """,
-                    (self._collection, oid, batch_size, offset),
+                    (self._collection, oid, capped, offset),
                 ).fetchall()
             if not rows:
                 break
@@ -139,13 +187,13 @@ class PgVectorDenseStore:
                 meta = metadata if isinstance(metadata, dict) else json.loads(metadata or "{}")
                 metas.append(meta)
             yield ids, docs, metas
-            if len(rows) < batch_size:
+            if len(rows) < capped:
                 break
             offset += len(rows)
 
     def count(self, *, org_id: str | None = None) -> int:
         oid = resolve_pgvector_org_id(org_id=org_id, operation="count")
-        with self._connection() as conn:
+        with self._connection(org_id=oid) as conn:
             row = conn.execute(
                 f"SELECT COUNT(*) FROM {self._table} WHERE collection = %s AND org_id = %s",
                 (self._collection, oid),
@@ -162,7 +210,7 @@ class PgVectorDenseStore:
         all_ids: list[str] = []
         all_metas: list[dict] = []
         seen: set[str] = set()
-        with self._connection() as conn:
+        with self._connection(org_id=oid) as conn:
             for lookup in source_lookup_keys(source):
                 rows = conn.execute(
                     f"""
@@ -186,18 +234,28 @@ class PgVectorDenseStore:
         documents: list[str],
         metadatas: list[dict],
     ) -> None:
-        if not documents:
+        if not documents and not ids and not metadatas:
             return
+        validate_parallel_lengths(ids=ids, documents=documents, metadatas=metadatas)
+        coerced_rows = [coerce_metadata_row(meta) for meta in metadatas]
+        batch_org_id = payload_org_id(coerced_rows[0])
+        for index, row in enumerate(coerced_rows):
+            row_org = payload_org_id(row)
+            if row_org != batch_org_id:
+                raise OrgIsolationError(
+                    f"cross-org upsert blocked in pgvector dense store at index {index}"
+                )
+            row["org_id"] = batch_org_id
+            if self._embedding_model and not row.get("embedding_model"):
+                row["embedding_model"] = self._embedding_model
         provider = self._embedding_provider()
-        vectors = provider.embed_documents(documents)
-        embedding_dim = len(vectors[0]) if vectors else 0
-        batch_org_id = ""
-        with self._connection() as conn:
-            for chunk_id, doc, meta, vector in zip(ids, documents, metadatas, vectors):
-                row = coerce_metadata_row(meta)
-                org_id = payload_org_id(row)
-                if not batch_org_id:
-                    batch_org_id = org_id
+        raw_vectors = provider.embed_documents(documents)
+        validate_parallel_lengths(ids=ids, vectors=raw_vectors)
+        vectors, embedding_dim = validate_vector_batch(raw_vectors, expected_dim=self._dimension)
+        if self._dimension is None and embedding_dim > 0:
+            self._dimension = embedding_dim
+        with self._connection(org_id=batch_org_id) as conn:
+            for chunk_id, doc, row, vector in zip(ids, documents, coerced_rows, vectors):
                 project_id = str(row.get("project_id") or "")
                 source = str(row.get("source") or "")
                 content_hash = str(row.get("content_hash") or "")
@@ -223,7 +281,7 @@ class PgVectorDenseStore:
                     """,
                     (
                         chunk_id,
-                        org_id,
+                        batch_org_id,
                         project_id,
                         self._collection,
                         source,
@@ -234,7 +292,7 @@ class PgVectorDenseStore:
                         row_dim,
                     ),
                 )
-            conn.commit()
+            commit_preserving_rls(conn)
         if batch_org_id and embedding_dim > 0:
             from local_rag.index.dense.pgvector_hnsw import ensure_hnsw_index_for_slice
             from local_rag.runtime_config.access import active_rag_config
@@ -252,16 +310,16 @@ class PgVectorDenseStore:
         if not ids:
             return
         oid = resolve_pgvector_org_id(org_id=org_id, operation="delete_by_ids")
-        with self._connection() as conn:
+        with self._connection(org_id=oid) as conn:
             conn.execute(
                 f"DELETE FROM {self._table} WHERE collection = %s AND org_id = %s AND chunk_id = ANY(%s)",
                 (self._collection, oid, ids),
             )
-            conn.commit()
+            commit_preserving_rls(conn)
 
     def delete_by_source(self, source: str, *, org_id: str | None = None) -> int:
         oid = resolve_pgvector_org_id(org_id=org_id, operation="delete_by_source")
-        with self._connection() as conn:
+        with self._connection(org_id=oid) as conn:
             row = conn.execute(
                 f"""
                 WITH deleted AS (
@@ -273,13 +331,13 @@ class PgVectorDenseStore:
                 """,
                 (self._collection, oid, source),
             ).fetchone()
-            conn.commit()
+            commit_preserving_rls(conn)
         return int(row[0]) if row else 0
 
     def wipe_collection(self, *, org_id: str | None = None) -> int:
         """Delete all chunks for the active collection and org scope."""
         oid = resolve_pgvector_org_id(org_id=org_id, operation="wipe_collection")
-        with self._connection() as conn:
+        with self._connection(org_id=oid) as conn:
             row = conn.execute(
                 f"""
                 WITH deleted AS (
@@ -291,7 +349,7 @@ class PgVectorDenseStore:
                 """,
                 (self._collection, oid),
             ).fetchone()
-            conn.commit()
+            commit_preserving_rls(conn)
         return int(row[0]) if row else 0
 
     def query_by_text(
@@ -303,8 +361,10 @@ class PgVectorDenseStore:
         org_id: str | None = None,
     ) -> list[SearchResult]:
         oid = resolve_pgvector_org_id(org_id=org_id, filters=filters, operation="query_by_text")
+        if top_k <= 0:
+            return []
         provider = self._embedding_provider()
-        vector = provider.embed_query(query)
+        vector = validate_vector(provider.embed_query(query), label="query embedding")
         where_sql, params = translate_index_filter_to_sql(filters, table_alias="c")
         vector_literal = self._vector_literal(vector)
         sql = f"""
@@ -317,7 +377,7 @@ class PgVectorDenseStore:
         """
         bind = [vector_literal, self._collection, oid, *params, vector_literal, top_k]
         hits: list[SearchResult] = []
-        with self._connection() as conn:
+        with self._connection(org_id=oid) as conn:
             rows = conn.execute(sql, bind).fetchall()
         for chunk_id, document, metadata, score in rows:
             meta = metadata if isinstance(metadata, dict) else json.loads(metadata or "{}")
@@ -328,3 +388,40 @@ class PgVectorDenseStore:
                 vector_score=round(float(score or 0.0), 4),
             ))
         return hits
+
+    def update_metadatas_batch(
+        self,
+        ids: list[str],
+        metadatas: list[dict[str, Any]],
+        *,
+        org_id: str | None = None,
+    ) -> int:
+        """Update JSONB metadata for existing chunk ids within the org/collection slice."""
+        if not ids and not metadatas:
+            return 0
+        validate_parallel_lengths(ids=ids, metadatas=metadatas)
+        oid = resolve_pgvector_org_id(org_id=org_id, operation="update_metadatas_batch")
+        prepared: list[tuple[str, dict[str, Any], str]] = []
+        for chunk_id, meta in zip(ids, metadatas):
+            row = coerce_metadata_row(meta)
+            row_org = str(row.get("org_id") or "").strip()
+            if row_org and row_org != oid:
+                raise OrgIsolationError("cross-org metadata update blocked in pgvector dense store")
+            row["org_id"] = oid
+            project_id = str(row.get("project_id") or "")
+            prepared.append((chunk_id, row, project_id))
+        updated = 0
+        with self._connection(org_id=oid) as conn:
+            for chunk_id, row, project_id in prepared:
+                res = conn.execute(
+                    f"""
+                    UPDATE {self._table}
+                    SET metadata = %s::jsonb,
+                        project_id = CASE WHEN %s <> '' THEN %s ELSE project_id END
+                    WHERE collection = %s AND org_id = %s AND chunk_id = %s
+                    """,
+                    (json.dumps(row), project_id, project_id, self._collection, oid, chunk_id),
+                )
+                updated += int(getattr(res, "rowcount", 0) or 0)
+            commit_preserving_rls(conn)
+        return updated

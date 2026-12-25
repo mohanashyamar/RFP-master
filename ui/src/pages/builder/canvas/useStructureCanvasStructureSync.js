@@ -22,6 +22,7 @@ export function useStructureCanvasStructureSync({
   savedPositionsRef,
   scheduleStructureFit,
   clearHistory,
+  structureReadOnly = false,
 }) {
   const structureSnapshotRef = useRef('')
 
@@ -52,6 +53,7 @@ export function useStructureCanvasStructureSync({
       nodeCallbacks,
       savedPositionsRef.current,
       structureRules,
+      structureReadOnly,
     )
     if (discardedStretchedSaved) {
       const compact = Object.fromEntries(rfNodes.map((n) => [n.id, n.position]))

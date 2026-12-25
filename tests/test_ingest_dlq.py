@@ -28,6 +28,9 @@ class _FakeRedis:
     def lpush(self, key: str, value: str) -> None:
         self.lists.setdefault(key, []).insert(0, value)
 
+    def llen(self, key: str) -> int:
+        return len(self.lists.get(key, []))
+
     def lrange(self, key: str, start: int, end: int) -> list[str]:
         items = self.lists.get(key, [])
         if end < 0:
@@ -53,6 +56,12 @@ class _FakeRedis:
 
     def get(self, key: str) -> str | None:
         return self.kv.get(key)
+
+    def scan_iter(self, match: str = "*", count: int = 50):
+        prefix = match[:-1] if match.endswith("*") else match
+        for key in list(self.lists) + list(self.kv):
+            if key.startswith(prefix):
+                yield key
 
 
 def _store_record(fake: _FakeRedis, record: IngestJobRecord) -> None:
@@ -89,7 +98,8 @@ def test_handle_failure_requeues_until_max_attempts() -> None:
         assert dlq["error"] == "third failure"
 
 
-def test_list_dlq_entries_returns_parsed_items() -> None:
+def test_list_dlq_entries_returns_parsed_items(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     fake = _FakeRedis()
     fake.lpush(INGEST_DLQ_KEY, json.dumps({"job_id": "a", "error": "boom"}))
     with patch("api.jobs.ingest_queue._redis_client", return_value=fake):
@@ -97,7 +107,8 @@ def test_list_dlq_entries_returns_parsed_items() -> None:
     assert items == [{"job_id": "a", "error": "boom"}]
 
 
-def test_requeue_dlq_job_resets_attempts_and_enqueues() -> None:
+def test_requeue_dlq_job_resets_attempts_and_enqueues(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     fake = _FakeRedis()
     entry = json.dumps({"job_id": "job-x", "namespace": "ns-x", "error": "fail"})
     fake.lpush(INGEST_DLQ_KEY, entry)

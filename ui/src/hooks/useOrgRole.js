@@ -41,7 +41,8 @@ const resolveOrgMembership = (orgId, { isPlatformAdmin, orgMemberships, orgGrant
 }
 
 export const useOrgRole = (orgId) => {
-  const { isPlatformAdmin, orgGrants, orgMemberships } = useAuth()
+  const { isPlatformAdmin, orgGrants, orgMemberships, user } = useAuth()
+  const isTrial = Boolean(user?.is_trial)
   return useMemo(() => {
     const membership = resolveOrgMembership(orgId, { isPlatformAdmin, orgMemberships, orgGrants })
     const role = membership?.role ?? null
@@ -55,12 +56,12 @@ export const useOrgRole = (orgId) => {
       permissions: membership?.permissions ?? [],
       hasAccess,
       canRead: hasAccess,
-      canWrite: hasAccess,
+      canWrite: hasAccess && !isTrial,
       canManageStructure,
       canManageMembers,
       canManageSettings,
       canManageIngest,
       isOrgAdmin: isPlatformAdmin || role === ORG_ADMIN,
     }
-  }, [orgId, isPlatformAdmin, orgGrants, orgMemberships])
+  }, [orgId, isPlatformAdmin, orgGrants, orgMemberships, isTrial])
 }

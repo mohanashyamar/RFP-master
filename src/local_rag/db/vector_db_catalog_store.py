@@ -165,6 +165,15 @@ def _get_scoped_default(org_id: str | None) -> VectorDbCatalogRow | None:
     return rows[0] if rows else None
 
 
+def _get_scoped_default_any_status(org_id: str | None) -> VectorDbCatalogRow | None:
+    scope_sql, scope_params = _org_scope_clause(org_id)
+    where_sql = f"WHERE {scope_sql} AND is_default = true"
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        rows = _fetch_rows(conn, where_sql=where_sql, params=scope_params)
+    return rows[0] if rows else None
+
+
 def _clear_default_for_scope(conn: Any, org_id: str | None, db_type: str) -> None:
     scope_sql, scope_params = _org_scope_clause(org_id)
     conn.execute(
@@ -211,7 +220,7 @@ def insert_vector_db_row_from_vendor(
                 oid,
                 vendor.db_type.value,
                 VectorDbHosting.VENDOR.value,
-                VectorDbStatus.ACTIVE.value,
+                VectorDbStatus.PENDING.value,
                 vendor.display_name,
                 vendor.endpoint,
                 vendor.port,
@@ -418,13 +427,27 @@ def ensure_vendor_pgvector_default() -> VectorDbCatalogRow | None:
     if not dsn:
         log.warning("[vector_db_catalog] skip vendor seed — no PGVECTOR_DSN or DATABASE_URL")
         return None
-    return insert_vector_db_row(
-        db_type=VectorDbType.PGVECTOR.value,
-        hosting=VectorDbHosting.VENDOR.value,
-        org_id=None,
-        display_name="Platform pgvector",
-        connection_string_plain=dsn,
-        extra_config={"table": os.getenv("PGVECTOR_TABLE", "kb_chunks").strip() or "kb_chunks"},
-        is_default=True,
-        status=VectorDbStatus.ACTIVE,
-    )
+    row = _get_scoped_default_any_status(None)
+    if row is not None and row.status == VectorDbStatus.DEACTIVATED:
+        return None
+    if row is not None and row.status not in {VectorDbStatus.PENDING, VectorDbStatus.FAILED}:
+        return None
+    if row is None:
+        row = insert_vector_db_row(
+            db_type=VectorDbType.PGVECTOR.value,
+            hosting=VectorDbHosting.VENDOR.value,
+            org_id=None,
+            display_name="Platform pgvector",
+            connection_string_plain=dsn,
+            extra_config={"table": os.getenv("PGVECTOR_TABLE", "kb_chunks").strip() or "kb_chunks"},
+            is_default=True,
+            status=VectorDbStatus.PENDING,
+        )
+    from local_rag.db.vector_db_catalog_bootstrap import bootstrap_pgvector_schema_for_dsn
+
+    try:
+        bootstrap_pgvector_schema_for_dsn(dsn)
+    except Exception:
+        set_vector_db_status(row.id, VectorDbStatus.FAILED, error_message="pgvector schema bootstrap failed")
+        raise
+    return set_vector_db_status(row.id, VectorDbStatus.ACTIVE)

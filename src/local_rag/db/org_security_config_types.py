@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-DEFAULT_PASSWORD_MIN_LENGTH = 8
+DEFAULT_PASSWORD_MIN_LENGTH = 15
+MFA_PASSWORD_MIN_LENGTH = 8
 DEFAULT_SESSION_TIMEOUT_MINUTES = 10080
 
 

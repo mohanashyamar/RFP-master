@@ -8,4 +8,6 @@ export const normalizeSearchResult = (row) => ({
   page: row.page ?? null,
   chunk_id: row.chunk_id ?? null,
   project_id: row.project_id ?? null,
+  bboxes: Array.isArray(row.bboxes) ? row.bboxes : [],
+  section_heading: row.section_heading ?? '',
 })

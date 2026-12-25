@@ -11,7 +11,7 @@ from api.main import app
 from local_rag.workspace.loader import workspace_path
 from local_rag.workspace.org import create_organization
 
-from tests.fixture_secrets import fixture_header_api_key
+from tests.http_auth import install_api_keys, org_headers
 
 
 @pytest.fixture()
@@ -22,7 +22,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr("local_rag.project.loader.projects_root", lambda: projects)
     monkeypatch.setattr("local_rag.workspace.loader.workspace_root", lambda: projects / "_workspace")
     monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "dev-docker")
-    monkeypatch.setenv("SMARTD_API_KEY", fixture_header_api_key())
+    install_api_keys(monkeypatch, "test-org-1")
     monkeypatch.setenv("SMARTD_PUBLIC_MCP_URL", "http://127.0.0.1:8081/mcp")
     monkeypatch.setenv("SMARTD_PUBLIC_API_URL", "http://127.0.0.1:9000")
     if workspace_path().is_file():
@@ -34,7 +34,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def test_connection_details_returns_org_fields(client: TestClient) -> None:
     response = client.get(
         "/api/organizations/test-org-1/connection-details",
-        headers={"X-API-Key": fixture_header_api_key()},
+        headers=org_headers("test-org-1"),
     )
     assert response.status_code == 200
     body = response.json()
@@ -44,7 +44,7 @@ def test_connection_details_returns_org_fields(client: TestClient) -> None:
     assert body["api"]["search"] == "/api/organizations/test-org-1/search"
     assert body["mcp_url"] == "http://127.0.0.1:8081/mcp"
     assert "search_org_knowledge" in body["mcp_tool_example"]
-    assert body["mcp_server_key"] == "SmartD — Test Org 1"
+    assert body["mcp_server_key"] == "Nexus RAG Platform — Test Org 1"
     assert body["mcp_snippet"]["mcpServers"][body["mcp_server_key"]]["headers"]["X-Org-Id"] == "test-org-1"
     assert "mcp_snippet_text" in body
     assert body["mcp_claude_server_key"] == "smartd-test-org-1"

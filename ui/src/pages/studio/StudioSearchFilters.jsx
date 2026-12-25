@@ -23,7 +23,7 @@ export const StudioSearchFilters = ({ filters, onChange, sourceOptions = [], pro
         aria-expanded={open}
       >
         {COPY.narrowSearchTitle}
-        <span className="text-slate-400" aria-hidden>{open ? '▾' : '▸'}</span>
+        <span className="text-slate-500" aria-hidden>{open ? '▾' : '▸'}</span>
       </button>
       {open && (
         <div className="p-4 space-y-3 border-t border-slate-200">

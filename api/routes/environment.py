@@ -9,7 +9,11 @@ from __future__ import annotations
 import os
 import platform
 
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+
+from api.deps.org_role import require_api_authenticated
 
 from local_rag.index.vector_engine import resolve_active_vector_backend
 from local_rag.runtime.chroma_status import chroma_deployment_info
@@ -105,7 +109,9 @@ def _qdrant_capabilities() -> dict:
 
 
 @router.get("/capabilities")
-async def get_capabilities() -> dict:
+async def get_capabilities(
+    _: Annotated[None, Depends(require_api_authenticated)],
+) -> dict:
     from local_rag.org.context import get_active_org_id
 
     ram_gb = _estimate_ram_gb()

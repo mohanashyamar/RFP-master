@@ -6,9 +6,6 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
-import chromadb
-from chromadb.errors import NotFoundError
-
 from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 from local_rag.logger import log
 
@@ -35,6 +32,7 @@ def chroma_indexed_sources(
     *,
     tenant: str | None = None,
     database: str | None = None,
+    org_id: str | None = None,
 ) -> tuple[dict[str, dict[str, Any]], set[str]]:
     """
     Read indexed source summary without loading embedding models.
@@ -44,6 +42,10 @@ def chroma_indexed_sources(
 
     Returns (indexed_sources, doc_hashes).
     """
+    try:
+        from chromadb.errors import NotFoundError
+    except ImportError:
+        NotFoundError = KeyError  # type: ignore[misc,assignment]
     from local_rag.vectorstore.chroma_client import open_chroma_for_index
 
     try:
@@ -66,7 +68,11 @@ def chroma_indexed_sources(
         return {}, set()
     if collection.count() == 0:
         return {}, set()
-    data = collection.get(include=["metadatas"])
+    oid = (org_id or "").strip()
+    if oid:
+        data = collection.get(where={"org_id": {"$eq": oid}}, include=["metadatas"])
+    else:
+        data = collection.get(include=["metadatas"])
     metas = data.get("metadatas") or []
     indexed = aggregate_indexed_sources(metas)
     hashes = {info["doc_hash"] for info in indexed.values() if info.get("doc_hash")}
@@ -85,7 +91,11 @@ def staging_fingerprint(path: Path) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:12]
 
 
-def project_indexed_sources(project_id: str) -> tuple[dict[str, dict[str, Any]], set[str]]:
+def project_indexed_sources(
+    project_id: str,
+    *,
+    org_id: str | None = None,
+) -> tuple[dict[str, dict[str, Any]], set[str]]:
     """
     Indexed sources for a collection's vector store (manifest index block).
 
@@ -111,6 +121,17 @@ def project_indexed_sources(project_id: str) -> tuple[dict[str, dict[str, Any]],
         )
         return {}, set()
     collection = str(index_block.get("collection", "kb")).strip() or "kb"
+    backend = str(index_block.get("backend", "chroma")).strip().lower() or "chroma"
+    if backend in {"pgvector", "qdrant"}:
+        from local_rag.index.dense.source_listing import dense_indexed_sources
+        from local_rag.org.storage import require_project_org_id
+
+        resolved_org = (org_id or "").strip() or require_project_org_id(project_id)
+        return dense_indexed_sources(
+            backend,
+            collection=collection,
+            org_id=resolved_org,
+        )
     path_rel = str(index_block.get("path", "")).strip()
     db_path = active_project_root() / path_rel if path_rel else Path(".")
     tenant = str(index_block.get("tenant", "")).strip() or None
@@ -120,6 +141,7 @@ def project_indexed_sources(project_id: str) -> tuple[dict[str, dict[str, Any]],
         collection,
         tenant=tenant,
         database=database,
+        org_id=(org_id or "").strip() or None,
     )
 
 
@@ -135,6 +157,15 @@ def _load_indexed_sources_from_vectorstore() -> tuple[dict[str, dict[str, Any]],
         )
         return {}, set()
     try:
+        from local_rag.index.runtime_status import active_backend_name
+
+        if active_backend_name() != "chroma":
+            status = vectorstore.status()
+            sources = {
+                name: {"doc_hash": "", "chunk_count": 0}
+                for name in (status.source_files or [])
+            }
+            return sources, set()
         data = vectorstore.get_db()._collection.get(include=["metadatas"])
         sources = aggregate_indexed_sources(data.get("metadatas") or [])
         hashes = {info["doc_hash"] for info in sources.values() if info.get("doc_hash")}

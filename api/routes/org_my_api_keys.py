@@ -1,4 +1,4 @@
-﻿"""Member self-service personal API key routes."""
+"""Member self-service personal API key routes."""
 
 from __future__ import annotations
 

@@ -22,11 +22,13 @@ def test_rebuild_bm25_after_ingest_incremental_when_small_delta(tmp_path: Path) 
     cfg = MagicMock()
     cfg.ingest.full_bm25_rebuild = False
     cfg.ingest.bm25_incremental_max_delta = 100
-    with patch("local_rag.ingest.bm25_rebuild.active_rag_config", return_value=cfg), patch(
+    with patch("local_rag.ingest.bm25_rebuild.active_rag_config", return_value=cfg, autospec=True), patch(
         "local_rag.ingest.bm25_rebuild.try_incremental_bm25_update",
         return_value=True,
+        autospec=True,
     ) as incremental, patch(
         "local_rag.index.bm25_store.rebuild_bm25_from_collection",
+        autospec=True,
     ) as full:
         ready, ms = rebuild_bm25_after_ingest(
             collection,
@@ -46,10 +48,12 @@ def test_rebuild_bm25_after_ingest_full_on_clean_first(tmp_path: Path) -> None:
     cfg = MagicMock()
     cfg.ingest.full_bm25_rebuild = False
     cfg.ingest.bm25_incremental_max_delta = 100
-    with patch("local_rag.ingest.bm25_rebuild.active_rag_config", return_value=cfg), patch(
+    with patch("local_rag.ingest.bm25_rebuild.active_rag_config", return_value=cfg, autospec=True), patch(
         "local_rag.ingest.bm25_rebuild.try_incremental_bm25_update",
+        autospec=True,
     ) as incremental, patch(
         "local_rag.index.bm25_store.rebuild_bm25_from_collection",
+        autospec=True,
     ) as full:
         rebuild_bm25_after_ingest(
             collection,
@@ -84,9 +88,18 @@ def test_cancel_token_stops_between_files(tmp_path: Path) -> None:
     cfg.ingest.parse_workers = 1
     org_token = set_active_org_id("test-org")
     try:
-        with patch("local_rag.runtime_config.access.active_rag_config", return_value=cfg), patch(
+        with patch("local_rag.runtime_config.access.active_rag_config", return_value=cfg, autospec=True), patch(
             "local_rag.ingest.build_db_run._ingest_single_file",
             side_effect=fake_ingest,
+            autospec=True,
+        ), patch(
+            "local_rag.ingest.chunk_meta.scope_fields_for_active_project",
+            return_value={"org_id": "test-org", "project_id": "demo"},
+            autospec=True,
+        ), patch(
+            "local_rag.ingest.org_context.require_active_ingest_org_id",
+            return_value="test-org",
+            autospec=True,
         ):
             with pytest.raises(IngestCancelled):
                 run_staged_file_ingest(
@@ -115,35 +128,50 @@ def test_build_database_cancel_emits_progress_and_revision(tmp_path: Path) -> No
     with patch(
         "local_rag.ingest.build_db.collect_source_files_with_skips",
         return_value=([resolved], []),
+        autospec=True,
     ), patch(
         "local_rag.models.routing.validate_embedding_route_for_ingest",
         return_value=None,
+        autospec=True,
     ), patch(
         "local_rag.ingest.chroma_persist.open_chroma_collection",
         return_value=(collection, None),
+        autospec=True,
     ), patch(
         "local_rag.index.embedding_functions.ProviderBackedEmbeddingFunction",
         return_value=MagicMock(),
-    ), patch("local_rag.runtime_config.access.active_rag_config") as cfg_mock, patch(
+        autospec=True,
+    ), patch(
+        "local_rag.providers.factory.build_embedding_provider_for_model",
+        return_value=MagicMock(),
+        autospec=True,
+    ), patch("local_rag.runtime_config.access.active_rag_config", autospec=True) as cfg_mock, patch(
         "local_rag.ingest.build_db_flow.run_staged_file_ingest",
         side_effect=IngestCancelled(CANCELLED_ERROR),
+        autospec=True,
     ), patch(
         "local_rag.ingest.build_db_flow._run_bm25_rebuild",
         return_value=(True, 1.0),
+        autospec=True,
     ), patch(
         "local_rag.ingest.build_db_flow.IngestRunStats",
         return_value=partial_stats,
+        autospec=True,
     ), patch(
         "local_rag.ingest.build_db_flow.bump_kb_revision_marker",
-    ) as bump_mock, patch("local_rag.ingest.build_db.log_ingest_banner"), patch(
+        autospec=True,
+    ) as bump_mock, patch("local_rag.ingest.build_db.log_ingest_banner", autospec=True), patch(
         "local_rag.ingest.build_db.resolve_ingest_project_id",
         return_value=None,
+        autospec=True,
     ), patch(
         "local_rag.ingest.org_context.resolve_ingest_project_id",
         return_value=None,
+        autospec=True,
     ), patch(
         "local_rag.ingest.org_context.require_org_for_ingest",
         return_value="test-org",
+        autospec=True,
     ):
         cfg = cfg_mock.return_value
         cfg.active_vector_db_path.return_value = tmp_path
@@ -168,30 +196,42 @@ def test_build_database_cancelled_rebuilds_bm25(tmp_path: Path) -> None:
     with patch(
         "local_rag.ingest.build_db.collect_source_files_with_skips",
         return_value=([resolved], []),
+        autospec=True,
     ), patch(
         "local_rag.models.routing.validate_embedding_route_for_ingest",
         return_value=None,
+        autospec=True,
     ), patch(
         "local_rag.ingest.chroma_persist.open_chroma_collection",
         return_value=(collection, None),
+        autospec=True,
     ), patch(
         "local_rag.index.embedding_functions.ProviderBackedEmbeddingFunction",
         return_value=MagicMock(),
-    ), patch("local_rag.runtime_config.access.active_rag_config") as cfg_mock, patch(
+        autospec=True,
+    ), patch(
+        "local_rag.providers.factory.build_embedding_provider_for_model",
+        return_value=MagicMock(),
+        autospec=True,
+    ), patch("local_rag.runtime_config.access.active_rag_config", autospec=True) as cfg_mock, patch(
         "local_rag.ingest.build_db_flow.run_staged_file_ingest",
         side_effect=IngestCancelled(CANCELLED_ERROR),
+        autospec=True,
     ), patch(
         "local_rag.ingest.build_db_flow._run_bm25_rebuild",
         bm25_mock,
-    ), patch("local_rag.ingest.build_db.log_ingest_banner"), patch(
+    ), patch("local_rag.ingest.build_db.log_ingest_banner", autospec=True), patch(
         "local_rag.ingest.build_db.resolve_ingest_project_id",
         return_value=None,
+        autospec=True,
     ), patch(
         "local_rag.ingest.org_context.resolve_ingest_project_id",
         return_value=None,
+        autospec=True,
     ), patch(
         "local_rag.ingest.org_context.require_org_for_ingest",
         return_value="test-org",
+        autospec=True,
     ):
         cfg = cfg_mock.return_value
         cfg.active_vector_db_path.return_value = tmp_path
@@ -213,27 +253,39 @@ def test_build_database_returns_cancelled_result(tmp_path: Path) -> None:
     with patch(
         "local_rag.ingest.build_db.collect_source_files_with_skips",
         return_value=([resolved], []),
+        autospec=True,
     ), patch(
         "local_rag.models.routing.validate_embedding_route_for_ingest",
         return_value=None,
+        autospec=True,
     ), patch(
         "local_rag.ingest.chroma_persist.open_chroma_collection",
         return_value=(collection, None),
+        autospec=True,
     ), patch(
         "local_rag.index.embedding_functions.ProviderBackedEmbeddingFunction",
         return_value=MagicMock(),
-    ), patch("local_rag.runtime_config.access.active_rag_config") as cfg_mock, patch(
+        autospec=True,
+    ), patch(
+        "local_rag.providers.factory.build_embedding_provider_for_model",
+        return_value=MagicMock(),
+        autospec=True,
+    ), patch("local_rag.runtime_config.access.active_rag_config", autospec=True) as cfg_mock, patch(
         "local_rag.ingest.build_db_flow.run_staged_file_ingest",
         side_effect=IngestCancelled(CANCELLED_ERROR),
-    ), patch("local_rag.ingest.build_db.log_ingest_banner"), patch(
+        autospec=True,
+    ), patch("local_rag.ingest.build_db.log_ingest_banner", autospec=True), patch(
         "local_rag.ingest.build_db.resolve_ingest_project_id",
         return_value=None,
+        autospec=True,
     ), patch(
         "local_rag.ingest.org_context.resolve_ingest_project_id",
         return_value=None,
+        autospec=True,
     ), patch(
         "local_rag.ingest.org_context.require_org_for_ingest",
         return_value="test-org",
+        autospec=True,
     ):
         cfg = cfg_mock.return_value
         cfg.active_vector_db_path.return_value = tmp_path
@@ -277,8 +329,9 @@ def test_parse_via_registry_rejects_bad_parser_return(tmp_path: Path) -> None:
         def parse(self, _path: Path):
             yield BadChunk()
 
-    with patch.object(dispatch, "ensure_parsers_loaded"), patch(
+    with patch.object(dispatch, "ensure_parsers_loaded", autospec=True), patch(
         "local_rag.plugins.registry.get_parser_registry",
+        autospec=True,
     ) as reg:
         reg.return_value.get.return_value = BadParser
         with pytest.raises(PluginContractViolation):
@@ -292,18 +345,23 @@ def test_vectorstore_load_raises_dimension_mismatch() -> None:
     with patch.object(mgr, "_embed_fn_doc", MagicMock()), patch(
         "local_rag.models.routing.resolve_embedding_server_url",
         return_value="http://model-server.test",
+        autospec=True,
     ), patch(
         "local_rag.vectorstore.chroma_binding.open_or_create_collection",
         return_value=MagicMock(),
+        autospec=True,
     ), patch(
         "local_rag.vectorstore.chroma_binding.validate_stored_dimensions",
         return_value="dimension mismatch",
+        autospec=True,
     ), patch(
         "local_rag.vectorstore.chroma_binding.load_provider_embedding_functions",
         return_value=(MagicMock(), MagicMock()),
+        autospec=True,
     ), patch(
         "local_rag.vectorstore.chroma_client.create_chroma_client",
         return_value=MagicMock(),
+        autospec=True,
     ):
         from local_rag.ingest.errors import DimensionMismatch
 

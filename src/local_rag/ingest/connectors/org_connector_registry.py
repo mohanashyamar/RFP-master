@@ -72,6 +72,14 @@ def stage_org_connector_files(
     staging_dir.mkdir(parents=True, exist_ok=True)
     source = connector_source_path(row)
     if row.connector_type == CONNECTOR_TYPE_LOCAL_FOLDER:
+        if not isinstance(source, Path):
+            raise ValueError("Invalid local folder source.")
+        from local_rag.ingest.connectors.paths import connector_allowed_roots
+
+        if not connector_allowed_roots():
+            raise ValueError("Folder sync is not enabled. Set CONNECTOR_ALLOWED_ROOTS on the server.")
+        if not path_under_connector_root(source):
+            raise ValueError("Source path is outside allowed connector roots.")
         return LocalFolderConnector().stage_files(source, staging_dir, extensions=allowed)
     if row.connector_type == CONNECTOR_TYPE_S3:
         bucket, prefix = _parse_s3_uri(str(source))

@@ -67,7 +67,7 @@ export function NodeDetailPanel({
         <button
           type="button"
           onClick={onClose}
-          className="text-slate-400 hover:text-slate-600 text-lg leading-none"
+          className="text-slate-500 hover:text-slate-600 text-lg leading-none"
         >
           ×
         </button>
@@ -172,7 +172,7 @@ export function InfraAccordion({
         onClick={() => setOpen((v) => !v)}
       >
         <span>Organization defaults — storage, models, credentials</span>
-        <span className="text-slate-400 text-xs">{open ? '▲ hide' : '▼ show'}</span>
+        <span className="text-slate-500 text-xs">{open ? '▲ hide' : '▼ show'}</span>
       </button>
       {open && (
         <div className="px-4 pb-4 space-y-4">

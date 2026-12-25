@@ -1,26 +1,19 @@
-import { refreshSession } from '../studio/auth-api'
+import { AuthApiError, refreshSession } from '../studio/auth-api'
 import { parseApiDetail } from '../studio/api-errors'
 import { resolveApiUrl } from './api-base-url'
 import { buildApiHeaders } from './api-headers'
 import { getActiveOrgId } from './active-org-id'
 import { ApiHttpError } from './api-http-error'
-import { clearAuthSession, getRefreshToken, hasAuthSession, isAccessTokenExpired } from './auth-session'
+import { clearAuthSession, hasAuthSession, isAccessTokenExpired } from './auth-session'
 
 export { buildApiHeaders } from './api-headers'
 export { ApiHttpError } from './api-http-error'
 export { resolveApiUrl } from './api-base-url'
 
-let refreshInFlight = null
-
 export const ensureAccessToken = async () => {
   if (!hasAuthSession()) return
   if (!isAccessTokenExpired()) return
-  if (!refreshInFlight) {
-    refreshInFlight = refreshSession().finally(() => {
-      refreshInFlight = null
-    })
-  }
-  await refreshInFlight
+  await refreshSession()
 }
 
 /** API failures are logged server-side and streamed to LogPanel via SSE. */
@@ -76,6 +69,7 @@ export const fetchWithAuthRetry = async ({
   const doFetch = () =>
     fetch(resolvedUrl, {
       ...init,
+      credentials: 'include',
       headers: buildRequestHeaders(init.headers || {}, includeJson, orgSnapshot),
     })
 
@@ -83,18 +77,12 @@ export const fetchWithAuthRetry = async ({
 
   if (res.status === 401 && allowRetry && hasAuthSession() && !isAuthPath(url)) {
     try {
-      if (getRefreshToken()) {
-        if (!refreshInFlight) {
-          refreshInFlight = refreshSession().finally(() => {
-            refreshInFlight = null
-          })
-        }
-        await refreshInFlight
-      } else {
-        await ensureAccessToken()
+      await refreshSession()
+    } catch (err) {
+      const status = err instanceof AuthApiError ? err.status : 0
+      if (status === 401 || status === 403) {
+        clearAuthSession()
       }
-    } catch {
-      clearAuthSession()
       await throwFromResponse(res, url, method)
     }
     res = await doFetch()

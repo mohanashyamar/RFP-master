@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from api.deps.api_key_scope import assert_caller_may_access_org
+from api.deps.org_role import require_api_authenticated, require_org_reader
 
 from api.models import FeedbackRequest, FeedbackResponse
 from api.openapi_responses import RESPONSE_422
@@ -28,11 +33,17 @@ def _resolve_feedback_org_id(req: FeedbackRequest) -> str | None:
 
 
 @router.post("", responses=RESPONSE_422)
-def submit_feedback(req: FeedbackRequest) -> FeedbackResponse:
+def submit_feedback(
+    req: FeedbackRequest,
+    _: Annotated[None, Depends(require_api_authenticated)],
+) -> FeedbackResponse:
     if req.rating not in (-1, 1):
         raise HTTPException(status_code=422, detail="rating must be -1 or 1")
     actor = get_request_principal()
     org_id = _resolve_feedback_org_id(req)
+    if org_id:
+        require_org_reader(org_id)
+        assert_caller_may_access_org(org_id)
     stored = record_feedback(
         rating=req.rating,
         query=req.query,

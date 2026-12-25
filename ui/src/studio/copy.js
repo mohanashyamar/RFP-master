@@ -1,6 +1,6 @@
-/** Enterprise RAG Studio — user-facing strings (no framework jargon). */
+/** Nexus RAG Platform — user-facing strings (no framework jargon). */
 
-export const STUDIO_TITLE = 'RAG Studio'
+export { APP_NAME as STUDIO_TITLE } from '../lib/product-brand'
 export const STUDIO_SUBTITLE = 'Build a knowledge base in your environment'
 
 /** Product navigation labels (single source of truth). */
@@ -9,15 +9,31 @@ export const NAV = {
   vendorHome: 'Tenants',
   modelCatalog: 'Model catalog',
   vectorDbCatalog: 'Vector databases',
-  platformSettings: 'Platform',
+  platformSettings: 'Platform settings',
   auditLog: 'Audit log',
+  logs: 'Logs',
   organization: 'Organization',
   libraries: 'Libraries',
   documents: 'Documents',
+  allDocuments: 'All documents',
   search: 'Search',
+  ask: 'Ask',
+  evaluations: 'Evaluations',
+  connectors: 'Connectors',
   connection: 'Connection',
+  assistants: 'Assistants & API',
   settings: 'Settings',
+  membersRoles: 'Members & roles',
+  securitySso: 'Security & SSO',
+  modelsRetrieval: 'Models & retrieval',
+  ingestConnectors: 'Ingest & connectors',
+  audit: 'Audit',
+  guidedSetup: 'Guided setup',
+  groupAsk: 'Ask',
+  groupKnowledge: 'Knowledge',
+  groupConnect: 'Connect',
   groupPlatform: 'Platform',
+  groupCatalog: 'Catalog',
   groupContent: 'Content',
   groupAdmin: 'Admin',
   groupVendor: 'Admin',
@@ -57,10 +73,10 @@ export const COPY = {
   step1Hint: 'This label appears at the top of your structure tree.',
   structureTitle: 'Organization structure',
   structureHint:
-    'Build divisions, teams, and document collections. Each collection is its own searchable library.',
-  structureEmptyCta: 'Add your first collection under a team to start uploading documents.',
+    'Build divisions, teams, and libraries. Each library is its own searchable set of documents.',
+  structureEmptyCta: 'Add your first library under a team to start uploading documents.',
   structureDeleteConfirm:
-    'Removing a collection takes it out of the tree. You can permanently delete files in the next step.',
+    'Removing a library takes it out of the tree. You can permanently delete files in the next step.',
   step2Title: 'Where to store your knowledge base',
   step2Hint: 'Data stays on this server in your environment.',
   step2Path: 'Storage location',

@@ -127,7 +127,8 @@ def test_bootstrap_runtime_does_not_seed_single_org_context(monkeypatch: pytest.
 
     token = set_active_org_id(None)
     try:
-        bootstrap_runtime(apply_active_project=False)
+        with pytest.raises(RuntimeError, match="skip active context"):
+            bootstrap_runtime(apply_active_project=False)
         assert get_active_org_id() is None
     finally:
         reset_active_org_id(token)

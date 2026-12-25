@@ -19,11 +19,18 @@ def is_hf_offline() -> bool:
 
 
 def configure_hf_offline() -> None:
-    """Apply HF_HUB_OFFLINE and TRANSFORMERS_OFFLINE when HF_OFFLINE is enabled."""
+    """Apply offline flags when HF_OFFLINE is enabled, and enforce the no-auto-download policy.
+
+    Unless ``ALLOW_MODEL_AUTO_DOWNLOAD=true``, Hugging Face downloads are disabled
+    regardless of ``HF_OFFLINE`` (see ``local_rag.runtime.model_download_guard``).
+    """
     global _CONFIGURED
     if _CONFIGURED:
         return
     _CONFIGURED = True
+    from local_rag.runtime.model_download_guard import enforce_model_download_policy
+
+    enforce_model_download_policy()
     if not is_hf_offline():
         return
     os.environ["HF_HUB_OFFLINE"] = "1"

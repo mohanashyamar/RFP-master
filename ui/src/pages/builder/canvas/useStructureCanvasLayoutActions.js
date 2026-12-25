@@ -20,6 +20,7 @@ export function useStructureCanvasLayoutActions({
   rfInstanceRef,
   fitViewOptions,
   recordHistory,
+  structureReadOnly = false,
 }) {
   const applyFlowLayout = useCallback(
     (savedOverride) => {
@@ -30,6 +31,7 @@ export function useStructureCanvasLayoutActions({
         nodeCallbacks,
         savedOverride ?? savedPositionsRef.current,
         structureRules,
+        structureReadOnly,
       )
       if (discardedStretchedSaved) {
         const compact = Object.fromEntries(rfNodes.map((n) => [n.id, n.position]))
@@ -42,7 +44,7 @@ export function useStructureCanvasLayoutActions({
       setNodes(rfNodes)
       setEdges(rfEdges)
     },
-    [structure, flatNodes, tree, nodeCallbacks, structureRules, setNodes, setEdges, savedPositionsRef],
+    [structure, flatNodes, tree, nodeCallbacks, structureRules, structureReadOnly, setNodes, setEdges, savedPositionsRef],
   )
 
   const handleFitView = useCallback(() => {

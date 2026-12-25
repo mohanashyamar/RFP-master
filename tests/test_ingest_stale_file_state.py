@@ -9,7 +9,8 @@ from local_rag.ingest.build_db_run import IngestRunStats, _ingest_single_file
 from local_rag.ingest.file_state import FileHashTracker
 
 
-def test_stale_ingest_state_forces_reparse(tmp_path: Path) -> None:
+def test_stale_ingest_state_forces_reparse(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("INGEST_STREAMING_CHUNKS", "false")
     staged = tmp_path / "doc.txt"
     staged.write_text("hello", encoding="utf-8")
     collection = MagicMock()
@@ -22,7 +23,7 @@ def test_stale_ingest_state_forces_reparse(tmp_path: Path) -> None:
         return_value=False,
     ), patch(
         "local_rag.ingest.chunking.parse_file_chunks_with_quarantine",
-        return_value=([], 0),
+        return_value=([], 0, 0),
     ) as parse_mock:
         _ingest_single_file(
             stats,

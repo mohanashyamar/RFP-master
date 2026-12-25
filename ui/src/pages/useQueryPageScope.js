@@ -26,6 +26,12 @@ export const useQueryPageScope = ({
   }, [contextProjectId, projectId])
 
   useEffect(() => {
+    if (projectId || useScope || libraries.length !== 1) return
+    const onlyLibrary = libraries[0]?.project_id
+    if (onlyLibrary) setProjectId(onlyLibrary)
+  }, [libraries, projectId, useScope])
+
+  useEffect(() => {
     if (urlNodeId) {
       setScopeNodeId(urlNodeId)
       setUseScope(true)

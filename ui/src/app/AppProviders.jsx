@@ -17,7 +17,7 @@ export const AppProviders = ({ children }) => (
   <QueryClientProvider client={queryClient}>
     {children}
     <Toaster position="top-right" richColors closeButton />
-    <ReactQueryDevtools initialIsOpen={false} />
+    {import.meta.env.DEV ? <ReactQueryDevtools initialIsOpen={false} /> : null}
   </QueryClientProvider>
 )
 

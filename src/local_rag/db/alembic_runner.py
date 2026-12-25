@@ -3,10 +3,52 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from local_rag.db.postgres import is_postgres_store_enabled
 from local_rag.logger import log
+
+_MIGRATION_LOCK_KEY = 87201401
+
+
+def _migration_dsn() -> str:
+    return (
+        os.getenv("DATABASE_URL_ADMIN", "").strip()
+        or os.getenv("DATABASE_MIGRATION_URL", "").strip()
+        or os.getenv("DATABASE_URL", "").strip()
+    )
+
+
+@contextmanager
+def _alembic_advisory_lock(dsn: str | None = None) -> Iterator[None]:
+    """Serialize Alembic across API replicas. The lock lasts for this connection."""
+    resolved = (dsn or "").strip() or _migration_dsn()
+    if not resolved:
+        raise RuntimeError("DATABASE_URL is required to lock database migrations.")
+    import psycopg
+
+    with psycopg.connect(resolved) as conn:
+        conn.execute("SELECT pg_advisory_lock(%s)", (_MIGRATION_LOCK_KEY,))
+        try:
+            yield
+        finally:
+            conn.execute("SELECT pg_advisory_unlock(%s)", (_MIGRATION_LOCK_KEY,))
+
+
+def _regrant_runtime_roles(dsn: str) -> None:
+    """Restore runtime grants after migrations create or replace tables."""
+    resolved = (dsn or "").strip()
+    if not resolved:
+        raise RuntimeError("DATABASE_URL is required to grant runtime roles.")
+    import psycopg
+
+    from local_rag.db.postgres import grant_runtime_roles
+
+    with psycopg.connect(resolved) as conn:
+        grant_runtime_roles(conn)
+        conn.commit()
 
 
 def run_alembic_upgrade() -> None:
@@ -18,17 +60,17 @@ def run_alembic_upgrade() -> None:
     try:
         from alembic import command
         from alembic.config import Config
-    except ImportError:
-        log.warning("alembic not installed; schema ensured via ensure_schema() only.")
-        return
+    except ImportError as exc:
+        raise RuntimeError("alembic is required to migrate the Postgres project store.") from exc
     root = Path(__file__).resolve().parents[3]
     ini_path = root / "alembic.ini"
     if not ini_path.is_file():
-        log.warning("alembic.ini not found at %s; skipping migrations.", ini_path)
-        return
+        raise RuntimeError(f"alembic.ini not found at {ini_path}")
     cfg = Config(str(ini_path))
     cfg.set_main_option("script_location", str(root / "alembic"))
-    command.upgrade(cfg, "head")
+    with _alembic_advisory_lock():
+        command.upgrade(cfg, "head")
+        _regrant_runtime_roles(_migration_dsn())
     log.info("Alembic upgrade to head completed.")
 
 
@@ -41,10 +83,9 @@ def run_pgvector_alembic_upgrade() -> None:
 
 
 def _sqlalchemy_url_for_dsn(dsn: str) -> str:
-    url = dsn.strip()
-    if url.startswith("postgresql://"):
-        url = url.replace("postgresql://", "postgresql+psycopg://", 1)
-    return url.replace("%", "%%")
+    from alembic_vector.dsn import sqlalchemy_url_for_dsn
+
+    return sqlalchemy_url_for_dsn(dsn)
 
 
 def run_pgvector_alembic_upgrade_for_dsn(dsn: str) -> None:
@@ -58,16 +99,16 @@ def run_pgvector_alembic_upgrade_for_dsn(dsn: str) -> None:
     try:
         from alembic import command
         from alembic.config import Config
-    except ImportError:
-        log.warning("alembic not installed; pgvector schema migration skipped.")
-        return
+    except ImportError as exc:
+        raise RuntimeError("alembic is required to migrate the pgvector schema.") from exc
     root = Path(__file__).resolve().parents[3]
     ini_path = root / "alembic_vector.ini"
     if not ini_path.is_file():
-        log.warning("alembic_vector.ini not found at %s; skipping pgvector migrations.", ini_path)
-        return
+        raise RuntimeError(f"alembic_vector.ini not found at {ini_path}")
     cfg = Config(str(ini_path))
     cfg.set_main_option("script_location", str(root / "alembic_vector"))
     cfg.set_main_option("sqlalchemy.url", _sqlalchemy_url_for_dsn(normalized))
-    command.upgrade(cfg, "head")
+    with _alembic_advisory_lock(normalized):
+        command.upgrade(cfg, "head")
+        _regrant_runtime_roles(normalized)
     log.info("Alembic pgvector upgrade to head completed for explicit DSN.")

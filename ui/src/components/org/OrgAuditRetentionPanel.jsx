@@ -71,9 +71,11 @@ export const OrgAuditRetentionPanel = ({ orgId, readOnly }) => {
       <h3 className="text-sm font-semibold text-slate-900">Audit log retention</h3>
       <p className="text-xs text-slate-500">
         Platform default: {config?.platform_default_days ?? '—'} days.
-        {config?.uses_platform_default
-          ? ' This organization uses the platform default.'
-          : ` Active retention: ${config?.audit_retention_days} days.`}
+        {!config
+          ? ''
+          : config.uses_platform_default
+            ? ' This organization uses the platform default.'
+            : ` Active retention: ${config.audit_retention_days ?? '—'} days.`}
       </p>
       {error && <p className="text-xs text-red-700">{error}</p>}
       {message && <p className="text-xs text-emerald-700">{message}</p>}

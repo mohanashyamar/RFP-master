@@ -8,6 +8,8 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from local_rag.index.chunk_schema import coerce_metadata_row
+from local_rag.index.filters import assert_filter_org_compatible
+from local_rag.index.vector_validation import validate_vector
 from local_rag.logger import log
 from local_rag.org.isolation import OrgIsolationError
 
@@ -41,7 +43,8 @@ def merge_org_filter(org_id: str, filter_dict: dict | None) -> dict:
     org_clause = {"org_id": {"$eq": oid}}
     if not filter_dict:
         return org_clause
-    if "$and" in filter_dict:
+    assert_filter_org_compatible(oid, filter_dict)
+    if len(filter_dict) == 1 and "$and" in filter_dict and isinstance(filter_dict["$and"], list):
         clauses = list(filter_dict["$and"])
         clauses.append(org_clause)
         return {"$and": clauses}
@@ -49,7 +52,8 @@ def merge_org_filter(org_id: str, filter_dict: dict | None) -> dict:
 
 
 def vector_literal(embedding: list[float]) -> str:
-    return "[" + ",".join(str(float(v)) for v in embedding) + "]"
+    checked = validate_vector(embedding, label="embedding")
+    return "[" + ",".join(str(v) for v in checked) + "]"
 
 
 def chunk_id_from_payload(payload: dict[str, Any], *, index: int) -> str:
@@ -133,9 +137,10 @@ def iter_slice_batches(
     *,
     batch_size: int,
 ) -> Iterator[tuple[list[str], list[list[float]], list[str], list[dict[str, Any]]]]:
+    capped = max(1, int(batch_size))
     total = len(ids)
-    for start in range(0, total, batch_size):
-        end = start + batch_size
+    for start in range(0, total, capped):
+        end = start + capped
         yield ids[start:end], vectors[start:end], documents[start:end], payloads[start:end]
 
 

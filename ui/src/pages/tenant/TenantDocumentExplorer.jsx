@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { PageHeader } from '../../components/PageHeader'
 import { buildTenantRoutes } from '../../components/navigation/nav-routes'
 import { useOrg } from '../../context/OrgContext'
+import { useAuth } from '../../context/AuthContext'
+import { markOnboardingStep } from '../../lib/onboarding-progress'
+import { useOrgRole } from '../../hooks/useOrgRole'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import {
   deleteExplorerDocument,
   fetchExplorerDocuments,
   fetchExplorerFacets,
-  getStructure,
 } from '../../studio/workspace-api'
 
 const FILTER_FIELDS = [
@@ -34,14 +37,19 @@ const facetOptions = (facets, field) => facets?.[field] || []
 
 export const TenantDocumentExplorer = () => {
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { activeOrgId } = useOrg()
+  const { user } = useAuth()
+  const { canWrite } = useOrgRole(activeOrgId)
+
+  useEffect(() => {
+    markOnboardingStep(user?.user_id, 'documents')
+  }, [user?.user_id])
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [removeUpload, setRemoveUpload] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
-  const { data: structureData } = useWorkspaceStructure(activeOrgId)
+  const { data: structureData, error: structureError } = useWorkspaceStructure(activeOrgId)
   const [filters, setFilters] = useState(() => ({
     ...initialFilters,
     filter_project_id: searchParams.get('filter_project_id') || '',
@@ -57,23 +65,13 @@ export const TenantDocumentExplorer = () => {
   )
   const [scopeNodeId, setScopeNodeId] = useState('')
   const filterProjectId = filters.filter_project_id.trim()
-  const { data: crossOrgStructure } = useQuery({
-    queryKey: ['workspace', 'structure', 'all'],
-    queryFn: () => getStructure(undefined),
-    enabled: Boolean(filterProjectId),
-  })
-  const crossOrgNodes = crossOrgStructure?.structure?.nodes || []
-  const crossOrgLibrary = useMemo(
-    () => crossOrgNodes.find((node) => node.project_id === filterProjectId) || null,
-    [crossOrgNodes, filterProjectId],
-  )
   useEffect(() => {
-    if (!filterProjectId || !crossOrgLibrary) return
-    if (crossOrgLibrary.org_id && crossOrgLibrary.org_id !== activeOrgId) {
-      const routes = buildTenantRoutes(crossOrgLibrary.org_id)
-      navigate(routes.documentsWithProject(filterProjectId), { replace: true })
-    }
-  }, [filterProjectId, crossOrgLibrary, activeOrgId, navigate])
+    setFilters({
+      ...initialFilters,
+      filter_project_id: searchParams.get('filter_project_id') || '',
+    })
+    setPage(1)
+  }, [activeOrgId])
   useEffect(() => {
     if (orgRootId) {
       setScopeNodeId(orgRootId)
@@ -95,11 +93,10 @@ export const TenantDocumentExplorer = () => {
     () => structureNodes.some((node) => node.project_id === filterProjectId),
     [structureNodes, filterProjectId],
   )
-  const isProjectFilterUnknown = Boolean(filterProjectId) && !crossOrgLibrary
-  const isProjectFilterOutOfScope = Boolean(filterProjectId) && !selectedProjectInActiveOrg && Boolean(crossOrgLibrary)
   const isScopeReady = Boolean(activeOrgId) && Boolean(orgRootId) && scopeNodeId === orgRootId
-  const isOrgSwitchPending = Boolean(filterProjectId) && Boolean(crossOrgLibrary?.org_id) && crossOrgLibrary.org_id !== activeOrgId
-  const canQueryExplorer = isScopeReady && !isOrgSwitchPending && !isProjectFilterUnknown
+  const isProjectFilterOutOfScope =
+    Boolean(filterProjectId) && Boolean(structureData) && !selectedProjectInActiveOrg
+  const canQueryExplorer = isScopeReady && !isProjectFilterOutOfScope
 
   const queryParams = {
     scope_node_id: scopeNodeId,
@@ -127,15 +124,17 @@ export const TenantDocumentExplorer = () => {
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
   const hasOrgCollections = structureNodes.some((node) => node.project_id)
   let emptyStateMessage = 'No indexed documents match these filters.'
-  if (isProjectFilterUnknown) {
-    emptyStateMessage = `Collection "${filterProjectId}" was not found in this workspace.`
-  } else if (isProjectFilterOutOfScope) {
-    emptyStateMessage = `Collection "${filterProjectId}" belongs to a different organization than the current scope.`
+  if (isProjectFilterOutOfScope) {
+    emptyStateMessage = `Library "${filterProjectId}" is not available in this organization.`
   } else if (!hasOrgCollections) {
-    emptyStateMessage = 'No collections exist in this organization scope yet.'
+    emptyStateMessage = 'No libraries exist in this organization scope yet.'
   }
   let statusText = `${total.toLocaleString()} document(s)`
-  if (!canQueryExplorer) {
+  if (structureError) {
+    statusText = 'Unable to load organization scope.'
+  } else if (isProjectFilterOutOfScope) {
+    statusText = '0 document(s)'
+  } else if (!canQueryExplorer) {
     statusText = 'Preparing organization scope…'
   } else if (isLoading) {
     statusText = 'Loading…'
@@ -157,7 +156,9 @@ export const TenantDocumentExplorer = () => {
       await queryClient.invalidateQueries({ queryKey: ['documents-explorer'] })
       await queryClient.invalidateQueries({ queryKey: ['documents-explorer-facets'] })
     } catch (err) {
-      setDeleteError(err.message || 'Delete failed.')
+      setDeleteError(
+        `${err.message || 'Delete failed.'} This workspace may be read-only. Return to Home or ask a question instead.`,
+      )
     } finally {
       setDeleteBusy(false)
     }
@@ -165,16 +166,14 @@ export const TenantDocumentExplorer = () => {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900">Indexed documents</h2>
-        <p className="text-sm text-slate-600 mt-1">
-          Browse indexed documents across collections in this organization.
-        </p>
-      </div>
+      <PageHeader
+        title="All documents"
+        description="Browse indexed documents across libraries in this organization."
+      />
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
           <label className="text-sm">
-            <span className="text-slate-700 font-medium">Collection</span>
+            <span className="text-slate-700 font-medium">Library</span>
             <select
               value={filters.filter_project_id}
               onChange={(e) => {
@@ -183,7 +182,7 @@ export const TenantDocumentExplorer = () => {
               }}
               className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5"
             >
-              <option value="">All collections</option>
+              <option value="">All libraries</option>
               {facetOptions(facetData?.facets, 'project_id').map((item) => (
                 <option key={item.value} value={item.value}>
                   {item.value} ({item.count})
@@ -213,7 +212,7 @@ export const TenantDocumentExplorer = () => {
                 className="border border-slate-300 rounded-lg px-2 py-1.5"
               >
                 <option value="source">Source</option>
-                <option value="project_id">Collection</option>
+                <option value="project_id">Library</option>
                 <option value="doc_type">Type</option>
                 <option value="doc_year">Year</option>
                 <option value="chunk_count">Chunks</option>
@@ -254,13 +253,23 @@ export const TenantDocumentExplorer = () => {
         <div className="px-4 py-2 border-b border-slate-200 text-sm text-slate-600">
           {statusText}
         </div>
-        {error && (
-          <p className="m-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
-            {error.message}
+        {(structureError || error) && (
+          <p role="alert" className="m-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+            {(structureError || error).message}
           </p>
         )}
-        {!error && rows.length === 0 && !isLoading && canQueryExplorer && (
-          <p className="m-4 text-sm text-slate-600">{emptyStateMessage}</p>
+        {!structureError && !error && rows.length === 0 && !isLoading && (canQueryExplorer || isProjectFilterOutOfScope) && (
+          <div className="m-4 space-y-2">
+            <p className="text-sm text-slate-600">{emptyStateMessage}</p>
+            {activeOrgId ? (
+              <Link
+                to={buildTenantRoutes(activeOrgId).search}
+                className="inline-block text-sm font-medium text-indigo-700 hover:underline"
+              >
+                Ask a question
+              </Link>
+            ) : null}
+          </div>
         )}
         {rows.length > 0 && (
           <div className="overflow-auto">
@@ -268,7 +277,7 @@ export const TenantDocumentExplorer = () => {
               <thead className="bg-slate-50 border-b border-slate-200">
                 <tr>
                   <th className="text-left px-3 py-2">Source</th>
-                  <th className="text-left px-3 py-2">Collection</th>
+                  <th className="text-left px-3 py-2">Library</th>
                   <th className="text-left px-3 py-2">Type</th>
                   <th className="text-left px-3 py-2">Team</th>
                   <th className="text-left px-3 py-2">Year</th>
@@ -286,17 +295,21 @@ export const TenantDocumentExplorer = () => {
                     <td className="px-3 py-2">{row.doc_year || '—'}</td>
                     <td className="px-3 py-2 text-right">{Number(row.chunk_count || 0).toLocaleString()}</td>
                     <td className="px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDeleteError('')
-                          setRemoveUpload(false)
-                          setDeleteTarget(row)
-                        }}
-                        className="text-red-700 hover:underline text-xs font-medium"
-                      >
-                        Delete
-                      </button>
+                      {canWrite ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteError('')
+                            setRemoveUpload(false)
+                            setDeleteTarget(row)
+                          }}
+                          className="text-red-700 hover:underline text-xs font-medium"
+                        >
+                          Delete
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-500">Read-only</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -353,7 +366,7 @@ export const TenantDocumentExplorer = () => {
           <div className="bg-white rounded-xl shadow-xl p-6 max-w-md w-full mx-4 space-y-4">
             <p className="text-sm text-slate-700">
               Remove <span className="font-medium">{deleteTarget.source}</span> from the search index?
-              This deletes {Number(deleteTarget.chunk_count || 0).toLocaleString()} chunk(s) for collection{' '}
+              This deletes {Number(deleteTarget.chunk_count || 0).toLocaleString()} chunk(s) for library{' '}
               {deleteTarget.project_display_name || deleteTarget.project_id}.
             </p>
             <label className="flex items-start gap-2 text-sm text-slate-700">
@@ -363,7 +376,7 @@ export const TenantDocumentExplorer = () => {
                 onChange={(e) => setRemoveUpload(e.target.checked)}
                 className="mt-0.5"
               />
-              <span>Also delete the uploaded file from the collection uploads folder (if present).</span>
+              <span>Also delete the uploaded file from the library uploads folder (if present).</span>
             </label>
             <div className="flex justify-end gap-3">
               <button

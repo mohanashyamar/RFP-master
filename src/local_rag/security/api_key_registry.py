@@ -95,8 +95,11 @@ def _match_scope_in_registry(
     matched_scope: frozenset[str] | None = None
     matched_key: str | None = None
     for secret, scope in registry.items():
-        is_match = _keys_match(provided, secret) or _keys_match(
-            provided_hash, hash_api_key_secret(secret)
+        # Env registries store the raw secret. Postgres registries store the hash.
+        is_match = (
+            _keys_match(provided, secret)
+            or _keys_match(provided_hash, secret)
+            or _keys_match(provided_hash, hash_api_key_secret(secret))
         )
         if is_match and matched_scope is None:
             matched_scope = scope

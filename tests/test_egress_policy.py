@@ -20,6 +20,16 @@ def test_allows_openai_host() -> None:
     assert result.allowed is True
 
 
+def test_allows_social_sign_in_hosts() -> None:
+    for url in (
+        "https://accounts.google.com/.well-known/openid-configuration",
+        "https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration",
+        "https://github.com/login/oauth/authorize",
+        "https://appleid.apple.com/.well-known/openid-configuration",
+    ):
+        assert validate_provider_base_url(url).allowed is True
+
+
 def test_blocks_localhost_without_dev_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("PROVIDER_EGRESS_ALLOW_LOCALHOST", raising=False)
     with patch("local_rag.security.egress_policy.is_dev_mode", return_value=False):

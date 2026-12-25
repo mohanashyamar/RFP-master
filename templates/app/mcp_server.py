@@ -1,7 +1,7 @@
 """
 Deprecated template — SmartD integrators use the HTTP MCP gateway.
 
-See docs/DEV.md and Connection details in RAG Studio for org-scoped MCP URL.
+See docs/DEV.md and Connection details in Nexus RAG Platform for org-scoped MCP URL.
 """
 
 from __future__ import annotations

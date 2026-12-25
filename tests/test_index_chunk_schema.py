@@ -25,7 +25,7 @@ def test_coerce_metadata_row_strips_none_and_stringifies() -> None:
     assert row["source"] == "doc.pdf"
     assert row["page"] == 1
     assert "team" not in row
-    assert row["tags"] == "['a', 'b']"
+    assert row["tags"] == ["a", "b"]
 
 
 def test_validate_index_metadata_requires_core_keys() -> None:

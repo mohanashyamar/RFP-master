@@ -10,6 +10,7 @@ import chromadb
 from chromadb.errors import NotFoundError
 
 from local_rag.index.chroma_filters import build_chroma_where
+from local_rag.index.dense.project_store import open_dense_store_for_project, resolve_project_index
 from local_rag.org.storage import (
     ensure_project_bm25_dir,
     org_database,
@@ -262,7 +263,9 @@ def _allowed_project_ids(scope_node_id: str, filter_project_id: str) -> list[str
         return project_ids
     if chosen in project_ids:
         return [chosen]
-    raise ValueError(
+    from local_rag.org.isolation import OrgIsolationError
+
+    raise OrgIsolationError(
         f"Collection {chosen!r} is outside the selected organization scope.",
     )
 
@@ -281,6 +284,51 @@ def _chroma_where_for_scope(filters: ExplorerFilters) -> dict[str, Any] | None:
     )
 
 
+def _meta_matches_explorer_filters(meta: dict[str, Any] | None, filters: ExplorerFilters) -> bool:
+    row = dict(meta or {})
+    checks = (
+        ("source", filters.filter_source),
+        ("type", filters.filter_doc_type),
+        ("team", filters.filter_team),
+        ("doc_year", filters.filter_doc_year),
+        ("corpus_type", filters.filter_corpus_type),
+        ("business_unit", filters.filter_business_unit),
+    )
+    for field, expected in checks:
+        wanted = _clean(expected)
+        if wanted and _clean(row.get(field)) != wanted:
+            return False
+    return True
+
+
+def _scan_dense_grouped_rows(
+    *,
+    store: Any,
+    org_id: str,
+    filters: ExplorerFilters,
+    project_names: dict[str, str],
+    fallback_project_id: str,
+) -> list[dict[str, Any]]:
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+    skipped_missing_scope_meta = 0
+    source_q = _clean(filters.filter_source_query).lower()
+    for _ids, _docs, metas in store.iter_all_chunks(org_id=org_id):
+        filtered = [m for m in metas if isinstance(m, dict) and _meta_matches_explorer_filters(m, filters)]
+        skipped_missing_scope_meta += _process_meta_batch(
+            metas=filtered,
+            grouped=grouped,
+            project_names=project_names,
+            source_query=source_q,
+            fallback_project_id=fallback_project_id,
+        )
+    if skipped_missing_scope_meta:
+        log.warning(
+            "Explorer skipped %s dense chunk metadata rows missing project_id/source.",
+            skipped_missing_scope_meta,
+        )
+    return list(grouped.values())
+
+
 def _scoped_grouped_rows(scope_node_id: str, filters: ExplorerFilters) -> list[dict[str, Any]] | None:
     project_ids = _allowed_project_ids(scope_node_id, filters.filter_project_id)
     if not project_ids:
@@ -293,8 +341,31 @@ def _scoped_grouped_rows(scope_node_id: str, filters: ExplorerFilters) -> list[d
     merged: list[dict[str, Any]] = []
     for project_id in project_ids:
         proj_org, _ = resolve_project_org_context(project_id)
+        if proj_org and proj_org != org_id:
+            log.warning(
+                "[security] Explorer skipped cross-org project project_id=%s expected_org=%s actual_org=%s",
+                project_id,
+                org_id,
+                proj_org,
+            )
+            continue
         use_org = proj_org or org_id
         if not use_org:
+            continue
+        backend, coll_name, _index = resolve_project_index(project_id)
+        if backend in {"pgvector", "qdrant"}:
+            store = open_dense_store_for_project(backend, collection=coll_name, org_id=use_org)
+            if store is None:
+                continue
+            merged.extend(
+                _scan_dense_grouped_rows(
+                    store=store,
+                    org_id=use_org,
+                    filters=filters,
+                    project_names=project_names,
+                    fallback_project_id=project_id,
+                ),
+            )
             continue
         try:
             collection = _open_project_collection(use_org, project_id)
@@ -365,16 +436,34 @@ def _parse_delete_scope_args(project_id: str, source: str) -> tuple[str, str]:
 
 
 def _delete_chunks_for_source(org_id: str, project_id: str, source: str) -> int:
-    try:
-        collection = _open_project_collection(org_id, project_id)
-    except NotFoundError as exc:
-        raise ValueError("Organization index not found.") from exc
-    batch = collection.get(where={"source": {"$eq": source}}, include=[])
-    chunk_ids = list(batch.get("ids") or [])
-    if not chunk_ids:
-        raise ValueError(f"Document not found in index: {source}")
-    collection.delete(ids=chunk_ids)
-    _rebuild_project_bm25(collection, org_id, project_id)
+    backend, coll_name, _index = resolve_project_index(project_id)
+    if backend in {"pgvector", "qdrant"}:
+        from local_rag.index.bm25_store import rebuild_bm25_from_dense_store
+
+        store = open_dense_store_for_project(backend, collection=coll_name, org_id=org_id)
+        if store is None:
+            raise ValueError("Organization index not found.")
+        deleted = int(store.delete_by_source(source, org_id=org_id))
+        if deleted <= 0:
+            raise ValueError(f"Document not found in index: {source}")
+        rebuild_bm25_from_dense_store(
+            store,
+            db_path=ensure_project_bm25_dir(org_id, project_id),
+            org_id=org_id,
+        )
+        deleted_count = deleted
+    else:
+        try:
+            collection = _open_project_collection(org_id, project_id)
+        except NotFoundError as exc:
+            raise ValueError("Organization index not found.") from exc
+        batch = collection.get(where={"source": {"$eq": source}}, include=[])
+        chunk_ids = list(batch.get("ids") or [])
+        if not chunk_ids:
+            raise ValueError(f"Document not found in index: {source}")
+        collection.delete(ids=chunk_ids)
+        _rebuild_project_bm25(collection, org_id, project_id)
+        deleted_count = len(chunk_ids)
     from local_rag.index.cache_invalidation import invalidate_kb_caches
     from local_rag.security.erasure_audit import log_erasure_event
     from local_rag.security.request_principal import get_request_principal
@@ -387,10 +476,10 @@ def _delete_chunks_for_source(org_id: str, project_id: str, source: str) -> int:
         org_id=org_id,
         project_id=project_id,
         source=source,
-        deleted_chunks=len(chunk_ids),
+        deleted_chunks=deleted_count,
         actor=actor.user_id if actor is not None else None,
     )
-    return len(chunk_ids)
+    return deleted_count
 
 
 def delete_scope_document(
@@ -401,7 +490,12 @@ def delete_scope_document(
     remove_upload: bool = False,
 ) -> dict[str, Any]:
     """Remove indexed chunks for a document; optionally delete the staged upload file."""
+    from local_rag.org.isolation import assert_project_in_org
+
     pid, src = _parse_delete_scope_args(project_id, source)
+    ws = load_workspace()
+    if ws.organization_by_id(org_id) is not None:
+        assert_project_in_org(pid, org_id)
     deleted_chunks = _delete_chunks_for_source(org_id, pid, src)
     removed_upload = remove_upload and _remove_staged_upload(pid, src)
     return {

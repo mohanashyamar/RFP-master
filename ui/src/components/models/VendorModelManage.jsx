@@ -53,8 +53,7 @@ const formatCatalogError = (error) => {
   const message = error?.message || 'Request failed'
   if (message.includes('Platform admin credentials required')) {
     return (
-      'Vendor platform sign-in is required for the global model catalog. Sign out, then sign in at '
-      + '/login/vendor using admin@vendor.local (not your organization account).'
+      'Platform administrator sign-in is required for the global model catalog. Sign out, then sign in at /login/vendor.'
     )
   }
   return message
@@ -184,7 +183,7 @@ export const VendorModelManage = ({ modelClassFilter = null }) => {
                     <p className="font-medium text-slate-900">{model.display_name}</p>
                     <p className="text-xs text-slate-500 font-mono truncate max-w-[240px]">{model.repo_id}</p>
                     {model.cloud_model_id && (
-                      <p className="text-xs text-slate-400 font-mono truncate max-w-[240px]">
+                      <p className="text-xs text-slate-500 font-mono truncate max-w-[240px]">
                         API: {model.cloud_model_id}
                       </p>
                     )}
@@ -201,7 +200,7 @@ export const VendorModelManage = ({ modelClassFilter = null }) => {
                   </td>
                   <td className="px-4 py-3">
                     {isApiOnly ? (
-                      <p className="text-xs text-slate-400">No download required</p>
+                      <p className="text-xs text-slate-500">No download required</p>
                     ) : (
                       <>
                         <ProgressBar pct={model.download_pct ?? 0} />

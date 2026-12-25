@@ -176,3 +176,14 @@ def require_project_member_in_org(
         org_id=org_id,
         x_org_id=x_org_id,
     ).project_id
+
+
+def require_project_admin_in_org(
+    project_id: str,
+    org_id: str | None = None,
+    x_org_id: str | None = Header(default=None, alias="X-Org-Id"),
+) -> str:
+    """Validate org access and structure-admin role for the project."""
+    oid = validate_project_org_access(project_id, org_id=org_id, x_org_id=x_org_id)
+    require_org_admin(oid)
+    return project_id

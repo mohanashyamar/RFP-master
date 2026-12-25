@@ -45,10 +45,19 @@ class PgVectorBm25Backend:
             )
         org_id = (get_active_org_id() or "").strip()
         chunk_count = store.count(org_id=org_id) if org_id else 0
+        source_files: list[str] = []
+        if org_id:
+            from local_rag.index.dense.source_listing import dense_source_files
+
+            source_files = dense_source_files(
+                "pgvector",
+                collection=store._collection,
+                org_id=org_id,
+            )
         return KBStatus(
             ready=True,
             chunk_count=chunk_count,
-            source_files=[],
+            source_files=source_files,
             embedding_model=config.EMBEDDING_MODEL,
             db_path="postgres",
             collection_name=store._collection,
@@ -90,10 +99,19 @@ class QdrantBm25Backend:
                 collection_name=store._collection,
                 message="Qdrant store not ready — check QDRANT_URL and collection.",
             )
+        from local_rag.index.dense.source_listing import dense_source_files
+        from local_rag.org.context import get_active_org_id
+
+        org_id = (get_active_org_id() or "").strip()
+        source_files = (
+            dense_source_files("qdrant", collection=store._collection, org_id=org_id)
+            if org_id
+            else []
+        )
         return KBStatus(
             ready=True,
-            chunk_count=store.count(),
-            source_files=[],
+            chunk_count=store.count(org_id=org_id) if org_id else 0,
+            source_files=source_files,
             embedding_model=config.EMBEDDING_MODEL,
             db_path=store._url,
             collection_name=store._collection,

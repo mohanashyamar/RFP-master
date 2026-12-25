@@ -87,7 +87,7 @@ export const HomeOnboardingChecklist = () => {
               key={step.id}
               className="flex flex-wrap items-center gap-2 text-sm border border-slate-100 rounded-lg px-3 py-2"
             >
-              <span className={done ? 'text-emerald-600' : 'text-slate-400'} aria-hidden>
+              <span className={done ? 'text-emerald-600' : 'text-slate-500'} aria-hidden>
                 {done ? '✓' : `${index + 1}.`}
               </span>
               <span className={`flex-1 ${done ? 'text-slate-500 line-through' : 'text-slate-800'}`}>

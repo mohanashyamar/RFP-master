@@ -53,7 +53,7 @@ def test_platform_scoped_key_blocked_on_org_members(org_api_client: TestClient) 
     assert "Org-scoped API key" in detail or "Access denied" in detail
 
 
-def test_org_scoped_key_allowed_on_org_audit_events(org_api_client: TestClient) -> None:
+def test_org_scoped_key_denied_on_org_audit_events(org_api_client: TestClient) -> None:
     with (
         patch("api.routes.org_audit_events._require_postgres"),
         patch("api.routes.org_audit_events.query_data_audit_log", return_value=[]),
@@ -62,4 +62,4 @@ def test_org_scoped_key_allowed_on_org_audit_events(org_api_client: TestClient) 
             "/api/organizations/org-a/audit-events",
             headers={"X-API-Key": "key-a"},
         )
-    assert response.status_code == 200
+    assert response.status_code == 403

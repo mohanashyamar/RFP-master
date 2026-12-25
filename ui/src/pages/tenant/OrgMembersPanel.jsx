@@ -1,7 +1,8 @@
 import PropTypes from 'prop-types'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { inviteOrgMember, listOrgMembers, replaceOrgMembers } from '../../studio/org-api'
+import { listOrgMembers, replaceOrgMembers } from '../../studio/org-api'
+import { OrgInvitationsPanel } from './OrgInvitationsPanel'
 
 const ROLE_OPTIONS = [
   { value: 'member', label: 'Member' },
@@ -13,11 +14,6 @@ const CLASS = {
   postgresText: 'text-sm text-slate-600',
   container: 'space-y-4',
   sectionTitle: 'text-sm font-medium text-slate-800',
-  inviteBox: 'space-y-3 rounded-lg border border-slate-200 p-3',
-  inviteRow: 'flex flex-wrap items-end gap-2',
-  label: 'block text-xs font-medium text-slate-600',
-  input: 'mt-1 w-full min-w-40 border border-slate-300 rounded-md px-2 py-1 text-sm',
-  inviteBtn: 'text-xs px-3 py-1.5 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50',
   errorBox: 'text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2',
   memberList: 'space-y-2',
   memberRow: 'flex flex-wrap items-center gap-2 border border-slate-200 rounded-lg px-3 py-2',
@@ -81,13 +77,8 @@ export const OrgMembersPanel = ({ orgId }) => {
   const [members, setMembers] = useState([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [inviting, setInviting] = useState(false)
   const [error, setError] = useState('')
   const [postgresRequired, setPostgresRequired] = useState(false)
-  const [inviteEmail, setInviteEmail] = useState('')
-  const [invitePassword, setInvitePassword] = useState('')
-  const [inviteRole, setInviteRole] = useState('member')
-  const [invitedMcpSecret, setInvitedMcpSecret] = useState('')
 
   const loadMembers = useCallback(async () => {
     if (!orgId) return
@@ -121,44 +112,6 @@ export const OrgMembersPanel = ({ orgId }) => {
 
   const handleRemoveRow = (index) => {
     setMembers((prev) => prev.filter((_, idx) => idx !== index))
-  }
-
-  const handleInvite = async (event) => {
-    event.preventDefault()
-    if (!orgId) return
-    const email = inviteEmail.trim()
-    if (!email) return
-    setInviting(true)
-    setError('')
-    setInvitedMcpSecret('')
-    try {
-      const body = { email, role: inviteRole }
-      const password = invitePassword.trim()
-      if (password) body.password = password
-      const data = await inviteOrgMember(orgId, body)
-      if (data?.mcp_api_key?.key_secret) {
-        setInvitedMcpSecret(data.mcp_api_key.key_secret)
-        toast.success('Member invited — copy their MCP API key now')
-      } else {
-        toast.success('Member invited')
-      }
-      if (data?.member) {
-        setMembers((prev) => {
-          const without = prev.filter((member) => member.user_id !== data.member.user_id)
-          return [...without, data.member]
-        })
-      } else {
-        await loadMembers()
-      }
-      setInviteEmail('')
-      setInvitePassword('')
-    } catch (err) {
-      const message = err.message || 'Failed to invite member'
-      setError(message)
-      toast.error(message)
-    } finally {
-      setInviting(false)
-    }
   }
 
   const handleSave = async () => {
@@ -204,64 +157,7 @@ export const OrgMembersPanel = ({ orgId }) => {
           {error}
         </p>
       )}
-      <form className={CLASS.inviteBox} onSubmit={handleInvite}>
-        <p className={CLASS.sectionTitle}>Invite member by email</p>
-        <div className={CLASS.inviteRow}>
-          <label className="flex-1 min-w-40">
-            <span className={CLASS.label}>Email</span>
-            <input
-              type="email"
-              required
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              className={CLASS.input}
-              aria-label="Invite email"
-            />
-          </label>
-          <label className="flex-1 min-w-40">
-            <span className={CLASS.label}>Initial password (new users)</span>
-            <input
-              type="password"
-              value={invitePassword}
-              onChange={(e) => setInvitePassword(e.target.value)}
-              className={CLASS.input}
-              aria-label="Initial password for new user"
-              autoComplete="new-password"
-            />
-          </label>
-          <label>
-            <span className={CLASS.label}>Role</span>
-            <select
-              value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value)}
-              className={CLASS.input}
-              aria-label="Invite role"
-            >
-              {ROLE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="submit" disabled={inviting} className={CLASS.inviteBtn}>
-            {inviting ? 'Inviting…' : 'Invite'}
-          </button>
-        </div>
-        <p className="text-xs text-slate-500">
-          New users need an initial password (they will be prompted to change it). Existing users
-          only need their email. An MCP API key is provisioned by default — copy it from the box
-          below when shown.
-        </p>
-        {invitedMcpSecret && (
-          <div className="space-y-1">
-            <p className="text-xs font-medium text-emerald-800">Invite MCP API key (shown once)</p>
-            <div className="text-xs bg-slate-900 text-slate-100 rounded-lg px-3 py-2 font-mono break-all">
-              {invitedMcpSecret}
-            </div>
-          </div>
-        )}
-      </form>
+      <OrgInvitationsPanel orgId={orgId} />
       <p className={CLASS.sectionTitle}>Members</p>
       <ul className={CLASS.memberList}>
         {members.map((member, index) => (

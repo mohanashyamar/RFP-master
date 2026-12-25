@@ -14,6 +14,8 @@ Run with: uvicorn api.main:app --host 0.0.0.0 --port 8000
 
 from __future__ import annotations
 
+from local_rag.branding import app_display_name
+
 
 
 import sys
@@ -24,11 +26,18 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 
+if str(_ROOT) not in sys.path:
+
+    sys.path.insert(0, str(_ROOT))
+
 if str(_ROOT / "src") not in sys.path:
 
     sys.path.insert(0, str(_ROOT / "src"))
 
 
+from api.migration_boot import migrate_before_import
+
+migrate_before_import(_ROOT)
 
 from local_rag.adapters.fastapi.factory import create_api_app
 
@@ -47,6 +56,14 @@ from api.routes import (
     admin_vector_db,
 
     auth,
+
+    auth_trial,
+
+    auth_invitations,
+    auth_self_service,
+    auth_mfa,
+    auth_sessions,
+    auth_workspace,
 
     config,
 
@@ -108,11 +125,22 @@ from api.routes import (
 
     auth_sso,
 
+    auth_social,
+    auth_passwordless,
+    auth_passkeys,
+    auth_account,
+
+    org_invitations,
+
     org_query,
 
     org_ingest_ops,
 
     project_ingest,
+
+    project_connectors,
+    project_agentic,
+    project_eval,
 
     project_query,
 
@@ -130,6 +158,10 @@ from api.routes import (
 
     templates,
 
+    citation_preview,
+
+    openai_compat,
+
     v1,
 
 )
@@ -145,6 +177,16 @@ from local_rag.db.audit_retention_scheduler import (
 from api.services.org_runtime import shutdown_org_registry
 
 from api.services.project_runtime import shutdown_project_registry
+
+
+def _on_startup() -> None:
+    from local_rag.runtime.model_download_guard import enforce_model_download_policy
+
+    enforce_model_download_policy()
+    start_audit_retention_scheduler()
+    from api.services.demo_workspace import schedule_demo_workspace_seed
+
+    schedule_demo_workspace_seed()
 
 from local_rag.logger import log
 
@@ -172,13 +214,13 @@ def _shutdown_runtimes() -> None:
 
 app = create_api_app(
 
-    title="SmartD API",
+    title=f"{app_display_name()} API",
 
     description=(
 
         "Hybrid RAG retrieval pipeline (Chroma dense + BM25 sparse + CrossEncoder rerank) "
 
-        "for SmartD knowledge bases. Returns ranked knowledge-base chunks; answer synthesis "
+        f"for {app_display_name()} knowledge bases. Returns ranked knowledge-base chunks; answer synthesis "
 
         "is delegated to the caller's LLM."
 
@@ -189,6 +231,8 @@ app = create_api_app(
     routers=[
 
         auth.router,
+
+        auth_trial.router,
 
         v1.router,
 
@@ -272,7 +316,26 @@ app = create_api_app(
 
         auth_sso.router,
 
+        auth_social.router,
+
+        auth_invitations.router,
+        auth_self_service.router,
+        auth_mfa.router,
+        auth_sessions.router,
+        auth_workspace.router,
+        auth_passwordless.router,
+        auth_passkeys.router,
+        auth_account.router,
+
+        org_invitations.router,
+
         project_runtime.router,
+
+        project_connectors.router,
+
+        project_agentic.router,
+
+        project_eval.router,
 
         project_query.router,
 
@@ -298,11 +361,15 @@ app = create_api_app(
 
         admin_vector_db.router,
 
+        citation_preview.router,
+
+        openai_compat.router,
+
     ],
 
     on_shutdown=_shutdown_runtimes,
 
-    on_startup=start_audit_retention_scheduler,
+    on_startup=_on_startup,
 
 )
 

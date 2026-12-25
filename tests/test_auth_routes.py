@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -92,7 +93,7 @@ def _org_grants(*org_ids: str) -> list[OrgGrant]:
 
 
 @contextmanager
-def _postgres_unavailable():
+def _postgres_unavailable(*_args, **_kwargs):
     raise RuntimeError("Postgres unavailable in auth route unit tests")
     yield  # pragma: no cover
 
@@ -106,14 +107,48 @@ def auth_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("AUTH_LOGIN_RATE_LIMIT_ENABLED", "0")
     monkeypatch.setattr("local_rag.config.reload_runtime_config", lambda: None)
     monkeypatch.setattr("local_rag.db.postgres.get_postgres_connection", _postgres_unavailable)
+
+    def _keys_from_env():
+        raw = os.environ.get("SMARTD_API_KEYS", "").strip()
+        if not raw:
+            return {}, {}
+        from local_rag.security.api_key_registry import _parse_scoped_keys
+
+        return _parse_scoped_keys(raw)
+
+    monkeypatch.setattr(
+        "local_rag.security.postgres_api_keys.load_postgres_api_key_registries",
+        _keys_from_env,
+    )
+    monkeypatch.setattr(
+        "local_rag.security.postgres_api_keys.touch_api_key_last_used",
+        lambda _key_hash: None,
+    )
+    from local_rag.security.api_key_cache import invalidate_api_key_cache
+
+    invalidate_api_key_cache()
+    def _default_security_policy(org_id=None):
+        return OrgSecurityConfigRow(org_id=(org_id or "default"))
+
+    # Callers bind these names at import time, so patch the modules that use them.
     monkeypatch.setattr(
         "local_rag.security.org_security_policy.resolve_org_security_policy",
-        lambda org_id=None: OrgSecurityConfigRow(org_id=(org_id or "default")),
+        _default_security_policy,
+    )
+    monkeypatch.setattr(
+        "local_rag.security.auth_policy.resolve_org_security_policy",
+        _default_security_policy,
     )
     monkeypatch.setattr("local_rag.security.auth_policy.get_user_org_grants", lambda user_id: [])
     monkeypatch.setattr("local_rag.security.user_mfa_store.is_user_mfa_verified", lambda user_id: False)
+    monkeypatch.setattr("local_rag.security.auth_policy.is_user_mfa_verified", lambda user_id: False)
+    monkeypatch.setattr("api.services.login_mfa.is_user_mfa_verified", lambda user_id: False)
     monkeypatch.setattr(
         "local_rag.security.user_mfa_store.verify_user_mfa_code",
+        lambda user_id, code: True,
+    )
+    monkeypatch.setattr(
+        "api.services.login_mfa.verify_user_mfa_code",
         lambda user_id, code: True,
     )
     monkeypatch.setattr("local_rag.db.audit.audit_login", lambda **kwargs: None)
@@ -136,10 +171,10 @@ def test_login_returns_tokens(auth_env: None) -> None:
         password_hash=fixture_stub_stored_hash(),
     )
     with (
-        patch("api.routes.auth.get_user_by_email", return_value=user),
-        patch("api.routes.auth.verify_password_or_dummy", return_value=True),
-        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("org-a")),
-        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object())),
+        patch("api.routes.auth.get_user_by_email", return_value=user, autospec=True),
+        patch("api.routes.auth.verify_password_or_dummy", return_value=True, autospec=True),
+        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("org-a"), autospec=True),
+        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object()), autospec=True),
     ):
         client = _auth_client()
         response = client.post(
@@ -165,8 +200,8 @@ def test_login_inactive_user_returns_401(auth_env: None) -> None:
         password_hash=fixture_stub_stored_hash(),
     )
     with (
-        patch("api.routes.auth.get_user_by_email", return_value=user),
-        patch("api.routes.auth.verify_password_or_dummy", return_value=True),
+        patch("api.routes.auth.get_user_by_email", return_value=user, autospec=True),
+        patch("api.routes.auth.verify_password_or_dummy", return_value=True, autospec=True),
     ):
         client = _auth_client()
         response = client.post(
@@ -179,8 +214,8 @@ def test_login_inactive_user_returns_401(auth_env: None) -> None:
 
 def test_login_invalid_password_returns_401(auth_env: None) -> None:
     with (
-        patch("api.routes.auth.get_user_by_email", return_value=None),
-        patch("api.routes.auth.verify_password_or_dummy", return_value=False),
+        patch("api.routes.auth.get_user_by_email", return_value=None, autospec=True),
+        patch("api.routes.auth.verify_password_or_dummy", return_value=False, autospec=True),
     ):
         client = _auth_client()
         response = client.post(
@@ -194,8 +229,8 @@ def test_login_exempt_from_api_key_middleware(auth_env: None) -> None:
     required_key = fixture_api_key("required")
     with patch.dict("os.environ", {"SMARTD_API_KEY": required_key}, clear=False):
         with (
-            patch("api.routes.auth.get_user_by_email", return_value=None),
-            patch("api.routes.auth.verify_password_or_dummy", return_value=False),
+            patch("api.routes.auth.get_user_by_email", return_value=None, autospec=True),
+            patch("api.routes.auth.verify_password_or_dummy", return_value=False, autospec=True),
         ):
             client = _auth_client()
             response = client.post(
@@ -230,8 +265,8 @@ def test_register_creates_user_for_admin(auth_env: None) -> None:
     )
     with patch.dict("os.environ", {"SMARTD_API_KEY": admin_key}, clear=False):
         with (
-            patch("api.routes.auth.get_user_by_email", return_value=None),
-            patch("api.routes.auth.create_user", return_value=created),
+            patch("api.routes.auth.get_user_by_email", return_value=None, autospec=True),
+            patch("api.routes.auth.create_user", return_value=created, autospec=True),
         ):
             client = _auth_client()
             response = client.post(
@@ -265,13 +300,13 @@ def test_me_returns_profile(auth_env: None) -> None:
         token_version=1,
     )
     with (
-        patch("api.deps.auth.get_user_by_id", return_value=user),
-        patch("api.middleware.api_key.get_user_by_id", return_value=user),
-        patch("api.routes.auth.get_user_by_id", return_value=user),
-        patch("api.deps.auth.get_user_org_grants", return_value=_org_grants("org-a")),
-        patch("api.deps.auth.load_user_scope_snapshot", return_value=snapshot),
-        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),
-        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("org-a")),
+        patch("api.deps.auth.get_user_by_id", return_value=user, autospec=True),
+        patch("api.middleware.api_key.get_user_by_id", return_value=user, autospec=True),
+        patch("api.routes.auth.get_user_by_id", return_value=user, autospec=True),
+        patch("api.deps.auth.get_user_org_grants", return_value=_org_grants("org-a"), autospec=True),
+        patch("api.deps.auth.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("org-a"), autospec=True),
     ):
         client = _auth_client()
         response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
@@ -296,10 +331,10 @@ def test_refresh_rotates_tokens(auth_env: None) -> None:
         revoked_at=None,
     )
     with (
-        patch("api.routes.auth.get_refresh_token_by_plaintext", return_value=record),
-        patch("api.routes.auth.get_user_by_id", return_value=user),
-        patch("api.routes.auth.revoke_refresh_token", return_value=True),
-        patch("api.routes.auth.issue_refresh_token", return_value=("new-refresh", record)),
+        patch("api.routes.auth.get_refresh_token_by_plaintext", return_value=record, autospec=True),
+        patch("api.routes.auth.get_user_by_id", return_value=user, autospec=True),
+        patch("api.routes.auth.revoke_refresh_token", return_value=True, autospec=True),
+        patch("api.routes.auth.issue_refresh_token", return_value=("new-refresh", record), autospec=True),
     ):
         client = _auth_client()
         response = client.post(
@@ -322,9 +357,9 @@ def test_vendor_login_returns_must_change_password(auth_env: None) -> None:
         must_change_password=True,
     )
     with (
-        patch("api.routes.auth.get_user_by_email", return_value=user),
-        patch("api.routes.auth.verify_password_or_dummy", return_value=True),
-        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object())),
+        patch("api.routes.auth.get_user_by_email", return_value=user, autospec=True),
+        patch("api.routes.auth.verify_password_or_dummy", return_value=True, autospec=True),
+        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object()), autospec=True),
     ):
         client = _auth_client()
         response = client.post(
@@ -346,8 +381,8 @@ def test_org_login_rejects_platform_admin(auth_env: None) -> None:
         password_hash=fixture_stub_stored_hash(),
     )
     with (
-        patch("api.routes.auth.get_user_by_email", return_value=user),
-        patch("api.routes.auth.verify_password_or_dummy", return_value=True),
+        patch("api.routes.auth.get_user_by_email", return_value=user, autospec=True),
+        patch("api.routes.auth.verify_password_or_dummy", return_value=True, autospec=True),
     ):
         client = _auth_client()
         response = client.post(
@@ -369,10 +404,10 @@ def test_org_login_succeeds_for_org_grant(auth_env: None) -> None:
         must_change_password=True,
     )
     with (
-        patch("api.routes.auth.get_user_by_email", return_value=user),
-        patch("api.routes.auth.verify_password_or_dummy", return_value=True),
-        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("default")),
-        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object())),
+        patch("api.routes.auth.get_user_by_email", return_value=user, autospec=True),
+        patch("api.routes.auth.verify_password_or_dummy", return_value=True, autospec=True),
+        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("default"), autospec=True),
+        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object()), autospec=True),
     ):
         client = _auth_client()
         response = client.post(
@@ -395,10 +430,10 @@ def test_org_login_normalizes_org_id_case(auth_env: None) -> None:
         must_change_password=True,
     )
     with (
-        patch("api.routes.auth.get_user_by_email", return_value=user),
-        patch("api.routes.auth.verify_password_or_dummy", return_value=True),
-        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("default")),
-        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object())),
+        patch("api.routes.auth.get_user_by_email", return_value=user, autospec=True),
+        patch("api.routes.auth.verify_password_or_dummy", return_value=True, autospec=True),
+        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("default"), autospec=True),
+        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object()), autospec=True),
     ):
         client = _auth_client()
         response = client.post(
@@ -442,15 +477,17 @@ def test_change_password_clears_must_change_flag(auth_env: None) -> None:
         must_change_password=True,
     )
     with (
-        patch("api.routes.auth.get_user_by_id", return_value=user),
-        patch("api.routes.auth.verify_password_or_dummy", side_effect=[True, False]),
-        patch("api.routes.auth.change_user_password", return_value=updated),
-        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object())),
-        patch("api.deps.auth.get_user_by_id", return_value=user),
-        patch("api.middleware.api_key.get_user_by_id", return_value=user),
-        patch("api.deps.auth.get_user_org_grants", return_value=_org_grants("default")),
-        patch("api.deps.auth.load_user_scope_snapshot", return_value=snapshot),
-        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),
+        patch("api.routes.auth.get_user_by_id", return_value=user, autospec=True),
+        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("default"), autospec=True),
+        patch("local_rag.security.sso_policy.password_login_blocked_for_org", return_value=False, autospec=True),
+        patch("api.routes.auth.verify_password_or_dummy", side_effect=[True, False], autospec=True),
+        patch("api.routes.auth.change_user_password", return_value=updated, autospec=True),
+        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object()), autospec=True),
+        patch("api.deps.auth.get_user_by_id", return_value=user, autospec=True),
+        patch("api.middleware.api_key.get_user_by_id", return_value=user, autospec=True),
+        patch("api.deps.auth.get_user_org_grants", return_value=_org_grants("default"), autospec=True),
+        patch("api.deps.auth.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot, autospec=True),
     ):
         client = _auth_client()
         response = client.post(
@@ -484,13 +521,13 @@ def test_me_returns_multi_org_grants(auth_env: None) -> None:
         token_version=1,
     )
     with (
-        patch("api.deps.auth.get_user_by_id", return_value=user),
-        patch("api.middleware.api_key.get_user_by_id", return_value=user),
-        patch("api.routes.auth.get_user_by_id", return_value=user),
-        patch("api.deps.auth.get_user_org_grants", return_value=_org_grants("acme", "beta")),
-        patch("api.deps.auth.load_user_scope_snapshot", return_value=snapshot),
-        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),
-        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("acme", "beta")),
+        patch("api.deps.auth.get_user_by_id", return_value=user, autospec=True),
+        patch("api.middleware.api_key.get_user_by_id", return_value=user, autospec=True),
+        patch("api.routes.auth.get_user_by_id", return_value=user, autospec=True),
+        patch("api.deps.auth.get_user_org_grants", return_value=_org_grants("acme", "beta"), autospec=True),
+        patch("api.deps.auth.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("acme", "beta"), autospec=True),
     ):
         client = _auth_client()
         response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
@@ -498,6 +535,32 @@ def test_me_returns_multi_org_grants(auth_env: None) -> None:
     body = response.json()
     assert body["org_grants"] == ["acme", "beta"]
     assert {item["org_id"] for item in body["org_memberships"]} == {"acme", "beta"}
+
+
+def test_password_login_rejected_when_org_forces_sso(auth_env: None) -> None:
+    user = _FakeUser(
+        id="tenant-1",
+        email="tenant@acme.test",
+        display_name="Tenant",
+        is_active=True,
+        is_platform_admin=False,
+        token_version=1,
+        password_hash=fixture_stub_stored_hash(),
+    )
+    with (
+        patch("api.routes.auth.get_user_by_email", return_value=user, autospec=True),
+        patch("api.routes.auth.verify_password_or_dummy", return_value=True, autospec=True),
+        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("acme"), autospec=True),
+        patch("local_rag.security.sso_policy.password_login_blocked_for_org", return_value=True, autospec=True),
+        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object()), autospec=True),
+    ):
+        client = _auth_client()
+        response = client.post(
+            "/api/auth/login",
+            json=_email_login_json("tenant@acme.test"),
+        )
+    assert response.status_code == 403
+    assert "SSO" in str(response.json()["detail"])
 
 
 def test_email_login_single_org_grant_for_audit(auth_env: None) -> None:
@@ -511,10 +574,10 @@ def test_email_login_single_org_grant_for_audit(auth_env: None) -> None:
         password_hash=fixture_stub_stored_hash(),
     )
     with (
-        patch("api.routes.auth.get_user_by_email", return_value=user),
-        patch("api.routes.auth.verify_password_or_dummy", return_value=True),
-        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("acme")),
-        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object())),
+        patch("api.routes.auth.get_user_by_email", return_value=user, autospec=True),
+        patch("api.routes.auth.verify_password_or_dummy", return_value=True, autospec=True),
+        patch("api.routes.auth.get_user_org_grants", return_value=_org_grants("acme"), autospec=True),
+        patch("api.routes.auth.issue_refresh_token", return_value=("refresh-plain", object()), autospec=True),
     ):
         client = _auth_client()
         response = client.post(

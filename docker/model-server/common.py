@@ -46,29 +46,54 @@ def local_dir_name(model_id: str) -> str:
 def hub_id_from_local_dir(dir_name: str) -> str:
     if "/" in dir_name:
         return dir_name
+    if "__" in dir_name:
+        org, rest = dir_name.split("__", 1)
+        if org and rest:
+            return f"{org}/{rest}"
     idx = dir_name.find("-")
     if idx <= 0:
         return dir_name
     return f"{dir_name[:idx]}/{dir_name[idx + 1:]}"
 
 
+def _is_filesystem_model_ref(model_id: str) -> bool:
+    return model_id.startswith("/") or (len(model_id) > 1 and model_id[1] == ":")
+
+
+def _hub_id_for_lookup(model_id: str) -> str:
+    if _is_filesystem_model_ref(model_id):
+        return hub_id_from_local_dir(Path(model_id).name)
+    return model_id
+
+
+def _existing_dir(path: Path) -> str | None:
+    if path.is_dir():
+        return str(path)
+    return None
+
+
 def resolve_local_model_ref(model_id: str) -> str:
     mid = (model_id or "").strip()
-    if mid.startswith("/") or (len(mid) > 1 and mid[1] == ":"):
-        candidate = Path(mid)
-        if candidate.is_dir():
-            return str(candidate)
+    if _is_filesystem_model_ref(mid):
+        found = _existing_dir(Path(mid))
+        if found:
+            return found
+    hub_id = _hub_id_for_lookup(mid)
+    catalog_name = hub_id.replace("/", "__")
+    hyphen_name = local_dir_name(hub_id)
     root = Path(os.getenv("LOCAL_MODELS_DIR", "/app/models/local"))
     if root.is_dir():
-        candidate = root / local_dir_name(mid)
-        if candidate.is_dir():
-            return str(candidate)
+        for name in (catalog_name, hyphen_name, local_dir_name(mid)):
+            found = _existing_dir(root / name)
+            if found:
+                return found
     models_root = Path(os.getenv("MODELS_ROOT", "/models"))
     for sub in ("embedding", "reranking", "llm"):
-        candidate = models_root / sub / local_dir_name(mid.replace("/", "__"))
-        if candidate.is_dir():
-            return str(candidate)
-    return mid
+        for name in (catalog_name, local_dir_name(catalog_name), hyphen_name):
+            found = _existing_dir(models_root / sub / name)
+            if found:
+                return found
+    return hub_id
 
 
 def scan_local_model_ids() -> list[str]:
@@ -80,6 +105,50 @@ def scan_local_model_ids() -> list[str]:
 
 def preload_enabled() -> bool:
     return os.getenv("MODEL_SERVER_PRELOAD", "false").strip().lower() in {"1", "true", "yes"}
+
+
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def model_auto_download_allowed() -> bool:
+    """Automatic Hugging Face downloads require explicit ALLOW_MODEL_AUTO_DOWNLOAD=true."""
+    return os.getenv("ALLOW_MODEL_AUTO_DOWNLOAD", "false").strip().lower() in _TRUE_VALUES
+
+
+def enforce_model_download_policy() -> bool:
+    """Force HF/Transformers offline unless automatic downloads are explicitly allowed."""
+    if model_auto_download_allowed():
+        os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+        return False
+    for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_DATASETS_OFFLINE"):
+        os.environ[name] = "1"
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+    return True
+
+
+def download_disabled_message(model_ref: str) -> str:
+    return (
+        f"Model weights for '{model_ref}' are not present locally and automatic model downloads are "
+        "disabled (ALLOW_MODEL_AUTO_DOWNLOAD=false). Mount pre-downloaded weights, or set "
+        "ALLOW_MODEL_AUTO_DOWNLOAD=true to opt in."
+    )
+
+
+def download_on_start_enabled() -> bool:
+    if not model_auto_download_allowed():
+        return False
+    return os.getenv("MODEL_SERVER_DOWNLOAD_ON_START", "true").strip().lower() in {"1", "true", "yes"}
+
+
+def startup_embedding_models() -> list[str]:
+    models = ["BAAI/bge-small-en-v1.5", default_embed_id()]
+    extra = os.getenv("MODEL_SERVER_STARTUP_MODELS", "")
+    models.extend(item.strip() for item in extra.split(",") if item.strip())
+    unique: list[str] = []
+    for model_id in models:
+        if model_id not in unique:
+            unique.append(model_id)
+    return unique
 
 
 def listen_port(default: str = "8002") -> int:

@@ -36,7 +36,7 @@ router = APIRouter(prefix="/api/organizations", tags=["organizations"])
 
 
 class OrgQueryRequest(BaseModel):
-    query: str = Field(..., min_length=1)
+    query: str = Field(..., min_length=1, max_length=4000)
     question: str | None = Field(
         default=None,
         description="For generate; defaults to query when omitted.",
@@ -51,6 +51,8 @@ class OrgQueryRequest(BaseModel):
         default_factory=list,
         description="Optional additional query phrasings for higher recall.",
     )
+    agentic: bool = False
+    agentic_max_steps: int = Field(default=3, ge=1, le=4)
     filter_source: str | None = None
     filter_doc_type: str | None = None
     filter_team: str | None = None
@@ -69,7 +71,7 @@ class OrgGenerateRequest(OrgQueryRequest):
     """Backward-compatible body for /generate routes (generate implied)."""
 
     generate: bool = True
-    question: str = Field(..., min_length=1)
+    question: str = Field(..., min_length=1, max_length=4000)
 
 
 def _filters_from_request(req: OrgQueryRequest) -> OrgQueryFilters:
@@ -118,9 +120,9 @@ async def query_organization(
     req: OrgQueryRequest,
 ) -> dict[str, Any]:
     """Primary org query: search by default; set generate=true for a full answer."""
-    with org_scoped_execution(org_id, scope_node_id=req.scope_node_id) as scope:
-        where = build_chroma_where(_filters_from_request(req), scope.org_id, scope.project_ids)
-        try:
+    try:
+        with org_scoped_execution(org_id, scope_node_id=req.scope_node_id) as scope:
+            where = build_chroma_where(_filters_from_request(req), scope.org_id, scope.project_ids)
             if req.generate:
                 payload = await run_org_generate(
                     scope,
@@ -128,6 +130,8 @@ async def query_organization(
                     max_results=req.max_results,
                     where=where,
                     query_variants=req.query_variants or None,
+                    agentic=req.agentic,
+                    agentic_max_steps=req.agentic_max_steps,
                 )
                 from api.middleware.usage_metering import emit_usage_event
 
@@ -140,14 +144,16 @@ async def query_organization(
                 max_results=req.max_results,
                 where=where,
                 query_variants=req.query_variants or None,
+                agentic=req.agentic,
+                agentic_max_steps=req.agentic_max_steps,
             )
             from api.middleware.usage_metering import emit_usage_event
 
             emit_usage_event(org_id=org_id, event_type="search", metadata={"max_results": req.max_results})
             _record_query_audit(org_id, req, action="search")
             return payload
-        except OrgIsolationError as exc:
-            raise_from_exception(exc, status_code=403)
+    except OrgIsolationError as exc:
+        raise_from_exception(exc, status_code=403)
 
 
 @router.post("/{org_id}/query/stream", responses=_ORG_STREAM_RESPONSES)
@@ -168,6 +174,8 @@ async def query_organization_stream(
                     max_results=req.max_results,
                     where=where,
                     query_variants=req.query_variants or None,
+                    agentic=req.agentic,
+                    agentic_max_steps=req.agentic_max_steps,
                 )
                 from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES
 
@@ -189,7 +197,7 @@ async def query_organization_stream(
                 ):
                     answer_parts.append(token)
                     yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
-                answer = finalize_scoped_answer(answer_parts)
+                answer = finalize_scoped_answer(answer_parts, ctx)
                 generation_ms = (time.perf_counter() - started) * 1000
                 payload = org_generate_payload(
                     question=question,

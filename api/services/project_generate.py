@@ -12,7 +12,6 @@ from fastapi import HTTPException
 from api.errors import raise_from_exception
 
 from local_rag import llm, vectorstore
-from local_rag.generation.config import generation_from_manifest
 from local_rag.generation.pipeline import GenerationPipeline
 from local_rag.generation.prompts import build_user_message
 from local_rag.generation.runtime import generation_llm_env
@@ -27,6 +26,7 @@ from local_rag.generation.status import (
     RETRIEVAL_NO_LLM_STATUSES,
     resolve_generation_api_status,
 )
+from local_rag.eval.faithfulness import evaluate_faithfulness
 from local_rag.tool_output_sanitize import sanitize_generation_answer
 from api.models import ChunkResult
 from api.routes.generate import GenerateRequest
@@ -68,17 +68,25 @@ def _generate_metadata_dict(outcome: object, *, generation_ms: float) -> dict[st
     return payload
 
 
-def _no_match_payload(req: GenerateRequest, outcome: object) -> dict[str, Any]:
+def _no_match_payload(
+    req: GenerateRequest,
+    outcome: object,
+    *,
+    agentic_trace: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     ranked = outcome.results
     sources = list({r.source for r in ranked})
+    no_match_answer = "Information not found in knowledge base."
     return {
         "question": req.question,
-        "answer": "Information not found in knowledge base.",
+        "answer": no_match_answer,
         "sources": sources,
         "results": [],
-        "status": resolve_generation_api_status(outcome.status, "Information not found in knowledge base."),
+        "status": resolve_generation_api_status(outcome.status, no_match_answer),
         "message": outcome.message,
         "metadata": _generate_metadata_dict(outcome, generation_ms=0.0),
+        "faithfulness": evaluate_faithfulness(no_match_answer, ranked).to_dict(),
+        **({"agentic_trace": agentic_trace} if agentic_trace is not None else {}),
     }
 
 
@@ -88,18 +96,22 @@ def _results_payload(
     answer: str | None,
     *,
     generation_ms: float,
+    agentic_trace: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     ranked = outcome.results
     sources = list({r.source for r in ranked})
     results = [ChunkResult.from_search_result(r).model_dump() for r in ranked]
+    safe_answer = sanitize_generation_answer(answer)
     return {
         "question": req.question,
-        "answer": sanitize_generation_answer(answer),
+        "answer": safe_answer,
         "sources": sources,
         "results": results,
         "status": resolve_generation_api_status(outcome.status, answer),
         "message": outcome.message,
         "metadata": _generate_metadata_dict(outcome, generation_ms=generation_ms),
+        "faithfulness": evaluate_faithfulness(safe_answer, ranked).to_dict(),
+        **({"agentic_trace": agentic_trace} if agentic_trace is not None else {}),
     }
 
 
@@ -141,27 +153,75 @@ async def _retrieve_and_build_payload(
     from local_rag.org.storage import require_project_org_id
 
     org_id = require_project_org_id(project_id)
-    org_id = require_project_org_id(project_id)
     pipeline = GenerationPipeline(
         manifest_dict,
         ctx=warm.rag_ctx if warm is not None else None,
         org_id=org_id,
     )
-    try:
-        result = await pipeline.retrieve_and_generate(
+    agentic_trace: dict[str, Any] | None = None
+    if getattr(req, "agentic", False):
+        from local_rag.retrieval.agentic import run_agentic_retrieval
+
+        agentic_res = run_agentic_retrieval(
             question=req.question,
+            org_id=org_id,
+            project_id=project_id,
             max_results=req.max_results,
             where=where,
-            query_variants=req.query_variants or None,
+            rag_ctx=warm.rag_ctx if warm is not None else None,
+            max_steps=getattr(req, "agentic_max_steps", 3),
         )
-    except ValueError as exc:
-        raise_from_exception(exc, status_code=400)
-    except Exception as exc:
-        from api.safe_errors import LLM_UNAVAILABLE_DETAIL
+        outcome = agentic_res.outcome
+        agentic_trace = agentic_res.trace.to_dict()
+        result = None
+        if outcome.status not in RETRIEVAL_NO_LLM_STATUSES and pipeline.config.enabled:
+            try:
+                context = pipeline.compile_context(outcome.results)
+                user_message = build_user_message(
+                    user_template=pipeline.config.user_template,
+                    question=req.question,
+                    context=context,
+                )
+                t0 = time.perf_counter()
+                with generation_llm_env(pipeline.config, org_id=org_id):
+                    raw_ans = await llm.generate_async(
+                        req.question,
+                        context,
+                        system=pipeline.config.effective_system_prompt(),
+                        user_message=user_message,
+                        max_tokens=pipeline.config.max_output_tokens,
+                        temperature=pipeline.config.temperature,
+                    )
+                from local_rag.generation.grounding import finalize_generated_answer
 
-        log.warning("[generation] LLM call failed project=%s: %s", project_id, exc)
-        raise HTTPException(status_code=502, detail=LLM_UNAVAILABLE_DETAIL) from exc
-    outcome = result.outcome
+                gen_answer = finalize_generated_answer(raw_ans, context)
+                gen_ms = (time.perf_counter() - t0) * 1000
+            except Exception as exc:
+                from api.safe_errors import LLM_UNAVAILABLE_DETAIL
+
+                log.warning("[generation] Agentic LLM call failed project=%s: %s", project_id, exc)
+                raise HTTPException(status_code=502, detail=LLM_UNAVAILABLE_DETAIL) from exc
+        else:
+            gen_answer = None
+            gen_ms = 0.0
+    else:
+        try:
+            result = await pipeline.retrieve_and_generate(
+                question=req.question,
+                max_results=req.max_results,
+                where=where,
+                query_variants=req.query_variants or None,
+            )
+        except ValueError as exc:
+            raise_from_exception(exc, status_code=400)
+        except Exception as exc:
+            from api.safe_errors import LLM_UNAVAILABLE_DETAIL
+
+            log.warning("[generation] LLM call failed project=%s: %s", project_id, exc)
+            raise HTTPException(status_code=502, detail=LLM_UNAVAILABLE_DETAIL) from exc
+        outcome = result.outcome
+        gen_answer = result.answer
+        gen_ms = result.generation_ms
     from local_rag.retrieval.http_audit import audit_retrieval_outcome
 
     audit_retrieval_outcome(
@@ -171,13 +231,42 @@ async def _retrieve_and_build_payload(
         extra={"project_id": project_id},
     )
     if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
-        return _no_match_payload(req, outcome)
-    if result.answer is None:
-        return _results_payload(req, outcome, None, generation_ms=result.generation_ms)
-    return _results_payload(req, outcome, result.answer, generation_ms=result.generation_ms)
+        return _no_match_payload(req, outcome, agentic_trace=agentic_trace)
+    if gen_answer is None:
+        from local_rag.generation.extractive import synthesize_extractive_answer
+
+        extractive = synthesize_extractive_answer(req.question, outcome.results)
+        return _results_payload(req, outcome, extractive, generation_ms=gen_ms, agentic_trace=agentic_trace)
+    return _results_payload(req, outcome, gen_answer, generation_ms=gen_ms, agentic_trace=agentic_trace)
 
 
 async def _run_project_generate_scoped(
+    *,
+    project_id: str,
+    req: GenerateRequest,
+    manifest_dict: dict[str, Any],
+    manifest_obj: object,
+    warm: object | None,
+    where: dict | None,
+) -> dict[str, Any]:
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+    from local_rag.org.storage import require_project_org_id
+
+    org_token = set_active_org_id(require_project_org_id(project_id))
+    try:
+        return await _run_project_generate_scoped_inner(
+            project_id=project_id,
+            req=req,
+            manifest_dict=manifest_dict,
+            manifest_obj=manifest_obj,
+            warm=warm,
+            where=where,
+        )
+    finally:
+        reset_active_org_id(org_token)
+
+
+async def _run_project_generate_scoped_inner(
     *,
     project_id: str,
     req: GenerateRequest,
@@ -232,108 +321,137 @@ async def project_generate_event_stream(
     scope_snapshot = warm.snapshot if warm is not None else None
     rag_ctx = warm.rag_ctx if warm is not None else None
 
-    with project_runtime_scope(scope_manifest, scope_snapshot):
-        if warm is None:
-            from local_rag import config as core_config
-            core_config.reload_runtime_config()
-            vectorstore.load()
-        if not vectorstore.is_ready():
-            yield (
-                _SSE_PREFIX
-                + json.dumps(
-                    {
-                        "type": "error",
-                        "detail": "Knowledge base is not ready. Run ingest first.",
-                    }
-                )
-                + "\n\n"
-            )
-            return
-        outcome = None
-        try:
-            try:
-                outcome = execute_retrieval_strict(
-                    query=req.question,
-                    max_results=req.max_results,
-                    where=where,
-                    query_variants=req.query_variants or None,
-                    ctx=rag_ctx,
-                )
-            except KBNotReadyError:
-                yield (
-                    _SSE_PREFIX
-                    + json.dumps(
-                        {
-                            "type": "error",
-                            "detail": "Knowledge base is not ready. Run ingest first.",
-                        }
-                    )
-                    + "\n\n"
-                )
-                return
-            except EmptyKBError:
-                yield (
-                    _SSE_PREFIX
-                    + json.dumps(
-                        {
-                            "type": "error",
-                            "detail": "Knowledge base is empty. Upload documents first.",
-                        }
-                    )
-                    + "\n\n"
-                )
-                return
-            from local_rag.retrieval.http_audit import audit_retrieval_outcome
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
 
-            audit_retrieval_outcome(
-                tool="project_generate_stream",
-                query=req.question,
-                outcome=outcome,
-                extra={"project_id": project_id},
-            )
-            if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
-                yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **_no_match_payload(req, outcome)})}\n\n"
-                return
-            pipeline = GenerationPipeline(manifest_dict, ctx=rag_ctx, org_id=org_id)
-            gen_cfg = generation_from_manifest(manifest_dict)
-            if not gen_cfg.enabled:
-                payload = _results_payload(req, outcome, None, generation_ms=0.0)
-                yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **payload})}\n\n"
-                return
-            context = pipeline.compile_context(outcome.results)
-            user_message = build_user_message(
-                user_template=gen_cfg.user_template,
-                question=req.question,
-                context=context,
-            )
-            t0 = time.perf_counter()
-            answer_parts: list[str] = []
-            with generation_llm_env(gen_cfg, org_id=org_id):
-                async for token in llm.generate_stream_async(
-                    req.question,
-                    context,
-                    system=gen_cfg.effective_system_prompt(),
-                    user_message=user_message,
-                    max_tokens=gen_cfg.max_output_tokens,
-                    temperature=gen_cfg.temperature,
-                ):
-                    answer_parts.append(token)
-                    yield f"{_SSE_PREFIX}{json.dumps({'type': 'token', 'text': token})}\n\n"
-            answer = sanitize_generation_answer("".join(answer_parts))
-            generation_ms = (time.perf_counter() - t0) * 1000
-            payload = _results_payload(req, outcome, answer, generation_ms=generation_ms)
-            yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **payload})}\n\n"
-        except Exception as exc:
-            from api.safe_errors import LLM_UNAVAILABLE_DETAIL
+    org_token = set_active_org_id(org_id)
+    try:
+      with project_runtime_scope(scope_manifest, scope_snapshot):
+          if warm is None:
+              from local_rag import config as core_config
+              core_config.reload_runtime_config()
+              vectorstore.load()
+          if not vectorstore.is_ready():
+              yield (
+                  _SSE_PREFIX
+                  + json.dumps(
+                      {
+                          "type": "error",
+                          "detail": "Knowledge base is not ready. Run ingest first.",
+                      }
+                  )
+                  + "\n\n"
+              )
+              return
+          outcome = None
+          agentic_trace: dict[str, Any] | None = None
+          try:
+              try:
+                  if getattr(req, "agentic", False):
+                      from local_rag.retrieval.agentic import run_agentic_retrieval
 
-            log.warning("Project generate stream failed project_id=%s error=%s", project_id, exc)
-            if outcome is None:
-                yield (
-                    _SSE_PREFIX
-                    + json.dumps({"type": "error", "error": LLM_UNAVAILABLE_DETAIL})
-                    + "\n\n"
-                )
-                return
-            fail_answer = f"{GENERATION_FAILED_PREFIX} {LLM_UNAVAILABLE_DETAIL}"
-            payload = _results_payload(req, outcome, fail_answer, generation_ms=0.0)
-            yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **payload})}\n\n"
+                      agentic_res = run_agentic_retrieval(
+                          question=req.question,
+                          org_id=org_id,
+                          project_id=project_id,
+                          max_results=req.max_results,
+                          where=where,
+                          rag_ctx=rag_ctx,
+                          max_steps=getattr(req, "agentic_max_steps", 3),
+                      )
+                      outcome = agentic_res.outcome
+                      agentic_trace = agentic_res.trace.to_dict()
+                  else:
+                      outcome = execute_retrieval_strict(
+                          query=req.question,
+                          max_results=req.max_results,
+                          where=where,
+                          query_variants=req.query_variants or None,
+                          ctx=rag_ctx,
+                      )
+              except KBNotReadyError:
+                  yield (
+                      _SSE_PREFIX
+                      + json.dumps(
+                          {
+                              "type": "error",
+                              "detail": "Knowledge base is not ready. Run ingest first.",
+                          }
+                      )
+                      + "\n\n"
+                  )
+                  return
+              except EmptyKBError:
+                  yield (
+                      _SSE_PREFIX
+                      + json.dumps(
+                          {
+                              "type": "error",
+                              "detail": "Knowledge base is empty. Upload documents first.",
+                          }
+                      )
+                      + "\n\n"
+                  )
+                  return
+              from local_rag.retrieval.http_audit import audit_retrieval_outcome
+
+              audit_retrieval_outcome(
+                  tool="project_generate_stream",
+                  query=req.question,
+                  outcome=outcome,
+                  extra={"project_id": project_id},
+              )
+              if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
+                  yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **_no_match_payload(req, outcome, agentic_trace=agentic_trace)})}\n\n"
+                  return
+              pipeline = GenerationPipeline(manifest_dict, ctx=rag_ctx, org_id=org_id)
+              gen_cfg = pipeline.config
+              if not gen_cfg.enabled:
+                  from local_rag.generation.extractive import synthesize_extractive_answer
+
+                  extractive = synthesize_extractive_answer(req.question, outcome.results)
+                  yield f"{_SSE_PREFIX}{json.dumps({'type': 'token', 'text': extractive})}\n\n"
+                  payload = _results_payload(req, outcome, extractive, generation_ms=0.0, agentic_trace=agentic_trace)
+                  yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **payload})}\n\n"
+                  return
+              context = pipeline.compile_context(outcome.results)
+              user_message = build_user_message(
+                  user_template=gen_cfg.user_template,
+                  question=req.question,
+                  context=context,
+              )
+              t0 = time.perf_counter()
+              answer_parts: list[str] = []
+              with generation_llm_env(gen_cfg, org_id=org_id):
+                  async for token in llm.generate_stream_async(
+                      req.question,
+                      context,
+                      system=gen_cfg.effective_system_prompt(),
+                      user_message=user_message,
+                      max_tokens=gen_cfg.max_output_tokens,
+                      temperature=gen_cfg.temperature,
+                  ):
+                      answer_parts.append(token)
+                      yield f"{_SSE_PREFIX}{json.dumps({'type': 'token', 'text': token})}\n\n"
+              from local_rag.generation.grounding import finalize_generated_answer
+
+              answer = finalize_generated_answer("".join(answer_parts), context)
+              generation_ms = (time.perf_counter() - t0) * 1000
+              payload = _results_payload(req, outcome, answer, generation_ms=generation_ms, agentic_trace=agentic_trace)
+              yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **payload})}\n\n"
+          except Exception as exc:
+              from api.safe_errors import LLM_UNAVAILABLE_DETAIL
+
+              log.warning("Project generate stream failed project_id=%s error=%s", project_id, exc)
+              if outcome is None:
+                  yield (
+                      _SSE_PREFIX
+                      + json.dumps({"type": "error", "error": LLM_UNAVAILABLE_DETAIL})
+                      + "\n\n"
+                  )
+                  return
+              fail_answer = f"{GENERATION_FAILED_PREFIX} {LLM_UNAVAILABLE_DETAIL}"
+              payload = _results_payload(req, outcome, fail_answer, generation_ms=0.0, agentic_trace=agentic_trace)
+              yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **payload})}\n\n"
+
+    finally:
+        reset_active_org_id(org_token)

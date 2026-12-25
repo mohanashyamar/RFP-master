@@ -26,8 +26,16 @@ def _secret_key() -> str:
     return os.getenv("JWT_SECRET_KEY", "").strip()
 
 
+ALLOWED_JWT_ALGORITHMS = frozenset({"HS256", "HS384", "HS512"})
+
+
 def _algorithm() -> str:
-    return os.getenv("JWT_ALGORITHM", "HS256").strip() or "HS256"
+    raw = (os.getenv("JWT_ALGORITHM", "HS256") or "HS256").strip()
+    if raw not in ALLOWED_JWT_ALGORITHMS:
+        raise ValueError(
+            f"Unsupported JWT_ALGORITHM '{raw}'. Allowed algorithms: {', '.join(sorted(ALLOWED_JWT_ALGORITHMS))}."
+        )
+    return raw
 
 
 def access_expire_minutes() -> int:

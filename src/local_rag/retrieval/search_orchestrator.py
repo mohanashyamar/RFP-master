@@ -7,7 +7,6 @@ from local_rag.index.fusion import weighted_rrf_fusion_multi
 from local_rag.index.types import SearchResult
 from local_rag.logger import log
 from local_rag.retrieval.providers.bm25_sparse import BM25SparseProvider
-from local_rag.retrieval.providers.chroma_dense import ChromaDenseProvider
 from local_rag.retrieval.providers.registry import WeightedProvider, build_weighted_providers, get_bm25_provider
 from local_rag.runtime_config.access import active_rag_config
 
@@ -51,15 +50,17 @@ class SearchOrchestrator:
                 ranked_lists.append(([], item.weight))
                 continue
             weight = item.weight
-            if self._rrf_dense_weight is not None and not isinstance(item.provider, BM25SparseProvider):
+            provider_name = getattr(item.provider, "name", "")
+            is_sparse = isinstance(item.provider, BM25SparseProvider) or provider_name.endswith("-sparse")
+            if self._rrf_dense_weight is not None and not is_sparse:
                 weight = self._rrf_dense_weight
-            elif self._rrf_sparse_weight is not None and isinstance(item.provider, BM25SparseProvider):
+            elif self._rrf_sparse_weight is not None and is_sparse:
                 weight = self._rrf_sparse_weight
             hits = item.provider.search(query, top_k, filters)
-            if isinstance(item.provider, ChromaDenseProvider):
-                dense_hits = hits
-            elif isinstance(item.provider, BM25SparseProvider):
+            if is_sparse:
                 sparse_hits = hits
+            else:
+                dense_hits = hits
             ranked_lists.append((hits, weight))
         bm25 = get_bm25_provider(self._providers)
         if bm25 is not None and dense_hits and sparse_hits:

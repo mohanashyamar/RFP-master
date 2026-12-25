@@ -66,12 +66,12 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## Project-Specific Guidelines
 
-### Architecture (RAG Studio)
+### Architecture (Nexus RAG Platform)
 
 | Layer | Location | Owns |
 |-------|----------|------|
 | Kernel | `src/local_rag/` | Retrieval, ingest, index, compatibility, validators |
-| Product | `ui/` RAG Studio wizard, `apps/<project>/` | Manifest editing, UX, prompts, export |
+| Product | `ui/` Nexus RAG Platform wizard, `apps/<project>/` | Manifest editing, UX, prompts, export |
 | API | `api/` | Routes delegate to kernel — no duplicate RAG logic |
 | Reference | `apps/rfp/` | Example project — not imported by other teams |
 

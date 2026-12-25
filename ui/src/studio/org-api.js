@@ -116,6 +116,27 @@ export const inviteOrgMember = (orgId, body) =>
     body: JSON.stringify(body),
   })
 
+export const listOrgInvitations = (orgId) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/invitations`)
+
+export const createOrgInvitation = (orgId, body) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/invitations`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+
+export const revokeOrgInvitation = (orgId, invitationId) =>
+  requestJson(
+    `/api/organizations/${encodeURIComponent(orgId)}/invitations/${encodeURIComponent(invitationId)}/revoke`,
+    { method: 'POST' },
+  )
+
+export const resendOrgInvitation = (orgId, invitationId) =>
+  requestJson(
+    `/api/organizations/${encodeURIComponent(orgId)}/invitations/${encodeURIComponent(invitationId)}/resend`,
+    { method: 'POST' },
+  )
+
 /** Primary org query — search when generate is false. */
 export const orgQuery = (orgId, body) =>
   requestJson(`/api/organizations/${encodeURIComponent(orgId)}/query`, {

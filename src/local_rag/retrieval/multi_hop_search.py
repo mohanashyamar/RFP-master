@@ -6,7 +6,7 @@ import time
 from typing import Any
 
 from local_rag import vectorstore
-from local_rag.retrieval.multi_hop import merge_search_results
+from local_rag.retrieval.multi_hop import merge_hop_diagnostics, merge_search_results
 
 
 def run_multi_hop_search(
@@ -20,9 +20,9 @@ def run_multi_hop_search(
     query_variant_mode: str,
     raw_results: list[Any],
     retrieval_ms: float,
+    diagnostics: Any = None,
 ) -> tuple[list[Any], Any, float]:
     hop_pools: list[list] = [raw_results]
-    diagnostics = None
     for subquery in subqueries:
         sub_expansion = vectorstore.expand_query_for_search(
             subquery,
@@ -39,5 +39,5 @@ def run_multi_hop_search(
         )
         retrieval_ms += (time.perf_counter() - hop_start) * 1000
         hop_pools.append(sub_raw)
-        diagnostics = sub_diag
+        diagnostics = merge_hop_diagnostics(diagnostics, sub_diag)
     return merge_search_results(*hop_pools), diagnostics, retrieval_ms

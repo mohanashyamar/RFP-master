@@ -3,7 +3,14 @@ import { resolveCanvasPositions } from './canvas-layout-merge'
 import { computeHierarchyLayout } from './layout'
 import { getAddOptionsForParent, nodeAllowsOutgoingConnections } from './node-add-options'
 
-export const buildReactFlowData = (flatNodes, tree, callbacks, savedPositions, structureRules) => {
+export const buildReactFlowData = (
+  flatNodes,
+  tree,
+  callbacks,
+  savedPositions,
+  structureRules,
+  structureReadOnly = false,
+) => {
   if (!flatNodes?.length) {
     return { rfNodes: [], rfEdges: [], discardedStretchedSaved: false }
   }
@@ -31,7 +38,9 @@ export const buildReactFlowData = (flatNodes, tree, callbacks, savedPositions, s
         ? 'stale'
         : (node.summary?.status ?? 'default'),
       callbacks,
-      allowedAddOptions: getAddOptionsForParent(structureRules, node.type),
+      allowedAddOptions: structureReadOnly
+        ? []
+        : getAddOptionsForParent(structureRules, node.type),
       showSourceHandle:
         !isStructureFloating(node)
         && nodeAllowsOutgoingConnections(structureRules, node.type),

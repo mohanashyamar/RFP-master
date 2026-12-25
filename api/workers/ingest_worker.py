@@ -8,6 +8,12 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from pathlib import Path
+
+from api.migration_boot import migrate_before_import
+
+migrate_before_import(Path(__file__).resolve().parents[2])
+
 from api.ingest_hooks import resolve_ingest_success_hook
 from api.ingest_runtime import IngestJobRequest, merge_manifest_ingest_env, run_ingest_job
 from api.jobs.ingest_queue import (
@@ -174,7 +180,7 @@ def _set_worker_health(status: str) -> None:
 
 
 def _cancel_job_before_run(record, repo, job_id: str) -> bool:
-    if not is_ingest_cancel_requested(record.namespace):
+    if not is_ingest_cancel_requested(record.namespace, org_id=record.org_id):
         return False
     record.status = "cancelled"
     record.finished_at = time.time()
@@ -203,9 +209,9 @@ def _start_job_background_threads(
         from api.jobs.ingest_checkpoints import is_ingest_pause_requested
 
         while not flush_stop.wait(1.0):
-            if is_ingest_cancel_requested(record.namespace):
+            if is_ingest_cancel_requested(record.namespace, org_id=record.org_id):
                 cancel_token.request_cancel()
-            elif is_ingest_pause_requested(record.namespace):
+            elif is_ingest_pause_requested(record.namespace, org_id=record.org_id):
                 cancel_token.request_pause()
             touch_ingest_heartbeat(job_id)
             _flush_logs_to_redis(job_id, job_dict, lock, repo)
@@ -380,7 +386,7 @@ def _process_job(job_id: str, queue_key: str) -> None:
         record = repo.get(job_id) or record
         if record.status in {"done", "partial", "cancelled", "paused", "error"}:
             finalize_ingest_reservation(record.namespace, org_id=record.org_id)
-            clear_ingest_cancel_requested(record.namespace)
+            clear_ingest_cancel_requested(record.namespace, org_id=record.org_id)
 
     _health_state["jobs_processed"] += 1
     _set_worker_health("idle")
@@ -410,11 +416,15 @@ def main() -> None:
     from local_rag.ingest.limits_env import enforce_ingest_limit_configuration, log_ingest_limit_warnings
     from local_rag.runtime.project_store_policy import validate_cloud_project_store
 
+    from local_rag.runtime.model_download_guard import enforce_model_download_policy
+
+    enforce_model_download_policy()
     enforce_ingest_limit_configuration()
     log_ingest_limit_warnings()
     validate_cloud_project_store()
-    from local_rag.db.alembic_runner import run_pgvector_alembic_upgrade
+    from local_rag.db.alembic_runner import run_alembic_upgrade, run_pgvector_alembic_upgrade
 
+    run_alembic_upgrade()
     run_pgvector_alembic_upgrade()
     if not queue_enabled():
         log.warning("INGEST_QUEUE_ENABLED is false; worker exiting.")

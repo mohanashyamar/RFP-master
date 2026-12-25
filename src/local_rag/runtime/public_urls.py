@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
 
+from local_rag.branding import app_display_name
 from local_rag.runtime.service_urls import compose_service_url
 
 HEALTH_PATH = "/health"
@@ -384,8 +385,8 @@ def format_stack_summary_lines() -> list[str]:
     urls = payload["public_urls"]
     paths = payload["paths"]
     lines = [
-        "SmartD dev stack URLs",
-        f"  RAG Studio:   {urls['ui']}",
+        f"{app_display_name()} dev stack URLs",
+        f"  {app_display_name()}:   {urls['ui']}",
         f"  API:          {urls['api']}",
         f"  API docs:     {paths['openapi']}",
         f"  API health:   {paths['health']}",

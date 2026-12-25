@@ -7,6 +7,7 @@ import {
   listVendorVectorDbs,
   provisionVendorVectorDb,
 } from '../../lib/vector-db-api'
+import { PageHeader } from '../../components/PageHeader'
 
 const EMPTY_FORM = {
   db_type: 'pgvector',
@@ -103,10 +104,10 @@ export const VendorVectorDbPanel = () => {
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900">Vector database catalog</h1>
-        <p className="text-sm text-slate-600 mt-1">
-          Provision vendor-hosted vector database instances for organizations to connect.
-        </p>
+        <PageHeader
+          title="Vector databases"
+          description="Provision vendor-hosted vector database instances for organizations to connect."
+        />
       </div>
       {message && (
         <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">

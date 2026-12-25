@@ -28,7 +28,7 @@ _MIGRATION_PATH = (
 def test_010_migration_revision_chain() -> None:
     text = _MIGRATION_PATH.read_text(encoding="utf-8")
     assert 'revision: str = "010"' in text
-    assert 'down_revision: Union[str, None] = "009"' in text
+    assert 'down_revision: str | None = "009"' in text
     assert "data_audit_log" in text
     assert "api_key_id BIGINT" in text
 
@@ -50,7 +50,7 @@ def test_query_text_hash_is_sha256_hex() -> None:
 
 def test_audit_log_skips_without_org_id(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("local_rag.db.audit.get_active_org_id", lambda: None)
-    with patch("local_rag.db.audit._ensure_worker") as mock_worker:
+    with patch("local_rag.db.audit._ensure_worker", autospec=True) as mock_worker:
         audit_log(action="search", resource_id="abc")
         mock_worker.assert_not_called()
 
@@ -60,7 +60,7 @@ def test_audit_log_enqueues_entry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("local_rag.db.audit.principal_id", lambda: "user-1")
     captured: list[AuditEntry] = []
 
-    with patch("local_rag.db.audit._ensure_worker"), patch("local_rag.db.audit._audit_queue") as mock_q:
+    with patch("local_rag.db.audit._ensure_worker", autospec=True), patch("local_rag.db.audit._audit_queue") as mock_q:
         mock_q.put.side_effect = lambda e: captured.append(e)
         q_hash = query_text_hash("find contracts")
         audit_log(
@@ -91,9 +91,9 @@ def test_write_entry_uses_bypass_rls_and_no_raw_query() -> None:
         resource_id=q_hash,
         metadata={"query_hash": q_hash, "max_results": 5},
     )
-    with patch("local_rag.db.postgres.is_postgres_store_enabled", return_value=True), patch(
+    with patch("local_rag.db.postgres.is_postgres_store_enabled", return_value=True, autospec=True), patch(
         "local_rag.db.postgres.get_postgres_connection"
-    ) as mock_conn:
+    , autospec=True) as mock_conn:
         mock_conn.return_value.__enter__.return_value = conn
         _write_entry(entry)
     sql, params = cursor.execute.call_args.args
@@ -107,7 +107,7 @@ def test_write_entry_uses_bypass_rls_and_no_raw_query() -> None:
 def test_admin_audit_requires_platform_admin() -> None:
     from api.deps.admin import require_platform_admin
 
-    with patch("api.deps.admin.get_request_api_key_scope", return_value=frozenset({"org-a"})):
+    with patch("api.deps.admin.get_request_api_key_scope", return_value=frozenset({"org-a"}), autospec=True):
         with pytest.raises(HTTPException) as exc:
             require_platform_admin()
         assert exc.value.status_code == 403
@@ -130,9 +130,10 @@ def test_admin_audit_returns_events() -> None:
             "metadata": {"query_hash": query_text_hash("hello")},
         }
     ]
-    with patch("api.routes.admin_audit.is_postgres_store_enabled", return_value=True), patch(
+    with patch("api.routes.admin_audit.is_postgres_store_enabled", return_value=True, autospec=True), patch(
         "api.routes.admin_audit.query_data_audit_log",
         return_value=sample,
+        autospec=True,
     ):
         result = list_data_audit_log(
             _=None,

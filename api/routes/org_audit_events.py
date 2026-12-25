@@ -8,7 +8,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.deps.org_request import require_org_path_reader
+from api.deps.org_request import require_org_path_settings_admin
 from api.openapi_responses import RESPONSE_ORG_POSTGRES
 from local_rag.db.audit import query_data_audit_log
 from local_rag.db.postgres import is_postgres_store_enabled
@@ -26,7 +26,7 @@ def _require_postgres() -> None:
 
 @router.get("/{org_id}/audit-events", responses=RESPONSE_ORG_POSTGRES)
 async def list_org_audit_events(
-    org_id: Annotated[str, Depends(require_org_path_reader)],
+    org_id: Annotated[str, Depends(require_org_path_settings_admin)],
     user_id: Annotated[str | None, Query()] = None,
     action: Annotated[str | None, Query()] = None,
     from_time: Annotated[datetime | None, Query(alias="from")] = None,

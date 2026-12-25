@@ -79,7 +79,7 @@ export const OrganizationStructureCanvas = ({
       <StudioCanvasShell
         fillHeight={compactChrome}
         canvasClassName={compactChrome ? 'flex-1 min-h-0 h-full' : 'h-[480px]'}
-        subtitle="Divisions, teams, and collections — connect nodes to build your organization hierarchy."
+        subtitle="Divisions, teams, and libraries — connect nodes to build your organization hierarchy."
         toolbar={
           <OrgStructureToolbar
             busy={canvas.mutationBusy}
@@ -175,7 +175,7 @@ export const OrganizationStructureCanvas = ({
               aria-hidden
             >
               <p className="text-sm text-slate-500 bg-white/90 border border-slate-200 rounded-lg px-4 py-2 shadow-sm max-w-xs text-center">
-                Use the palette or + buttons on your organization node to add divisions, teams, or collections.
+                Use the palette or + buttons on your organization node to add divisions, teams, or libraries.
               </p>
             </div>
           )}
@@ -268,7 +268,7 @@ export const OrganizationStructureCanvas = ({
       open={canvas.spotlightOpen}
       items={canvas.spotlightItems}
       title="Search organization"
-      placeholder="Find division, team, or collection…"
+      placeholder="Find division, team, or library…"
       onClose={() => canvas.setSpotlightOpen(false)}
       onSelect={canvas.handleSpotlightSelect}
     />

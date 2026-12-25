@@ -72,6 +72,7 @@ from local_rag.workspace.explorer import (
     list_scope_documents,
     list_scope_facets,
 )
+from local_rag.org.isolation import OrgIsolationError
 from local_rag.workspace.org import node_org_id
 
 router = APIRouter(prefix="/api/workspace", tags=["workspace"])
@@ -214,10 +215,10 @@ async def get_structure(
 ) -> dict[str, Any]:
     with log_context(phase="studio"):
         from local_rag.workspace.structure_floating import list_unplaced_nodes
-        from local_rag.workspace.validator import _validate_unplaced_nodes
+        from local_rag.workspace.validator import _validate_unplaced_nodes, validate_workspace_for_org
 
         manifest = load_workspace()
-        issues = validate_workspace_issues(manifest)
+        issues = validate_workspace_for_org(manifest, org_id)
         issues_out = [i for i in issues if i.code != "WORKSPACE_UNPLACED_NODE"]
         issues_out.extend(_validate_unplaced_nodes(manifest, org_id=org_id))
         unplaced = list_unplaced_nodes(manifest, org_id=org_id)
@@ -233,10 +234,19 @@ async def get_structure(
         }
 
 
-@router.post("/structure/nodes", responses=merge_responses(RESPONSE_400, RESPONSE_409))
+@router.post("/structure/nodes", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_409))
 async def create_structure_node(req: CreateNodeRequest) -> dict[str, Any]:
     with log_context(phase="studio"):
-        _assert_org_access_for_node(req.parent_id)
+        parent_org_id = _assert_org_access_for_node(req.parent_id)
+        if req.project_id:
+            from local_rag.org.storage import resolve_project_org_context
+
+            existing_org, _ = resolve_project_org_context(req.project_id)
+            if existing_org and existing_org != parent_org_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Project belongs to a different organization.",
+                )
         try:
             _, node = add_node(
                 node_type=req.type,
@@ -304,14 +314,22 @@ async def detach_structure_node(node_id: str) -> dict[str, Any]:
         return {"node": node.to_dict(), "structure": build_structure_response(manifest, org_id=org_id)}
 
 
-@router.post("/structure/nodes/{node_id}/move", responses=RESPONSE_400)
+@router.post("/structure/nodes/{node_id}/move", responses=merge_responses(RESPONSE_400, RESPONSE_403))
 async def move_structure_node(node_id: str, req: MoveNodeRequest) -> dict[str, Any]:
     with log_context(phase="studio"):
-        _assert_org_access_for_node(node_id)
+        source_org = _assert_org_access_for_node(node_id)
         if req.parent_id:
-            _assert_org_access_for_node(req.parent_id)
+            target_org = _assert_org_access_for_node(req.parent_id)
+            if target_org != source_org:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Cannot move a node across organization boundaries.",
+                )
         try:
             node = move_node(node_id, parent_id=req.parent_id, sort_order=req.sort_order)
+        except OrgIsolationError as exc:
+            log.warning("Structure node cross-org move blocked node_id=%s parent=%s", node_id, req.parent_id)
+            raise_from_exception(exc, status_code=403)
         except ValueError as exc:
             log.warning("Structure node move failed node_id=%s parent=%s error=%s", node_id, req.parent_id, exc)
             detail = str(exc)
@@ -426,6 +444,8 @@ async def scoped_search(
             )
             if outcome.status == "scope_not_found":
                 raise HTTPException(status_code=404, detail=outcome.message)
+            if outcome.status == "isolation_error":
+                raise HTTPException(status_code=403, detail=outcome.message)
             from local_rag import vectorstore
             from local_rag.vectorstore import bm25_index_loaded
 
@@ -456,6 +476,8 @@ async def scoped_search(
                     for hit in outcome.hits
                 ],
             }
+        except OrgIsolationError as exc:
+            raise_from_exception(exc, status_code=403)
         except ValueError as exc:
             raise_from_exception(exc, status_code=400)
         finally:
@@ -482,6 +504,10 @@ async def workspace_document_explorer(
             filters=query.filters,
         )
         return list_scope_documents(request)
+    except OrgIsolationError as exc:
+        raise_from_exception(exc, status_code=403)
+    except OrgIsolationError as exc:
+        raise_from_exception(exc, status_code=403)
     except ValueError as exc:
         raise_from_exception(exc, status_code=400)
     finally:
@@ -506,7 +532,7 @@ async def workspace_delete_explorer_document(
     try:
         assert_project_in_org(project_id, org_id)
         job, lock = job_store.namespace(project_id)
-        if ingest_job_is_running(project_id, job, lock):
+        if ingest_job_is_running(project_id, job, lock, org_id=org_id):
             raise HTTPException(
                 status_code=409,
                 detail="Ingestion is running for this collection — wait for it to finish first.",
@@ -568,6 +594,11 @@ async def scoped_generate_stream(
     from local_rag.org.context import reset_active_org_id, set_active_org_id
     from local_rag.workspace.org import assert_scope_in_org
 
+    try:
+        assert_scope_in_org(req.scope_node_id, org_id)
+    except OrgIsolationError as exc:
+        raise_from_exception(exc, status_code=403)
+
     async def event_stream():
         org_token = set_active_org_id(org_id)
         try:
@@ -592,6 +623,8 @@ async def scoped_generate_stream(
             )
             from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES
 
+            if ctx.search_outcome.status == "isolation_error":
+                raise HTTPException(status_code=403, detail=ctx.search_outcome.message)
             if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES:
                 payload = _scoped_generate_payload(
                     req,
@@ -608,7 +641,7 @@ async def scoped_generate_stream(
             async for chunk_text in stream_scoped_answer(ctx, question=req.question):
                 answer_parts.append(chunk_text)
                 yield f"data: {json.dumps({'type': 'token', 'text': chunk_text})}\n\n"
-            answer = finalize_scoped_answer(answer_parts)
+            answer = finalize_scoped_answer(answer_parts, ctx)
             generation_ms = (time.perf_counter() - started) * 1000
             payload = _scoped_generate_payload(req, ctx, answer, generation_ms=generation_ms)
             yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"

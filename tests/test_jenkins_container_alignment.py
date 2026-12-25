@@ -23,6 +23,8 @@ from local_rag.models.routing import (
 ROOT = Path(__file__).resolve().parent.parent
 APP_PATH = ROOT / "docker" / "model-server" / "app.py"
 COMMON_PATH = ROOT / "docker" / "model-server" / "common.py"
+PATHS_PATH = ROOT / "docker" / "model-server" / "catalog_paths.py"
+CATALOG_PATH = ROOT / "docker" / "model-server" / "catalog_download.py"
 
 
 def _load_module(name: str, path: Path):
@@ -41,6 +43,9 @@ def bge_app_module(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setenv("RERANKER_MODEL", "BAAI/bge-reranker-v2-m3")
     monkeypatch.setenv("LOCAL_MODELS_DIR", str(tmp_path / "local"))
     monkeypatch.setenv("MODEL_SERVER_PRELOAD", "false")
+    monkeypatch.setenv("MODEL_SERVER_DOWNLOAD_ON_START", "false")
+    _load_module("catalog_paths", PATHS_PATH)
+    _load_module("catalog_download", CATALOG_PATH)
     _load_module("common", COMMON_PATH)
     return _load_module("model_server_app", APP_PATH)
 

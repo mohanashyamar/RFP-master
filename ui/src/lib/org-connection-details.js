@@ -1,8 +1,9 @@
 /** Builds org connection details client-side: MCP snippets, API paths, curl examples, and project IDs. */
 
 import { ApiHttpError } from './api-http-error'
+import { APP_NAME } from './product-brand'
 
-const SMARTD_PREFIX = 'SmartD — '
+const SMARTD_PREFIX = `${APP_NAME} — `
 
 const orgCollectionName = (orgId) => `${String(orgId).replaceAll('-', '_')}_kb`
 
@@ -154,8 +155,8 @@ export const buildOrgConnectionDetailsClient = ({
   const mcpUrl = `${mcpBaseUrl()}/mcp`
   const mcpSnippet = buildMcpSnippet(orgId, displayName, organizations)
   const mcpClaudeSnippet = buildClaudeDesktopMcpSnippet(orgId)
-  const mcpToolExample = `search_org_knowledge(org_id="${orgId}", query="your question", max_results=5)`
-  const mcpGenerateExample = `search_org_knowledge(org_id="${orgId}", query="alternate phrasing", max_results=5)`
+  const mcpToolExample = `search_org_knowledge(org_id="${orgId}", query="your question", max_results=15)`
+  const mcpGenerateExample = `search_org_knowledge(org_id="${orgId}", query="alternate phrasing", max_results=15)`
   return {
     org_id: orgId,
     display_name: displayName || orgId,

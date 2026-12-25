@@ -25,9 +25,9 @@ function SectionToggle({ title, subtitle, open, onToggle, children }) {
       >
         <div>
           <span className="text-xs font-semibold text-slate-800">{title}</span>
-          {subtitle && <span className="text-xs text-slate-400 ml-2">{subtitle}</span>}
+          {subtitle && <span className="text-xs text-slate-500 ml-2">{subtitle}</span>}
         </div>
-        <svg className={`w-4 h-4 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
+        <svg className={`w-4 h-4 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`}
           fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
         </svg>
@@ -77,11 +77,11 @@ export function RetrievalSettingsCard({ cfg, setCfg, set, defaultExpanded = fals
       >
         <div>
           <span className="text-sm font-semibold text-slate-900">Retrieval Settings</span>
-          <span className="text-xs text-slate-400 ml-2">
+          <span className="text-xs text-slate-500 ml-2">
             Fine-tune search results and confidence
           </span>
         </div>
-        <svg className={`w-4 h-4 text-slate-400 transition-transform ${cardOpen ? 'rotate-180' : ''}`}
+        <svg className={`w-4 h-4 text-slate-500 transition-transform ${cardOpen ? 'rotate-180' : ''}`}
           fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
         </svg>

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from api.main import app
 from api.services.ingest_file_delete import _find_staged_file
+from tests.http_auth import install_api_keys, org_headers
 
 
 def test_find_staged_file_nested_upload(tmp_path: Path) -> None:
@@ -24,6 +25,7 @@ def test_delete_staged_file_via_ingest_route(
     isolated_projects: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    install_api_keys(monkeypatch, "org-a")
     from local_rag.project.loader import save_manifest
     from local_rag.project.manifest import new_project_manifest
     from local_rag.workspace.loader import workspace_path, save_workspace
@@ -62,7 +64,7 @@ def test_delete_staged_file_via_ingest_route(
     client = TestClient(app)
     response = client.delete(
         "/api/projects/lib-1/ingest/files/pending.pdf",
-        headers={"X-Org-Id": "org-a"},
+        headers=org_headers("org-a"),
     )
     assert response.status_code == 200, response.text
     body = response.json()

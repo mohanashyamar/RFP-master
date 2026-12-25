@@ -145,7 +145,7 @@ export const OrgApiKeysPanel = ({ orgId, readOnly }) => {
               <span className="font-medium text-slate-800">{key.label || `Key #${key.id}`}</span>
               <span className="text-xs text-slate-500 ml-2">{key.role}</span>
               {key.last_used_at && (
-                <span className="text-xs text-slate-400 block">Last used {key.last_used_at}</span>
+                <span className="text-xs text-slate-500 block">Last used {key.last_used_at}</span>
               )}
             </div>
             {!readOnly && (

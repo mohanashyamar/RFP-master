@@ -230,6 +230,10 @@ class VectorStoreManager:
         }
         if where:
             kwargs["where"] = where
+        from local_rag.index.legacy_metadata import repair_chroma_collection
+
+        collection_name = str(getattr(self._collection, "name", "") or config.active_collection_name())
+        repair_chroma_collection(self._collection, cache_key=f"chroma-binding:{collection_name}")
         try:
             return self._collection.query(**kwargs)
         except (
@@ -270,7 +274,13 @@ class VectorStoreManager:
             if self._collection is None:
                 return 0
             before = self._collection.count()
-            self._collection.delete(where={"source": {"$eq": source}})
+            where: dict = {"source": {"$eq": source}}
+            from local_rag.org.context import get_active_org_id
+
+            org_id = (get_active_org_id() or "").strip()
+            if org_id:
+                where = {"$and": [where, {"org_id": {"$eq": org_id}}]}
+            self._collection.delete(where=where)
             after = self._collection.count()
             return max(0, before - after)
 

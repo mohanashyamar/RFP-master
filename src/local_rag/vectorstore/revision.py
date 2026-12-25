@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 
@@ -21,11 +22,54 @@ def read_kb_revision_marker() -> str:
         return ""
 
 
+def _redis_epoch_key() -> str:
+    try:
+        from local_rag.org.context import get_active_org_id
+        from local_rag.runtime_config.access import active_rag_config
+
+        cfg = active_rag_config()
+        oid = (get_active_org_id() or "").strip()
+        coll = cfg.active_collection_name()
+        return f"kb:epoch:{oid}:{coll}" if oid else f"kb:epoch:{coll}"
+    except Exception:
+        return f"kb:epoch:{config.active_vector_db_path()}"
+
+
+def read_effective_kb_epoch() -> str:
+    """Read KB revision epoch from Redis when configured, falling back to local .kb_epoch."""
+    url = os.getenv("REDIS_URL", "").strip()
+    if url:
+        try:
+            import redis
+
+            val = redis.from_url(url, decode_responses=True).get(_redis_epoch_key())
+            if val:
+                return str(val).strip()
+        except Exception:
+            pass
+    return read_kb_revision_marker()
+
+
 def bump_kb_revision_marker() -> None:
-    """Notify all processes that the on-disk KB changed (must call after index/BM25 writes)."""
+    """Notify all processes that the KB changed (local .kb_epoch + optional Redis epoch)."""
+    epoch = str(time.time_ns())
     path = config.active_vector_db_path() / KB_REVISION_MARKER
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(str(time.time_ns()), encoding="utf-8")
+    tmp = path.with_name(f"{KB_REVISION_MARKER}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(epoch, encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+    url = os.getenv("REDIS_URL", "").strip()
+    if url:
+        try:
+            import redis
+
+            redis.from_url(url, decode_responses=True).set(_redis_epoch_key(), epoch)
+        except Exception:
+            pass
 
 
 def mark_kb_revision_synced() -> None:

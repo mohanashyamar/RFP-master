@@ -60,6 +60,7 @@ export const StudioFilesStep = ({
   const [confirmRemove, setConfirmRemove] = useState(null)
   const [sweepRemovedSources, setSweepRemovedSources] = useState(true)
   const [reindexRequired, setReindexRequired] = useState(false)
+  const [previewFileChoice, setPreviewFileChoice] = useState(null)
   const jobRef = useRef(null)
   const inputRef = useRef(null)
   jobRef.current = job
@@ -96,7 +97,7 @@ export const StudioFilesStep = ({
   }, [projectId])
 
   const refreshReindexFlag = useCallback(async () => {
-    if (!activeOrgId || !projectId) {
+    if (!activeOrgId || !projectId || readOnly) {
       setReindexRequired(false)
       return
     }
@@ -106,7 +107,7 @@ export const StudioFilesStep = ({
     } catch {
       setReindexRequired(false)
     }
-  }, [activeOrgId, projectId])
+  }, [activeOrgId, projectId, readOnly])
 
   const handleJobCompletion = useCallback((snapshot) => {
     loadFiles()
@@ -168,7 +169,8 @@ export const StudioFilesStep = ({
   }, [projectId, activeOrgId])
 
   const handleUpload = async (fileList) => {
-    if (!projectId || !fileList?.length) return
+    if (readOnly || !projectId || !fileList?.length) return
+    setPreviewFileChoice(fileList[0] || null)
     setBusy(true)
     setError('')
     try {
@@ -288,9 +290,11 @@ export const StudioFilesStep = ({
   return (
     <section className="space-y-4">
       <h2 className="text-lg font-semibold text-slate-900">{COPY.step3Title}</h2>
-      <p className="text-sm text-slate-600">{COPY.step3Hint}</p>
+      <p className="text-sm text-slate-600">
+        {readOnly ? 'Documents indexed in this library.' : COPY.step3Hint}
+      </p>
       <ReindexRequiredBanner
-        visible={reindexRequired && !isIngestJobActive(job)}
+        visible={!readOnly && reindexRequired && !isIngestJobActive(job)}
         onDismiss={() => setReindexRequired(false)}
       />
       {structureIncomplete && (
@@ -299,7 +303,7 @@ export const StudioFilesStep = ({
           <p className="mt-1 opacity-90">{unplacedCopy.body}</p>
         </output>
       )}
-      {FILE_GROUPS.map((group) => (
+      {readOnly ? null : FILE_GROUPS.map((group) => (
         <div key={group.id} className="border border-slate-200 rounded-lg p-4">
           <p className="font-medium text-slate-800 mb-2">{group.label}</p>
           <div className="flex flex-wrap gap-2">
@@ -316,79 +320,100 @@ export const StudioFilesStep = ({
           </div>
         </div>
       ))}
-      <p className="text-sm text-slate-600">{COPY.step3Prose}</p>
-      <p className="text-sm text-slate-600">{COPY.step3Tabular}</p>
-      <p className="text-sm text-slate-600">{COPY.step3Incremental}</p>
-      <StudioCorpusTags
-        tags={corpusTags}
-        onChange={onCorpusTagsChange}
-        enrichMetadata={enrichMetadata}
-        onEnrichChange={onEnrichMetadataChange}
-        canEnrich={canEnrich}
-      />
-      <div className="border border-slate-200 rounded-lg overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setFolderOpen((v) => !v)}
-          className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-800 bg-slate-50 hover:bg-slate-100"
-          aria-expanded={folderOpen}
-        >
-          {COPY.folderSyncTitle}
-          <span className="text-slate-400" aria-hidden>{folderOpen ? '▾' : '▸'}</span>
-        </button>
-        {folderOpen && (
-          <div className="p-4 space-y-2 border-t border-slate-200">
-            <p className="text-xs text-slate-500">{COPY.folderSyncHint}</p>
-            <input
-              type="text"
-              value={folderPath}
-              onChange={(e) => setFolderPath(e.target.value)}
-              placeholder="e.g. D:\incoming\documents"
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-              aria-label="Server folder path"
-            />
+      {readOnly ? null : (
+        <>
+          <p className="text-sm text-slate-600">{COPY.step3Prose}</p>
+          <p className="text-sm text-slate-600">{COPY.step3Tabular}</p>
+          <p className="text-sm text-slate-600">{COPY.step3Incremental}</p>
+          <StudioCorpusTags
+            tags={corpusTags}
+            onChange={onCorpusTagsChange}
+            enrichMetadata={enrichMetadata}
+            onEnrichChange={onEnrichMetadataChange}
+            canEnrich={canEnrich}
+          />
+          <div className="border border-slate-200 rounded-lg overflow-hidden">
             <button
               type="button"
-              disabled={readOnly || busy || !projectId || !folderPath.trim()}
-              onClick={handleFolderSync}
-              className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
+              onClick={() => setFolderOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-800 bg-slate-50 hover:bg-slate-100"
+              aria-expanded={folderOpen}
             >
-              {COPY.folderSyncCta}
+              {COPY.folderSyncTitle}
+              <span className="text-slate-500" aria-hidden>{folderOpen ? '▾' : '▸'}</span>
             </button>
+            {folderOpen && (
+              <div className="p-4 space-y-2 border-t border-slate-200">
+                <p className="text-xs text-slate-500">{COPY.folderSyncHint}</p>
+                <input
+                  type="text"
+                  value={folderPath}
+                  onChange={(e) => setFolderPath(e.target.value)}
+                  placeholder="e.g. D:\incoming\documents"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  aria-label="Server folder path"
+                />
+                <button
+                  type="button"
+                  disabled={busy || !projectId || !folderPath.trim()}
+                  onClick={handleFolderSync}
+                  className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
+                >
+                  {COPY.folderSyncCta}
+                </button>
+              </div>
+            )}
           </div>
-        )}
-      </div>
-      <label
-        htmlFor="studio-files-upload"
-        className={`block border-2 border-dashed border-slate-300 rounded-xl p-6 text-center ${
-          busy || !projectId ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
-        }`}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault()
-          if (busy || !projectId) return
-          handleUpload(e.dataTransfer.files)
-        }}
-      >
-        <input
-          id="studio-files-upload"
-          ref={inputRef}
-          type="file"
-          multiple
-          disabled={readOnly || busy || !projectId}
-          className="hidden"
-          onChange={(e) => handleUpload(e.target.files)}
-        />
-        <span className="inline-block px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700">
-          Upload files
-        </span>
-        <p className="text-xs text-slate-500 mt-2">or drag and drop here</p>
-      </label>
+        </>
+      )}
+      {readOnly ? (
+        <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
+          This library is read-only. Open a document to read it.
+        </p>
+      ) : (
+        <label
+          htmlFor="studio-files-upload"
+          className={`block border-2 border-dashed border-slate-300 rounded-xl p-6 text-center ${
+            busy || !projectId ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+          }`}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault()
+            if (busy || !projectId) return
+            void handleUpload(e.dataTransfer.files)
+          }}
+        >
+          <input
+            id="studio-files-upload"
+            ref={inputRef}
+            type="file"
+            multiple
+            disabled={busy || !projectId}
+            className="hidden"
+            onChange={(e) => handleUpload(e.target.files)}
+          />
+          <span className="inline-block px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700">
+            Upload files
+          </span>
+          <p className="text-xs text-slate-500 mt-2">or drag and drop here</p>
+        </label>
+      )}
+      {files.length === 0 && (
+        <p className="text-sm text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-3">
+          {readOnly
+            ? 'No documents are available in this library yet.'
+            : 'No documents yet. Upload files or sync a server folder, then index them to make search available.'}
+        </p>
+      )}
       {pending.length > 0 && (
-        <p className="text-sm text-slate-700">{pending.length} file(s) ready to index</p>
+        <p className="text-sm text-amber-800">
+          {pending.length} {pending.length === 1 ? 'file' : 'files'} ready to index
+        </p>
       )}
       {indexed.length > 0 && (
-        <p className="text-sm text-emerald-700">{indexed.length} file(s) indexed</p>
+        <p className="text-sm text-emerald-700">
+          {indexed.length} {indexed.length === 1 ? 'file' : 'files'} indexed
+        </p>
       )}
       {explorerHref && (
         <div className="text-sm">
@@ -442,26 +467,38 @@ export const StudioFilesStep = ({
                   <th className="text-left px-2 py-1">Source</th>
                   <th className="text-left px-2 py-1">Status</th>
                   <th className="text-right px-2 py-1">Chunks</th>
-                  <th className="text-right px-2 py-1">Remove</th>
+                  {readOnly ? null : <th className="text-right px-2 py-1">Remove</th>}
                 </tr>
               </thead>
               <tbody>
                 {visibleFiles.map((file) => (
-                  <tr key={`${file.name}:${file.status}`} className="border-b border-slate-100">
+                  <tr key={`${file.name}:${file.status}:${file.chunk_count ?? ''}:${file.size ?? ''}`} className="border-b border-slate-100">
                     <td className="px-2 py-1">{file.name}</td>
-                    <td className="px-2 py-1">{file.status}</td>
-                    <td className="px-2 py-1 text-right">{file.chunk_count ?? '—'}</td>
-                    <td className="px-2 py-1 text-right">
-                      <button
-                        type="button"
-                        title={file.status === 'pending' ? 'Remove from upload queue' : 'Remove from index'}
-                        disabled={readOnly || busy || job?.running}
-                        onClick={() => setConfirmRemove(file)}
-                        className="text-red-700 hover:underline text-xs disabled:opacity-40"
+                    <td className="px-2 py-1">
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          file.status === 'indexed'
+                            ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                            : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
+                        }`}
                       >
-                        Remove
-                      </button>
+                        {file.status === 'indexed' ? 'Indexed' : 'Pending'}
+                      </span>
                     </td>
+                    <td className="px-2 py-1 text-right">{file.chunk_count ?? '—'}</td>
+                    {readOnly ? null : (
+                      <td className="px-2 py-1 text-right">
+                        <button
+                          type="button"
+                          title={file.status === 'pending' ? 'Remove from upload queue' : 'Remove from index'}
+                          disabled={busy || job?.running}
+                          onClick={() => setConfirmRemove(file)}
+                          className="text-red-700 hover:underline text-xs disabled:opacity-40"
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -470,16 +507,19 @@ export const StudioFilesStep = ({
         </div>
       )}
       <IngestBm25Notice show={bm25Warning && !job?.running} />
-      <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={sweepRemovedSources}
-          disabled={readOnly || busy || isIngestJobActive(job)}
-          onChange={(e) => setSweepRemovedSources(e.target.checked)}
-          className="rounded border-slate-300"
-        />
-        <span>Mirror uploads folder — remove indexed files no longer in uploads</span>
-      </label>
+      {readOnly ? null : (
+        <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={sweepRemovedSources}
+            disabled={busy || isIngestJobActive(job)}
+            onChange={(e) => setSweepRemovedSources(e.target.checked)}
+            className="rounded border-slate-300"
+          />
+          <span>Mirror uploads folder — remove indexed files no longer in uploads</span>
+        </label>
+      )}
+      {readOnly ? null : (
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -509,13 +549,14 @@ export const StudioFilesStep = ({
         </button>
         <button
           type="button"
-          disabled={readOnly || busy || !inputRef.current?.files?.[0]}
-          onClick={() => handlePreview(inputRef.current?.files?.[0])}
+          disabled={readOnly || busy || !previewFileChoice}
+          onClick={() => handlePreview(previewFileChoice)}
           className="px-4 py-2 border border-slate-300 text-sm rounded-lg disabled:opacity-50"
         >
           Preview sample passages
         </button>
       </div>
+      )}
       {previews.length > 0 && (
         <ul className="space-y-2 text-sm border border-slate-200 rounded-lg p-3">
           {previews.map((p) => (

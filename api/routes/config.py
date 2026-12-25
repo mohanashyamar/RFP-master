@@ -28,6 +28,7 @@ from local_rag import vectorstore, reranker
 from local_rag.runtime.restart_signals import RestartKind, request_restart
 from local_rag.core.config_registry import (
     ALLOWED_CONFIG_KEYS,
+    SECRET_ENV_KEYS,
     LIVE_APPLY_SAFE_KEYS,
     RESTART_REQUIRED_KEYS,
 )
@@ -114,7 +115,11 @@ def get_config(
     _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, str]:
     """Return allowed keys only: `.env` values merged with built-in defaults when unset."""
-    return _merged_config_from_disk()
+    values = _merged_config_from_disk()
+    return {
+        key: ("***" if key in SECRET_ENV_KEYS and values.get(key) else values[key])
+        for key in values
+    }
 
 
 class ConfigUpdate(BaseModel):
@@ -147,12 +152,14 @@ def _apply_config_reload(value_changed_keys: list[str]) -> tuple[list[str], bool
     live_apply_keys = sorted(set(value_changed_keys) & _LIVE_APPLY_SAFE_KEYS)
     restart_required = bool(restart_required_keys)
     applied_live = False
+    reloaded = False
     if value_changed_keys:
         try:
             _reload_config_only()
+            reloaded = True
         except Exception as exc:
             log.error("Config reload failed after disk write keys=%s error=%s", value_changed_keys, exc, exc_info=True)
-        if live_apply_keys and not restart_required:
+        if live_apply_keys and not restart_required and reloaded:
             applied_live = True
     return live_apply_keys, applied_live
 
@@ -174,7 +181,11 @@ def update_config(
         raise HTTPException(status_code=400, detail=f"Disallowed config keys: {sorted(bad_keys)}")
 
     raw_disk = dict(dotenv_values(_ENV_PATH)) if _ENV_PATH.exists() else {}
-    merged_updates = dict(body.updates)
+    merged_updates = {
+        key: value
+        for key, value in body.updates.items()
+        if not (key in SECRET_ENV_KEYS and value == "***")
+    }
     value_changed_keys = _keys_with_value_changes(merged_updates, raw_disk)
     _persist_config_updates(value_changed_keys, merged_updates)
     _log_config_update(value_changed_keys, merged_updates)

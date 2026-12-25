@@ -11,7 +11,7 @@ from typing import Annotated, Any
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
 
 from api.errors import raise_from_exception
 from pydantic import BaseModel, Field
@@ -224,6 +224,7 @@ async def get_metadata_values(project_id: ScopedProjectReaderId, field: str) -> 
 @router.get("")
 async def get_projects(
     org_id: str | None = None,
+    x_org_id: Annotated[str | None, Header(alias="X-Org-Id")] = None,
 ) -> dict[str, Any]:
     from local_rag.project.context import get_active_project_id
     from api.services.project_runtime import get_registry
@@ -231,7 +232,7 @@ async def get_projects(
     from local_rag.org.context import get_active_org_id
     from local_rag.workspace.org import project_ids_for_org
 
-    filter_org = org_id or get_active_org_id()
+    filter_org = (org_id or x_org_id or get_active_org_id() or "").strip() or None
     allowed: set[str] | None = None
     if filter_org:
         assert_caller_may_access_org(filter_org)

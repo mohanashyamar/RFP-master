@@ -71,8 +71,10 @@ def test_ensure_hnsw_index_creates_partial_index():
         if "CREATE INDEX" in _execute_sql(c)
     ]
     assert len(create_calls) == 1
-    assert "embedding_dim" in _execute_sql(create_calls[0])
-    assert index_name_for("coll", "org-a", 768) in _execute_sql(create_calls[0])
+    created_sql = _execute_sql(create_calls[0])
+    assert "embedding_dim" in created_sql
+    assert "embedding::vector" in created_sql
+    assert index_name_for("coll", "org-a", 768) in created_sql
 
 
 def test_ensure_hnsw_index_rejects_mixed_dimensions():

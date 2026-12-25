@@ -47,6 +47,10 @@ def bootstrap_runtime(*, apply_active_project: bool = True) -> dict[str, str]:
         set_active_context(RAGContextBuilder.from_env())
     except Exception:
         clear_active_context()
+        from local_rag.logger import log
+
+        log.exception("[bootstrap] Failed to build the active RAG context")
+        raise
     from local_rag.db_crypto import validate_encryption_key_at_startup
 
     validate_encryption_key_at_startup()

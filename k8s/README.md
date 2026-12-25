@@ -201,4 +201,4 @@ Full rule set and logging: [docs/security/waf-rules.md](../docs/security/waf-rul
 - MCP runs in the `smartd-mcp` Deployment (port 8081), not inside the api Pod.
 - Dev hot-reload is Docker-only; use `docker compose -f docker-compose.yml -f docker-compose.dev.yml up`.
 
-See [docs/DOCKER.md](../docs/DOCKER.md).
+Compose files live at the repository root (`docker-compose.yml` and the `docker-compose.*.yml` overlays).

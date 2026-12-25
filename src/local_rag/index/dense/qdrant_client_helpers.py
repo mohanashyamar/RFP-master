@@ -3,9 +3,90 @@
 from __future__ import annotations
 
 import os
+import uuid
 from typing import Any
 
 from local_rag.index.filters import IndexFilter, org_id_from_index_filter
+
+_PAYLOAD_INDEX_FIELDS = (
+    "org_id",
+    "project_id",
+    "source",
+    "type",
+    "absent_in",
+    "chunk_id",
+)
+_INDEXED_COLLECTIONS: set[str] = set()
+
+
+def _qdrant_endpoint(client: Any) -> str:
+    options = getattr(client, "init_options", None)
+    if isinstance(options, dict):
+        url = str(options.get("url") or "").strip()
+        if url:
+            return url
+        host = str(options.get("host") or "").strip()
+        if host:
+            return f"{host}:{options.get('port') or ''}"
+    inner = getattr(client, "_client", None)
+    host = str(getattr(inner, "_host", "") or "").strip()
+    if host:
+        return f"{host}:{getattr(inner, '_port', '') or ''}"
+    return f"client:{id(client)}"
+
+
+def _qdrant_index_cache_key(client: Any, collection_name: str) -> str:
+    return f"{_qdrant_endpoint(client)}|{collection_name}"
+
+
+def ensure_qdrant_payload_indexes(client: Any, collection_name: str) -> None:
+    """Create keyword payload indexes used by org and metadata filters."""
+    name = (collection_name or "").strip()
+    cache_key = _qdrant_index_cache_key(client, name)
+    if not name or cache_key in _INDEXED_COLLECTIONS:
+        return
+    from qdrant_client.http import models
+
+    for field in _PAYLOAD_INDEX_FIELDS:
+        try:
+            client.create_payload_index(
+                collection_name=name,
+                field_name=field,
+                field_schema=models.PayloadSchemaType.KEYWORD,
+            )
+        except Exception as exc:
+            message = str(exc).lower()
+            if "already exists" in message or "already indexed" in message:
+                continue
+            raise
+    _INDEXED_COLLECTIONS.add(cache_key)
+
+
+def reset_qdrant_payload_index_cache() -> None:
+    _INDEXED_COLLECTIONS.clear()
+
+
+def qdrant_point_id(chunk_id: str) -> str:
+    """Map a framework chunk id to a Qdrant point id (UUID string).
+
+    Ingest ids are ``chunk_<uuid5 hex>``, which Qdrant rejects as a raw string.
+    """
+    text = str(chunk_id or "").strip()
+    if not text:
+        raise ValueError("chunk_id is required for Qdrant point id")
+    raw = text[6:] if text.startswith("chunk_") else text
+    try:
+        return str(uuid.UUID(raw))
+    except ValueError:
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, text))
+
+
+def chunk_id_from_qdrant_payload(point_id: object, payload: dict[str, Any] | None) -> str:
+    """Prefer the framework chunk id stored in the payload."""
+    stored = (payload or {}).get("chunk_id")
+    if stored is not None and str(stored).strip():
+        return str(stored).strip()
+    return str(point_id)
 
 
 def qdrant_api_key(*, org_id: str | None = None) -> str | None:

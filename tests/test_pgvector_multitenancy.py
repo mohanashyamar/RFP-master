@@ -37,7 +37,7 @@ def test_count_sql_scopes_org_id():
     cm, conn = _mock_connection()
     token = set_active_org_id("org-a")
     try:
-        with patch.object(store, "_connection", return_value=cm):
+        with patch.object(store, "_connection", return_value=cm, autospec=True):
             store.count(org_id="org-a")
     finally:
         reset_active_org_id(token)
@@ -50,7 +50,7 @@ def test_count_sql_scopes_org_id():
 def test_delete_by_source_sql_scopes_org_id():
     store = _make_store()
     cm, conn = _mock_connection()
-    with patch.object(store, "_connection", return_value=cm):
+    with patch.object(store, "_connection", return_value=cm, autospec=True):
         deleted = store.delete_by_source("report.pdf", org_id="org-a")
     assert deleted == 0
     sql = conn.execute.call_args[0][0]
@@ -64,8 +64,8 @@ def test_query_by_text_sql_scopes_org_id_even_without_filter_org():
     cm, conn = _mock_connection()
     mock_provider = MagicMock()
     mock_provider.embed_query.return_value = [0.1, 0.2, 0.3]
-    with patch.object(store, "_connection", return_value=cm):
-        with patch.object(store, "_embedding_provider", return_value=mock_provider):
+    with patch.object(store, "_connection", return_value=cm, autospec=True):
+        with patch.object(store, "_embedding_provider", return_value=mock_provider, autospec=True):
             store.query_by_text("hello", 5, filters=None, org_id="org-a")
     sql = conn.execute.call_args[0][0]
     params = conn.execute.call_args[0][1]
@@ -88,14 +88,14 @@ def test_upsert_batch_writes_embedding_dim_and_ensures_hnsw():
     cm.__exit__.return_value = None
     mock_provider = MagicMock()
     mock_provider.embed_documents.return_value = [[0.1] * 384]
-    with patch.object(store, "_connection", return_value=cm):
-        with patch.object(store, "_embedding_provider", return_value=mock_provider):
+    with patch.object(store, "_connection", return_value=cm, autospec=True):
+        with patch.object(store, "_embedding_provider", return_value=mock_provider, autospec=True):
             with patch(
                 "local_rag.index.dense.pgvector_hnsw.ensure_hnsw_index_for_slice"
-            ) as ensure_mock:
+            , autospec=True) as ensure_mock:
                 with patch(
                     "local_rag.runtime_config.access.active_rag_config"
-                ) as cfg_mock:
+                , autospec=True) as cfg_mock:
                     cfg_mock.return_value.models.embedding_model = "test-model"
                     store.upsert_batch(
                         ids=["chunk-1"],
@@ -132,7 +132,7 @@ def test_org_b_chunks_untouched_when_org_a_deletes_shared_source():
     cm = MagicMock()
     cm.__enter__.return_value = conn
     cm.__exit__.return_value = None
-    with patch.object(store, "_connection", return_value=cm):
+    with patch.object(store, "_connection", return_value=cm, autospec=True):
         deleted = store.delete_by_source("/reports/annual.pdf", org_id="org-a")
     assert deleted == 1
     _sql, params = captured[0]

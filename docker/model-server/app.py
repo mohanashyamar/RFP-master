@@ -11,22 +11,24 @@ from pydantic import BaseModel, Field
 
 from catalog_download import (
     delete_catalog_storage,
+    ensure_local_weights,
     get_catalog_download_progress,
     start_catalog_download,
 )
 from common import (
     default_embed_id,
     default_rerank_id,
+    download_on_start_enabled,
     listen_host,
     listen_port,
     log_model_load_context,
     preload_enabled,
-    resolve_local_model_ref,
     scan_local_model_ids,
     server_id,
+    startup_embedding_models,
 )
 
-app = FastAPI(title="SmartD Model Server")
+app = FastAPI(title="Nexus RAG Platform Model Server")
 _embedders: dict[str, Any] = {}
 _rerankers: dict[str, Any] = {}
 _embedder_lock = threading.Lock()
@@ -56,6 +58,12 @@ class CatalogFilesDeleteRequest(BaseModel):
     model_class: str = Field(..., min_length=1)
 
 
+def _local_files_only() -> bool:
+    from common import model_auto_download_allowed
+
+    return not model_auto_download_allowed()
+
+
 def _get_embedder(model_id: str) -> Any:
     mid = (model_id or default_embed_id()).strip()
     with _embedder_lock:
@@ -63,7 +71,11 @@ def _get_embedder(model_id: str) -> Any:
             return _embedders[mid]
         from sentence_transformers import SentenceTransformer
 
-        encoder = SentenceTransformer(resolve_local_model_ref(mid), trust_remote_code=True)
+        encoder = SentenceTransformer(
+            ensure_local_weights(mid, "embedding"),
+            trust_remote_code=True,
+            local_files_only=_local_files_only(),
+        )
         _embedders[mid] = encoder
         return encoder
 
@@ -75,14 +87,24 @@ def _get_reranker(model_id: str) -> Any:
             return _rerankers[mid]
         from sentence_transformers import CrossEncoder
 
-        cross = CrossEncoder(resolve_local_model_ref(mid), trust_remote_code=True)
+        cross = CrossEncoder(
+            ensure_local_weights(mid, "reranking"),
+            trust_remote_code=True,
+            local_files_only=_local_files_only(),
+        )
         _rerankers[mid] = cross
         return cross
 
 
 @app.on_event("startup")
 def _startup() -> None:
+    from common import enforce_model_download_policy
+
+    enforce_model_download_policy()
     log_model_load_context("combined")
+    if download_on_start_enabled():
+        for model_id in startup_embedding_models():
+            ensure_local_weights(model_id, "embedding")
     if preload_enabled():
         _get_embedder(default_embed_id())
         _get_reranker(default_rerank_id())
@@ -144,6 +166,8 @@ def catalog_download(req: CatalogDownloadRequest) -> dict[str, bool | str]:
         started = start_catalog_download(req.model_id, req.repo_id, req.local_dir)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     return {"model_id": req.model_id, "started": started}
 
 

@@ -42,7 +42,10 @@ def build_retagged_metadatas(
     org_id: str,
     node_id: str | None,
     tags: dict[str, Any],
+    acl_fields: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
+    from local_rag.security.document_acl import ACCESS_MODE_KEY, ACCESS_READ_KEY
+
     new_metas: list[dict[str, Any]] = []
     for meta in metas:
         row = dict(meta or {})
@@ -59,5 +62,9 @@ def build_retagged_metadatas(
                 continue
             if value:
                 row[key] = str(value)
+        if acl_fields is not None:
+            row.pop(ACCESS_MODE_KEY, None)
+            row.pop(ACCESS_READ_KEY, None)
+            row.update(acl_fields)
         new_metas.append(row)
     return new_metas

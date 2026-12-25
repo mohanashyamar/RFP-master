@@ -21,6 +21,10 @@ def _test_key_b64() -> str:
     return base64.b64encode(b"x" * 32).decode("ascii")
 
 
+def _patch_encryption_key(value: str):
+    return patch("local_rag.db_crypto._config_str", return_value=value)
+
+
 class TestDbCrypto(unittest.TestCase):
     def setUp(self) -> None:
         reset_key_cache_for_tests()
@@ -30,9 +34,7 @@ class TestDbCrypto(unittest.TestCase):
 
     @patch.dict(os.environ, {"SMARTD_DB_ENCRYPTION_KEY": ""}, clear=False)
     def test_plaintext_roundtrip_when_disabled(self) -> None:
-        from local_rag import config
-
-        with patch.object(config, "SMARTD_DB_ENCRYPTION_KEY", ""):
+        with _patch_encryption_key(""):
             reset_key_cache_for_tests()
             plain = "ISO-27001 certification details"
             self.assertEqual(encrypt_text(plain), plain)
@@ -40,10 +42,8 @@ class TestDbCrypto(unittest.TestCase):
 
     @patch.dict(os.environ, {}, clear=False)
     def test_encrypt_decrypt_roundtrip(self) -> None:
-        from local_rag import config
-
         key = _test_key_b64()
-        with patch.object(config, "SMARTD_DB_ENCRYPTION_KEY", key):
+        with _patch_encryption_key(key):
             reset_key_cache_for_tests()
             plain = "Confidential RFP pricing table row 42"
             enc = encrypt_text(plain)
@@ -53,10 +53,8 @@ class TestDbCrypto(unittest.TestCase):
 
     @patch.dict(os.environ, {}, clear=False)
     def test_prepare_storage_batch_sets_metadata_flag(self) -> None:
-        from local_rag import config
-
         key = _test_key_b64()
-        with patch.object(config, "SMARTD_DB_ENCRYPTION_KEY", key):
+        with _patch_encryption_key(key):
             reset_key_cache_for_tests()
             docs, metas = prepare_storage_batch(
                 ["hello"],
@@ -67,24 +65,20 @@ class TestDbCrypto(unittest.TestCase):
 
     @patch.dict(os.environ, {}, clear=False)
     def test_wrong_key_raises(self) -> None:
-        from local_rag import config
-
         key = _test_key_b64()
-        with patch.object(config, "SMARTD_DB_ENCRYPTION_KEY", key):
+        with _patch_encryption_key(key):
             reset_key_cache_for_tests()
             enc = encrypt_text("secret")
         other = base64.b64encode(b"y" * 32).decode("ascii")
-        with patch.object(config, "SMARTD_DB_ENCRYPTION_KEY", other):
+        with _patch_encryption_key(other):
             reset_key_cache_for_tests()
             with self.assertRaises(DbEncryptionError):
                 decrypt_text(enc)
 
     @patch.dict(os.environ, {}, clear=False)
     def test_invalid_key_length_raises(self) -> None:
-        from local_rag import config
-
         bad = base64.b64encode(b"short").decode("ascii")
-        with patch.object(config, "SMARTD_DB_ENCRYPTION_KEY", bad):
+        with _patch_encryption_key(bad):
             reset_key_cache_for_tests()
             with self.assertRaises(DbEncryptionError):
-                encrypt_text("x")
+                encrypt_text("secret")

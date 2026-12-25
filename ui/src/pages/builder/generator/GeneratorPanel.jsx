@@ -11,6 +11,7 @@ import {
 } from '../../../studio/builder-api'
 import { listModelsForRole, formatModelDropdownLabel } from '../../../studio/model-catalog-api'
 import { useOrg } from '../../../context/OrgContext'
+import { useOrgRole } from '../../../hooks/useOrgRole'
 import { savePromptTemplate } from '../../../studio/templates-api'
 import { slugFromLabel, validateTemplateId } from '../../../lib/template-form'
 import { readTemplateDragId } from '../../../lib/product-storage-keys.js'
@@ -31,6 +32,7 @@ const DEFAULT_SYSTEM =
 
 export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideContextProfile = false }) => {
   const { activeOrgId } = useOrg()
+  const { isOrgAdmin, canManageStructure } = useOrgRole(activeOrgId)
   const gen = blocks?.generator || {}
   const prompts = gen.prompts || {}
   const onPath = design ? generatorOnPipelinePath(design) : true
@@ -71,9 +73,11 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
     listModelsForRole('chat', { orgId: activeOrgId })
       .then((r) => setChatModels(r.models || []))
       .catch(() => {})
-    listCredentials()
-      .then((r) => setCredentials(r.credentials || []))
-      .catch(() => {})
+    if (isOrgAdmin) {
+      listCredentials()
+        .then((r) => setCredentials(r.credentials || []))
+        .catch(() => {})
+    }
     if (projectId) {
       getLibraryPrompts(projectId)
         .then((r) => {
@@ -100,10 +104,10 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
         })
         .catch(() => {})
     }
-  }, [projectId, setDesign, activeOrgId])
+  }, [projectId, setDesign, activeOrgId, isOrgAdmin])
 
   const handleSavePrompts = async () => {
-    if (!projectId) return
+    if (!projectId || !canManageStructure) return
     await saveLibraryPrompts(projectId, {
       answer_system: prompts.answer_system || DEFAULT_SYSTEM,
       user_template: prompts.user_template || DEFAULT_USER_TEMPLATE,
@@ -129,7 +133,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
   }
 
   const handleDropTemplate = async (templateIdValue) => {
-    if (!projectId || !templateIdValue) return
+    if (!canManageStructure || !projectId || !templateIdValue) return
     setTemplateError('')
     setTemplateMessage('')
     try {
@@ -195,7 +199,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
         <input
           type="checkbox"
           checked={intentEnabled}
-          disabled={!onPath}
+          disabled={!onPath || !canManageStructure}
           title={
             onPath
               ? undefined
@@ -221,6 +225,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
         <select
           className="mt-1 w-full border rounded px-2 py-1"
           value={gen.credential_ref || ''}
+          disabled={!canManageStructure}
           onChange={(e) => updateGenerator({ credential_ref: e.target.value || null })}
         >
           <option value="">Use workspace LLM settings</option>
@@ -246,6 +251,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
         <select
           className="mt-1 w-full border rounded px-2 py-1"
           value={gen.model || ''}
+          disabled={!canManageStructure}
           onChange={(e) => updateGenerator({ model: e.target.value })}
         >
           <option value="">Inherit from settings</option>
@@ -265,6 +271,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
           step="0.05"
           className="mt-1 w-full"
           value={gen.temperature ?? 0.2}
+          disabled={!canManageStructure}
           onChange={(e) => updateGenerator({ temperature: Number(e.target.value) })}
         />
       </label>
@@ -274,6 +281,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
           type="number"
           className="mt-1 w-full border rounded px-2 py-1"
           value={gen.max_output_tokens ?? 4096}
+          disabled={!canManageStructure}
           onChange={(e) => updateGenerator({ max_output_tokens: Number(e.target.value) })}
         />
       </label>
@@ -283,6 +291,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
           <select
             className="mt-1 w-full border rounded px-2 py-1"
             value={gen.context_profile || DEFAULT_CONTEXT_PROFILE}
+            disabled={!canManageStructure}
             onChange={(e) => updateGenerator({ context_profile: e.target.value })}
           >
             <option value="default">Generic (default)</option>
@@ -298,6 +307,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
         projectId={projectId}
         behaviorProfileId={gen.behavior_profile_id || ''}
         hasPromptOverrideFiles={hasPromptOverrideFiles}
+        readOnly={!canManageStructure}
         onLinked={(profileId) => updateGenerator({ behavior_profile_id: profileId })}
         onOverridesCleared={() => {
           setHasPromptOverrideFiles(false)
@@ -306,6 +316,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
       />
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium text-slate-700">Prompts</span>
+        {canManageStructure ? (
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -327,7 +338,9 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
             Save as template
           </Button>
         </div>
+        ) : null}
       </div>
+      {canManageStructure ? (
       <button
         type="button"
         className="w-full text-left rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-600"
@@ -340,9 +353,12 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
       >
         Drop a template here to assign it to this library generator, or click to browse templates.
       </button>
+      ) : null}
+      {canManageStructure ? (
       <a href="#/settings/templates" className="inline-block text-xs text-indigo-600 hover:underline">
         Manage templates
       </a>
+      ) : null}
       <TemplatePickerPanel
         open={templatePickerOpen}
         onClose={() => setTemplatePickerOpen(false)}
@@ -359,6 +375,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
           rows={5}
           className="mt-1 w-full border rounded px-2 py-1 font-mono text-xs"
           value={prompts.answer_system || ''}
+          disabled={!canManageStructure}
           onChange={(e) => updatePrompts({ answer_system: e.target.value })}
           placeholder={DEFAULT_SYSTEM}
         />
@@ -374,6 +391,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
           rows={3}
           className="mt-1 w-full border rounded px-2 py-1 font-mono text-xs"
           value={prompts.user_template || DEFAULT_USER_TEMPLATE}
+          disabled={!canManageStructure}
           onChange={(e) => updatePrompts({ user_template: e.target.value })}
         />
       </label>
@@ -383,6 +401,7 @@ export const GeneratorPanel = ({ projectId, blocks, setDesign, design, hideConte
           rows={3}
           className="mt-1 w-full border rounded px-2 py-1 text-xs"
           value={gen.mcp_instructions || ''}
+          disabled={!canManageStructure}
           onChange={(e) => updateGenerator({ mcp_instructions: e.target.value })}
           placeholder="Instructions sent when your team searches the knowledge base from Cursor or Claude Desktop."
         />

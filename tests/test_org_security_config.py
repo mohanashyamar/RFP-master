@@ -18,7 +18,8 @@ def test_validate_password_against_policy_min_length() -> None:
         validate_password_against_policy("short", policy)
 
 
-def test_validate_password_against_policy_complexity() -> None:
+def test_validate_password_against_policy_complexity(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENFORCE_LEGACY_PASSWORD_COMPOSITION", "true")
     policy = OrgSecurityConfigRow(
         org_id="acme",
         password_min_length=8,
@@ -44,7 +45,7 @@ def test_merge_strictest_security_policies() -> None:
 
 
 def test_validate_password_for_org_ids_uses_defaults_without_orgs() -> None:
-    with pytest.raises(ValueError, match="8 characters"):
+    with pytest.raises(ValueError, match="15 characters"):
         validate_password_for_org_ids("tiny", [])
 
 

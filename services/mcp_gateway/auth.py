@@ -1,4 +1,4 @@
-﻿"""JWT and API key gate for MCP HTTP transport."""
+"""JWT and API key gate for MCP HTTP transport."""
 
 from __future__ import annotations
 
@@ -47,30 +47,32 @@ class McpAuthMiddleware(BaseHTTPMiddleware):
         return await self._dispatch_api_key(request, call_next)
 
     async def _dispatch_bearer(self, request: Request, call_next) -> Response:
-        if resolve_bearer_claims(request.headers) is None:
+        claims = resolve_bearer_claims(request.headers)
+        if claims is None:
             log.warning(
                 "[security] MCP bearer token rejected path=%s ip=%s",
                 request.url.path,
                 request.client.host if request.client else "unknown",
             )
             return JSONResponse(status_code=401, content={"detail": INVALID_OR_EXPIRED_TOKEN_DETAIL})
+        snapshot = load_user_scope_for_claims(claims)
+        if snapshot is not None and snapshot.is_active and snapshot.token_version == claims.token_version:
+            if snapshot.must_change_password:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Password change required.", "code": "must_change_password"},
+                )
+            from local_rag.security.user_store import get_user_by_id
+
+            user = get_user_by_id(claims.user_id)
+            if user is not None and mfa_enrollment_required(user):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "MFA enrollment required.", "code": "mfa_enrollment_required"},
+                )
         bearer = resolve_bearer_auth(request.headers)
         if bearer is None:
             return JSONResponse(status_code=401, content={"detail": INVALID_OR_EXPIRED_TOKEN_DETAIL})
-        snapshot = load_user_scope_for_claims(bearer.claims)
-        if snapshot is not None and snapshot.must_change_password:
-            return JSONResponse(
-                status_code=403,
-                content={"detail": "Password change required.", "code": "must_change_password"},
-            )
-        from local_rag.security.user_store import get_user_by_id
-
-        user = get_user_by_id(bearer.claims.user_id)
-        if user is not None and mfa_enrollment_required(user):
-            return JSONResponse(
-                status_code=403,
-                content={"detail": "MFA enrollment required.", "code": "mfa_enrollment_required"},
-            )
         return await self._dispatch_authenticated(request, call_next,
             scope=bearer.scope,
             principal=bearer.principal,

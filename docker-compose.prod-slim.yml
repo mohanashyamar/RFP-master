@@ -1,0 +1,167 @@
+# Production hardening + slim memory overlay for an 8 GiB host.
+# Use: docker compose --env-file versions.env --env-file .env \
+#   -f docker-compose.yml -f docker-compose.raas.yml -f docker-compose.pgvector.yml \
+#   -f docker-compose.prod-slim.yml --profile pgvector ...
+# Never combine with docker-compose.dev.yml.
+
+services:
+  # Named volumes are created root-owned; images run as uid 10001 and the
+  # entrypoint skips chown when not root. One-shot init fixes ownership.
+  volume-init:
+    image: smartd-api-cpu:local
+    user: "0:0"
+    entrypoint: ["sh", "-c", "chown -R 10001:10001 /app/projects /app/knowledge_base /app/logs && chown 10001:10001 /models"]
+    volumes:
+      - smartd-projects:/app/projects
+      - smartd-knowledge-base:/app/knowledge_base
+      - smartd-logs:/app/logs
+      - smartd-models:/models
+    restart: "no"
+
+  api:
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    ports: !reset []
+    environment:
+      CHROMA_HOST: chroma
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      TRUSTED_PROXY_HOSTS: ${TRUSTED_PROXY_HOSTS:-ui,ui-green,edge}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12}
+      SMARTD_DEPLOY_PROFILE: prod-docker
+      CONFIG_PROFILE: prod
+      SMARTD_ALLOW_INSECURE_API: "false"
+      SMARTD_ENABLE_BOOTSTRAP_USERS: "false"
+      ALLOW_MODEL_AUTO_DOWNLOAD: ${ALLOW_MODEL_AUTO_DOWNLOAD:-false}
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HF_DATASETS_OFFLINE: "1"
+    security_opt: !override
+      - no-new-privileges:true
+    cap_drop: !override
+      - ALL
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${API_MEMORY:-1280M}
+    logging: &log
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  mcp-gateway:
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    ports: !reset []
+    environment:
+      CHROMA_HOST: chroma
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      SMARTD_DEPLOY_PROFILE: prod-docker
+      CONFIG_PROFILE: prod
+      ALLOW_MODEL_AUTO_DOWNLOAD: ${ALLOW_MODEL_AUTO_DOWNLOAD:-false}
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HF_DATASETS_OFFLINE: "1"
+    security_opt: !override
+      - no-new-privileges:true
+    cap_drop: !override
+      - ALL
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${MCP_MEMORY:-512M}
+    logging: *log
+
+  ingest-worker:
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    environment:
+      CHROMA_HOST: chroma
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      SMARTD_DEPLOY_PROFILE: prod-docker
+      CONFIG_PROFILE: prod
+      ALLOW_MODEL_AUTO_DOWNLOAD: ${ALLOW_MODEL_AUTO_DOWNLOAD:-false}
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HF_DATASETS_OFFLINE: "1"
+    security_opt: !override
+      - no-new-privileges:true
+    cap_drop: !override
+      - ALL
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${INGEST_MEMORY:-1G}
+    logging: *log
+
+  bge:
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    environment:
+      # Pre-baked image/volume weights load from local paths; never phone home or download.
+      MODEL_SERVER_HF_OFFLINE: "true"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HF_DATASETS_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      ALLOW_MODEL_AUTO_DOWNLOAD: ${ALLOW_MODEL_AUTO_DOWNLOAD:-false}
+      MODEL_SERVER_DOWNLOAD_ON_START: "false"
+    security_opt: !override
+      - no-new-privileges:true
+    cap_drop: !override
+      - ALL
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${BGE_SERVER_MEMORY:-2G}
+    logging: *log
+
+  ui:
+    ports: !override
+      - "${SMARTD_HTTP_BIND:-0.0.0.0}:${SMARTD_HTTP_PORT:-8080}:8080"
+    security_opt: !override
+      - no-new-privileges:true
+    cap_drop: !override
+      - ALL
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${UI_MEMORY:-256M}
+    logging: *log
+
+  chroma:
+    deploy:
+      resources:
+        limits:
+          memory: ${CHROMA_MEMORY:-512M}
+    logging: *log
+
+  postgres:
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=100"]
+    security_opt: !override
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+    logging: *log
+
+  redis:
+    security_opt: !override
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    logging: *log
+
+  # BM25 sidecars default to local filesystem; MinIO only needed for s3 backend.
+  minio:
+    profiles: ["object-storage"]

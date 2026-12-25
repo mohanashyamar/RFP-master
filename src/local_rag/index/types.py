@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 
 DEFAULT_TOP_N = 5
@@ -27,6 +28,8 @@ class SearchResult:
     access_mode: str = "open"
     access_read: str = ""
     pii_detected: str = ""
+    bboxes: list[dict[str, Any]] = field(default_factory=list)
+    section_heading: str = ""
 
 
 @dataclass

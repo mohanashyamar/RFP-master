@@ -20,7 +20,7 @@ from common import (
     server_id,
 )
 
-app = FastAPI(title="SmartD Rerank Server")
+app = FastAPI(title="Nexus RAG Platform Rerank Server")
 _rerankers: dict[str, Any] = {}
 _lock = threading.Lock()
 
@@ -39,13 +39,22 @@ def _get_reranker(model_id: str) -> Any:
             return _rerankers[mid]
         from sentence_transformers import CrossEncoder
 
-        cross = CrossEncoder(resolve_local_model_ref(mid), trust_remote_code=True)
+        resolved = resolve_local_model_ref(mid)
+        _require_local(resolved, mid)
+        cross = CrossEncoder(
+            resolved,
+            trust_remote_code=True,
+            local_files_only=_local_files_only(),
+        )
         _rerankers[mid] = cross
         return cross
 
 
 @app.on_event("startup")
 def _startup() -> None:
+    from common import enforce_model_download_policy
+
+    enforce_model_download_policy()
     log_model_load_context("rerank")
     if preload_enabled():
         _get_reranker(default_rerank_id())
@@ -91,3 +100,23 @@ def rerank(req: RerankRequest) -> dict:
 
 if __name__ == "__main__":
     uvicorn.run(app, host=listen_host(), port=listen_port("8003"))
+
+
+def _local_files_only() -> bool:
+    from common import model_auto_download_allowed
+
+    return not model_auto_download_allowed()
+
+
+def _require_local(resolved: str, model_id: str) -> None:
+    """Fail fast instead of letting the loader reach out to the Hugging Face Hub."""
+    from pathlib import Path as _Path
+
+    from common import download_disabled_message, model_auto_download_allowed
+
+    if model_auto_download_allowed():
+        return
+    path = _Path(resolved)
+    if path.is_dir() and any(path.iterdir()):
+        return
+    raise RuntimeError(download_disabled_message(model_id))

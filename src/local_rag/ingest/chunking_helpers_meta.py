@@ -8,7 +8,13 @@ _TABULAR_CHUNK_KINDS = frozenset({
 
 
 def _set_stripped_str(fields: dict, section_meta: dict, key: str) -> None:
-    value = (section_meta.get(key) or "").strip()
+    raw = section_meta.get(key)
+    if isinstance(raw, list):
+        items = [str(item).strip() for item in raw if str(item).strip()]
+        if items:
+            fields[key] = items
+        return
+    value = (raw or "").strip() if isinstance(raw, str) or raw is None else str(raw).strip()
     if value:
         fields[key] = value
 
@@ -51,4 +57,9 @@ def tabular_meta_fields(section_meta: dict) -> dict:
     truncated_chars = section_meta.get("truncated_chars")
     if truncated_chars is not None:
         fields["truncated_chars"] = int(truncated_chars)
+    for key in ("section_heading", "block_type"):
+        _set_stripped_str(fields, section_meta, key)
+    raw_bboxes = section_meta.get("bboxes")
+    if isinstance(raw_bboxes, list) and raw_bboxes:
+        fields["bboxes"] = list(raw_bboxes)
     return fields

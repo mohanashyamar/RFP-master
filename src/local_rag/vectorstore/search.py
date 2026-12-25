@@ -18,16 +18,38 @@ from local_rag.vectorstore.search_expansion import (
 )
 
 
+def _active_backend() -> str:
+    from local_rag.index.runtime_status import active_backend_name
+
+    return active_backend_name()
+
+
 def is_ready() -> bool:
-    return get_db().is_ready()
+    if _active_backend() == "chroma":
+        return get_db().is_ready()
+    from local_rag.index.runtime_status import active_vector_store_ready
+
+    return active_vector_store_ready()
 
 
 def load() -> bool:
-    return get_db().load()
+    if _active_backend() == "chroma":
+        return get_db().load()
+    from local_rag.index.bm25_sidecar import get_bm25_sidecar
+    from local_rag.index.runtime_status import load_active_vector_store
+
+    loaded = load_active_vector_store()
+    if loaded:
+        get_bm25_sidecar().reload_payload()
+    return loaded
 
 
 def status():
-    return get_db().status()
+    if _active_backend() == "chroma":
+        return get_db().status()
+    from local_rag.index.runtime_status import active_vector_store_status
+
+    return active_vector_store_status()
 
 
 def expand_query_for_search(
@@ -76,6 +98,8 @@ def _fused_hits_for_query(
             query=query,
             top_k=fetch_n,
             where=where,
+            rrf_dense_weight=rrf_dense_weight,
+            rrf_sparse_weight=rrf_sparse_weight,
         )
         cached = cache.get(key)
         if cached is not None:
@@ -101,8 +125,7 @@ def _collect_variant_hits(
     rrf_dense_weight: float | None = None,
     rrf_sparse_weight: float | None = None,
 ) -> tuple[list[SearchResult], int]:
-    seen: set[str] = set()
-    results: list[SearchResult] = []
+    best: dict[str, SearchResult] = {}
     variant_failures = 0
     for query in queries:
         try:
@@ -116,9 +139,9 @@ def _collect_variant_hits(
             )
             for hit in fused_hits:
                 key = _result_fusion_key(hit)
-                if key not in seen:
-                    seen.add(key)
-                    results.append(hit)
+                existing = best.get(key)
+                if existing is None or hit.vector_score > existing.vector_score:
+                    best[key] = hit
         except RuntimeError as runtime_error:
             from local_rag.security.log_policy import format_query_for_log
 
@@ -139,6 +162,7 @@ def _collect_variant_hits(
             )
             variant_failures += 1
             continue
+    results = list(best.values())
     results.sort(key=lambda row: row.vector_score, reverse=True)
     return results[:pool_cap], variant_failures
 
@@ -165,7 +189,7 @@ def search_with_diagnostics(
             raise RuntimeError("Vector store not loaded after KB sync. Call vectorstore.load() first.")
     retrieval = active_rag_config().retrieval
     chunk_count = active_dense_chunk_count()
-    fetch_n = min(retrieval.vector_fetch_per_query, chunk_count)
+    fetch_n = min(max(retrieval.vector_fetch_per_query, top_n), chunk_count)
     pool_cap = top_n * retrieval.rerank_pool_multiplier
     bounded, variant_failures = _collect_variant_hits(
         queries,

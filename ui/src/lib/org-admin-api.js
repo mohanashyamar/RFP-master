@@ -205,6 +205,9 @@ export const deleteOrgRole = (orgId, roleKey) =>
 export const getOrgAccess = (orgId) =>
   requestJson(`/api/organizations/${encodeURIComponent(orgId)}/access`)
 
+export const listOrgAuditEvents = (orgId) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/audit-events?limit=50`)
+
 export const getOrgAuditRetention = (orgId) =>
   requestJson(`/api/organizations/${encodeURIComponent(orgId)}/audit-retention`)
 

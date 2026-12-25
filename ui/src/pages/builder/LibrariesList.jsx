@@ -4,10 +4,12 @@ import { useQuery } from '@tanstack/react-query'
 import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
 import { useOrg } from '../../context/OrgContext'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
+import { PageHeader } from '../../components/PageHeader'
 import { useTenantRoutes } from '../../hooks/useTenantRoutes'
 import { listProjects } from '../../studio/api'
 import { NAV } from '../../studio/copy'
 import { visibleDefaultTags } from '../studio/structure-floating'
+import { useOrgRole } from '../../hooks/useOrgRole'
 
 const collectLibraryTags = (libraries) => {
   const keys = new Set()
@@ -17,17 +19,23 @@ const collectLibraryTags = (libraries) => {
   return [...keys].sort((a, b) => a.localeCompare(b))
 }
 
-const renderLibrariesBody = (libraries, filteredLibraries, runningIds, routes) => {
+const renderLibrariesBody = (libraries, filteredLibraries, runningIds, routes, canManageStructure) => {
   if (libraries.length === 0) {
     return (
       <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600 space-y-3">
-        <p>No libraries yet. Add a collection in Organization structure first.</p>
-        <Link
-          to={routes.organizationStructure}
-          className="inline-flex text-indigo-600 font-medium hover:underline"
-        >
-          {NAV.manageStructure} →
-        </Link>
+        <p>
+          {canManageStructure
+            ? 'No libraries yet. Add a library in Organization structure first.'
+            : 'No libraries are available yet. Ask an administrator to add one.'}
+        </p>
+        {canManageStructure ? (
+          <Link
+            to={routes.organizationStructure}
+            className="inline-flex text-indigo-600 font-medium hover:underline"
+          >
+            {NAV.manageStructure} →
+          </Link>
+        ) : null}
       </div>
     )
   }
@@ -77,6 +85,7 @@ const renderLibrariesBody = (libraries, filteredLibraries, runningIds, routes) =
 export const LibrariesList = () => {
   const routes = useTenantRoutes()
   const { activeOrgId, organizations } = useOrg()
+  const { canWrite, canManageStructure } = useOrgRole(activeOrgId)
   const activeOrg = organizations.find((o) => o.id === activeOrgId)
   const { data: structureData, isLoading } = useWorkspaceStructure(activeOrgId)
   const { data: projectsData } = useQuery({
@@ -108,13 +117,14 @@ export const LibrariesList = () => {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900">{NAV.libraries}</h2>
-        <p className="text-sm text-slate-600 mt-1">
-          Document collections for <strong>{activeOrg?.display_name || activeOrgId}</strong>.
-          Upload and index files per library.
-        </p>
-      </div>
+      <PageHeader
+        title="Libraries"
+        description={
+          canWrite
+            ? `Libraries for ${activeOrg?.display_name || activeOrgId}. Upload and index files in each library.`
+            : `Libraries for ${activeOrg?.display_name || activeOrgId}. Open a library to read its documents.`
+        }
+      />
       {libraries.length > 0 && (
         <div className="flex flex-col sm:flex-row gap-2">
           <label className="flex-1">
@@ -146,7 +156,7 @@ export const LibrariesList = () => {
           )}
         </div>
       )}
-      {renderLibrariesBody(libraries, filteredLibraries, runningIds, routes)}
+      {renderLibrariesBody(libraries, filteredLibraries, runningIds, routes, canManageStructure)}
     </div>
   )
 }

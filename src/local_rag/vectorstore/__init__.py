@@ -65,6 +65,12 @@ def bm25_index_loaded() -> bool:
     """True when a non-empty BM25 sidecar is loaded for the active vector DB."""
     if not is_ready():
         return False
+    from local_rag.index.runtime_status import active_backend_name
+
+    if active_backend_name() != "chroma":
+        from local_rag.index.bm25_sidecar import get_bm25_sidecar
+
+        return get_bm25_sidecar().is_ready()
     store = get_db()
     payload = getattr(store, "_bm25_payload", None)
     if not payload:
@@ -74,8 +80,12 @@ def bm25_index_loaded() -> bool:
 
 def peek_kb_disk_summary() -> KBStatus:
     """
-    Read persisted Chroma chunk count from Chroma server without loading models.
+    Read persisted chunk count from the active backend without loading models.
     """
+    from local_rag.index.runtime_status import active_backend_name, active_vector_store_status
+
+    if active_backend_name() != "chroma":
+        return active_vector_store_status()
     try:
         cfg = active_rag_config()
         from local_rag.vectorstore.chroma_client import open_chroma_for_index

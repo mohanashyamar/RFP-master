@@ -33,9 +33,10 @@ def _scope_from_parts(*, wildcard: bool, org_ids: list[str]) -> frozenset[str]:
 
 def _active_key_predicate() -> str:
     return """
-        revoked_at IS NULL
-        AND (expires_at IS NULL OR expires_at > NOW())
-        AND (rotation_grace_until IS NULL OR rotation_grace_until > NOW())
+        k.revoked_at IS NULL
+        AND (k.expires_at IS NULL OR k.expires_at > NOW())
+        AND (k.rotation_grace_until IS NULL OR k.rotation_grace_until > NOW())
+        AND (k.user_id IS NULL OR u.is_active = true)
     """
 
 
@@ -47,6 +48,7 @@ def _load_registry_rows(conn: Any) -> dict[str, frozenset[str]]:
             k.org_scope_wildcard,
             COALESCE(array_agg(ako.org_id) FILTER (WHERE ako.org_id IS NOT NULL), '{{}}') AS org_ids
         FROM api_keys k
+        LEFT JOIN users u ON u.id = k.user_id
         LEFT JOIN api_key_orgs ako ON ako.key_id = k.id
         WHERE {_active_key_predicate()}
         GROUP BY k.id, k.key_hash, k.org_scope_wildcard
@@ -66,6 +68,7 @@ def _load_role_maps_rows(conn: Any) -> dict[str, dict[str, str]]:
         f"""
         SELECT k.key_hash, ako.org_id, ako.role
         FROM api_keys k
+        LEFT JOIN users u ON u.id = k.user_id
         INNER JOIN api_key_orgs ako ON ako.key_id = k.id
         WHERE {_active_key_predicate()}
         ORDER BY k.key_hash, ako.org_id

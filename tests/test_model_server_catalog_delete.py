@@ -24,6 +24,7 @@ def _load_model_server_app(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setenv("MODELS_ROOT", str(models_root))
     monkeypatch.setenv("LOCAL_MODELS_DIR", str(tmp_path / "local"))
     monkeypatch.setenv("MODEL_SERVER_PRELOAD", "false")
+    monkeypatch.setenv("MODEL_SERVER_DOWNLOAD_ON_START", "false")
     for name, path in (
         ("catalog_paths", PATHS_PATH),
         ("catalog_download", CATALOG_PATH),

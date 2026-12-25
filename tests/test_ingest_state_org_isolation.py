@@ -88,7 +88,8 @@ def test_clean_first_clears_only_target_org_state(ingest_paths) -> None:
     assert load_file_hashes("lib1", org_id="org-b") == {"a.txt": "h1"}
 
 
-def test_stale_org_state_forces_reparse_with_empty_index(tmp_path: Path) -> None:
+def test_stale_org_state_forces_reparse_with_empty_index(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("INGEST_STREAMING_CHUNKS", "false")
     staged = tmp_path / "doc.txt"
     staged.write_text("hello", encoding="utf-8")
     collection = MagicMock()
@@ -101,7 +102,7 @@ def test_stale_org_state_forces_reparse_with_empty_index(tmp_path: Path) -> None
         return_value=False,
     ), patch(
         "local_rag.ingest.chunking.parse_file_chunks_with_quarantine",
-        return_value=([], 0),
+        return_value=([], 0, 0),
     ) as parse_mock:
         _ingest_single_file(
             stats,

@@ -33,10 +33,17 @@ def _wipe_chroma_collection(
         log.warning("Index wipe: delete_collection %s: %s", collection_name, exc)
 
 
-def _wipe_dense_backend(*, org_id: str | None, backend: str) -> int:
+def _wipe_dense_backend(
+    *,
+    org_id: str | None,
+    backend: str,
+    collection_name: str | None = None,
+) -> int:
     from local_rag.index.dense.factory import resolve_runtime_dense_store
 
     store = resolve_runtime_dense_store()
+    if collection_name and hasattr(store, "_collection"):
+        store._collection = collection_name
     wipe = getattr(store, "wipe_collection", None)
     if not callable(wipe):
         log.warning("Index wipe: backend %s store has no wipe_collection — skipped", backend)
@@ -85,11 +92,21 @@ def wipe_vector_index(
             database=_database,
         )
     elif backend in {"pgvector", "qdrant"}:
-        _wipe_dense_backend(org_id=org_id, backend=backend)
+        _wipe_dense_backend(
+            org_id=org_id,
+            backend=backend,
+            collection_name=collection_name,
+        )
     else:
         log.warning("Index wipe: unsupported backend %r — dense wipe skipped", backend)
-    _db_path = db_path or config.active_vector_db_path()
-    _wipe_bm25_artifacts(_db_path)
+    if db_path is not None:
+        _wipe_bm25_artifacts(db_path)
+    else:
+        bm25_dir = config.active_bm25_path()
+        vec_dir = config.active_vector_db_path()
+        _wipe_bm25_artifacts(bm25_dir)
+        if vec_dir.resolve() != bm25_dir.resolve():
+            _wipe_bm25_artifacts(vec_dir)
     from local_rag.index.bm25_sidecar import reset_bm25_sidecar
 
     reset_bm25_sidecar()

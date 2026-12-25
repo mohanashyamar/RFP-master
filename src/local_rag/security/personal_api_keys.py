@@ -1,4 +1,4 @@
-﻿"""Personal (per-user) org-scoped API keys for MCP self-service."""
+"""Personal (per-user) org-scoped API keys for MCP self-service."""
 
 from __future__ import annotations
 

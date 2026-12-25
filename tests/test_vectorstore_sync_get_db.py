@@ -7,7 +7,12 @@ from unittest.mock import MagicMock, patch
 from local_rag import vectorstore
 
 
-def test_sync_vectorstore_calls_get_db_load() -> None:
+def test_sync_vectorstore_calls_get_db_load(monkeypatch) -> None:
+    monkeypatch.setenv("ACTIVE_VECTOR_BACKEND", "chroma")
+    monkeypatch.setattr(
+        "local_rag.index.registry.resolve_backend_name",
+        lambda _index=None: "chroma",
+    )
     mock_mgr = MagicMock()
     mock_mgr.load.return_value = True
     with patch("local_rag.vectorstore.revision.read_kb_revision_marker", return_value="rev-2"), patch(

@@ -22,8 +22,7 @@ def bootstrap_pgvector_for_catalog_row(row: VectorDbCatalogRow) -> None:
     """Ensure BYOD/vendor pgvector database has kb_chunks schema."""
     if row.db_type != VectorDbType.PGVECTOR:
         return
-    if not (row.connection_string_enc or "").strip():
-        return
     dsn = decrypt_vector_db_connection_string(row)
-    if dsn.strip():
-        bootstrap_pgvector_schema_for_dsn(dsn)
+    if not dsn.strip():
+        raise RuntimeError("pgvector catalog row has no connection string.")
+    bootstrap_pgvector_schema_for_dsn(dsn)

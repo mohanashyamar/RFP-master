@@ -32,7 +32,7 @@ def commit_incremental_writes(
     """
     Add new chunks first, then delete stale ones.
 
-    On ``batch_add`` failure, remove any newly added ids. Stale chunks are not deleted
+    On batch_add failure, remove any newly added ids. Stale chunks are not deleted
     until add succeeds, so no snapshot restore is required for the add-first path.
     """
     if cancel_check is not None:
@@ -42,22 +42,31 @@ def commit_incremental_writes(
             collection.delete(ids=ids_to_delete)
             log.info("      %s: removed %d stale chunk(s)", source_name, len(ids_to_delete))
         return
+    from local_rag.ingest.org_quota import reserve_org_chunk_quota
     from local_rag.org.context import get_active_org_id
-    from local_rag.ingest.org_quota import assert_org_chunk_quota_headroom
 
-    assert_org_chunk_quota_headroom(
+    net_additional = max(0, len(embed_texts) - len(ids_to_delete))
+    with reserve_org_chunk_quota(
         org_id=get_active_org_id(),
-        additional_chunks=len(embed_texts),
-    )
-    try:
-        batch_add(collection, embedding_fn, new_ids, embed_texts, metas)
-    except Exception:
-        log.error("      %s: add failed — rolling back new chunks", source_name)
-        _rollback_new_ids(collection, new_ids)
-        raise
-    if cancel_check is not None:
-        cancel_check()
-    if ids_to_delete:
-        collection.delete(ids=ids_to_delete)
-        log.info("      %s: removed %d stale chunk(s)", source_name, len(ids_to_delete))
+        additional_chunks=net_additional,
+    ):
+        try:
+            batch_add(collection, embedding_fn, new_ids, embed_texts, metas)
+        except BaseException:
+            log.error("      %s: add failed — rolling back new chunks", source_name)
+            _rollback_new_ids(collection, new_ids)
+            raise
+        try:
+            if cancel_check is not None:
+                cancel_check()
+            if ids_to_delete:
+                collection.delete(ids=ids_to_delete)
+                log.info("      %s: removed %d stale chunk(s)", source_name, len(ids_to_delete))
+        except BaseException:
+            log.error(
+                "      %s: cancelled or stale delete failed after add — rolling back new chunks",
+                source_name,
+            )
+            _rollback_new_ids(collection, new_ids)
+            raise
     log.info("      %s: added %d new chunk(s)", source_name, len(embed_texts))

@@ -170,6 +170,35 @@ def _pdf_table_mode() -> str:
     return str(active_rag_config().ingest.pdf_table_mode or "auto").strip().lower()
 
 
+def _page_text_excluding_tables(page) -> str:
+    """Extract prose after removing table regions already indexed as sheets."""
+    tables = []
+    try:
+        tables = list(page.find_tables() or [])
+    except Exception:
+        tables = []
+    if not tables:
+        return (page.extract_text() or "").strip()
+    bboxes = [tuple(table.bbox) for table in tables if getattr(table, "bbox", None)]
+    if not bboxes:
+        return (page.extract_text() or "").strip()
+
+    def _outside_tables(obj: dict) -> bool:
+        if obj.get("object_type") != "char":
+            return True
+        x = (float(obj["x0"]) + float(obj["x1"])) / 2
+        y = (float(obj["top"]) + float(obj["bottom"])) / 2
+        for x0, top, x1, bottom in bboxes:
+            if x0 <= x <= x1 and top <= y <= bottom:
+                return False
+        return True
+
+    try:
+        return (page.filter(_outside_tables).extract_text() or "").strip()
+    except Exception:
+        return (page.extract_text() or "").strip()
+
+
 def _pdf_page_table_sheets(page, page_num: int) -> list[tuple[str, pd.DataFrame]]:
     sheets: list[tuple[str, pd.DataFrame]] = []
     for table_idx, table in enumerate(page.extract_tables() or [], start=1):
@@ -195,43 +224,99 @@ def _yield_pdf_prose_sections(name: str, prose_parts: list[str]) -> Generator[tu
         }
 
 
+def _yield_pdf_layout_page_sections(
+    name: str,
+    page_layout,
+    total_pages: int,
+) -> Generator[tuple[str, dict], None, None]:
+    """Group non-table blocks on a page by section heading so each chunk keeps tight bboxes."""
+    groups: list[tuple[str, list[str], list[dict]]] = []
+    for block in page_layout.blocks:
+        if block.block_type == "table":
+            continue
+        md = (block.markdown or "").strip()
+        if not md:
+            continue
+        heading = block.section_heading or ""
+        bboxes = [b.to_dict() for b in block.bboxes]
+        if block.block_type == "heading" or not groups or groups[-1][0] != heading:
+            groups.append((heading, [md], bboxes))
+        else:
+            groups[-1][1].append(md)
+            groups[-1][2].extend(bboxes)
+    for heading, parts, bboxes in groups:
+        section_text = "\n\n".join(parts).strip()
+        if len(section_text) < 20:
+            continue
+        meta: dict = {
+            "source": name,
+            "type": "pdf",
+            "page": page_layout.page,
+            "total": total_pages,
+        }
+        if heading:
+            meta["section_heading"] = heading
+        if bboxes:
+            meta["bboxes"] = bboxes
+        yield section_text, meta
+
+
 def _parse_pdf(filepath: str) -> Generator[tuple[str, dict], None, None]:
-    """PDF: extract tables via pdfplumber when available; remaining text as prose sections."""
+    """PDF: layout-aware extraction with normalized bounding boxes and Markdown tables."""
     mode = _pdf_table_mode()
     if mode == "markitdown_only":
         yield from _parse_prose(filepath)
         return
-    try:
-        import pdfplumber
-    except ImportError:
-        log.warning(
-            "  pdfplumber not installed — falling back to MarkItDown for PDF. "
-            "Install pdfplumber or set INGEST_PDF_TABLE_MODE=markitdown_only."
-        )
-        yield from _parse_prose(filepath)
-        return
+    from local_rag.ingest.pdf_layout import extract_pdf_layout
+
     name = os.path.basename(filepath)
     ext = ".pdf"
-    table_count = 0
-    prose_parts: list[str] = []
-    try:
-        with pdfplumber.open(filepath) as pdf:
-            for page_num, page in enumerate(pdf.pages, start=1):
-                for sheet_label, df in _pdf_page_table_sheets(page, page_num):
-                    yield from yield_sheet_chunks(name, ext, {sheet_label: df})
-                    table_count += 1
-                page_text = (page.extract_text() or "").strip()
-                if page_text and len(page_text) >= 40:
-                    prose_parts.append(page_text)
-    except Exception as exc:
-        log.error("  [ERROR] pdfplumber failed on %s: %s", name, exc)
+    layout = extract_pdf_layout(filepath)
+    if layout.backend == "fallback" or not layout.pages:
         yield from _parse_prose(filepath)
         return
+    table_count = 0
+    emitted_any = False
+    total_pages = max(1, layout.page_count)
+    for page_layout in layout.pages:
+        for tbl in page_layout.tables:
+            if not tbl.rows:
+                continue
+            df = pd.DataFrame(list(tbl.rows), columns=list(tbl.headers))
+            sheet_label = f"Page {page_layout.page} Table {tbl.index}"
+            tbl_bboxes = [tbl.bbox.to_dict()] if tbl.bbox is not None else []
+            for chunk_text, chunk_meta in yield_sheet_chunks(name, ext, {sheet_label: df}):
+                enriched = dict(chunk_meta)
+                enriched["page"] = page_layout.page
+                enriched["total"] = total_pages
+                enriched["block_type"] = "table"
+                if tbl.section_heading:
+                    enriched["section_heading"] = tbl.section_heading
+                if tbl_bboxes:
+                    enriched["bboxes"] = tbl_bboxes
+                yield chunk_text, enriched
+                emitted_any = True
+            if tbl.markdown:
+                md_meta: dict = {
+                    "source": name,
+                    "type": "pdf",
+                    "page": page_layout.page,
+                    "total": total_pages,
+                    "block_type": "table",
+                }
+                if tbl.section_heading:
+                    md_meta["section_heading"] = tbl.section_heading
+                if tbl_bboxes:
+                    md_meta["bboxes"] = tbl_bboxes
+                yield tbl.markdown, md_meta
+                emitted_any = True
+            table_count += 1
+        for section_text, section_meta in _yield_pdf_layout_page_sections(name, page_layout, total_pages):
+            yield section_text, section_meta
+            emitted_any = True
     if table_count:
-        log.info("    PDF %s: %d table(s) via pdfplumber", name, table_count)
-    if prose_parts:
-        yield from _yield_pdf_prose_sections(name, prose_parts)
-    elif table_count == 0:
+        log.info("    PDF %s: %d table(s) via %s", name, table_count, layout.backend)
+    if not emitted_any:
         yield from _parse_prose(filepath)
 
 

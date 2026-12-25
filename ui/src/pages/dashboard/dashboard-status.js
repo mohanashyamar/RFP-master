@@ -2,7 +2,10 @@ import { requestJson } from '../../lib/api-client'
 import { ApiHttpError } from '../../lib/api-http-error'
 
 export const API_OFFLINE_MESSAGE =
-  'Cannot reach API. Start the server with: uvicorn api.main:app --host 0.0.0.0 --port 8000'
+  'Cannot reach the API. Check that the server is running, then refresh.'
+
+export const API_OFFLINE_DEV_HINT =
+  'Start the server with: uvicorn api.main:app --host 0.0.0.0 --port 8000'
 
 const isNetworkError = (error) =>
   error instanceof TypeError && /fetch|network/i.test(String(error.message || ''))
@@ -51,7 +54,7 @@ export async function fetchDashboardStatus(vendorMode) {
 }
 
 export function dashboardTitle(vendorMode) {
-  if (vendorMode) return 'Deployment overview'
+  if (vendorMode) return 'Tenants'
   return 'Home — platform status'
 }
 

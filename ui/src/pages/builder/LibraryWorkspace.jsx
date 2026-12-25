@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { PageHeader } from '../../components/PageHeader'
 import { ProjectStatusBadge } from '../../components/ProjectStatusBadge'
 import { useLibrary } from '../../context/LibraryContext'
 import { useOrg } from '../../context/OrgContext'
@@ -8,6 +9,7 @@ import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { useSafeNavigate } from '../../hooks/useSafeNavigate'
 import { sanitizeInternalPath } from '../../lib/safe-internal-path'
 import { useTenantRoutes } from '../../hooks/useTenantRoutes'
+import { useOrgRole } from '../../hooks/useOrgRole'
 import { listProjects } from '../../studio/api'
 import { LIBRARY_TABS } from '../../studio/copy'
 import { studioNavTabClass } from '../../lib/studio-nav-tabs'
@@ -21,6 +23,7 @@ export const LibraryWorkspace = () => {
   const navigate = useSafeNavigate(routes.libraries)
   const queryClient = useQueryClient()
   const { activeOrgId } = useOrg()
+  const { canManageStructure } = useOrgRole(activeOrgId)
   const { setActiveLibrary } = useLibrary()
   const { data: structureData, refetch } = useWorkspaceStructure(activeOrgId)
   const { data: projectsData } = useQuery({
@@ -58,13 +61,12 @@ export const LibraryWorkspace = () => {
 
   return (
     <div className="space-y-4">
+      <PageHeader
+        title={selected.display_name || selectedId}
+        description="Documents, pipeline, and test queries for this library."
+        actions={<ProjectStatusBadge status={runningIds.has(selectedId) ? 'running' : 'stopped'} />}
+      />
       <div className="flex flex-wrap gap-3 items-center justify-between">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-semibold text-slate-900">
-            {selected.display_name || selectedId}
-          </h2>
-          <ProjectStatusBadge status={runningIds.has(selectedId) ? 'running' : 'stopped'} />
-        </div>
         <div className="flex flex-wrap gap-2 items-center">
           <label className="text-sm text-slate-600">
             <span className="sr-only">Switch library</span>
@@ -90,13 +92,15 @@ export const LibraryWorkspace = () => {
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            onClick={() => setDuplicateOpen(true)}
-            className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg hover:bg-white text-slate-700"
-          >
-            Duplicate library
-          </button>
+          {canManageStructure ? (
+            <button
+              type="button"
+              onClick={() => setDuplicateOpen(true)}
+              className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg hover:bg-white text-slate-700"
+            >
+              Duplicate library
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => navigate(routes.libraries)}

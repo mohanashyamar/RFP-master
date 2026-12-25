@@ -52,14 +52,14 @@ def test_build_cursor_mcp_config_one_entry_per_org(workspace_orgs: None) -> None
     servers = config["mcpServers"]
     assert len(servers) == 2
     for key, block in servers.items():
-        assert key.startswith("SmartD — ")
+        assert key.startswith("Nexus RAG Platform — ")
         assert block["url"].endswith("/mcp")
         assert block["headers"]["X-Org-Id"] in {"acme", "beta"}
 
 
 def test_build_org_mcp_snippet_includes_org_header(workspace_orgs: None) -> None:
     snippet = build_org_mcp_snippet("acme", display_name="Acme Corp")
-    assert snippet["mcp_server_key"] == "SmartD — Acme Corp"
+    assert snippet["mcp_server_key"] == "Nexus RAG Platform — Acme Corp"
     servers = snippet["mcpServers"]
     assert len(servers) == 1
     block = next(iter(servers.values()))
@@ -86,10 +86,10 @@ def test_connection_details_includes_mcp_server_key(
     response = client.get("/api/organizations/test-org-1/connection-details")
     assert response.status_code == 200
     body = response.json()
-    assert body["mcp_server_key"] == "SmartD — Test Org 1"
+    assert body["mcp_server_key"] == "Nexus RAG Platform — Test Org 1"
     servers = body["mcp_snippet"]["mcpServers"]
-    assert "SmartD — Test Org 1" in servers
-    assert servers["SmartD — Test Org 1"]["headers"]["X-Org-Id"] == "test-org-1"
+    assert "Nexus RAG Platform — Test Org 1" in servers
+    assert servers["Nexus RAG Platform — Test Org 1"]["headers"]["X-Org-Id"] == "test-org-1"
 
 
 def test_cursor_config_api(workspace_orgs: None) -> None:

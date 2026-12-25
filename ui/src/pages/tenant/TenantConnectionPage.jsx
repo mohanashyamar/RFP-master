@@ -1,21 +1,25 @@
+import { PageHeader } from '../../components/PageHeader'
+import { MyMcpKeysPanel } from '../../components/org/MyMcpKeysPanel'
 import { useOrg } from '../../context/OrgContext'
 import { OrgConnectionDetails } from '../dashboard/OrgConnectionDetails'
 
 export const TenantConnectionPage = () => {
   const { activeOrgId, organizations } = useOrg()
-  const activeOrg = organizations.find((o) => o.id === activeOrgId)
+  const activeOrg = organizations.find((org) => org.id === activeOrgId)
 
   if (!activeOrgId || !activeOrg) {
     return <p className="text-sm text-slate-500">No organization selected.</p>
   }
 
   return (
-    <div className="max-w-2xl space-y-4">
-      <h2 className="text-lg font-semibold text-slate-900">Connect your AI assistant</h2>
-      <p className="text-sm text-slate-600">
-        API endpoints and MCP configuration for {activeOrg.display_name}. Use these to connect
-        Cursor, Claude Desktop, or any MCP client to your entire knowledge base.
-      </p>
+    <div className="space-y-4">
+      <PageHeader
+        title="Assistants and API"
+        description={`Connect Cursor, Claude Desktop, or another MCP client to ${activeOrg.display_name}.`}
+      />
+      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
+        <MyMcpKeysPanel orgId={activeOrgId} />
+      </section>
       <OrgConnectionDetails
         orgId={activeOrgId}
         orgDisplayName={activeOrg.display_name}

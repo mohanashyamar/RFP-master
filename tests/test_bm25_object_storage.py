@@ -77,7 +77,7 @@ def test_s3_backend_read_write_delete(monkeypatch: pytest.MonkeyPatch) -> None:
     client.get_object = get_object
     client.delete_object = delete_object
 
-    with patch.object(S3BM25StorageBackend, "_client", return_value=client):
+    with patch.object(S3BM25StorageBackend, "_client", return_value=client, autospec=True):
         backend = S3BM25StorageBackend(bucket="smartd-bm25", prefix="bm25/")
         backend.write("org-x", "proj-y", BM25_JSON_NAME, b"{}")
         backend.write("org-x", "proj-y", BM25_HMAC_NAME, b"sig")
@@ -108,18 +108,22 @@ def test_rebuild_persists_to_s3_when_configured(
         "metadatas": [{}],
         "ids": ["id-1"],
     }
-    with patch.object(S3BM25StorageBackend, "_client", return_value=client), patch(
+    with patch.object(S3BM25StorageBackend, "_client", return_value=client, autospec=True), patch(
         "local_rag.index.bm25_store.decrypt_documents_batch",
         return_value=["hello world"],
+        autospec=True,
     ), patch(
         "local_rag.index.bm25_store.is_db_encryption_enabled",
         return_value=False,
+        autospec=True,
     ), patch(
         "local_rag.index.bm25_store.prepare_storage_batch",
         return_value=(["hello world"], [{}]),
+        autospec=True,
     ), patch(
         "local_rag.index.bm25_store.tokenize_for_bm25",
         return_value=["hello", "world"],
+        autospec=True,
     ):
         rebuild_bm25_from_collection(collection, db_path=db_path)
     assert any(key.endswith(f"org-a/proj-b/{BM25_JSON_NAME}") for key in store)
@@ -152,7 +156,7 @@ def test_load_bm25_payload_reads_from_s3(
     client.get_object = MagicMock(
         side_effect=lambda **kwargs: {"Body": MagicMock(read=lambda: store[kwargs["Key"]])},
     )
-    with patch.object(S3BM25StorageBackend, "_client", return_value=client):
+    with patch.object(S3BM25StorageBackend, "_client", return_value=client, autospec=True):
         loaded = load_bm25_payload(db_path)
     assert loaded is not None
     assert loaded["ids"] == ["id-1"]
@@ -170,7 +174,7 @@ def test_delete_bm25_sidecar_clears_s3_and_local(
     store = {"bm25/org-a/proj-b/bm25_corpus.json": b"{}"}
     client = MagicMock()
     client.delete_object = MagicMock(side_effect=lambda **kwargs: store.pop(kwargs["Key"], None))
-    with patch.object(S3BM25StorageBackend, "_client", return_value=client):
+    with patch.object(S3BM25StorageBackend, "_client", return_value=client, autospec=True):
         delete_bm25_sidecar(db_path)
     assert not (db_path / BM25_JSON_NAME).is_file()
     client.delete_object.assert_called()

@@ -39,7 +39,7 @@ def test_build_claude_desktop_mcp_snippet_uses_stdio_bridge(workspace_orgs: None
     block = snippet["mcpServers"]["smartd-acme"]
     assert block["command"] == "npx"
     assert "mcp-remote" in block["args"][1]
-    assert "http://127.0.0.1:8081/mcp" in block["args"]
+    assert "http://localhost:8081/mcp" in block["args"]
     assert "--allow-http" in block["args"]
     assert "X-Org-Id:acme" in block["args"]
     assert "url" not in block

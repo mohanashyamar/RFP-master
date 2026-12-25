@@ -120,7 +120,8 @@ export function OperateGeneratePreview({
       >
         {busy ? 'Generating…' : 'Generate answer'}
       </button>
-      {error && <p className="text-sm text-red-700 bg-red-50 p-2 rounded">{error}</p>}
+      <p className="text-xs text-slate-500">Uses up to 5 retrieved passages.</p>
+      {error && <p className="text-sm text-red-700 bg-red-50 p-2 rounded" role="alert">{error}</p>}
       {(answer || busy) && (
         <div className="text-sm space-y-2">
           <div className="flex items-center justify-between gap-2">

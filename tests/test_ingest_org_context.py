@@ -17,17 +17,20 @@ def test_require_org_for_ingest_from_project_id() -> None:
     with patch(
         "local_rag.org.storage.resolve_project_org_context",
         return_value=("org-a", "node-1"),
+        autospec=True,
     ), patch(
         "local_rag.org.isolation.load_workspace",
+        autospec=True,
     ) as load_ws:
         load_ws.return_value.organization_by_id.return_value = object()
         assert require_org_for_ingest("lib-a") == "org-a"
 
 
 def test_require_org_for_ingest_raises_without_project_or_active_org() -> None:
-    with patch("local_rag.org.isolation.get_active_org_id", return_value=None), patch(
+    with patch("local_rag.org.isolation.get_active_org_id", return_value=None, autospec=True), patch(
         "local_rag.org.storage.resolve_project_org_context",
         return_value=(None, None),
+        autospec=True,
     ):
         with pytest.raises(OrgIsolationError, match="Organization context is required"):
             require_org_for_ingest(None)
@@ -50,13 +53,13 @@ def test_run_pipeline_sync_uses_explicit_org_id() -> None:
             return set_active_org_id(org_id)
 
         with (
-            patch("local_rag.org.storage.resolve_project_org_context", return_value=("org-b", "node-1")),
-            patch("local_rag.org.context.set_active_org_id", side_effect=_set_org),
-            patch("local_rag.project.loader.load_manifest", return_value=FakeManifest()),
-            patch("local_rag.runtime_config.snapshot.RuntimeSnapshot.from_manifest", return_value=object()),
-            patch("local_rag.core.context.RAGContext.for_snapshot", return_value=object()),
-            patch("local_rag.project_scope.project_runtime_scope", return_value=nullcontext()),
-            patch("local_rag.ingest.pipeline.IngestPipeline.from_context", return_value=FakePipeline()),
+            patch("local_rag.org.storage.resolve_project_org_context", return_value=("org-b", "node-1"), autospec=True),
+            patch("local_rag.org.context.set_active_org_id", side_effect=_set_org, autospec=True),
+            patch("local_rag.project.loader.load_manifest", return_value=FakeManifest(), autospec=True),
+            patch("local_rag.runtime_config.snapshot.RuntimeSnapshot.from_manifest", return_value=object(), autospec=True),
+            patch("local_rag.core.context.RAGContext.for_snapshot", return_value=object(), autospec=True),
+            patch("local_rag.project_scope.project_runtime_scope", return_value=nullcontext(), autospec=True),
+            patch("local_rag.ingest.pipeline.IngestPipeline.from_context", return_value=FakePipeline(), autospec=True),
         ):
             result = _run_pipeline_sync(
                 project_id="lib-a",
@@ -84,12 +87,12 @@ def test_run_pipeline_sync_restores_previous_org_context() -> None:
     token = set_active_org_id("org-a")
     try:
         with (
-            patch("local_rag.org.storage.resolve_project_org_context", return_value=("org-b", "node-1")),
-            patch("local_rag.project.loader.load_manifest", return_value=FakeManifest()),
-            patch("local_rag.runtime_config.snapshot.RuntimeSnapshot.from_manifest", return_value=object()),
-            patch("local_rag.core.context.RAGContext.for_snapshot", return_value=object()),
-            patch("local_rag.project_scope.project_runtime_scope", return_value=nullcontext()),
-            patch("local_rag.ingest.pipeline.IngestPipeline.from_context", return_value=FakePipeline()),
+            patch("local_rag.org.storage.resolve_project_org_context", return_value=("org-b", "node-1"), autospec=True),
+            patch("local_rag.project.loader.load_manifest", return_value=FakeManifest(), autospec=True),
+            patch("local_rag.runtime_config.snapshot.RuntimeSnapshot.from_manifest", return_value=object(), autospec=True),
+            patch("local_rag.core.context.RAGContext.for_snapshot", return_value=object(), autospec=True),
+            patch("local_rag.project_scope.project_runtime_scope", return_value=nullcontext(), autospec=True),
+            patch("local_rag.ingest.pipeline.IngestPipeline.from_context", return_value=FakePipeline(), autospec=True),
         ):
             result = _run_pipeline_sync(
                 project_id="lib-a",
@@ -152,6 +155,7 @@ def test_resolve_ingest_state_org_id_raises_for_unlinked_collection() -> None:
     with patch(
         "local_rag.org.storage.require_project_org_id",
         side_effect=OrgIsolationError("not linked"),
+        autospec=True,
     ):
         with pytest.raises(OrgIsolationError, match="not linked"):
             resolve_ingest_state_org_id("bench-proj")
@@ -172,9 +176,11 @@ def test_assert_ingest_org_context_rejects_stale_active_org() -> None:
         with patch(
             "local_rag.ingest.org_context.require_project_org_id",
             return_value="org-b",
+            autospec=True,
         ), patch(
             "local_rag.ingest.org_context.get_active_org_id",
             return_value="org-a",
+            autospec=True,
         ):
             with pytest.raises(OrgIsolationError, match="does not match"):
                 assert_ingest_org_context("lib-a")
@@ -188,10 +194,12 @@ def test_assert_ingest_org_context_always_sets_canonical_org() -> None:
     with patch(
         "local_rag.ingest.org_context.require_project_org_id",
         return_value="org-b",
+        autospec=True,
     ), patch(
         "local_rag.ingest.org_context.get_active_org_id",
         return_value=None,
-    ), patch("local_rag.ingest.org_context.set_active_org_id") as set_org_mock:
+        autospec=True,
+    ), patch("local_rag.ingest.org_context.set_active_org_id", autospec=True) as set_org_mock:
         assert_ingest_org_context("lib-a")
     set_org_mock.assert_called_once_with("org-b")
 
@@ -206,7 +214,7 @@ def test_save_file_hashes_requires_org_id_without_legacy_flag() -> None:
 def test_resolve_ingest_backend_name_raises_without_manifest() -> None:
     from local_rag.ingest.index_persist import IngestConfigError, resolve_ingest_backend_name
 
-    with patch("local_rag.runtime_config.state.get_request_manifest", return_value=None):
+    with patch("local_rag.runtime_config.state.get_request_manifest", return_value=None, autospec=True):
         with pytest.raises(IngestConfigError, match="Request manifest required"):
             resolve_ingest_backend_name()
 
@@ -217,6 +225,7 @@ def test_resolve_ingest_backend_name_propagates_manifest_errors() -> None:
     with patch(
         "local_rag.runtime_config.state.get_request_manifest",
         side_effect=RuntimeError("db timeout"),
+        autospec=True,
     ):
         with pytest.raises(RuntimeError, match="db timeout"):
             resolve_ingest_backend_name()
@@ -233,14 +242,17 @@ def test_build_database_resets_org_context_after_run(tmp_path: Path) -> None:
             patch(
                 "local_rag.ingest.build_db.resolve_ingest_project_id",
                 return_value="lib-a",
+                autospec=True,
             ),
             patch(
                 "local_rag.ingest.org_context.resolve_ingest_project_id",
                 return_value="lib-a",
+                autospec=True,
             ),
             patch(
                 "local_rag.ingest.org_context.require_project_org_id",
                 return_value="org-a",
+                autospec=True,
             ),
             patch(
                 "local_rag.ingest.build_db.execute_ingest_pipeline",
@@ -251,13 +263,15 @@ def test_build_database_resets_org_context_after_run(tmp_path: Path) -> None:
                     org_id="org-a",
                     project_id="lib-a",
                 ),
+                autospec=True,
             ),
-            patch("local_rag.ingest.build_db._maybe_activate_context"),
+            patch("local_rag.ingest.build_db._maybe_activate_context", autospec=True),
             patch(
                 "local_rag.ingest.build_db.collect_source_files_with_skips",
                 return_value=([], []),
+                autospec=True,
             ),
-            patch("local_rag.ingest.build_db.log_ingest_banner"),
+            patch("local_rag.ingest.build_db.log_ingest_banner", autospec=True),
         ):
             from local_rag.ingest.build_db import build_database
 
@@ -280,14 +294,17 @@ def test_execute_ingest_pipeline_populates_result_org_fields() -> None:
             patch(
                 "local_rag.ingest.build_db_flow.open_ingest_collection",
                 return_value=(None, None, None),
+                autospec=True,
             ),
             patch(
                 "local_rag.ingest.build_db_flow._ingest_into_collection",
                 return_value=(mock_stats, "2026-01-01T00:00:00Z", True, 0.0),
+                autospec=True,
             ),
             patch(
                 "local_rag.ingest.build_db_flow.resolve_ingest_backend_name",
                 return_value="pgvector",
+                autospec=True,
             ),
         ):
             result = execute_ingest_pipeline(

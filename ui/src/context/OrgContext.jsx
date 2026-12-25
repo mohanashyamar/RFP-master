@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useSafeNavigate } from '../hooks/useSafeNavigate'
+import { consumeSessionEndReason } from '../lib/trial-session'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from './AuthContext'
 import { parseRouteOrgId, remapTenantPathToOrg } from '../components/navigation/nav-routes'
@@ -62,7 +63,15 @@ export const OrgProvider = ({ children }) => {
   const [activeOrgId, setActiveOrgId] = useState(() => routeOrgId || getActiveOrgId())
   const userSelectedOrgRef = useRef('')
   const lastSyncedRouteOrgRef = useRef(null)
-  const { isAuthenticated, isPlatformAdmin, orgGrants, expireSession } = useAuth()
+  const {
+    isAuthenticated,
+    isPlatformAdmin,
+    orgGrants,
+    expireSession,
+    mustChangePassword,
+    mfaEnrollmentRequired,
+  } = useAuth()
+  const accountReady = isAuthenticated && !mustChangePassword && !mfaEnrollmentRequired
 
   const {
     data,
@@ -74,15 +83,23 @@ export const OrgProvider = ({ children }) => {
     queryKey: ['organizations'],
     queryFn: listOrganizations,
     refetchInterval: 10_000,
-    enabled: isAuthenticated,
+    enabled: accountReady,
     retry: shouldRetryOrganizationQuery,
   })
 
   useEffect(() => {
     if (!isError || !(error instanceof ApiHttpError) || !error.isAuthError) return
     expireSession()
-    navigate('/login', { replace: true })
-  }, [isError, error, expireSession, navigate])
+    const reason = consumeSessionEndReason()
+    const currentPath = `${location.pathname}${location.search || ''}`
+    const params = new URLSearchParams()
+    if (reason === 'trial_expired') params.set('reason', 'trial_expired')
+    if (currentPath.startsWith('/') && !currentPath.startsWith('//') && !currentPath.startsWith('/login')) {
+      params.set('next', currentPath)
+    }
+    const qs = params.toString()
+    navigate(qs ? `/login?${qs}` : '/login', { replace: true, state: { from: currentPath } })
+  }, [isError, error, expireSession, navigate, location.pathname, location.search])
 
   const organizations = useMemo(() => {
     const all = data?.organizations || []

@@ -92,8 +92,8 @@ class HttpCrossEncoderReranker:
                 response.raise_for_status()
                 data = response.json()
         except Exception as exc:
-            log.warning("[reranker] Cross-encoder rerank failed — returning unranked: %s", exc)
-            return candidates[: max(1, top_n)]
+            log.warning("[reranker] Cross-encoder rerank failed: %s", exc)
+            raise RuntimeError(f"Cross-encoder rerank failed: {exc}") from exc
         from local_rag.telemetry.usage import get_usage_accumulator
 
         accumulator = get_usage_accumulator(create=True)
@@ -106,13 +106,13 @@ class HttpCrossEncoderReranker:
             )
         rows = data.get("results") if isinstance(data, dict) else data
         if not isinstance(rows, list) or not rows:
-            return candidates[: max(1, top_n)]
+            raise RuntimeError("Cross-encoder rerank returned no scores.")
         scored = _rows_to_scored(rows)
         if not scored:
-            return candidates[: max(1, top_n)]
+            raise RuntimeError("Cross-encoder rerank returned no usable scores.")
         out = _hits_from_scored(candidates, scored, top_n)
         if not out:
-            return candidates[: max(1, top_n)]
+            raise RuntimeError("Cross-encoder rerank returned no matching candidates.")
         return out
 
     def preload(self) -> bool:

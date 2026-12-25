@@ -29,7 +29,7 @@ services:
       LOG_FORMAT: ${LOG_FORMAT:-json}
     depends_on:
       postgres:
-        condition: service_started
+        condition: service_healthy
         required: false
 
   ingest-worker:

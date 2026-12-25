@@ -8,11 +8,33 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from api.deps.client_ip import resolve_client_ip
 from api.errors import ErrorCode, problem_detail
 from local_rag.logger import log
 from local_rag.security.api_key_registry import resolve_api_key_from_headers
 from local_rag.security.rate_limit.policy import RateLimitPolicyKind, rate_limit_enabled
 from local_rag.security.rate_limit.service import check_rate_limit_async
+
+_RATE_LIMIT_EXEMPT_PATHS = frozenset(
+    {
+        "/api/health",
+        "/api/health/live",
+        "/api/health/ready",
+        "/api/status",
+    }
+)
+
+
+def _rate_limit_identity(request: Request) -> str:
+    api_key = resolve_api_key_from_headers(request.headers)
+    if api_key:
+        return f"key:{api_key}"
+    authorization = (request.headers.get("authorization") or "").strip()
+    if authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+        if token:
+            return f"bearer:{token}"
+    return f"ip:{resolve_client_ip(request)}"
 
 
 def _org_id_from_request(request: Request) -> str | None:
@@ -28,12 +50,14 @@ def _org_id_from_request(request: Request) -> str | None:
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        if not rate_limit_enabled() or not request.url.path.startswith("/api"):
+        path = request.url.path.rstrip("/") or "/"
+        if (
+            not rate_limit_enabled()
+            or not request.url.path.startswith("/api")
+            or path in _RATE_LIMIT_EXEMPT_PATHS
+        ):
             return await call_next(request)
-        key = resolve_api_key_from_headers(request.headers) or (
-            request.client.host if request.client else "anon"
-        )
-        bucket = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+        bucket = hashlib.sha256(_rate_limit_identity(request).encode("utf-8")).hexdigest()[:24]
         org_id = _org_id_from_request(request)
         result = await check_rate_limit_async(
             kind=RateLimitPolicyKind.GENERAL,
@@ -54,10 +78,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 ),
             )
         if result.limited:
-            client_ip = request.client.host if request.client else "unknown"
             log.warning(
                 "Rate limit exceeded ip=%s path=%s bucket=%s",
-                client_ip,
+                resolve_client_ip(request),
                 request.url.path,
                 bucket,
             )

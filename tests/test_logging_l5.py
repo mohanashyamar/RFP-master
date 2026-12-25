@@ -16,18 +16,18 @@ if str(_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(_ROOT / "src"))
 
 
-def _client() -> TestClient:
+def _client(*, admin: bool = True) -> TestClient:
+    from api.deps.admin import require_platform_admin
     from api.routes import logs
 
     app = FastAPI()
     app.include_router(logs.router)
+    if admin:
+        app.dependency_overrides[require_platform_admin] = lambda: None
     return TestClient(app)
 
 
 def test_log_status_returns_buffer_stats(tmp_path, monkeypatch) -> None:
-    from local_rag import config
-    from local_rag.logger import LOG_FILE
-
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     app_log = log_dir / "app.log"
@@ -35,8 +35,6 @@ def test_log_status_returns_buffer_stats(tmp_path, monkeypatch) -> None:
     audit_log = log_dir / "retrieval_audit.jsonl"
     audit_log.write_text("{}\n", encoding="utf-8")
 
-    monkeypatch.setattr(config, "LOG_DIR", log_dir)
-    monkeypatch.setattr("local_rag.logger.LOG_DIR", log_dir)
     monkeypatch.setattr("local_rag.logger.LOG_FILE", app_log)
     monkeypatch.setattr("api.routes.logs.LOG_FILE", app_log)
     monkeypatch.setattr(
@@ -58,14 +56,10 @@ def test_log_status_returns_buffer_stats(tmp_path, monkeypatch) -> None:
 
 
 def test_log_tail_returns_last_lines(tmp_path, monkeypatch) -> None:
-    from local_rag import config
-    from local_rag.logger import LOG_FILE
-
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     app_log = log_dir / "app.log"
     app_log.write_text("a\nb\nc\nd\ne\n", encoding="utf-8")
-    monkeypatch.setattr(config, "LOG_DIR", log_dir)
     monkeypatch.setattr("local_rag.logger.LOG_FILE", app_log)
     monkeypatch.setattr("api.routes.logs.LOG_FILE", app_log)
 
@@ -74,6 +68,43 @@ def test_log_tail_returns_last_lines(tmp_path, monkeypatch) -> None:
     body = response.json()
     assert body["lines"] == ["d", "e"]
     assert body["total"] == 5
+
+
+def test_postgres_audit_entries_include_table_fields(monkeypatch) -> None:
+    event = {
+        "id": 91,
+        "event_time": "2026-12-24T08:22:10+00:00",
+        "action": "retrieval_event",
+        "resource_id": "8f64a6e18cb967a7bad6f07b1098fab3318cc231615416bd56a04aaed748a42c",
+        "metadata": {
+            "tool": "scoped_search",
+            "status": "ok",
+            "sources": ["lumen-handbook.md"],
+            "top_score": 0.0344,
+            "query_hash": "8f64a6e18cb967a7bad6f07b1098fab3318cc231615416bd56a04aaed748a42c",
+            "result_count": 3,
+        },
+    }
+    monkeypatch.setattr("local_rag.db.postgres.is_postgres_store_enabled", lambda: True)
+    monkeypatch.setattr("local_rag.db.audit.query_data_audit_log", lambda **_kwargs: [event])
+    monkeypatch.setattr("api.routes.logs.retrieval_audit_active", lambda: True)
+
+    response = _client().get("/api/logs/audit?limit=5")
+    assert response.status_code == 200
+    entry = response.json()["entries"][0]
+    assert entry["ts"] == event["event_time"]
+    assert entry["tool"] == "scoped_search"
+    assert entry["status"] == "ok"
+    assert entry["result_count"] == 3
+    assert entry["query_sha256_16"] == "8f64a6e18cb967a7"
+    assert entry["sources"] == ["lumen-handbook.md"]
+
+
+def test_log_routes_require_platform_admin() -> None:
+    client = _client(admin=False)
+    assert client.get("/api/logs/status").status_code == 403
+    assert client.get("/api/logs/tail").status_code == 403
+    assert client.get("/api/logs/stream").status_code == 403
 
 
 def test_log_rotate_endpoint(monkeypatch) -> None:

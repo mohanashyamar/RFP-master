@@ -30,8 +30,6 @@ def assert_caller_may_access_org(org_id: str) -> str:
         assert_org_scoped_api_key(org_id)
     except OrgIsolationError as exc:
         log.warning("[security] Org access denied: platform-scoped API key org_id=%s", org_id)
-        from api.errors import ErrorCode, problem_detail
-
         raise HTTPException(
             status_code=403,
             detail=problem_detail(code=ErrorCode.FORBIDDEN, detail=str(exc)),

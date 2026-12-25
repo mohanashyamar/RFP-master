@@ -9,14 +9,14 @@ const LoginPortalPage = () => (
       <div className="mt-6 space-y-3">
         <Link
           to="/login/vendor"
-          className="block w-full rounded-md border border-slate-300 px-4 py-3 text-center text-sm font-medium text-slate-800 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+          className="block w-full rounded-md border border-slate-300 px-4 py-3 text-center text-sm font-medium text-slate-800 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600"
           aria-label="Vendor platform sign in"
         >
           Vendor platform
         </Link>
         <Link
           to="/login/org"
-          className="block w-full rounded-md border border-slate-300 px-4 py-3 text-center text-sm font-medium text-slate-800 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+          className="block w-full rounded-md border border-slate-300 px-4 py-3 text-center text-sm font-medium text-slate-800 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600"
           aria-label="Organization sign in"
         >
           Organization workspace

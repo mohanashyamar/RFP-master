@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { PageHeader } from '../../components/PageHeader'
 import { NAV } from '../../studio/copy'
 import { VendorModelDiscover } from '../../components/models/VendorModelDiscover'
 import { VendorModelManage } from '../../components/models/VendorModelManage'
@@ -28,14 +29,11 @@ export const VendorModelCatalog = () => {
   }
 
   return (
-    <div className="space-y-6 max-w-5xl">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">{NAV.modelCatalog}</h1>
-        <p className="text-sm text-slate-600 mt-1">
-          Discover local models from Hugging Face, activate or deactivate catalog entries (including
-          Jina and Cohere cloud APIs), and register online LLMs for this deployment.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title={NAV.modelCatalog}
+        description="Discover local models, manage catalog entries, and register online LLMs for this deployment."
+      />
       <nav className="flex flex-wrap gap-2" aria-label="Model catalog sections">
         {TOP_TABS.map((tab) => (
           <button

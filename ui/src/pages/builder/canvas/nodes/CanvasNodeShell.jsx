@@ -52,7 +52,7 @@ export const CanvasNodeShell = ({
     <div className={`${statusBarClass || leftAccentClass ? 'pl-4' : 'px-4'} pr-4 pt-3 pb-2`}>
       <div className="flex items-center gap-1.5 mb-1 min-h-[1.25rem]">
         <span className="text-slate-500 shrink-0">{typeIcon}</span>
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
           {typeLabel}
         </span>
         {headerExtra}

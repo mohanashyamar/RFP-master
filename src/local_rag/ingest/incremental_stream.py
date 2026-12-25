@@ -55,6 +55,7 @@ def _flush_add_window(
     cancel_check: Callable[[], None] | None,
     dry_run: bool,
     added_ids: list[str],
+    index_offset: int = 0,
 ) -> int:
     if not to_add:
         return 0
@@ -65,6 +66,7 @@ def _flush_add_window(
         doc_hash=doc_hash,
         ingested_at=ingested_at,
         scope_fields=scope_fields,
+        index_offset=index_offset,
     )
     if dry_run:
         added_ids.extend(ids)
@@ -114,6 +116,7 @@ class _IncrementalDrainContext:
     cancel_check: Callable[[], None] | None
     dry_run: bool
     added_ids: list[str]
+    next_chunk_index: int = 0
 
 
 def _drain_incremental_pending(ctx: _IncrementalDrainContext, *, force: bool) -> int:
@@ -143,7 +146,9 @@ def _drain_incremental_pending(ctx: _IncrementalDrainContext, *, force: bool) ->
         cancel_check=ctx.cancel_check,
         dry_run=ctx.dry_run,
         added_ids=ctx.added_ids,
+        index_offset=ctx.next_chunk_index,
     )
+    ctx.next_chunk_index += len(to_add)
     ctx.pending.clear()
     return added
 

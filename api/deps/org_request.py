@@ -61,8 +61,7 @@ def legacy_org_from_header(
     org_id = (x_org_id or "").strip()
     if not org_id:
         raise HTTPException(status_code=410, detail=_LEGACY_ORG_REQUIRED_DETAIL)
-    assert_caller_may_access_org(org_id)
-    return org_id
+    return require_org_path_reader(org_id)
 
 
 @contextmanager

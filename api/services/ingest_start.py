@@ -177,7 +177,7 @@ def resolve_idempotent_start(
         return None
     from api.jobs.ingest_queue import lookup_ingest_job_snapshot
 
-    live = lookup_ingest_job_snapshot(prior_job_id) or {}
+    live = lookup_ingest_job_snapshot(prior_job_id, org_id=org_id) or {}
     return {
         "status": live.get("status") or "started",
         "project_id": project_id,
@@ -201,8 +201,14 @@ def _reserve_local_job(
 ) -> None:
     from api.ingest_dispatch import ingest_job_is_running
 
-    with lock:
+    if queue_enabled() and os.getenv("REDIS_URL", "").strip():
         if ingest_job_is_running(namespace, job, lock, org_id=org_id):
+            raise HTTPException(
+                status_code=409,
+                detail="Ingestion already running for this project.",
+            )
+    with lock:
+        if job.get("running"):
             raise HTTPException(
                 status_code=409,
                 detail="Ingestion already running for this project.",
@@ -264,6 +270,13 @@ def dispatch_project_ingest_start(request: IngestStartDispatchRequest) -> dict:
     run_after_utc = request.run_after_utc
     check_ingest_start_rate_limit(org_id=org_id, project_id=project_id)
     check_org_ingest_start_throughput(org_id=org_id)
+    from api.ingest_dispatch import ingest_job_is_running
+
+    if ingest_job_is_running(namespace, job, lock, org_id=org_id):
+        raise HTTPException(
+            status_code=409,
+            detail="Ingestion already running for this project.",
+        )
     _ensure_org_concurrency(org_id=org_id, namespace=namespace)
     reserved_queue = False
     reserved_local = False

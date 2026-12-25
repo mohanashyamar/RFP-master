@@ -34,16 +34,16 @@ class ChromaBm25Backend:
     """MVP backend delegating to existing vectorstore module."""
 
     def load(self) -> bool:
-        from local_rag import vectorstore
-        return vectorstore.load()
+        from local_rag.vectorstore.cache import get_db
+        return get_db().load()
 
     def is_ready(self) -> bool:
-        from local_rag import vectorstore
-        return vectorstore.is_ready()
+        from local_rag.vectorstore.cache import get_db
+        return get_db().is_ready()
 
     def status(self) -> KBStatus:
-        from local_rag import vectorstore
-        return vectorstore.status()
+        from local_rag.vectorstore.cache import get_db
+        return get_db().status()
 
     def hybrid_search(
         self,

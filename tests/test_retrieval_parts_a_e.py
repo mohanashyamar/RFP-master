@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from local_rag.index.types import SearchResult
-from local_rag.org.isolation import OrgIsolationError
 from local_rag.plugins.errors import PluginContractViolation
 from local_rag.retrieval import (
     RetrievalMetadata,
@@ -41,7 +40,7 @@ def _mock_ctx() -> MagicMock:
 
 
 def test_execute_retrieval_empty_query_returns_no_match() -> None:
-    with patch("local_rag.retrieval.vectorstore.is_ready", return_value=True):
+    with patch("local_rag.retrieval.vectorstore.is_ready", return_value=True, autospec=True):
         outcome = execute_retrieval(query="   ", max_results=3, ctx=_mock_ctx())
     assert outcome.status == "no_match"
     assert "empty" in outcome.message.lower()
@@ -52,9 +51,10 @@ def test_bm25_index_loaded_false_when_no_payload() -> None:
 
     store = MagicMock()
     store._bm25_payload = None
-    with patch("local_rag.vectorstore.is_ready", return_value=True), patch(
+    with patch("local_rag.vectorstore.is_ready", return_value=True, autospec=True), patch(
         "local_rag.vectorstore.get_db",
         return_value=store,
+        autospec=True,
     ):
         assert bm25_index_loaded() is False
 
@@ -65,15 +65,18 @@ def test_execute_retrieval_sets_bm25_stale_when_chunks_but_no_bm25() -> None:
     diag = MagicMock(variant_count=1, variant_failures=0, candidate_count=0)
     ctx = _mock_ctx()
     ctx.reranker.rerank.return_value = []
-    with patch("local_rag.retrieval.vectorstore.is_ready", return_value=True), patch(
+    with patch("local_rag.retrieval.vectorstore.is_ready", return_value=True, autospec=True), patch(
         "local_rag.retrieval.vectorstore.status",
         return_value=status,
-    ), patch("local_rag.retrieval.vectorstore.bm25_index_loaded", return_value=False), patch(
+        autospec=True,
+    ), patch("local_rag.retrieval.vectorstore.bm25_index_loaded", return_value=False, autospec=True), patch(
         "local_rag.retrieval.vectorstore.expand_query_for_search",
         return_value=expansion,
+        autospec=True,
     ), patch(
         "local_rag.retrieval.vectorstore.search_with_diagnostics",
         return_value=([], diag),
+        autospec=True,
     ):
         outcome = execute_retrieval(query="policy", max_results=3, ctx=ctx)
     assert outcome.metadata.bm25_stale is True
@@ -105,6 +108,29 @@ def test_rerank_fallback_propagates_plugin_contract_violation() -> None:
             instruction="",
             rerank_query=None,
         )
+
+
+def test_rerank_failure_falls_back_to_vector_scores() -> None:
+    reranker = MagicMock()
+    reranker.is_ready.return_value = True
+    reranker.rerank.side_effect = RuntimeError("rerank server unavailable")
+    hit = SearchResult(
+        document="Support hours are Monday to Friday.",
+        source="lumen-handbook.md",
+        doc_type="md",
+        page=1,
+        vector_score=0.034,
+    )
+    ranked, reranker_used = _rerank_with_fallback(
+        reranker,
+        query="support hours",
+        raw_results=[hit],
+        top_n=1,
+        instruction="",
+        rerank_query=None,
+    )
+    assert reranker_used is False
+    assert ranked[0].rerank_score == 0.034
 
 
 def test_vector_only_fallback_accepts_rrf_scores_without_reranker() -> None:
@@ -184,27 +210,31 @@ def test_scoped_search_maps_project_id_from_hit_metadata() -> None:
         patch(
             "local_rag.org_registry.get_org_registry",
             return_value=registry,
+            autospec=True,
         ),
-        patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["proj-a", "proj-b"]),
-        patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-1"),
-        patch("local_rag.workspace.scoped_search.load_manifest", side_effect=manifest_for),
-        patch("local_rag.workspace.scoped_search.vectorstore.load"),
-        patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=True),
-        patch("local_rag.workspace.scoped_search.vectorstore.status") as mock_status,
-        patch("local_rag.workspace.scoped_search.execute_retrieval", side_effect=retrieval_for),
+        patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["proj-a", "proj-b"], autospec=True),
+        patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-1", autospec=True),
+        patch("local_rag.workspace.scoped_search.load_manifest", side_effect=manifest_for, autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.load", autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=True, autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.status", autospec=True) as mock_status,
+        patch("local_rag.workspace.scoped_search.execute_retrieval", side_effect=retrieval_for, autospec=True),
         patch(
             "local_rag.workspace.scoped_search.request_manifest_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+            autospec=True,
         ),
         patch(
             "local_rag.workspace.scoped_search.runtime_snapshot_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+            autospec=True,
         ),
         patch(
             "local_rag.workspace.scoped_search.RuntimeSnapshot.from_manifest",
             return_value=MagicMock(),
+            autospec=True,
         ),
-        patch("local_rag.workspace.scoped_search.RAGContext.for_snapshot") as mock_ctx,
+        patch("local_rag.workspace.scoped_search.RAGContext.for_snapshot", autospec=True) as mock_ctx,
     ):
         mock_ctx.side_effect = lambda _snap, manifest_dict: MagicMock(manifest=manifest_dict)
         mock_status.return_value = MagicMock(chunk_count=5)
@@ -222,9 +252,11 @@ def test_scoped_search_raises_when_projects_span_orgs() -> None:
     with patch(
         "local_rag.workspace.scoped_search.resolve_project_org_context",
         side_effect=fake_resolve,
+        autospec=True,
     ):
-        with pytest.raises(OrgIsolationError):
-            execute_scoped_search(["p1", "p2"], query="q", max_results=3)
+        outcome = execute_scoped_search(["p1", "p2"], query="q", max_results=3)
+    assert outcome.status == "isolation_error"
+    assert outcome.hits == []
 
 
 def test_scoped_search_runs_retrieval_per_project() -> None:
@@ -248,27 +280,31 @@ def test_scoped_search_runs_retrieval_per_project() -> None:
         patch(
             "local_rag.org_registry.get_org_registry",
             return_value=registry,
+            autospec=True,
         ),
-        patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["p1", "p2"]),
-        patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-1"),
-        patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest),
-        patch("local_rag.workspace.scoped_search.vectorstore.load"),
-        patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=True),
-        patch("local_rag.workspace.scoped_search.vectorstore.status") as mock_status,
-        patch("local_rag.workspace.scoped_search.execute_retrieval", side_effect=capture_retrieval),
+        patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["p1", "p2"], autospec=True),
+        patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-1", autospec=True),
+        patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest, autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.load", autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=True, autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.status", autospec=True) as mock_status,
+        patch("local_rag.workspace.scoped_search.execute_retrieval", side_effect=capture_retrieval, autospec=True),
         patch(
             "local_rag.workspace.scoped_search.request_manifest_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+            autospec=True,
         ),
         patch(
             "local_rag.workspace.scoped_search.runtime_snapshot_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+            autospec=True,
         ),
         patch(
             "local_rag.workspace.scoped_search.RuntimeSnapshot.from_manifest",
             return_value=MagicMock(),
+            autospec=True,
         ),
-        patch("local_rag.workspace.scoped_search.RAGContext.for_snapshot", return_value=MagicMock()),
+        patch("local_rag.workspace.scoped_search.RAGContext.for_snapshot", return_value=MagicMock(), autospec=True),
     ):
         mock_status.return_value = MagicMock(chunk_count=5)
         execute_scoped_search(["p1", "p2"], query="policy", max_results=3)
@@ -293,23 +329,27 @@ def test_scoped_search_not_ready_returns_retrieval_error() -> None:
         patch(
             "local_rag.org_registry.get_org_registry",
             return_value=registry,
+            autospec=True,
         ),
-        patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["p1"]),
-        patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-1"),
-        patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest),
-        patch("local_rag.workspace.scoped_search.vectorstore.load"),
-        patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=False),
+        patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["p1"], autospec=True),
+        patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-1", autospec=True),
+        patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest, autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.load", autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=False, autospec=True),
         patch(
             "local_rag.workspace.scoped_search.request_manifest_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+            autospec=True,
         ),
         patch(
             "local_rag.workspace.scoped_search.runtime_snapshot_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+            autospec=True,
         ),
         patch(
             "local_rag.workspace.scoped_search.RuntimeSnapshot.from_manifest",
             return_value=MagicMock(),
+            autospec=True,
         ),
     ):
         outcome = execute_scoped_search(["p1"], query="q", max_results=3)
@@ -330,10 +370,11 @@ def test_generation_skips_llm_on_kb_not_ready() -> None:
             metadata=RetrievalMetadata(0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, False),
         )
         with (
-            patch("local_rag.generation.pipeline.execute_retrieval", return_value=bad),
+            patch("local_rag.generation.pipeline.execute_retrieval", return_value=bad, autospec=True),
             patch(
                 "local_rag.core.active_context.get_active_context",
                 return_value=MagicMock(),
+                autospec=True,
             ),
         ):
             result = await pipeline.retrieve_and_generate(question="hi")

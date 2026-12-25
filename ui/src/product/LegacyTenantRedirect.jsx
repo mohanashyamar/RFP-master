@@ -29,7 +29,8 @@ export const LegacyTenantRedirect = ({ target }) => {
   const routes = buildTenantRoutes(orgId)
 
   if (target === 'home') return <Navigate to={routes.home} replace />
-  if (target === 'connection') return <Navigate to={routes.connection} replace />
+  if (target === 'connection' || target === 'connect') return <Navigate to={routes.connect} replace />
+  if (target === 'ask') return <Navigate to={routes.search + search} replace />
   if (target === 'documents') return <Navigate to={routes.documents + search} replace />
   if (target === 'query') return <Navigate to={routes.search + search} replace />
   if (target === 'libraries') return <Navigate to={routes.libraries} replace />

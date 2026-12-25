@@ -46,7 +46,12 @@ def test_search_empty_kb_status_in_payload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _search_client(tmp_path, monkeypatch)
-    with patch("api.routes.search.run_org_search") as mock_search:
+    with (
+        patch("api.deps.org_request.assert_caller_may_access_org", autospec=True),
+        patch("api.deps.org_request.require_org_reader", autospec=True),
+        patch("api.deps.org_request.require_org_structure_complete", autospec=True),
+        patch("api.services.org_query.run_org_search", autospec=True) as mock_search,
+    ):
         mock_search.return_value = {
             "status": "empty_kb",
             "message": "All scoped collections are empty.",
@@ -66,7 +71,12 @@ def test_search_kb_not_ready_status_in_payload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _search_client(tmp_path, monkeypatch)
-    with patch("api.routes.search.run_org_search") as mock_search:
+    with (
+        patch("api.deps.org_request.assert_caller_may_access_org", autospec=True),
+        patch("api.deps.org_request.require_org_reader", autospec=True),
+        patch("api.deps.org_request.require_org_structure_complete", autospec=True),
+        patch("api.services.org_query.run_org_search", autospec=True) as mock_search,
+    ):
         mock_search.return_value = {
             "status": "kb_not_ready",
             "message": "Knowledge base is not ready.",

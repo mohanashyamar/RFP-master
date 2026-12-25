@@ -18,6 +18,7 @@ import {
 } from '../../studio/api'
 import { listActiveModels } from '../../studio/model-catalog-api'
 import { useOrg } from '../../context/OrgContext'
+import { useOrgRole } from '../../hooks/useOrgRole'
 import {
   getStorageProfiles,
   getStructure,
@@ -34,8 +35,9 @@ const mergeCorpusTags = (defaults, existing) => ({
   ),
 })
 
-export default function RagStudio({ initialStep = 1 }) {
+export default function RagStudio({ initialStep = 1, onStepChange }) {
   const { activeOrgId } = useOrg()
+  const { canManageSettings } = useOrgRole(activeOrgId)
   const [step, setStep] = useState(initialStep)
   const [embeddingModels, setEmbeddingModels] = useState([])
   const [rerankerModels, setRerankerModels] = useState([])
@@ -113,11 +115,15 @@ export default function RagStudio({ initialStep = 1 }) {
       setProjectId(collections[0].project_id)
       await refreshProject(collections[0].project_id)
     }
-  }, [projectId, refreshProject])
+  }, [activeOrgId, projectId, refreshProject])
 
   useEffect(() => {
     setStep(initialStep)
   }, [initialStep])
+
+  useEffect(() => {
+    onStepChange?.(step)
+  }, [step, onStepChange])
 
   useEffect(() => {
     Promise.all([
@@ -128,13 +134,19 @@ export default function RagStudio({ initialStep = 1 }) {
         setEmbeddingModels(embedRes.models || [])
         setRerankerModels(rerankRes.models || [])
       })
-      .catch(() => {})
+      .catch(() => {
+        setEmbeddingModels([])
+        setRerankerModels([])
+        setWarnings((prev) => [...prev, 'Model catalog could not be loaded. Retry by reloading this step.'])
+      })
     fetchCapabilities()
       .then((cap) => {
         setWarnings(cap.warnings || [])
         setCanEnrich(Boolean(cap.llm_configured))
       })
-      .catch(() => {})
+      .catch(() => {
+        setWarnings((prev) => [...prev, 'Runtime capabilities could not be loaded.'])
+      })
     refreshProjectList().catch(() => {})
     const controller = new AbortController()
     loadWorkspaceMeta(controller.signal).catch(() => {})
@@ -270,7 +282,7 @@ export default function RagStudio({ initialStep = 1 }) {
                 htmlFor={inputId}
                 className={`flex items-start gap-3 border rounded-xl p-4 cursor-pointer ${
                   storageProfile === profile.id
-                    ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-200'
+                    ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-600'
                     : 'border-slate-200'
                 }`}
               >
@@ -304,7 +316,7 @@ export default function RagStudio({ initialStep = 1 }) {
       if (!projectId) {
         return (
           <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-4">
-            Select a collection in the Structure step before uploading files.
+            Select a library in the Structure step before uploading files.
           </p>
         )
       }
@@ -349,7 +361,7 @@ export default function RagStudio({ initialStep = 1 }) {
                 onChange={(e) => {
                   const value = e.target.value
                   setSelectedEmbedding(value)
-                  handleModelChange({
+                  void handleModelChange({
                     embedding_model: value,
                     reranker_model: selectedReranker || undefined,
                     chunk_tokens: chunkTokens,
@@ -377,7 +389,7 @@ export default function RagStudio({ initialStep = 1 }) {
                 onChange={(e) => {
                   const value = e.target.value
                   setSelectedReranker(value)
-                  handleModelChange({
+                  void handleModelChange({
                     embedding_model: selectedEmbedding || undefined,
                     reranker_model: value,
                     chunk_tokens: chunkTokens,
@@ -474,19 +486,37 @@ export default function RagStudio({ initialStep = 1 }) {
         hasCollections={hasCollections}
       />
 
-      <nav className="flex gap-2 mb-6 flex-wrap" aria-label="Wizard steps">
-        {STEPS.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => setStep(s.id)}
-            className={`px-3 py-1.5 text-sm rounded-full ${
-              step === s.id ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-700'
-            }`}
-          >
-            {s.id}. {s.label}
-          </button>
-        ))}
+      <nav className="mb-6" aria-label="Wizard steps">
+        <div className="flex items-center justify-between gap-3 mb-2">
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+            Step {step} of {STEPS.length}
+          </p>
+          <div className="h-1.5 flex-1 max-w-xs rounded-full bg-slate-200 overflow-hidden">
+            <div
+              className="h-full bg-indigo-600 transition-all"
+              style={{ width: `${(step / STEPS.length) * 100}%` }}
+            />
+          </div>
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          {STEPS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setStep(s.id)}
+              aria-current={step === s.id ? 'step' : undefined}
+              className={`px-3 py-1.5 text-sm rounded-full ${
+                step === s.id
+                  ? 'bg-indigo-600 text-white'
+                  : s.id < step
+                    ? 'bg-indigo-50 text-indigo-800'
+                    : 'bg-slate-200 text-slate-700'
+              }`}
+            >
+              {s.id}. {s.label}
+            </button>
+          ))}
+        </div>
       </nav>
 
       {issues.length > 0 && (
@@ -517,7 +547,7 @@ export default function RagStudio({ initialStep = 1 }) {
 
       {renderStep()}
 
-      <ItManifestPanel projectId={projectId} />
+      {canManageSettings ? <ItManifestPanel projectId={projectId} /> : null}
 
       <footer className="mt-8 flex flex-wrap gap-3">
         {step > 1 && (
@@ -571,4 +601,5 @@ export default function RagStudio({ initialStep = 1 }) {
 
 RagStudio.propTypes = {
   initialStep: PropTypes.number,
+  onStepChange: PropTypes.func,
 }

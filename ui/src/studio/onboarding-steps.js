@@ -11,7 +11,7 @@ export const buildProductOnboardingSteps = (orgId) => {
       3: { hint: COPY.step2Hint, productTo: routes.organizationInfrastructure, productLabel: 'Infrastructure' },
       4: { hint: COPY.step3Hint, productTo: routes.libraries, productLabel: 'Libraries' },
       5: { hint: COPY.step4Hint, productTo: routes.libraries, productLabel: 'Libraries' },
-      6: { hint: COPY.step5Hint, productTo: routes.search, productLabel: 'Search' },
+      6: { hint: COPY.step5Hint, productTo: routes.search, productLabel: 'Ask' },
     }[step.id]
     return {
       ...step,

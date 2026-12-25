@@ -1,4 +1,5 @@
 import PropTypes from 'prop-types'
+import { useEffect, useRef } from 'react'
 
 export function ConfirmModal({
   message,
@@ -8,23 +9,63 @@ export function ConfirmModal({
   onConfirm,
   onCancel,
 }) {
+  const dialogRef = useRef(null)
+  const cancelRef = useRef(null)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    const previous = document.activeElement
+    if (dialog && !dialog.open) {
+      dialog.showModal()
+    }
+    cancelRef.current?.focus()
+
+    const focusableButtons = () =>
+      [...(dialog?.querySelectorAll('button:not([disabled])') || [])]
+
+    const onKeyDown = (event) => {
+      if (event.key !== 'Tab') return
+      const buttons = focusableButtons()
+      if (buttons.length === 0) return
+      const first = buttons[0]
+      const last = buttons[buttons.length - 1]
+      const active = document.activeElement
+      if (event.shiftKey && (active === first || !dialog.contains(active))) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      if (dialog?.open) dialog.close()
+      if (previous instanceof HTMLElement) previous.focus()
+    }
+  }, [])
+
   return (
     <dialog
-      open
-      className="fixed inset-0 z-50 m-0 max-h-none max-w-none h-full w-full border-0 bg-black/40 p-4"
+      ref={dialogRef}
+      className="fixed inset-0 z-50 m-0 flex h-full max-h-none w-full max-w-none items-center justify-center border-0 bg-transparent p-4 backdrop:bg-black/40"
       aria-modal="true"
+      aria-labelledby="confirm-modal-message"
       onCancel={(event) => {
         event.preventDefault()
         onCancel()
       }}
     >
-      <div className="bg-white rounded-xl shadow-xl p-6 max-w-sm w-full mx-auto my-auto">
-        <p className="text-sm text-slate-700 mb-5">{message}</p>
+      <div className="mx-auto my-auto w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
+        <p id="confirm-modal-message" className="mb-5 text-sm text-slate-700">{message}</p>
         <div className="flex justify-end gap-3">
           <button
+            ref={cancelRef}
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 text-sm text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg"
+            className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-700 hover:text-slate-900"
           >
             {cancelLabel}
           </button>

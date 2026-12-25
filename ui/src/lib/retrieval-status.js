@@ -25,7 +25,7 @@ const STATUS_COPY = {
   empty_scope: {
     tone: 'neutral',
     title: 'Nothing to search in this scope',
-    body: 'This structure node has no collections underneath. Add a library collection or pick a different scope.',
+    body: 'This structure node has no libraries underneath. Add a library or pick a different scope.',
   },
   scope_not_found: {
     tone: 'error',

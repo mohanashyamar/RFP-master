@@ -24,7 +24,12 @@ from local_rag.security.api_key_registry import (
 )
 from local_rag.security.jwt_auth import AccessTokenClaims, decode_access_token, is_jwt_configured, resolve_bearer_token
 from local_rag.security.jwt_denylist import is_access_token_jti_denied
-from local_rag.security.request_principal import RequestPrincipal, bind_request_principal, reset_request_principal
+from local_rag.security.request_principal import (
+    RequestPrincipal,
+    bind_request_principal,
+    principal_from_org_roles,
+    reset_request_principal,
+)
 from local_rag.security.user_scope_cache import UserScopeSnapshot, load_user_scope_snapshot
 from local_rag.security.user_store import get_user_by_id
 from local_rag.telemetry.usage import UsageAccumulator, bind_usage_accumulator, reset_usage_accumulator
@@ -59,9 +64,26 @@ def _exempt_paths() -> frozenset[str]:
         "/api/auth/login",
         "/api/auth/login/vendor",
         "/api/auth/login/org",
+        "/api/auth/trial",
         "/api/auth/refresh",
         "/api/auth/sso/callback",
         "/api/auth/sso/exchange",
+        "/api/auth/social/providers",
+        "/api/auth/social/callback",
+        "/api/auth/social/exchange",
+        "/api/auth/invitations/preview",
+        "/api/auth/invitations/accept",
+        "/api/auth/public-config",
+        "/api/auth/lookup",
+        "/api/auth/signup",
+        "/api/auth/signup/verify",
+        "/api/auth/signup/resend",
+        "/api/auth/forgot-password",
+        "/api/auth/reset-password",
+        "/api/auth/otp/request",
+        "/api/auth/otp/verify",
+        "/api/auth/passkeys/login/options",
+        "/api/auth/passkeys/login/verify",
     }
     if not _metrics_requires_auth():
         paths.add("/metrics")
@@ -139,10 +161,12 @@ def _scope_from_claims(claims: AccessTokenClaims) -> frozenset[str] | None:
 def _principal_from_claims(claims: AccessTokenClaims) -> RequestPrincipal:
     user = get_user_by_id(claims.user_id)
     email = user.email if user is not None else ""
-    return RequestPrincipal(
+    snapshot = load_user_scope_snapshot(claims.user_id)
+    return principal_from_org_roles(
         user_id=claims.user_id,
         is_platform_admin=claims.is_platform_admin,
         email=email,
+        org_roles=snapshot.org_roles if snapshot is not None else None,
     )
 
 
@@ -153,7 +177,16 @@ def _password_change_required_response(
     if path in _password_change_allowed_paths():
         return None
     snapshot = load_user_scope_snapshot(claims.user_id)
-    if snapshot is None or not snapshot.must_change_password:
+    if snapshot is None:
+        return None
+    must_change = bool(snapshot.must_change_password)
+    if not must_change:
+        from local_rag.security.auth_policy import password_change_required_for_age
+
+        user = get_user_by_id(claims.user_id)
+        if user is not None and password_change_required_for_age(user):
+            must_change = True
+    if not must_change:
         return None
     return JSONResponse(
         status_code=403,
@@ -196,14 +229,14 @@ def _unauthenticated_mutation_response(request: Request) -> JSONResponse | None:
 
 
 def _missing_api_key_response() -> JSONResponse:
+    log.error(
+        "[security] Production API key registry is empty. "
+        "Configure Postgres-backed API keys or SMARTD_API_KEYS. "
+        "SMARTD_ALLOW_INSECURE_API is for non-production only."
+    )
     return JSONResponse(
-        status_code=503,
-        content={
-            "detail": (
-                "Postgres-backed API keys or SMARTD_API_KEYS is required in production. "
-                "Set SMARTD_ALLOW_INSECURE_API=true for dev only."
-            ),
-        },
+        status_code=401,
+        content={"detail": "Authentication required."},
     )
 
 
@@ -324,7 +357,12 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
         metrics_response = await self._handle_metrics(request, call_next)
         if metrics_response is not None:
             return metrics_response
-        if path in _exempt_paths() or path.startswith("/api/auth/sso/") or not path.startswith("/api"):
+        if (
+            path in _exempt_paths()
+            or path.startswith("/api/auth/sso/")
+            or path.startswith("/api/auth/social/")
+            or not path.startswith("/api")
+        ):
             return await call_next(request)
         bearer_response = await self._handle_bearer_auth(request, call_next)
         if bearer_response is not None:

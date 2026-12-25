@@ -24,9 +24,11 @@ def test_active_context_uses_lock_under_threads() -> None:
         try:
             with patch("local_rag.core.config_builder.activate_context_config"):
                 set_active_context(ctx)
-                assert get_active_context() is ctx
         except Exception as exc:
             errors.append(exc)
+            return
+        if get_active_context() is not ctx:
+            errors.append(AssertionError("active context was not visible to the worker"))
 
     threads = [threading.Thread(target=worker) for _ in range(8)]
     for t in threads:
@@ -37,14 +39,29 @@ def test_active_context_uses_lock_under_threads() -> None:
     clear_active_context()
 
 
-def test_incremental_add_uses_uuid_chunk_ids() -> None:
+def test_incremental_add_uses_uuid_chunk_ids(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "local_rag.ingest.chunk_meta.scope_fields_for_active_project",
+        lambda: {"org_id": "org-test", "project_id": "proj-test"},
+    )
+    monkeypatch.setattr(
+        "local_rag.security.document_acl.acl_fields_for_ingest",
+        lambda: {"access_mode": "open"},
+    )
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+
+    org_token = set_active_org_id("org-test")
     collection = MagicMock()
     collection.get.return_value = {"ids": [], "metadatas": []}
     collection.count.return_value = 99
     captured_ids: list[str] = []
 
-    def batch_add(_coll, _embed, ids, _docs, _metas) -> None:
-        captured_ids.extend(ids)
+    store = MagicMock()
+    store.upsert_batch.side_effect = lambda ids, _docs, _metas: captured_ids.extend(ids)
+    monkeypatch.setattr(
+        "local_rag.ingest.incremental._resolve_dense_store",
+        lambda _collection, _embedding: store,
+    )
 
     filepath = MagicMock()
     filepath.name = "doc.txt"
@@ -60,8 +77,9 @@ def test_incremental_add_uses_uuid_chunk_ids() -> None:
         parsed,
         doc_hash="abc",
         ingested_at="2026-01-01T00:00:00Z",
-        batch_add=batch_add,
+        batch_add=lambda *_args, **_kwargs: None,
     )
+    reset_active_org_id(org_token)
     assert len(captured_ids) == 2
     for chunk_id in captured_ids:
         assert chunk_id.startswith("chunk_")
@@ -82,14 +100,16 @@ def test_main_router_order_projects_before_models() -> None:
 
     source = inspect.getsource(main_mod)
     projects_pos = source.index("projects.router")
-    models_pos = source.index("models.router")
-    assert projects_pos < models_pos
+    catalog_pos = source.index("model_catalog.admin_router")
+    assert projects_pos < catalog_pos
 
 
 def test_ingest_one_file_batch_size_from_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(config, "INGEST_BATCH_SIZE", 17)
+    monkeypatch.setenv("INGEST_BATCH_SIZE", "17")
+    from local_rag.config import reload_runtime_config
+
+    reload_runtime_config()
     batch_size = max(1, int(config.INGEST_BATCH_SIZE or 10))
     assert batch_size == 17
     text = Path("src/local_rag/ingest/ingest_one_file.py").read_text(encoding="utf-8")
-    assert "cfg.ingest.batch_size" in text
-    assert "active_rag_config()" in text
+    assert "IngestPipeline.from_env()" in text

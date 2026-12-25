@@ -162,6 +162,9 @@ async def _run_api_shutdown(
 
 
 def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -> None:
+    from api.middleware.trial_readonly import TrialReadonlyMiddleware
+
+    application.add_middleware(TrialReadonlyMiddleware)
     application.add_middleware(_api_key_middleware_class())
     application.add_middleware(RateLimitMiddleware)
     from api.middleware.request_log import RequestLoggingMiddleware
@@ -179,6 +182,10 @@ def _register_middleware(application: FastAPI, cors_origins: list[str] | None) -
             TrustedHostMiddleware,
             allowed_hosts=[host.strip() for host in allowed_hosts.split(",") if host.strip()],
         )
+    from api.middleware.widget_cors import WidgetCorsMiddleware
+
+    # Added before CORSMiddleware so it wraps it (outermost) and can answer widget preflights.
+    application.add_middleware(WidgetCorsMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins or _cors_allowed_origins(),

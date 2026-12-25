@@ -27,6 +27,9 @@ def studio_project(tmp_path, monkeypatch):
     pid = "test-studio-kb"
     manifest = new_project_manifest(pid, display_name="Test Studio KB")
     save_manifest(manifest)
+    from tests.workspace_link import link_project_to_org
+
+    link_project_to_org(monkeypatch, projects_root, pid)
     yield pid
 
 

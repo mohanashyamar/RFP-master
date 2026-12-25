@@ -53,7 +53,7 @@ def weighted_rrf_fusion_multi(
     for hits, weight in ranked_lists:
         if weight <= 0:
             continue
-        for rank, hit in enumerate(hits):
+        for rank, hit in enumerate(hits, start=1):
             key = result_fusion_key(hit)
             scores[key] = scores.get(key, 0.0) + weight * (1.0 / (k + rank))
             items[key] = merge_rrf_candidate(items.get(key), hit)

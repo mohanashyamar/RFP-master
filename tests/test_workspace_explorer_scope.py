@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from unittest.mock import patch
 
 import pytest
@@ -62,7 +61,7 @@ def test_scan_grouped_rows_logs_missing_metadata(caplog: pytest.LogCaptureFixtur
                 ],
             }
 
-    with caplog.at_level(logging.WARNING):
+    with patch("local_rag.workspace.explorer.log.warning") as warn:
         rows = _scan_grouped_rows(
             collection=DummyCollection(),
             where=None,
@@ -73,7 +72,8 @@ def test_scan_grouped_rows_logs_missing_metadata(caplog: pytest.LogCaptureFixtur
     assert len(rows) == 2
     sources = sorted(row["source"] for row in rows)
     assert sources == ["a.pdf", "ok.pdf"]
-    assert "missing project_id/source" in caplog.text
+    assert warn.called
+    assert "missing project_id/source" in warn.call_args.args[0]
 
 
 def test_scan_grouped_rows_infers_project_id_from_collection_scope() -> None:

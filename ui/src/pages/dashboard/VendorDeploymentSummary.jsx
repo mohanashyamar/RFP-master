@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useOrg } from '../../context/OrgContext'
 import { VENDOR_ROUTES } from '../../components/navigation/nav-routes'
 import { fetchCapabilities } from '../../studio/api'
+import { showDevInference } from '../../lib/product-mode'
 import { StackUrlsCard } from './StackUrlsCard'
 
 const TONE_CLASSES = {
@@ -93,7 +94,7 @@ export const VendorDeploymentSummary = ({ apiReachable, loading, llmConfigured }
           </div>
         </div>
       </section>
-      <StackUrlsCard />
+      {showDevInference ? <StackUrlsCard /> : null}
     </div>
   )
 }

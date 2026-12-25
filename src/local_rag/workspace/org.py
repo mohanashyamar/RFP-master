@@ -9,6 +9,7 @@ from local_rag.logger import log
 from local_rag.workspace.migrate import DEFAULT_STRUCTURE_SCHEMA
 from local_rag.workspace.schema import (
     NODE_ORGANIZATION,
+    STORAGE_PROFILES,
     OrganizationRecord,
     StructureNode,
     WorkspaceManifest,
@@ -63,32 +64,92 @@ def _unique_org_id(display_name: str, manifest: WorkspaceManifest) -> str:
     return candidate
 
 
+def _validate_org_fields(*, display_name: str | None = None, storage_profile: str | None = None) -> None:
+    if display_name is not None and not display_name.strip():
+        raise ValueError("Organization display_name must not be empty.")
+    if storage_profile is not None:
+        cleaned = storage_profile.strip()
+        if cleaned not in STORAGE_PROFILES:
+            raise ValueError(f"Unknown storage profile: {cleaned!r}")
+
+
+def rollback_created_organization(
+    org_id: str,
+    *,
+    remove_workspace: bool = True,
+    remove_db_row: bool = True,
+    remove_disk: bool = True,
+) -> None:
+    """Best-effort cleanup of partially created organization state owned by this caller."""
+    from local_rag.db.postgres import is_postgres_store_enabled
+    from local_rag.org.storage import remove_org_workspace
+
+    if remove_workspace:
+        try:
+            manifest = load_workspace(create_if_missing=False)
+            had_org = manifest.organization_by_id(org_id) is not None
+            had_nodes = any(n.org_id == org_id for n in manifest.nodes)
+            if had_org or had_nodes:
+                manifest.organizations = [o for o in manifest.organizations if o.id != org_id]
+                manifest.nodes = [n for n in manifest.nodes if n.org_id != org_id]
+                manifest._sync_legacy_organization()
+                if not manifest.organizations:
+                    manifest.organization = {}
+                save_workspace(manifest)
+        except FileNotFoundError:
+            pass
+        except Exception as exc:
+            log.warning("[workspace] Rollback workspace cleanup failed org_id=%s: %s", org_id, exc)
+
+    if remove_db_row and is_postgres_store_enabled():
+        try:
+            from local_rag.db.organization_store import delete_organization_row
+
+            delete_organization_row(org_id)
+        except Exception as exc:
+            log.warning("[workspace] Rollback Postgres org cleanup failed org_id=%s: %s", org_id, exc)
+
+    if remove_disk:
+        try:
+            remove_org_workspace(org_id)
+        except Exception as exc:
+            log.warning("[workspace] Rollback disk cleanup failed org_id=%s: %s", org_id, exc)
+    log.info(
+        "[workspace] Rolled back organization org_id=%s workspace=%s db=%s disk=%s",
+        org_id,
+        remove_workspace,
+        remove_db_row,
+        remove_disk,
+    )
+
+
 def create_organization(
     *,
     display_name: str,
     storage_profile: str = "local",
     org_id: str | None = None,
 ) -> tuple[WorkspaceManifest, OrganizationRecord, StructureNode]:
-    from local_rag.workspace.loader import workspace_path
     from local_rag.org.storage import validate_org_id_segment
 
-    if workspace_path().is_file():
-        manifest = load_workspace()
-    else:
+    _validate_org_fields(display_name=display_name, storage_profile=storage_profile)
+    try:
+        # Postgres is the source of truth even when workspace.yaml is absent.
+        manifest = load_workspace(create_if_missing=False)
+    except FileNotFoundError:
         manifest = WorkspaceManifest(
             schema_version=3,
             organizations=[],
             nodes=[],
             structure_schema=dict(DEFAULT_STRUCTURE_SCHEMA),
         )
-    oid = org_id or _unique_org_id(display_name, manifest)
+    oid = (org_id.strip() if org_id is not None else None) or _unique_org_id(display_name, manifest)
     validate_org_id_segment(oid)
     if manifest.organization_by_id(oid) is not None:
         raise ValueError(f"Organization already exists: {oid}")
     record = OrganizationRecord(
         id=oid,
         display_name=display_name.strip(),
-        storage_profile=storage_profile,
+        storage_profile=storage_profile.strip(),
     )
     manifest.organizations.append(record)
     root = StructureNode(
@@ -109,21 +170,39 @@ def create_organization(
         raise ValueError(issues[0].message)
     from local_rag.db.postgres import is_postgres_store_enabled
 
+    claimed_db_row = False
+    saved_workspace = False
+    created_disk = False
     if is_postgres_store_enabled():
-        from local_rag.db.organization_store import ensure_organization
+        from local_rag.db.organization_store import claim_new_organization
 
-        # Postgres workspace_nodes.org_id FK requires organizations row first.
-        ensure_organization(oid, record.display_name)
-    save_workspace(manifest)
-    from local_rag.design.loader import load_platform_design, save_platform_design
-    from local_rag.design.schema import default_platform_design
-    from local_rag.org.storage import ensure_org_vector_store
+        # Atomically claim org_id so a concurrent duplicate slug never rolls back the winner.
+        if not claim_new_organization(oid, record.display_name):
+            raise ValueError(f"Organization already exists: {oid}")
+        claimed_db_row = True
 
-    ensure_org_vector_store(oid)
     try:
-        load_platform_design(org_id=oid, create_if_missing=False)
-    except FileNotFoundError:
-        save_platform_design(default_platform_design(record.display_name), org_id=oid)
+        save_workspace(manifest)
+        saved_workspace = True
+        from local_rag.design.loader import load_platform_design, save_platform_design
+        from local_rag.design.schema import default_platform_design
+        from local_rag.org.storage import ensure_org_vector_store
+
+        ensure_org_vector_store(oid)
+        created_disk = True
+        try:
+            load_platform_design(org_id=oid, create_if_missing=False)
+        except FileNotFoundError:
+            save_platform_design(default_platform_design(record.display_name), org_id=oid)
+    except Exception:
+        if saved_workspace or claimed_db_row or created_disk:
+            rollback_created_organization(
+                oid,
+                remove_workspace=saved_workspace,
+                remove_db_row=claimed_db_row,
+                remove_disk=created_disk,
+            )
+        raise
     log.info("[workspace] Org created org_id=%s", oid)
     return manifest, record, root
 
@@ -166,12 +245,26 @@ def delete_organization(
     if any(i.severity == "block" for i in issues):
         raise ValueError(issues[0].message)
     save_workspace(manifest)
-    from local_rag.vectorstore.chroma_client import purge_org_chroma
+    from local_rag.org.cleanup import purge_org_data_for_deletion
 
-    purge_org_chroma(org_id)
-    from local_rag.org.storage import remove_org_workspace
+    cleanup = purge_org_data_for_deletion(
+        org_id,
+        project_ids=removed_projects,
+        revoke_keys=True,
+        remove_uploads=True,
+    )
+    from local_rag.db.postgres import is_postgres_store_enabled
 
-    remove_org_workspace(org_id)
+    if is_postgres_store_enabled():
+        from local_rag.db.organization_store import delete_organization_row
+
+        delete_organization_row(org_id)
+    if cleanup.errors:
+        log.error(
+            "[workspace] Org deletion completed with partial cleanup errors org_id=%s errors=%s",
+            org_id,
+            cleanup.errors,
+        )
     log.info("[workspace] Org deleted org_id=%s hard_projects=%s", org_id, hard_projects)
     return removed_projects
 
@@ -182,6 +275,7 @@ def update_organization_record(
     display_name: str | None = None,
     storage_profile: str | None = None,
 ) -> OrganizationRecord:
+    _validate_org_fields(display_name=display_name, storage_profile=storage_profile)
     manifest = load_workspace()
     record = manifest.organization_by_id(org_id)
     if record is None:
@@ -222,7 +316,7 @@ def organizations_payload(manifest: WorkspaceManifest) -> list[dict[str, Any]]:
 
 
 def assert_scope_in_org(scope_node_id: str, org_id: str | None) -> None:
-    """Raise ``OrgIsolationError`` when scope node is missing or outside the organization."""
-    from local_rag.org.isolation import OrgIsolationError, assert_node_in_org
+    """Raise OrgIsolationError when scope node is missing or outside the organization."""
+    from local_rag.org.isolation import assert_node_in_org
 
     assert_node_in_org(scope_node_id, org_id)
