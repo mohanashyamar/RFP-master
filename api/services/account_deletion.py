@@ -53,9 +53,20 @@ def _wipe_project_indexes(org_id: str, project_id: str) -> None:
 
     for bm25_dir in {project_bm25_path(org_id, project_id), project_dir(project_id) / "vector_db"}:
         _remove_bm25_files(bm25_dir)
-    uploads = project_dir(project_id) / "uploads"
-    if uploads.is_dir():
-        shutil.rmtree(uploads, ignore_errors=True)
+    proj_root = project_dir(project_id)
+    for subdir_name in ("uploads", "data", "vector_db", "bm25"):
+        sub = proj_root / subdir_name
+        if sub.is_dir():
+            shutil.rmtree(sub, ignore_errors=True)
+    for filename in ("kb.project.yaml", ".env", "library.design.yaml"):
+        fpath = proj_root / filename
+        if fpath.is_file():
+            try:
+                fpath.unlink()
+            except OSError as exc:
+                log.warning("[auth] Failed to remove project file %s: %s", fpath, exc)
+    if proj_root.is_dir():
+        shutil.rmtree(proj_root, ignore_errors=True)
 
 
 def _remove_bm25_files(db_path: Path) -> None:

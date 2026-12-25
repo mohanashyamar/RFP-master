@@ -34,7 +34,7 @@ class RuntimeSnapshot:
     def from_manifest(cls, manifest: Any) -> RuntimeSnapshot:
         from local_rag.project.loader import manifest_to_env_updates
 
-        base = build_effective_values()
+        base = build_effective_values(ignore_applied_project_env=manifest is not None)
         if manifest is not None:
             base.update(manifest_to_env_updates(manifest))
         return cls.from_values(base)

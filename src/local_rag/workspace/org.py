@@ -265,8 +265,60 @@ def delete_organization(
             org_id,
             cleanup.errors,
         )
+        _record_cleanup_reconciliation(org_id, removed_projects, list(cleanup.errors))
     log.info("[workspace] Org deleted org_id=%s hard_projects=%s", org_id, hard_projects)
     return removed_projects
+
+
+def _record_cleanup_reconciliation(
+    org_id: str,
+    project_ids: list[str],
+    errors: list[str],
+) -> None:
+    """Append a structured reconciliation entry when org deletion had partial cleanup errors."""
+    import json
+    from datetime import datetime, timezone
+    from local_rag.runtime_config.paths import active_project_root
+
+    try:
+        log_dir = active_project_root() / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        path = log_dir / "cleanup_reconciliation.jsonl"
+        record = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "org_id": org_id,
+            "project_ids": project_ids,
+            "errors": errors,
+        }
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, sort_keys=True) + "\n")
+    except Exception as exc:
+        log.warning("[workspace] Failed to write cleanup reconciliation log: %s", exc)
+
+
+def delete_organization_with_report(
+    org_id: str,
+    *,
+    hard_projects: bool = False,
+) -> tuple[list[str], list[str]]:
+    """Delete an organization and return (removed_project_ids, cleanup_errors)."""
+    from local_rag.org.cleanup import OrgCleanupReport
+    import local_rag.org.cleanup as cleanup_mod
+
+    captured_errors: list[str] = []
+    orig_purge = cleanup_mod.purge_org_data_for_deletion
+
+    def _wrapped_purge(*args, **kwargs) -> OrgCleanupReport:
+        report = orig_purge(*args, **kwargs)
+        captured_errors.extend(report.errors)
+        return report
+
+    cleanup_mod.purge_org_data_for_deletion = _wrapped_purge  # type: ignore[assignment]
+    try:
+        removed = delete_organization(org_id, hard_projects=hard_projects)
+    finally:
+        cleanup_mod.purge_org_data_for_deletion = orig_purge  # type: ignore[assignment]
+    return removed, captured_errors
 
 
 def update_organization_record(

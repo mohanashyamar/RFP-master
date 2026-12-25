@@ -40,22 +40,25 @@ def resolved_project_root(values: dict[str, str] | None = None) -> Path:
     return (_PROJECT_ROOT / path).resolve()
 
 
-def build_effective_values() -> dict[str, str]:
+def build_effective_values(*, ignore_applied_project_env: bool = False) -> dict[str, str]:
     """Merge defaults → profile → env → active manifest."""
     from local_rag.runtime_config.profile import load_deployment_profile
     from local_rag.runtime_config.state import get_request_manifest
-    from local_rag.project.loader import manifest_to_env_updates
+    from local_rag.project.loader import (
+        env_value_without_applied_project_leak,
+        manifest_to_env_updates,
+    )
 
     merged: dict[str, str] = dict(BUILTIN_DEFAULTS)
     merged.update(EXTRA_DEFAULTS)
     profile_name = os.getenv("CONFIG_PROFILE", "").strip() or None
     merged.update(load_deployment_profile(_PROJECT_ROOT, profile_name))
+    request_manifest = get_request_manifest()
+    strip_applied = ignore_applied_project_env or request_manifest is not None
     for key in RUNTIME_STRING_KEYS:
-        raw = os.environ.get(key)
+        raw = env_value_without_applied_project_leak(key) if strip_applied else os.environ.get(key)
         if raw is not None and str(raw).strip() != "":
             merged[key] = str(raw).strip()
-
-    request_manifest = get_request_manifest()
     if request_manifest is not None:
         merged.update(manifest_to_env_updates(request_manifest))
     from local_rag.org.context import get_active_org_id

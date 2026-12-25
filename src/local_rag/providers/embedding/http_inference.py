@@ -8,7 +8,7 @@ import time
 import httpx
 
 from local_rag.compatibility.catalog import get_model_spec
-from local_rag.models.routing import resolve_embedding_server_url, resolve_model_endpoint
+from local_rag.models.routing import model_server_auth_headers, resolve_embedding_server_url, resolve_model_endpoint
 
 
 class HttpEmbeddingProvider:
@@ -49,8 +49,9 @@ class HttpEmbeddingProvider:
         payload = {"inputs": texts, "model": self._model_path}
         timeout = float(os.getenv("EMBED_HTTP_TIMEOUT_SECONDS", "120") or "120")
         started = time.perf_counter()
+        headers = model_server_auth_headers()
         with httpx.Client(timeout=timeout) as client:
-            response = client.post(url, json=payload)
+            response = client.post(url, json=payload, headers=headers) if headers else client.post(url, json=payload)
             response.raise_for_status()
             data = response.json()
         from local_rag.telemetry.metrics import record_embed_latency

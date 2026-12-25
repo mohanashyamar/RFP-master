@@ -99,14 +99,28 @@ def _filter_tags_by_allowed(tags: dict[str, str], allowed_keys: frozenset[str]) 
 
 
 def load_corpus_tags() -> dict[str, str]:
-    """Load corpus tags from active ``RAGConfig`` when set, else ``INGEST_CORPUS_TAGS`` env."""
+    """Load corpus tags from scoped snapshot / active RAGConfig, else INGEST_CORPUS_TAGS env."""
     allowed_keys = allowed_tag_keys_for_ingest()
     try:
-        from local_rag.core.config_builder import get_active_rag_config
+        from local_rag.runtime_config.snapshot import get_scoped_request_snapshot
 
-        tags = get_active_rag_config().ingest.corpus_tags
-        if tags:
-            return _filter_tags_by_allowed(dict(tags), allowed_keys)
+        snap = get_scoped_request_snapshot()
+        if snap is not None:
+            return parse_corpus_tags_json(
+                snap.get("INGEST_CORPUS_TAGS", ""),
+                allowed_keys=allowed_keys,
+            )
+    except Exception:
+        pass
+    try:
+        from local_rag.core.config_builder import peek_active_rag_config, peek_scoped_rag_config
+
+        scoped_cfg = peek_scoped_rag_config()
+        if scoped_cfg is not None:
+            return _filter_tags_by_allowed(dict(scoped_cfg.ingest.corpus_tags), allowed_keys)
+        cfg = peek_active_rag_config()
+        if cfg is not None and cfg.ingest.corpus_tags:
+            return _filter_tags_by_allowed(dict(cfg.ingest.corpus_tags), allowed_keys)
     except Exception:
         pass
     return parse_corpus_tags_json(

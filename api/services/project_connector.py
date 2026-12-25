@@ -14,8 +14,9 @@ from local_rag.ingest.connectors.local_folder import stage_folder_to_staging
 from local_rag.ingest.connectors.paths import connector_allowed_roots, path_under_connector_root
 from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 from local_rag.logger import log
-from local_rag.project import apply_project, load_manifest
-from local_rag.project.context import resolve_uploads_dir
+from local_rag.project import load_manifest
+from local_rag.project.context import project_uploads_dir
+from local_rag.project_scope import project_runtime_scope
 
 
 def run_folder_connector(
@@ -44,19 +45,19 @@ def run_folder_connector(
     if not path_under_connector_root(source):
         log.warning("[security] Folder connector path outside allowed roots project_id=%s path=%s", project_id, source)
         raise HTTPException(status_code=403, detail="Source path is outside allowed connector roots.")
-    apply_project(manifest, sync_process_runtime=True)
     exts_raw = (manifest.corpus or {}).get("allowed_extensions") or []
     extensions = (
         frozenset(f".{str(e).lower().lstrip('.')}" for e in exts_raw)
         if exts_raw
         else None
     )
-    staging = resolve_uploads_dir()
+    staging = project_uploads_dir(project_id)
     staged = stage_folder_to_staging(source, staging, extensions=extensions)
     staged_paths = [str(p) for p in staged]
     if not staged_paths and not clean_first:
         raise HTTPException(status_code=400, detail="No supported files found in source folder.")
-    require_embedding_ready_for_ingest(project_id)
+    with project_runtime_scope(manifest):
+        require_embedding_ready_for_ingest(project_id)
     if ingest_job_is_running(project_id, job_state, job_lock):
         raise HTTPException(status_code=409, detail="Ingestion already running.")
     fmts = [e.lstrip(".") for e in (extensions or SUPPORTED_EXTENSIONS)]

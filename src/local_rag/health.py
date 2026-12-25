@@ -120,7 +120,7 @@ def _ready_from_server_capabilities(caps: dict[str, Any], model_id: str) -> bool
     if not embed_default:
         return False
     policy = str(caps.get("policy", "") or "").strip().lower()
-    if policy == "lazy_hf":
+    if policy == "lazy_hf" and not caps.get("offline"):
         return True
     return _embedding_model_loaded(caps, model_id)
 

@@ -37,6 +37,40 @@ def _rate_limit_identity(request: Request) -> str:
     return f"ip:{resolve_client_ip(request)}"
 
 
+def _org_id_from_verified_auth(request: Request) -> str | None:
+    from local_rag.org.context import get_active_org_id
+    from local_rag.security.request_principal import get_request_principal
+
+    active_org = (get_active_org_id() or "").strip()
+    if active_org:
+        return active_org
+    state_org = getattr(request.state, "org_id", None)
+    if state_org and str(state_org).strip():
+        return str(state_org).strip()
+    principal = get_request_principal()
+    if principal is not None:
+        p_org = getattr(principal, "org_id", None)
+        if p_org and str(p_org).strip():
+            return str(p_org).strip()
+        p_orgs = getattr(principal, "org_ids", None) or ()
+        if len(p_orgs) == 1 and str(p_orgs[0]).strip():
+            return str(p_orgs[0]).strip()
+    authorization = (request.headers.get("authorization") or "").strip()
+    if authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+        if token:
+            try:
+                from local_rag.security.jwt_auth import decode_access_token
+
+                claims = decode_access_token(token)
+                claim_org = str(claims.get("org_id") or "").strip()
+                if claim_org:
+                    return claim_org
+            except Exception:
+                pass
+    return None
+
+
 def _org_id_from_request(request: Request) -> str | None:
     header = (request.headers.get("x-org-id") or "").strip()
     if header:
@@ -44,8 +78,9 @@ def _org_id_from_request(request: Request) -> str | None:
     parts = request.url.path.strip("/").split("/")
     if len(parts) >= 3 and parts[0] == "api" and parts[1] == "organizations":
         oid = parts[2].strip()
-        return oid or None
-    return None
+        if oid:
+            return oid
+    return _org_id_from_verified_auth(request)
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):

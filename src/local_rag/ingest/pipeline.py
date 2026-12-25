@@ -47,14 +47,18 @@ class IngestPipeline:
         dry_run: bool = False,
     ) -> IngestResult:
         paths = [str(Path(f).resolve()) for f in files]
-        if self._ctx is not None:
-            from local_rag.core.config_builder import activate_context_config
-            activate_context_config(self._ctx)
+        from contextlib import nullcontext
+        from local_rag.core.config_builder import apply_config_to_module, scoped_rag_config
         from local_rag.ingest.build_db import build_database
+        from local_rag.project.context import scoped_project_id
 
         project_id = resolve_ingest_project_id(self._ctx)
         require_project = project_id is not None
-        with ingest_running_scope(project_id, require_project_id=require_project):
+        cfg_cm = scoped_rag_config(self._ctx.config) if self._ctx is not None else nullcontext()
+        proj_cm = scoped_project_id(project_id) if project_id else nullcontext()
+        with cfg_cm, proj_cm, ingest_running_scope(project_id, require_project_id=require_project):
+            if self._ctx is not None:
+                apply_config_to_module(self._ctx.config)
             return build_database(
                 paths,
                 clean_first=clean_first,
@@ -66,7 +70,7 @@ class IngestPipeline:
                 staging_roots=staging_roots,
                 cancel_token=cancel_token,
                 dry_run=dry_run,
-                config_already_active=True,
+                config_already_active=self._ctx is not None,
                 allow_unscoped=not require_project,
             )
 

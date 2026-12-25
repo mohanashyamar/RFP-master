@@ -176,9 +176,9 @@ def _index_sample_documents(org_id: str, project_id: str) -> None:
     from local_rag.ingest.connectors.local_folder import LocalFolderConnector
     from local_rag.org.context import reset_active_org_id, set_active_org_id
     from local_rag.project.context import (
-        get_active_project_id,
         project_uploads_dir,
-        set_active_project_id,
+        reset_scoped_project_id,
+        set_scoped_project_id,
     )
     from local_rag.project.loader import load_manifest
     from local_rag.project_scope import project_runtime_scope
@@ -191,9 +191,8 @@ def _index_sample_documents(org_id: str, project_id: str) -> None:
     manifest = manifest_with_resolved_index(manifest, org_id)
     uploads = project_uploads_dir(project_id)
     staging = uploads.parent / "trial-staging"
-    previous_project = get_active_project_id()
     token = set_active_org_id(org_id)
-    set_active_project_id(project_id)
+    project_token = set_scoped_project_id(project_id)
     try:
         from local_rag.core.context_builder import RAGContextBuilder
         from local_rag.ingest.pipeline import IngestPipeline
@@ -213,7 +212,7 @@ def _index_sample_documents(org_id: str, project_id: str) -> None:
                 pipeline=IngestPipeline.from_context(context),
             )
     finally:
-        set_active_project_id(previous_project)
+        reset_scoped_project_id(project_token)
         reset_active_org_id(token)
     if result is None:
         raise RuntimeError("Demo sample documents were not indexed.")

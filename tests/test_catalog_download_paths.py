@@ -54,6 +54,12 @@ def test_catalog_storage_path_builds_under_models_root(catalog_paths) -> None:
     assert path == models_root / "embedding" / "BAAI__bge-m3"
 
 
+def test_resolve_catalog_dir_rebuilds_path_under_models_root(catalog_paths) -> None:
+    module, models_root = catalog_paths
+    requested = models_root / "embedding" / "BAAI__bge-m3"
+    assert module.resolve_catalog_dir(str(requested)) == requested
+
+
 def test_resolve_catalog_dir_rejects_path_outside_models_root(catalog_paths, tmp_path: Path) -> None:
     module, _models_root = catalog_paths
     outside = tmp_path / "outside"

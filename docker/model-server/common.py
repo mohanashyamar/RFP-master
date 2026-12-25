@@ -96,11 +96,35 @@ def resolve_local_model_ref(model_id: str) -> str:
     return hub_id
 
 
+def _hub_id_from_catalog_dir_name(name: str) -> str:
+    if "__" in name:
+        org, repo = name.split("__", 1)
+        if org and repo:
+            return f"{org}/{repo}"
+    return hub_id_from_local_dir(name)
+
+
 def scan_local_model_ids() -> list[str]:
+    found: set[str] = set()
     root = Path(os.getenv("LOCAL_MODELS_DIR", "/app/models/local"))
-    if not root.is_dir():
-        return []
-    return sorted(hub_id_from_local_dir(p.name) for p in root.iterdir() if p.is_dir())
+    if root.is_dir():
+        for p in root.iterdir():
+            if p.is_dir():
+                found.add(_hub_id_from_catalog_dir_name(p.name))
+    models_root = Path(os.getenv("MODELS_ROOT", "/models"))
+    for sub in ("embedding", "reranking", "llm"):
+        sub_dir = models_root / sub
+        if not sub_dir.is_dir():
+            continue
+        for p in sub_dir.iterdir():
+            if p.is_dir() and any(p.iterdir()):
+                found.add(_hub_id_from_catalog_dir_name(p.name))
+    return sorted(found)
+
+
+def trust_remote_code_enabled() -> bool:
+    """Opt-in flag for HuggingFace trust_remote_code (defaults to False for multi-tenant safety)."""
+    return os.getenv("MODEL_SERVER_TRUST_REMOTE_CODE", "false").strip().lower() in _TRUE_VALUES
 
 
 def preload_enabled() -> bool:

@@ -52,6 +52,34 @@ def _set_env_key_tolerant(env_path: Path, key: str, value: str) -> None:
         )
 
 _apply_lock = threading.Lock()
+_APPLIED_ENV_BASELINE: dict[str, str | None] = {}
+_APPLIED_ENV_LAST_WRITTEN: dict[str, str] = {}
+
+
+def env_value_without_applied_project_leak(key: str) -> str | None:
+    """Return os.environ[key], ignoring values only written by a prior apply_project()."""
+    current = os.environ.get(key)
+    if key in _APPLIED_ENV_LAST_WRITTEN and current == _APPLIED_ENV_LAST_WRITTEN[key]:
+        return _APPLIED_ENV_BASELINE.get(key)
+    return current
+
+
+def _apply_project_env_updates(updates: dict[str, str]) -> None:
+    """Update os.environ for a project while restoring stale keys from previous apply_project calls."""
+    stale = [k for k in list(_APPLIED_ENV_LAST_WRITTEN) if k not in updates]
+    for key in stale:
+        if os.environ.get(key) == _APPLIED_ENV_LAST_WRITTEN[key]:
+            baseline = _APPLIED_ENV_BASELINE.get(key)
+            if baseline is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = baseline
+        _APPLIED_ENV_LAST_WRITTEN.pop(key, None)
+    for key, value in updates.items():
+        if key not in _APPLIED_ENV_BASELINE:
+            _APPLIED_ENV_BASELINE[key] = os.environ.get(key)
+        os.environ[key] = value
+        _APPLIED_ENV_LAST_WRITTEN[key] = value
 _manifest_cache: dict[str, tuple[str, ProjectManifest]] = {}
 
 
@@ -369,21 +397,35 @@ def write_project_env(manifest: ProjectManifest) -> Path:
 _INDEX_CONFLICT_CODES = frozenset({"DIMENSION_MISMATCH", "REINGEST_REQUIRED"})
 
 
+def _manifest_has_populated_index(manifest: ProjectManifest) -> bool:
+    fp = manifest.index_fingerprint if isinstance(manifest.index_fingerprint, dict) else {}
+    if not fp:
+        return False
+    chunk_count = fp.get("chunk_count")
+    if chunk_count is not None:
+        return int(chunk_count) > 0
+    return bool(str(fp.get("embedding_model") or "").strip())
+
+
 def apply_project(
     manifest: ProjectManifest,
     *,
     sync_process_runtime: bool = True,
+    force_reindex: bool = False,
 ) -> list[CompatibilityIssue]:
     """
     Persist manifest, write project .env, optionally sync process runtime and root .env.
 
-    Index-incompatibility (dimension, chunk, stack) is reported in returned issues;
-    the vector store is not auto-wiped. Re-index remains an explicit user action.
+    Index-incompatibility (dimension, chunk, stack) blocks saving on populated collections
+    unless force_reindex=True is explicitly passed; the vector store is never auto-wiped.
     Config errors and MODEL_LOCKED remain hard blocks.
     """
     issues = validate_project(manifest.to_dict())
     blocking = [i for i in issues if i.severity == "block"]
-    hard_blocks = [i for i in blocking if i.code not in _INDEX_CONFLICT_CODES]
+    if not force_reindex and _manifest_has_populated_index(manifest):
+        hard_blocks = list(blocking)
+    else:
+        hard_blocks = [i for i in blocking if i.code not in _INDEX_CONFLICT_CODES]
     if hard_blocks:
         return list(blocking)
 
@@ -407,7 +449,7 @@ def apply_project(
             if profile:
                 _warn_retrieval_preset_env_deprecated(profile)
             updates = manifest_to_env_updates(manifest)
-            os.environ.update(updates)
+            _apply_project_env_updates(updates)
             with request_manifest_context(manifest):
                 _cfg.reload_runtime_config()
             root_env = active_project_root() / ".env"

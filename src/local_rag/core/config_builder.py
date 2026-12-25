@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextvars
+from collections.abc import Iterator
+from contextlib import contextmanager
 import dataclasses
 import json
 from pathlib import Path
@@ -27,6 +30,20 @@ from local_rag.runtime_config.parse import (
 )
 
 _active: RAGConfig | None = None
+_scoped_active: contextvars.ContextVar[RAGConfig | None] = contextvars.ContextVar(
+    "scoped_active_rag_config",
+    default=None,
+)
+
+
+@contextmanager
+def scoped_rag_config(cfg: RAGConfig) -> Iterator[RAGConfig]:
+    """Bind a RAGConfig strictly to the current thread/task without clobbering global _active."""
+    token = _scoped_active.set(cfg)
+    try:
+        yield cfg
+    finally:
+        _scoped_active.reset(token)
 
 _CONFIG_ATTR_MAP: dict[str, str] = {
     "EMBEDDING_MODEL": "models.embedding_model",
@@ -411,12 +428,23 @@ def clear_active_rag_config() -> None:
     set_active_rag_config(None)
 
 
+def peek_scoped_rag_config() -> RAGConfig | None:
+    """Return the thread/task-scoped RAGConfig (ContextVar only)."""
+    return _scoped_active.get()
+
+
 def peek_active_rag_config() -> RAGConfig | None:
     """Return the active config without building one (safe during config reload)."""
+    scoped = _scoped_active.get()
+    if scoped is not None:
+        return scoped
     return _active
 
 
 def get_active_rag_config() -> RAGConfig:
+    scoped = _scoped_active.get()
+    if scoped is not None:
+        return scoped
     if _active is not None:
         return _active
     cfg = from_env()

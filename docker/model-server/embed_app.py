@@ -18,6 +18,7 @@ from common import (
     resolve_local_model_ref,
     scan_local_model_ids,
     server_id,
+    trust_remote_code_enabled,
 )
 
 app = FastAPI(title="Nexus RAG Platform Embed Server")
@@ -41,7 +42,7 @@ def _get_embedder(model_id: str) -> Any:
         _require_local(resolved, mid)
         encoder = SentenceTransformer(
             resolved,
-            trust_remote_code=True,
+            trust_remote_code=trust_remote_code_enabled(),
             local_files_only=_local_files_only(),
         )
         _embedders[mid] = encoder

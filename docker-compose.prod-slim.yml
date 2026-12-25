@@ -10,7 +10,7 @@ services:
   volume-init:
     image: smartd-api-cpu:local
     user: "0:0"
-    entrypoint: ["sh", "-c", "chown -R 10001:10001 /app/projects /app/knowledge_base /app/logs && chown 10001:10001 /models"]
+    entrypoint: ["sh", "-c", "chown -R 10001:10001 /app/projects /app/knowledge_base /app/logs /models"]
     volumes:
       - smartd-projects:/app/projects
       - smartd-knowledge-base:/app/knowledge_base
@@ -44,7 +44,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${API_MEMORY:-1280M}
+          memory: ${API_MEMORY:-1024M}
     logging: &log
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
@@ -95,7 +95,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${INGEST_MEMORY:-1G}
+          memory: ${INGEST_MEMORY:-768M}
     logging: *log
 
   bge:
@@ -111,6 +111,10 @@ services:
       HF_HUB_DISABLE_TELEMETRY: "1"
       ALLOW_MODEL_AUTO_DOWNLOAD: ${ALLOW_MODEL_AUTO_DOWNLOAD:-false}
       MODEL_SERVER_DOWNLOAD_ON_START: "false"
+      MODEL_SERVER_MAX_LOADED_MODELS: ${MODEL_SERVER_MAX_LOADED_MODELS:-2}
+      MODEL_SERVER_MAX_CONCURRENCY: ${MODEL_SERVER_MAX_CONCURRENCY:-4}
+      MODEL_SERVER_TRUST_REMOTE_CODE: ${MODEL_SERVER_TRUST_REMOTE_CODE:-false}
+      MODEL_SERVER_AUTH_TOKEN: ${MODEL_SERVER_AUTH_TOKEN:-}
     security_opt: !override
       - no-new-privileges:true
     cap_drop: !override
@@ -119,7 +123,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${BGE_SERVER_MEMORY:-2G}
+          memory: ${BGE_SERVER_MEMORY:-3G}
     logging: *log
 
   ui:
