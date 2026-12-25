@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll GitHub Releases every 2 minutes for %i
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=120s
+Unit=rfp-release-agent@%i.service
+
+[Install]
+WantedBy=timers.target
