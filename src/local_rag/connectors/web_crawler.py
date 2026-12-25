@@ -7,7 +7,8 @@ import ipaddress
 import re
 import socket
 import time
-import xml.etree.ElementTree as ET
+from defusedxml import DefusedXmlException
+import defusedxml.ElementTree as ET
 from collections import deque
 from html.parser import HTMLParser
 from typing import Any, Callable
@@ -275,7 +276,7 @@ def _parse_sitemap_urls(xml_text: str) -> list[str]:
     urls: list[str] = []
     try:
         root = ET.fromstring(xml_text)
-    except ET.ParseError:
+    except (ET.ParseError, DefusedXmlException):
         return urls
     for elem in root.iter():
         if elem.tag.endswith("loc") and elem.text and elem.text.strip():

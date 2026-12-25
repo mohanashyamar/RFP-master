@@ -16,6 +16,7 @@ from local_rag.index.filters import (
     org_id_from_index_filter,
 )
 from local_rag.index.filters_pgvector import translate_index_filter_to_sql
+from local_rag.index.bm25_store import decode_stored_hit
 from local_rag.index.parent_child import search_result_from_stored_hit
 from local_rag.index.types import SearchResult
 from local_rag.index.vector_validation import (
@@ -381,11 +382,13 @@ class PgVectorDenseStore:
             rows = conn.execute(sql, bind).fetchall()
         for chunk_id, document, metadata, score in rows:
             meta = metadata if isinstance(metadata, dict) else json.loads(metadata or "{}")
+            doc, meta = decode_stored_hit(str(document), meta)
+            clamped = max(0.0, min(1.0, float(score or 0.0)))
             hits.append(search_result_from_stored_hit(
-                str(document),
+                doc,
                 meta,
                 chunk_id=str(chunk_id),
-                vector_score=round(float(score or 0.0), 4),
+                vector_score=round(clamped, 4),
             ))
         return hits
 

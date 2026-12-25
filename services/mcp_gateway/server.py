@@ -72,7 +72,7 @@ def _enforce_search_tool_output(body: str, *, org_id: str | None = None) -> str:
     """Wrap retrieval payload with platform directives separate from data."""
     from local_rag.formatting.xml_delimited import wrap_mcp_tool_output
     from local_rag.prompt.defaults import platform_mcp_tool_enforcement
-    from local_rag.prompt.resolve import resolve_prompt_config_uncached
+    from local_rag.prompt import resolve_prompt_config_uncached
 
     enforcement = platform_mcp_tool_enforcement()
     org_instructions = ""
@@ -385,9 +385,9 @@ def _search_org_knowledge_impl(
     )
     log.info("search_org_knowledge done in %.1fms â€” %s results (status=%s)", total_ms, len(ranked), status)
 
-    from local_rag.prompt.resolve import resolve_prompt_config_uncached
+    from local_rag.prompt import resolve_prompt_config
 
-    resolved = resolve_prompt_config_uncached(org_id=org_id)
+    resolved = resolve_prompt_config(org_id=org_id)
     if status == "no_match":
         candidates = ranked[:_MCP_NO_MATCH_TOP_N]
         formatted = compile_xml_context(

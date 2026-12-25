@@ -43,8 +43,9 @@ def _hits_from_scored(
     scored: list[tuple[int, float]],
     top_n: int,
 ) -> list[SearchResult]:
+    ordered = sorted(scored, key=lambda item: item[1], reverse=True)
     out: list[SearchResult] = []
-    for index, score in scored[: max(1, top_n)]:
+    for index, score in ordered[: max(1, top_n)]:
         if index < 0 or index >= len(candidates):
             continue
         hit = deepcopy(candidates[index])
@@ -76,22 +77,30 @@ class HttpCrossEncoderReranker:
         if not self._base_url:
             raise RuntimeError("RERANKER_SERVER_URL or catalog server routing is not configured")
         scored_query = (rerank_query or query).strip() or query
-        _ = instruction
         documents = [_passage_for_rerank(hit) for hit in candidates]
         endpoint = resolve_model_endpoint(self._model_id, role="rerank", default="/rerank")
         url = f"{self._base_url.rstrip('/')}{endpoint}"
-        payload = {
+        payload: dict[str, object] = {
             "query": scored_query,
             "documents": documents,
             "model": self._model_path,
             "top_n": max(1, top_n),
         }
+        clean_instruction = (instruction or "").strip()
+        if clean_instruction:
+            payload["instruction"] = clean_instruction
         try:
+            from local_rag.http_retry import post_with_retry_sync
+
             headers = model_server_auth_headers()
-            with httpx.Client(timeout=120.0) as client:
-                response = client.post(url, json=payload, headers=headers) if headers else client.post(url, json=payload)
-                response.raise_for_status()
-                data = response.json()
+            response = post_with_retry_sync(
+                url,
+                json=payload,
+                headers=headers or None,
+                timeout=120.0,
+                client_cls=httpx.Client,
+            )
+            data = response.json()
         except Exception as exc:
             log.warning("[reranker] Cross-encoder rerank failed: %s", exc)
             raise RuntimeError(f"Cross-encoder rerank failed: {exc}") from exc

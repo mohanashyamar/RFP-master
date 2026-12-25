@@ -13,6 +13,7 @@ from local_rag.ingest.chunking import (
     _append_tabular_or_quarantine,
     _is_tabular_ingest,
 )
+from local_rag.ingest.chunking_helpers import _TABULAR_CHUNK_KINDS
 from local_rag.ingest.parse_files import parse_file
 
 
@@ -64,7 +65,7 @@ def iter_file_chunks_with_quarantine(
     for raw_text, section_meta in parse_file(str(filepath)):
         byte_budget.add_section(raw_text)
         section_chunks: list[dict] = []
-        if is_tabular:
+        if is_tabular or str(section_meta.get("chunk_kind") or "") in _TABULAR_CHUNK_KINDS:
             quarantined += _append_tabular_or_quarantine(
                 section_chunks,
                 raw_text=raw_text,

@@ -8,6 +8,7 @@ Prefer POST /api/organizations/{org_id}/search for new integrations.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -61,7 +62,8 @@ async def search(
         with log_context(phase="search"):
             log.info("Org-scoped search (legacy /api/search): org_id=%s", org_id)
             try:
-                payload = run_org_search(
+                payload = await asyncio.to_thread(
+                    run_org_search,
                     scope,
                     query=req.query.strip(),
                     max_results=req.max_results,
@@ -77,10 +79,13 @@ async def search(
         ChunkResult(
             document=r.get("document", ""),
             source=r.get("source", ""),
-            doc_type="",
-            page="",
-            vector_score=float(r.get("score") or 0.0),
-            rerank_score=float(r.get("score") or 0.0),
+            doc_type=str(r.get("doc_type") or ""),
+            page=r.get("page", ""),
+            vector_score=float(r.get("vector_score", r.get("score")) or 0.0),
+            rerank_score=float(r.get("rerank_score", r.get("score")) or 0.0),
+            chunk_id=str(r.get("chunk_id") or ""),
+            bboxes=list(r.get("bboxes") or []),
+            section_heading=str(r.get("section_heading") or ""),
         )
         for r in results
     ]

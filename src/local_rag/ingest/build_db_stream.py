@@ -31,10 +31,17 @@ def ingest_file_streaming(
 
     cancel_check = cancel_token.as_check() if cancel_token is not None else None
     tallies: dict[str, int] = {}
-    chunk_iter = iter_file_chunks_with_quarantine(
+    from local_rag.ingest.build_db_parse import iter_chunks_with_timeout
+
+    raw_iter = iter_file_chunks_with_quarantine(
         str(filepath),
         ingest_source=ingest_source,
         tallies=tallies,
+    )
+    chunk_iter = iter_chunks_with_timeout(
+        raw_iter,
+        filepath_str=str(filepath),
+        cancel_token=cancel_token,
     )
     added, deleted, unchanged, new_ids, removed_ids, file_errors = ingest_streaming_file(
         collection,

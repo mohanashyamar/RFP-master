@@ -606,7 +606,9 @@ def test_connectors_api_lifecycle_bm25_acl_redaction_and_openapi(
     assert run1["items_skipped"] == 0
 
     # Verify real BM25 search + automatic document_acl.py enforcement!
-    bm25_payload = load_bm25_payload(project_dir(proj_a) / "vector_db")
+    from local_rag.connectors.sync_engine import _project_bm25_dir
+
+    bm25_payload = load_bm25_payload(_project_bm25_dir(proj_a, org_id=org_a))
     assert bm25_payload is not None
 
     helios_hits = search_bm25_payload(bm25_payload, "Project Helios acquisition", n_results=5)
@@ -634,7 +636,7 @@ def test_connectors_api_lifecycle_bm25_acl_redaction_and_openapi(
     state["round"] = 3
     run3 = run_connector_sync(org_id=org_a, project_id=proj_a, connector_id=connector_id, http_client=http_client)
     assert run3["items_deleted"] == 1
-    after_payload = load_bm25_payload(project_dir(proj_a) / "vector_db")
+    after_payload = load_bm25_payload(_project_bm25_dir(proj_a, org_id=org_a))
     assert after_payload is not None
     assert all("Helios" not in doc for doc in after_payload["documents"])
 

@@ -193,9 +193,11 @@ def _assert_document_read_acl(project_id: str, file_path: Path | None = None) ->
 
 
 def _basename_matches(uploads_root: Path, name: str) -> list[Path]:
-    """Distinct files under ``uploads_root`` whose basename equals ``name`` (containment-checked)."""
+    """Distinct files under uploads_root whose literal basename equals name (containment-checked)."""
     found: dict[Path, None] = {}
-    for candidate in uploads_root.rglob(name):
+    for candidate in uploads_root.rglob("*"):
+        if candidate.name != name:
+            continue
         try:
             cand_resolved = candidate.resolve()
         except OSError:

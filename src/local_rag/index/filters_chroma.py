@@ -42,3 +42,56 @@ def translate_index_filter_to_chroma(filters: IndexFilter) -> dict | None:
     if not isinstance(filters, dict):
         raise ValueError("Index filter must be a dict or None")
     return _validate_chroma_clause(filters, depth=0)
+
+
+def split_chroma_contains_filters(
+    where: dict[str, Any] | None,
+) -> tuple[dict[str, Any] | None, list[tuple[str, str]]]:
+    """Strip unsupported $contains predicates from a Chroma where clause for Python post-filtering."""
+    if not where or not isinstance(where, dict):
+        return where, []
+    post_filters: list[tuple[str, str]] = []
+
+    def _strip(node: dict[str, Any]) -> dict[str, Any] | None:
+        if "$and" in node and isinstance(node["$and"], list):
+            kept: list[dict[str, Any]] = []
+            for child in node["$and"]:
+                if isinstance(child, dict):
+                    cleaned = _strip(child)
+                    if cleaned:
+                        kept.append(cleaned)
+            if not kept:
+                return None
+            return kept[0] if len(kept) == 1 else {"$and": kept}
+        if "$or" in node and isinstance(node["$or"], list):
+            kept_or: list[dict[str, Any]] = []
+            for child in node["$or"]:
+                if isinstance(child, dict):
+                    cleaned = _strip(child)
+                    if cleaned:
+                        kept_or.append(cleaned)
+            if not kept_or:
+                return None
+            return kept_or[0] if len(kept_or) == 1 else {"$or": kept_or}
+        out: dict[str, Any] = {}
+        for field, pred in node.items():
+            if isinstance(pred, dict) and "$contains" in pred:
+                needle = str(pred["$contains"] or "").strip()
+                if needle:
+                    post_filters.append((str(field), needle))
+                rest = {k: v for k, v in pred.items() if k != "$contains"}
+                if rest:
+                    out[field] = rest
+            else:
+                out[field] = pred
+        return out or None
+
+    return _strip(where), post_filters
+
+
+def matches_contains_post_filters(meta: dict[str, Any], post_filters: list[tuple[str, str]]) -> bool:
+    for field, needle in post_filters:
+        raw = str((meta or {}).get(field, "") or "")
+        if needle not in raw:
+            return False
+    return True

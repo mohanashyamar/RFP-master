@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 import os
+import signal
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -37,6 +39,11 @@ from local_rag.logger import log
 
 _EMBED_WAIT_LOG = "Waiting for embedding model server to become ready…"
 _EMBED_WAIT_SECONDS = 5
+_STALE_RECONCILE_INTERVAL_SECONDS = 60.0
+_shutdown_requested = threading.Event()
+_active_cancel_token_lock = threading.Lock()
+_active_cancel_token = None
+_last_stale_reconcile_at = 0.0
 
 # ── Health server ─────────────────────────────────────────────────────────────
 
@@ -69,10 +76,15 @@ def _start_health_server(port: int = 8001) -> None:
 # ── Redis client ──────────────────────────────────────────────────────────────
 
 def _redis_client():
-    import redis
+    from local_rag.db.redis_client import get_redis_client
 
-    url = os.getenv("REDIS_URL", "redis://localhost:6379/0").strip()
-    return redis.from_url(url, decode_responses=True)
+    client = get_redis_client(default_url="redis://localhost:6379/0")
+    if client is None:
+        import redis
+
+        url = os.getenv("REDIS_URL", "redis://localhost:6379/0").strip()
+        return redis.from_url(url, decode_responses=True)
+    return client
 
 
 def _flush_logs_to_redis(
@@ -186,6 +198,7 @@ def _cancel_job_before_run(record, repo, job_id: str) -> bool:
     record.finished_at = time.time()
     repo.update(record)
     finalize_ingest_reservation(record.namespace, org_id=record.org_id)
+    clear_ingest_cancel_requested(record.namespace, org_id=record.org_id)
     log.info(
         "Ingest job cancelled (pre-run) job_id=%s ns=%s org=%s",
         job_id,
@@ -276,6 +289,33 @@ def _build_ingest_job_request(
     )
 
 
+def _stop_job_background_threads(
+    flush_stop: threading.Event,
+    flush_thread: threading.Thread,
+    watchdog_stop: threading.Event,
+) -> None:
+    watchdog_stop.set()
+    flush_stop.set()
+    if flush_thread.is_alive():
+        flush_thread.join(timeout=2)
+
+
+def _set_active_cancel_token(token) -> None:
+    global _active_cancel_token
+    with _active_cancel_token_lock:
+        _active_cancel_token = token
+
+
+def _handle_shutdown_signal(signum: int, _frame) -> None:
+    log.warning("Ingest worker received signal %s — initiating graceful shutdown", signum)
+    _shutdown_requested.set()
+    _set_worker_health("shutting_down")
+    with _active_cancel_token_lock:
+        token = _active_cancel_token
+    if token is not None:
+        token.request_cancel()
+
+
 def _finalize_running_job_record(record, repo, job_id: str, job_dict: dict, queue_key: str) -> None:
     record = repo.get(job_id) or record
     record.logs = list(job_dict.get("logs") or record.logs)
@@ -335,7 +375,9 @@ def _process_job(job_id: str, queue_key: str) -> None:
 
     from api.ingest_jobs import job_store
 
+    job_store.reset_cancel_token(record.namespace)
     cancel_token = job_store.cancel_token_for(record.namespace)
+    _set_active_cancel_token(cancel_token)
     flush_stop, flush_thread, watchdog_stop, _watchdog_thread = _start_job_background_threads(
         job_id,
         record,
@@ -353,36 +395,41 @@ def _process_job(job_id: str, queue_key: str) -> None:
 
     org_token = set_active_org_id(record.org_id) if record.org_id else None
     if record.org_id:
-        from local_rag.runtime.bootstrap import load_org_dotenv
+        from local_rag.runtime.bootstrap import scoped_org_dotenv
 
-        load_org_dotenv(record.org_id)
+        org_env_ctx = scoped_org_dotenv(record.org_id)
+    else:
+        org_env_ctx = nullcontext()
     trace_id = str(payload.get("correlation_id") or "").strip() or job_id
     touch_ingest_heartbeat(job_id)
     try:
-        run_ingest_job(
-            _build_ingest_job_request(
-                job_dict=job_dict,
-                lock=lock,
-                payload=payload,
-                record=record,
-                cancel_token=cancel_token,
-                trace_id=trace_id,
-                hook=hook,
-            ),
-        )
+        with org_env_ctx:
+            run_ingest_job(
+                _build_ingest_job_request(
+                    job_dict=job_dict,
+                    lock=lock,
+                    payload=payload,
+                    record=record,
+                    cancel_token=cancel_token,
+                    trace_id=trace_id,
+                    hook=hook,
+                ),
+            )
+        _stop_job_background_threads(flush_stop, flush_thread, watchdog_stop)
         _finalize_running_job_record(record, repo, job_id, job_dict, queue_key)
     except Exception as exc:
+        _stop_job_background_threads(flush_stop, flush_thread, watchdog_stop)
         record = repo.get(job_id) or record
         record.logs.append(f"ERROR: {exc}")
         log.error("ingest worker job failed: %s", exc)
         handle_ingest_job_failure(record, error=str(exc), queue_key=queue_key)
     finally:
-        watchdog_stop.set()
+        _stop_job_background_threads(flush_stop, flush_thread, watchdog_stop)
+        _set_active_cancel_token(None)
+        job_store.reset_cancel_token(record.namespace)
         clear_ingest_heartbeat(job_id)
         if org_token is not None:
             reset_active_org_id(org_token)
-        flush_stop.set()
-        flush_thread.join(timeout=2)
         record = repo.get(job_id) or record
         if record.status in {"done", "partial", "cancelled", "paused", "error"}:
             finalize_ingest_reservation(record.namespace, org_id=record.org_id)
@@ -393,11 +440,16 @@ def _process_job(job_id: str, queue_key: str) -> None:
 
 
 def _run_idle_queue_maintenance(tenant_org: str) -> None:
+    global _last_stale_reconcile_at
     from api.jobs.ingest_scheduler import promote_due_scheduled_jobs
     from api.jobs.ingest_webhooks import process_webhook_retries
 
     promote_due_scheduled_jobs(tenant_org=tenant_org or None)
     process_webhook_retries(limit=10)
+    now = time.monotonic()
+    if now - _last_stale_reconcile_at >= _STALE_RECONCILE_INTERVAL_SECONDS:
+        _last_stale_reconcile_at = now
+        reconcile_stale_running_jobs(tenant_org=tenant_org or None)
 
 
 def _parse_queue_job_id(raw: str) -> str | None:
@@ -437,20 +489,24 @@ def main() -> None:
     if tenant_org:
         log.info("Tenant-scoped ingest worker org=%s", tenant_org)
     _wait_for_embedding_server()
+    signal.signal(signal.SIGTERM, _handle_shutdown_signal)
+    signal.signal(signal.SIGINT, _handle_shutdown_signal)
     reconcile_stale_running_jobs(tenant_org=tenant_org or None)
     _consecutive_redis_errors = 0
-    while True:
+    while not _shutdown_requested.is_set():
         queue_keys = resolve_ingest_queue_keys(client)
         try:
             item = client.brpop(queue_keys, timeout=5)
             _consecutive_redis_errors = 0
         except Exception as _brpop_exc:
             _consecutive_redis_errors += 1
+            backoff_s = min(15.0, float(2 ** min(_consecutive_redis_errors - 1, 4)))
             if _consecutive_redis_errors == 1 or _consecutive_redis_errors % 12 == 0:
                 log.error(
-                    "Ingest worker Redis read failed (consecutive=%d): %s",
-                    _consecutive_redis_errors, _brpop_exc,
+                    "Ingest worker Redis read failed (consecutive=%d, backoff=%.1fs): %s",
+                    _consecutive_redis_errors, backoff_s, _brpop_exc,
                 )
+            _shutdown_requested.wait(backoff_s)
             continue
         if not item:
             _run_idle_queue_maintenance(tenant_org)

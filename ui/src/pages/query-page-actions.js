@@ -133,9 +133,7 @@ export const runGenerate = async ({
       setSources(resolveAnswerSources(payload.sources, rows))
       if (setFaithfulness) setFaithfulness(payload.faithfulness ?? null)
       if (setAgenticTrace) setAgenticTrace(payload.agentic_trace ?? null)
-      if (rows.length) {
-        setters.setPassages(rows.map(normalizeSearchResult))
-      }
+      setters.setPassages(rows.length ? rows.map(normalizeSearchResult) : [])
       setters.setSearchStatus(payload.status ?? 'ok')
       setters.setSearchMessage(payload.message ?? '')
       setters.setBm25Stale(Boolean(payload.metadata?.bm25_stale))

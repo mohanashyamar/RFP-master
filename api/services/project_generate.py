@@ -7,7 +7,7 @@ import time
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 from api.errors import raise_from_exception
 
@@ -310,6 +310,8 @@ async def run_project_generate(project_id: str, req: GenerateRequest) -> dict[st
 async def project_generate_event_stream(
     project_id: str,
     req: GenerateRequest,
+    *,
+    request: Request | None = None,
 ) -> AsyncIterator[str]:
     _assert_project_read_access(project_id)
     manifest_dict, manifest_obj, warm = _manifest_dict_for_project(project_id)
@@ -419,8 +421,12 @@ async def project_generate_event_stream(
                   question=req.question,
                   context=context,
               )
+              from api.services.sse_helpers import is_client_disconnected
+              from local_rag.security.stream_pii import StreamingPiiRedactor
+
               t0 = time.perf_counter()
               answer_parts: list[str] = []
+              redactor = StreamingPiiRedactor()
               with generation_llm_env(gen_cfg, org_id=org_id):
                   async for token in llm.generate_stream_async(
                       req.question,
@@ -430,8 +436,15 @@ async def project_generate_event_stream(
                       max_tokens=gen_cfg.max_output_tokens,
                       temperature=gen_cfg.temperature,
                   ):
+                      if await is_client_disconnected(request):
+                          return
                       answer_parts.append(token)
-                      yield f"{_SSE_PREFIX}{json.dumps({'type': 'token', 'text': token})}\n\n"
+                      safe_tok = redactor.feed(token)
+                      if safe_tok:
+                          yield f"{_SSE_PREFIX}{json.dumps({'type': 'token', 'text': safe_tok})}\n\n"
+              tail_tok = redactor.flush()
+              if tail_tok:
+                  yield f"{_SSE_PREFIX}{json.dumps({'type': 'token', 'text': tail_tok})}\n\n"
               from local_rag.generation.grounding import finalize_generated_answer
 
               answer = finalize_generated_answer("".join(answer_parts), context)

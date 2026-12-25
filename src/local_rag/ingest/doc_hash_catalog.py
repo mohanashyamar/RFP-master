@@ -18,6 +18,17 @@ def indexed_sources_for_doc_hash(
     """Return distinct ``metadata.source`` values that already carry ``doc_hash``."""
     if not doc_hash:
         return []
+    if org_id and project_id:
+        from local_rag.db.ingest_document_store import list_active_by_doc_hash
+
+        indexed_rows = list_active_by_doc_hash(
+            org_id,
+            project_id,
+            doc_hash,
+            exclude_source=exclude_source,
+        )
+        if indexed_rows:
+            return sorted({row.source_key for row in indexed_rows if row.source_key})
     if hasattr(collection_or_store, "get"):
         return _chroma_sources_for_doc_hash(
             collection_or_store,

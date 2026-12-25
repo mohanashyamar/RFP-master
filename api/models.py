@@ -11,7 +11,7 @@ Designed with future extensibility in mind:
 
 from __future__ import annotations
 from typing import Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # ── Request schemas ────────────────────────────────────────────────────────────
@@ -36,8 +36,30 @@ class SearchRequest(BaseModel):
     # Variant generation (when needed) happens in the retrieval pipeline, not here.
     query_variants: list[str] = Field(
         default_factory=list,
-        description="Optional additional query phrasings for higher recall.",
+        max_length=10,
+        description="Optional additional query phrasings for higher recall (max 10).",
     )
+
+    @field_validator("query")
+    @classmethod
+    def _reject_blank_query(cls, value: str) -> str:
+        if not value or not value.strip():
+            raise ValueError("query must not be blank")
+        return value
+
+    @field_validator("query_variants")
+    @classmethod
+    def _validate_query_variants(cls, variants: list[str]) -> list[str]:
+        if len(variants) > 10:
+            raise ValueError("query_variants must contain at most 10 items")
+        cleaned: list[str] = []
+        for item in variants:
+            text = str(item or "").strip()
+            if len(text) > 1000:
+                raise ValueError("each query_variant must be at most 1000 characters")
+            if text:
+                cleaned.append(text)
+        return cleaned
     filter_source: str | None = Field(
         default=None,
         description="Restrict results to a specific source filename, e.g. 'policy_2024.pdf'.",

@@ -120,12 +120,21 @@ async def upload_project_files(
     job, lock = job_store.namespace(ns)
     if ingest_job_is_running(ns, job, lock, org_id=org_id):
         raise HTTPException(status_code=409, detail="Ingestion already running for this project.")
-    from local_rag.db.org_ingest_config_resolve import resolve_allowed_extensions
+    from api.services.project_ingest_ops import existing_staged_bytes
+    from api.services.streaming_upload import UploadTooLargeError, write_upload_stream
+    from local_rag.db.org_ingest_config_resolve import (
+        resolve_allowed_extensions,
+        resolve_ingest_max_staged_bytes,
+        resolve_max_parsed_file_bytes,
+    )
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
     allowed_extensions = resolve_allowed_extensions(org_id) or SUPPORTED_EXTENSIONS
+    max_file_bytes = resolve_max_parsed_file_bytes(org_id)
+    max_staged_bytes = resolve_ingest_max_staged_bytes(org_id)
     uploads = project_uploads_dir(project_id)
     uploads.mkdir(parents=True, exist_ok=True)
+    staged_bytes_used = existing_staged_bytes(uploads)
     saved: list[str] = []
     rejected: list[str] = []
     for upload in files:
@@ -137,16 +146,28 @@ async def upload_project_files(
             rejected.append(reject_reason)
             continue
         dest = resolve_unique_dest(uploads, safe_name)
-        from api.services.streaming_upload import write_upload_stream
-
         try:
-            size = await write_upload_stream(upload, dest)
+            size = await write_upload_stream(upload, dest, max_bytes=max_file_bytes)
+        except UploadTooLargeError as exc:
+            dest.unlink(missing_ok=True)
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
         except ValueError as exc:
+            dest.unlink(missing_ok=True)
             rejected.append(str(exc))
             continue
         if detail := upload_too_large_detail(size):
             dest.unlink(missing_ok=True)
             raise HTTPException(status_code=413, detail=detail)
+        if staged_bytes_used + size > max_staged_bytes:
+            dest.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    f"Staged payload too large ({staged_bytes_used + size} bytes). "
+                    f"Maximum staged size is {max_staged_bytes} bytes."
+                ),
+            )
+        staged_bytes_used += size
         saved.append(dest.name)
     from local_rag.db.audit import audit_log
 
@@ -324,67 +345,21 @@ def dry_run_project_ingest(
     req: DryRunRequest,
 ):
     """Parse and diff staged files without writing to Chroma or BM25."""
-    from local_rag.core.context import RAGContext
-    from local_rag.db.org_ingest_config_resolve import resolve_allowed_extensions
-    from local_rag.ingest.build_db import build_database
-    from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
-    from local_rag.org.context import reset_active_org_id, set_active_org_id
-    from local_rag.project_scope import project_runtime_scope
-    from local_rag.runtime_config.snapshot import RuntimeSnapshot
+    from api.services.project_ingest_ops import run_project_dry_run
 
     org_id = require_ingest_mutation_gates(project_id, scope.org_id)
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
-    allowed_extensions = resolve_allowed_extensions(org_id) or SUPPORTED_EXTENSIONS
-    uploads = project_uploads_dir(project_id)
-    staged = [
-        str(f) for f in sorted(uploads.rglob("*"))
-        if f.is_file() and f.suffix.lower() in allowed_extensions
-    ]
-    if not staged and not req.clean_first:
-        raise HTTPException(status_code=400, detail="No files are staged for ingestion.")
-    snapshot = RuntimeSnapshot.from_manifest(manifest)
-    ctx = RAGContext.for_snapshot(snapshot, manifest.to_dict())
-    org_token = set_active_org_id(org_id)
-    try:
-        with project_runtime_scope(manifest, snapshot):
-            result = build_database(
-                staged,
-                clean_first=req.clean_first,
-                formats=req.formats,
-                ctx=ctx,
-                sweep_removed_sources_flag=req.sweep_removed_sources,
-                staging_roots=[uploads.resolve()],
-                dry_run=True,
-            )
-    finally:
-        reset_active_org_id(org_token)
-    from local_rag.db.audit import audit_log
-
-    audit_log(
-        action="ingest_dry_run",
+    return run_project_dry_run(
+        project_id=project_id,
         org_id=org_id,
-        resource_type="project",
-        resource_id=project_id,
-        metadata={
-            "file_count": len(staged),
-            "added": result.added,
-            "deleted": result.deleted,
-            "unchanged": result.unchanged,
-            "clean_first": req.clean_first,
-        },
+        manifest=manifest,
+        uploads=project_uploads_dir(project_id),
+        clean_first=req.clean_first,
+        formats=req.formats,
+        sweep_removed_sources=req.sweep_removed_sources,
     )
-    return {
-        "dry_run": True,
-        "project_id": project_id,
-        "added": result.added,
-        "deleted": result.deleted,
-        "unchanged": result.unchanged,
-        "quarantined": result.quarantined,
-        "errors": result.errors,
-        "elapsed_ms": result.elapsed_ms,
-    }
 
 
 @router.post(
@@ -396,6 +371,8 @@ def clean_project_ingest(
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)],
 ):
     """Wipe vector index, BM25 artifacts, and staging for this project."""
+    from api.services.project_ingest_ops import run_project_clean
+
     org_id = require_ingest_mutation_gates(project_id, scope.org_id)
     assert_wipe_org_matches_validated_org(project_id, org_id)
     manifest = load_manifest(project_id)
@@ -408,49 +385,14 @@ def clean_project_ingest(
             status_code=409,
             detail="Ingestion is running — wait for it to finish first.",
         )
-    from local_rag.index import operations as index_ops
-    from local_rag.index.wipe import wipe_vector_index
-    from local_rag.project_scope import project_runtime_scope
-    from local_rag.runtime_config.paths import active_project_root
-    from local_rag.runtime_config.snapshot import RuntimeSnapshot
-    from local_rag.vectorstore import bump_kb_revision_marker
-
-    snapshot = RuntimeSnapshot.from_manifest(manifest)
-    assert_wipe_index_matches_org_storage(
-        project_id,
-        collection_name=snapshot.active_collection_name(),
-        tenant=snapshot.active_tenant(),
-        database=snapshot.active_database(),
-    )
-    uploads = project_uploads_dir(project_id)
-    with project_runtime_scope(manifest, snapshot):
-        db_path = snapshot.active_vector_db_path(active_project_root())
-        wipe_vector_index(
-            uploads_dir=uploads,
-            db_path=db_path,
-            collection_name=snapshot.active_collection_name(),
-            tenant=snapshot.active_tenant(),
-            database=snapshot.active_database(),
-            org_id=org_id,
-        )
-        bump_kb_revision_marker()
-        index_ops.reset_store_binding()
-        index_ops.reload_store()
-    with lock:
-        job.update(status="idle", logs=[], started_at=None, finished_at=None)
-    from local_rag.db.audit import audit_log
-
-    audit_log(
-        action="ingest_clean",
+    return run_project_clean(
+        project_id=project_id,
         org_id=org_id,
-        resource_type="project",
-        resource_id=project_id,
-        metadata={"status": "cleaned"},
+        manifest=manifest,
+        uploads=project_uploads_dir(project_id),
+        job=job,
+        lock=lock,
     )
-    principal = get_request_principal()
-    actor = getattr(principal, "user_id", None) if principal else None
-    log.info("Project ingest clean done project_id=%s org=%s actor=%s", project_id, org_id, actor or "api-key")
-    return {"status": "cleaned", "project_id": project_id}
 
 
 @router.post("/{project_id}/ingest/reload", responses=merge_responses(RESPONSE_404))
@@ -459,33 +401,17 @@ def reload_project_vectorstore(
     scope: Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)],
 ):
     """Reload the vectorstore binding for the active project context."""
+    from api.services.project_ingest_ops import run_project_reload
+
     org_id = require_ingest_mutation_gates(project_id, scope.org_id)
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
-    from local_rag.db.audit import audit_log
-    from local_rag.index import operations as index_ops
-    from local_rag.project_scope import project_runtime_scope
-    from local_rag.runtime_config.snapshot import RuntimeSnapshot
-
-    snapshot = RuntimeSnapshot.from_manifest(manifest)
-    with project_runtime_scope(manifest, snapshot):
-        ok = index_ops.reload_store()
-        chunks = index_ops.get_chunk_count()
-    if not ok:
-        log.warning("Project vectorstore reload failed project_id=%s org=%s chunks=%d", project_id, org_id, chunks)
-    audit_log(
-        action="ingest_reload",
+    return run_project_reload(
+        project_id=project_id,
         org_id=org_id,
-        resource_type="project",
-        resource_id=project_id,
-        metadata={"status": "ok" if ok else "error", "chunks": chunks},
+        manifest=manifest,
     )
-    return {
-        "status": "ok" if ok else "error",
-        "chunks": chunks,
-        "project_id": project_id,
-    }
 
 
 @router.post(
@@ -585,17 +511,6 @@ def resume_project_ingest(
         raise HTTPException(status_code=409, detail="Checkpoint has no remaining files to ingest.")
     payload = dict(checkpoint.get("payload") or {})
     require_embedding_ready_for_ingest(project_id)
-    if bool(payload.get("clean_first")):
-        manifest = load_manifest(project_id)
-        from local_rag.runtime_config.snapshot import RuntimeSnapshot
-
-        snapshot = RuntimeSnapshot.from_manifest(manifest)
-        assert_wipe_index_matches_org_storage(
-            project_id,
-            collection_name=snapshot.active_collection_name(),
-            tenant=snapshot.active_tenant(),
-            database=snapshot.active_database(),
-        )
     ns = _job_namespace(project_id)
     job, lock = job_store.namespace(ns)
 
@@ -614,6 +529,9 @@ def resume_project_ingest(
             org_id=org_id,
         )
 
+    # Clear the org-scoped pause flag BEFORE dispatching so the resumed job does not re-pause itself,
+    # and never pass clean_first=True on resume (which would wipe already-indexed files).
+    clear_ingest_pause(project_id, org_id=org_id)
     result = dispatch_project_ingest_start(
         IngestStartDispatchRequest(
             project_id=project_id,
@@ -622,12 +540,12 @@ def resume_project_ingest(
             job=job,
             lock=lock,
             staged_paths=remaining,
-            clean_first=bool(payload.get("clean_first")),
+            clean_first=False,
             formats=payload.get("formats"),
             sweep_removed_sources=bool(payload.get("sweep_removed_sources")),
             thread_target=_run,
             thread_args=(
-                bool(payload.get("clean_first")),
+                False,
                 payload.get("formats"),
                 remaining,
                 bool(payload.get("sweep_removed_sources")),
@@ -639,7 +557,6 @@ def resume_project_ingest(
             priority=str(payload.get("priority") or "standard"),
         ),
     )
-    clear_ingest_pause(project_id)
     clear_ingest_checkpoint(job_id)
     return {
         "status": result.get("status", "started"),

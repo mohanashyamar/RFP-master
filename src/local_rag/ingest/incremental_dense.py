@@ -17,6 +17,7 @@ def commit_incremental_dense_writes(
     embed_texts: list[str],
     metas: list[dict],
     cancel_check: Callable[[], None] | None = None,
+    quota_additional_chunks: int | None = None,
 ) -> None:
     """Add new chunks first, then delete stale ones."""
     if cancel_check is not None:
@@ -29,7 +30,11 @@ def commit_incremental_dense_writes(
     from local_rag.ingest.org_quota import reserve_org_chunk_quota
     from local_rag.org.context import get_active_org_id
 
-    net_additional = max(0, len(embed_texts) - len(ids_to_delete))
+    net_additional = (
+        max(0, quota_additional_chunks)
+        if quota_additional_chunks is not None
+        else max(0, len(embed_texts) - len(ids_to_delete))
+    )
     with reserve_org_chunk_quota(
         org_id=get_active_org_id(),
         additional_chunks=net_additional,

@@ -9,13 +9,19 @@ import time
 from local_rag.logger import log
 
 INGEST_HEARTBEAT_PREFIX = "ingest:heartbeat:"
+_HEARTBEAT_STALE_SECONDS = 90.0
 
 
 def _redis_client():
-    import redis
+    from local_rag.db.redis_client import get_redis_client
 
-    url = os.getenv("REDIS_URL", "redis://localhost:6379/0").strip()
-    return redis.from_url(url, decode_responses=True)
+    client = get_redis_client(default_url="redis://localhost:6379/0")
+    if client is None:
+        import redis
+
+        url = os.getenv("REDIS_URL", "redis://localhost:6379/0").strip()
+        return redis.from_url(url, decode_responses=True)
+    return client
 
 
 def _redis_available() -> bool:
@@ -145,7 +151,7 @@ def reconcile_stale_running_jobs(*, tenant_org: str | None = None) -> int:
         return 0
 
     timeout = ingest_job_timeout_seconds()
-    stale_after = max(timeout * 2.0, 120.0)
+    stale_after = min(_HEARTBEAT_STALE_SECONDS, max(timeout, 60.0))
     now = time.time()
     reconciled = 0
     try:

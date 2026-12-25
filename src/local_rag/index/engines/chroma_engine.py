@@ -138,7 +138,13 @@ class ChromaEngine(VectorEngine):
         if top_k <= 0:
             return []
         checked_vector = validate_vector(vector, label="query vector")
-        where = translate_index_filter_to_chroma(merge_org_filter(oid, filter_dict or {}))
+        from local_rag.index.filters_chroma import (
+            matches_contains_post_filters,
+            split_chroma_contains_filters,
+        )
+
+        raw_where = translate_index_filter_to_chroma(merge_org_filter(oid, filter_dict or {}))
+        where, contains_filters = split_chroma_contains_filters(raw_where)
 
         def _query() -> list[dict[str, Any]]:
             client = self._client_for_org(oid)
@@ -146,12 +152,22 @@ class ChromaEngine(VectorEngine):
             from local_rag.index.legacy_metadata import repair_chroma_collection
 
             repair_chroma_collection(collection, cache_key=f"chroma:{oid}:{name}")
-            result = collection.query(
-                query_embeddings=[checked_vector],
-                n_results=top_k,
-                where=where,
-                include=["documents", "metadatas", "distances"],
-            )
+            fetch_k = min(max(top_k * 4, top_k + 20), 200) if contains_filters else top_k
+            try:
+                coll_count = int(collection.count())
+            except Exception:
+                coll_count = fetch_k
+            if coll_count <= 0:
+                return []
+            effective_k = min(fetch_k, max(1, coll_count))
+            kwargs: dict[str, Any] = {
+                "query_embeddings": [checked_vector],
+                "n_results": effective_k,
+                "include": ["documents", "metadatas", "distances"],
+            }
+            if where:
+                kwargs["where"] = where
+            result = collection.query(**kwargs)
             hits: list[dict[str, Any]] = []
             ids = (result.get("ids") or [[]])[0]
             docs = (result.get("documents") or [[]])[0]
@@ -159,15 +175,19 @@ class ChromaEngine(VectorEngine):
             distances = (result.get("distances") or [[]])[0]
             for chunk_id, doc, meta, distance in zip(ids, docs, metas, distances):
                 payload = coerce_metadata_row(meta or {})
+                if contains_filters and not matches_contains_post_filters(payload, contains_filters):
+                    continue
                 payload["org_id"] = oid
                 payload["chunk_id"] = str(chunk_id)
-                score = max(0.0, 1.0 - float(distance or 0.0))
+                score = max(0.0, min(1.0, 1.0 - float(distance or 0.0)))
                 hits.append({
                     "id": str(chunk_id),
                     "document": str(doc or ""),
                     "score": round(score, 4),
                     "payload": payload,
                 })
+                if len(hits) >= top_k:
+                    break
             return hits
 
         return run_with_retry("query", _query, collection_name=name, org_id=oid)
@@ -182,8 +202,13 @@ class ChromaEngine(VectorEngine):
         def _count() -> int:
             client = self._client_for_org(oid)
             collection = client.get_or_create_collection(name=name)
-            batch = collection.get(where=where, include=[])
-            return len(batch.get("ids") or [])
+            if not where:
+                return int(collection.count())
+            try:
+                return int(collection.count(where=where))
+            except TypeError:
+                batch = collection.get(where=where, include=[])
+                return len(batch.get("ids") or [])
 
         return run_with_retry("count", _count, collection_name=name, org_id=oid)
 

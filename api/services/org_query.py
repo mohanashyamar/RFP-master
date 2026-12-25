@@ -107,6 +107,9 @@ def _search_results_payload(
                 "doc_type": hit.result.doc_type,
                 "page": hit.result.page,
                 "score": hit.result.rerank_score,
+                "vector_score": float(getattr(hit.result, "vector_score", 0.0) or 0.0),
+                "rerank_score": float(getattr(hit.result, "rerank_score", 0.0) or 0.0),
+                "chunk_id": str(getattr(hit.result, "chunk_id", "") or ""),
                 "bboxes": list(getattr(hit.result, "bboxes", None) or []),
                 "section_heading": str(getattr(hit.result, "section_heading", "") or ""),
             }

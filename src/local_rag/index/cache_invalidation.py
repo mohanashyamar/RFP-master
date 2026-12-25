@@ -13,6 +13,9 @@ def invalidate_kb_caches(*, project_id: str | None = None) -> None:
     from local_rag.index.bm25_sidecar import reset_bm25_sidecar
 
     reset_bm25_sidecar()
+    from local_rag.vectorstore.query_cache import get_hybrid_query_cache
+
+    get_hybrid_query_cache().clear()
     snap = get_scoped_request_snapshot()
     if snap is not None:
         evict_snapshot_key(snap)

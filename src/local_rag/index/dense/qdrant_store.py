@@ -16,6 +16,7 @@ from local_rag.index.dense.qdrant_client_helpers import (
 )
 from local_rag.index.engines._helpers import payload_org_id
 from local_rag.index.filters import IndexFilter
+from local_rag.index.bm25_store import decode_stored_hit
 from local_rag.index.parent_child import search_result_from_stored_hit
 from local_rag.index.types import SearchResult
 from local_rag.index.vector_validation import (
@@ -395,12 +396,14 @@ class QdrantDenseStore:
         hits: list[SearchResult] = []
         for point in response.points:
             payload = point.payload or {}
-            doc = str(payload.get("text", ""))
-            meta = {k: v for k, v in payload.items() if k not in {"text", "chunk_id"}}
+            raw_doc = str(payload.get("text", ""))
+            raw_meta = {k: v for k, v in payload.items() if k not in {"text", "chunk_id"}}
+            doc, meta = decode_stored_hit(raw_doc, raw_meta)
+            clamped = max(0.0, min(1.0, float(point.score or 0.0)))
             hits.append(search_result_from_stored_hit(
                 doc,
                 meta,
                 chunk_id=chunk_id_from_qdrant_payload(point.id, payload),
-                vector_score=round(float(point.score or 0.0), 4),
+                vector_score=round(clamped, 4),
             ))
         return hits

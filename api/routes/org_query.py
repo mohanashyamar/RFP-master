@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from typing import Any
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from api.deps.org_request import org_scoped_execution, require_org_path_reader
 from api.errors import raise_from_exception
@@ -49,8 +50,37 @@ class OrgQueryRequest(BaseModel):
     max_results: int = Field(default=5, ge=1, le=20)
     query_variants: list[str] = Field(
         default_factory=list,
-        description="Optional additional query phrasings for higher recall.",
+        max_length=10,
+        description="Optional additional query phrasings for higher recall (max 10).",
     )
+
+    @field_validator("query")
+    @classmethod
+    def _reject_blank_query(cls, value: str) -> str:
+        if not value or not value.strip():
+            raise ValueError("query must not be blank")
+        return value
+
+    @field_validator("question")
+    @classmethod
+    def _reject_blank_question(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("question must not be blank")
+        return value
+
+    @field_validator("query_variants")
+    @classmethod
+    def _validate_query_variants(cls, variants: list[str]) -> list[str]:
+        if len(variants) > 10:
+            raise ValueError("query_variants must contain at most 10 items")
+        cleaned: list[str] = []
+        for item in variants:
+            text = str(item or "").strip()
+            if len(text) > 1000:
+                raise ValueError("each query_variant must be at most 1000 characters")
+            if text:
+                cleaned.append(text)
+        return cleaned
     agentic: bool = False
     agentic_max_steps: int = Field(default=3, ge=1, le=4)
     filter_source: str | None = None
@@ -138,7 +168,8 @@ async def query_organization(
                 emit_usage_event(org_id=org_id, event_type="generate", metadata={"max_results": req.max_results})
                 _record_query_audit(org_id, req, action="generate")
                 return payload
-            payload = run_org_search(
+            payload = await asyncio.to_thread(
+                run_org_search,
                 scope,
                 query=req.query.strip(),
                 max_results=req.max_results,
@@ -160,6 +191,7 @@ async def query_organization(
 async def query_organization_stream(
     org_id: Annotated[str, Depends(require_org_path_reader)],
     req: OrgQueryRequest,
+    request: Request,
 ) -> StreamingResponse:
     """SSE stream for org-scoped answer generation (primary generate surface)."""
 
@@ -168,7 +200,12 @@ async def query_organization_stream(
             with org_scoped_execution(org_id, scope_node_id=req.scope_node_id) as scope:
                 where = build_chroma_where(_filters_from_request(req), scope.org_id, scope.project_ids)
                 question = _question_text(req)
-                ctx = prepare_org_generate(
+                from api.services.sse_helpers import is_client_disconnected, run_blocking_with_keepalive
+                from local_rag.security.stream_pii import StreamingPiiRedactor
+
+                ctx = None
+                async for kind, val in run_blocking_with_keepalive(
+                    prepare_org_generate,
                     scope,
                     question=question,
                     max_results=req.max_results,
@@ -176,7 +213,16 @@ async def query_organization_stream(
                     query_variants=req.query_variants or None,
                     agentic=req.agentic,
                     agentic_max_steps=req.agentic_max_steps,
-                )
+                    request=request,
+                ):
+                    if kind == "disconnected":
+                        return
+                    if kind == "keepalive":
+                        yield val
+                    elif kind == "result":
+                        ctx = val
+                if ctx is None:
+                    return
                 from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES
 
                 if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES:
@@ -192,11 +238,19 @@ async def query_organization_stream(
                     return
                 started = time.perf_counter()
                 answer_parts: list[str] = []
+                redactor = StreamingPiiRedactor()
                 async for token in stream_org_generate_tokens(
                     ctx, question=question, org_id=scope.org_id, scope_node_id=scope.scope_node_id
                 ):
+                    if await is_client_disconnected(request):
+                        return
                     answer_parts.append(token)
-                    yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
+                    safe_tok = redactor.feed(token)
+                    if safe_tok:
+                        yield f"data: {json.dumps({'type': 'token', 'text': safe_tok})}\n\n"
+                tail_tok = redactor.flush()
+                if tail_tok:
+                    yield f"data: {json.dumps({'type': 'token', 'text': tail_tok})}\n\n"
                 answer = finalize_scoped_answer(answer_parts, ctx)
                 generation_ms = (time.perf_counter() - started) * 1000
                 payload = org_generate_payload(
@@ -256,6 +310,7 @@ async def generate_organization(
 async def generate_organization_stream(
     org_id: Annotated[str, Depends(require_org_path_reader)],
     req: OrgGenerateRequest,
+    request: Request,
 ) -> StreamingResponse:
     req.generate = True
-    return await query_organization_stream(org_id, req)
+    return await query_organization_stream(org_id, req, request=request)

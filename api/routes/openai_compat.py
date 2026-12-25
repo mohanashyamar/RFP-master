@@ -101,6 +101,21 @@ async def create_openai_chat_completion(
         rate_block = await _enforce_openai_rate_limit(caller, org_id=x_org_id)
         if rate_block is not None:
             return rate_block
+        if req.stream:
+            from api.services.openai_compat_stream import (
+                prepare_openai_stream_context,
+                stream_openai_rag_completion,
+            )
+
+            stream_ctx = prepare_openai_stream_context(req, caller, x_org_id=x_org_id)
+            return StreamingResponse(
+                stream_openai_rag_completion(stream_ctx, caller, request=request),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "X-Accel-Buffering": "no",
+                },
+            )
         result = await execute_openai_rag_completion(req, caller, x_org_id=x_org_id)
     except OpenAICompatError as exc:
         return exc.to_response()

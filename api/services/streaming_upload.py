@@ -6,6 +6,7 @@ import os
 import uuid
 from pathlib import Path
 
+import anyio
 from anyio import open_file
 from fastapi import UploadFile
 
@@ -13,6 +14,10 @@ from api.upload_limits import MAX_UPLOAD_BYTES
 from local_rag.logger import log
 
 _CHUNK_SIZE = 1024 * 1024
+
+
+class UploadTooLargeError(ValueError):
+    """Raised when a streamed upload exceeds the configured file size limit."""
 
 
 def _max_upload_bytes(max_bytes: int | None = None) -> int:
@@ -33,7 +38,7 @@ async def write_upload_stream(
     *,
     max_bytes: int | None = None,
 ) -> int:
-    """Stream upload to a unique sibling temp file, validate, and atomically swap into dest."""
+    """Stream upload to a unique sibling temp file, validate off-loop, and atomically swap."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = _temp_upload_path(dest)
     try:
@@ -43,11 +48,13 @@ async def write_upload_stream(
             max_bytes=max_bytes,
             display_name=dest.name,
         )
-        _validate_uploaded_file(
-            tmp_path,
-            total_bytes=total,
-            original_name=dest.name,
-            original_suffix=dest.suffix.lower(),
+        await anyio.to_thread.run_sync(
+            lambda: _validate_uploaded_file(
+                tmp_path,
+                total_bytes=total,
+                original_name=dest.name,
+                original_suffix=dest.suffix.lower(),
+            ),
         )
         os.replace(tmp_path, dest)
         return total
@@ -89,7 +96,7 @@ async def _write_stream_to_disk(
             display_name or target.name,
             limit,
         )
-        raise ValueError(f"File exceeds maximum upload size ({limit} bytes).")
+        raise UploadTooLargeError(f"File exceeds maximum upload size ({limit} bytes).")
     return total
 
 
@@ -103,6 +110,7 @@ def _validate_uploaded_file(
     from api.services.upload_validation import (
         magic_byte_mismatch_reason,
         reject_double_extension_filename,
+        text_binary_payload_reason,
         validate_archive_safety,
     )
 
@@ -122,6 +130,10 @@ def _validate_uploaded_file(
     if mismatch:
         target.unlink(missing_ok=True)
         raise ValueError(mismatch)
+    binary_err = text_binary_payload_reason(target, extension=suffix)
+    if binary_err:
+        target.unlink(missing_ok=True)
+        raise ValueError(f"{name} ({binary_err})")
     archive_err = validate_archive_safety(target, extension=suffix)
     if archive_err:
         target.unlink(missing_ok=True)

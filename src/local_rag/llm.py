@@ -199,6 +199,23 @@ def _stream_chat_body(
     return body
 
 
+async def _iter_anthropic_sse_deltas(resp: httpx.Response) -> AsyncIterator[str]:
+    async for line in resp.aiter_lines():
+        if not line.startswith("data:"):
+            continue
+        payload = line[5:].strip()
+        if not payload or payload == "[DONE]":
+            continue
+        try:
+            event = json.loads(payload)
+        except json.JSONDecodeError:
+            continue
+        if event.get("type") == "content_block_delta":
+            delta = event.get("delta") or {}
+            if delta.get("type") == "text_delta" and delta.get("text"):
+                yield str(delta["text"])
+
+
 async def _iter_openai_sse_deltas(resp: httpx.Response) -> AsyncIterator[str]:
     async for line in resp.aiter_lines():
         if not line.startswith("data:"):
@@ -238,12 +255,30 @@ async def generate_stream_async(
     if provider == "anthropic":
         if not api_key:
             raise ValueError(ERR_ANTHROPIC_API_KEY_REQUIRED)
-        text = await _call_anthropic_async(
-            api_key, model, effective_user, max_out,
-            system=effective_system, temperature=temperature,
-        )
-        if text:
-            yield text
+        anth_body: dict = {
+            "model": model,
+            "max_tokens": max_out,
+            "system": effective_system,
+            "messages": [{"role": "user", "content": effective_user}],
+            "stream": True,
+        }
+        if temperature is not None:
+            anth_body["temperature"] = temperature
+        anth_headers = {
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+            "content-type": CONTENT_TYPE_JSON,
+        }
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            async with client.stream(
+                "POST",
+                "https://api.anthropic.com/v1/messages",
+                headers=anth_headers,
+                json=anth_body,
+            ) as resp:
+                resp.raise_for_status()
+                async for delta in _iter_anthropic_sse_deltas(resp):
+                    yield delta
         return
     effective_base = _openai_compatible_base_url(base_url)
     headers: dict[str, str] = {"Content-Type": CONTENT_TYPE_JSON}
@@ -344,7 +379,9 @@ def _call_anthropic(
     system: str = _SYSTEM_PROMPT,
 ) -> str:
     try:
-        resp = httpx.post(
+        from local_rag.http_retry import post_with_retry_sync
+
+        resp = post_with_retry_sync(
             "https://api.anthropic.com/v1/messages",
             headers={
                 "x-api-key":          api_key,
@@ -358,8 +395,8 @@ def _call_anthropic(
                 "messages":   [{"role": "user", "content": user_message}],
             },
             timeout=120.0,
+            client_cls=httpx.Client,
         )
-        resp.raise_for_status()
         payload = resp.json()
         from local_rag.telemetry.usage import get_usage_accumulator
 
@@ -404,33 +441,35 @@ async def _call_anthropic_async(
     }
     if temperature is not None:
         payload["temperature"] = temperature
-    async with httpx.AsyncClient(timeout=120.0) as client:
-        resp = await client.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={
-                "x-api-key": api_key,
-                "anthropic-version": "2023-06-01",
-                "content-type": CONTENT_TYPE_JSON,
-            },
-            json=payload,
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-        from local_rag.telemetry.usage import get_usage_accumulator
+    from local_rag.http_retry import post_with_retry_async
 
-        content = payload["content"][0]["text"]
-        usage_block = payload.get("usage") if isinstance(payload, dict) else None
-        input_tokens = usage_block.get("input_tokens") if isinstance(usage_block, dict) else None
-        output_tokens = usage_block.get("output_tokens") if isinstance(usage_block, dict) else None
-        accumulator = get_usage_accumulator(create=True)
-        if accumulator is not None:
-            accumulator.record_llm(
-                input_text=user_message,
-                output_text=content,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-            )
-        return content
+    resp = await post_with_retry_async(
+        "https://api.anthropic.com/v1/messages",
+        headers={
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+            "content-type": CONTENT_TYPE_JSON,
+        },
+        json=payload,
+        timeout=120.0,
+        client_cls=httpx.AsyncClient,
+    )
+    payload = resp.json()
+    from local_rag.telemetry.usage import get_usage_accumulator
+
+    content = payload["content"][0]["text"]
+    usage_block = payload.get("usage") if isinstance(payload, dict) else None
+    input_tokens = usage_block.get("input_tokens") if isinstance(usage_block, dict) else None
+    output_tokens = usage_block.get("output_tokens") if isinstance(usage_block, dict) else None
+    accumulator = get_usage_accumulator(create=True)
+    if accumulator is not None:
+        accumulator.record_llm(
+            input_text=user_message,
+            output_text=content,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )
+    return content
 
 
 async def _call_openai_compat_async(
@@ -456,29 +495,31 @@ async def _call_openai_compat_async(
     }
     if temperature is not None:
         body["temperature"] = temperature
-    async with httpx.AsyncClient(timeout=120.0) as client:
-        resp = await client.post(
-            f"{base_url}/chat/completions",
-            headers=headers,
-            json=body,
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-        from local_rag.telemetry.usage import get_usage_accumulator
+    from local_rag.http_retry import post_with_retry_async
 
-        usage_block = payload.get("usage") if isinstance(payload, dict) else None
-        input_tokens = usage_block.get("prompt_tokens") if isinstance(usage_block, dict) else None
-        output_tokens = usage_block.get("completion_tokens") if isinstance(usage_block, dict) else None
-        content = payload["choices"][0]["message"]["content"]
-        accumulator = get_usage_accumulator(create=True)
-        if accumulator is not None:
-            accumulator.record_llm(
-                input_text=user_message,
-                output_text=content,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-            )
-        return content
+    resp = await post_with_retry_async(
+        f"{base_url}/chat/completions",
+        headers=headers,
+        json=body,
+        timeout=120.0,
+        client_cls=httpx.AsyncClient,
+    )
+    payload = resp.json()
+    from local_rag.telemetry.usage import get_usage_accumulator
+
+    usage_block = payload.get("usage") if isinstance(payload, dict) else None
+    input_tokens = usage_block.get("prompt_tokens") if isinstance(usage_block, dict) else None
+    output_tokens = usage_block.get("completion_tokens") if isinstance(usage_block, dict) else None
+    content = payload["choices"][0]["message"]["content"]
+    accumulator = get_usage_accumulator(create=True)
+    if accumulator is not None:
+        accumulator.record_llm(
+            input_text=user_message,
+            output_text=content,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )
+    return content
 
 
 def _call_openai_compat(
@@ -495,7 +536,9 @@ def _call_openai_compat(
         headers["Authorization"] = f"Bearer {api_key}"
 
     try:
-        resp = httpx.post(
+        from local_rag.http_retry import post_with_retry_sync
+
+        resp = post_with_retry_sync(
             f"{base_url}/chat/completions",
             headers=headers,
             json={
@@ -507,8 +550,8 @@ def _call_openai_compat(
                 ],
             },
             timeout=120.0,
+            client_cls=httpx.Client,
         )
-        resp.raise_for_status()
         payload = resp.json()
         from local_rag.telemetry.usage import get_usage_accumulator
 

@@ -201,66 +201,7 @@ def _reconcile_doc_hash_rename(
     )
 
 
-def _parse_timeout_seconds() -> float:
-    import os
-
-    raw = os.getenv("INGEST_PARSE_TIMEOUT_SECONDS", "0").strip()
-    if not raw:
-        return 0.0
-    try:
-        return max(0.0, float(raw))
-    except ValueError:
-        return 0.0
-
-
-def _parse_cancellable(
-    filepath_str: str,
-    ingest_source: str,
-    cancel_token: IngestCancelToken | None,
-) -> tuple[list[dict], int, int]:
-    """Parse a file while respecting the cancel token.
-
-    When a cancel token is present the parse runs in a daemon thread so the
-    main thread can escape within ~250 ms of a cancellation request even if
-    the underlying parser (MarkItDown, pdfplumber, pandas) has no interruption
-    mechanism.  The daemon thread finishes in the background; it won't block
-    process exit.
-    """
-    from local_rag.ingest.chunking import parse_file_chunks_with_quarantine
-
-    parse_timeout = _parse_timeout_seconds()
-    if cancel_token is None and parse_timeout <= 0:
-        return parse_file_chunks_with_quarantine(filepath_str, ingest_source=ingest_source)
-
-    import threading
-    import time
-    from local_rag.ingest.errors import IngestCancelled
-
-    result: list = []
-    error: list = []
-
-    def _worker() -> None:
-        try:
-            result.append(
-                parse_file_chunks_with_quarantine(filepath_str, ingest_source=ingest_source)
-            )
-        except Exception as exc:  # noqa: BLE001
-            error.append(exc)
-
-    thread = threading.Thread(target=_worker, daemon=True)
-    thread.start()
-    started = time.monotonic()
-    while thread.is_alive():
-        thread.join(timeout=0.25)
-        if parse_timeout > 0 and (time.monotonic() - started) > parse_timeout:
-            raise TimeoutError(
-                f"Parse timeout exceeded ({parse_timeout:.0f}s): {filepath_str}",
-            )
-        if cancel_token is not None and cancel_token.is_cancelled():
-            raise IngestCancelled(CANCELLED_ERROR)
-    if error:
-        raise error[0]
-    return result[0]
+from local_rag.ingest.build_db_parse import _parse_cancellable, _parse_timeout_seconds  # noqa: E402
 
 
 def _ingest_single_file(

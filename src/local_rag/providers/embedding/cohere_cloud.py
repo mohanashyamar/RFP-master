@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import threading
+
 import httpx
+
+from local_rag.providers.embedding.http_retry import post_json_with_retry
 
 from local_rag.compatibility.catalog import get_model_spec
 from local_rag.providers.inference_backend import (
@@ -21,6 +25,31 @@ class CohereCloudEmbeddingProvider:
         self._catalog_model_id = model_id
         self._api_model_id = cohere_cloud_model_id(model_id)
         self._dimension: int | None = None
+        self._client_lock = threading.Lock()
+        self._client: httpx.Client | None = None
+
+    def _get_client(self) -> httpx.Client:
+        with self._client_lock:
+            if self._client is None:
+                self._client = httpx.Client(timeout=120.0)
+            return self._client
+
+    def close(self) -> None:
+        with self._client_lock:
+            if self._client is not None:
+                close_fn = getattr(self._client, "close", None)
+                if callable(close_fn):
+                    try:
+                        close_fn()
+                    except Exception:
+                        pass
+                self._client = None
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         return self._embed_batch(texts, input_type="search_document")
@@ -72,10 +101,14 @@ class CohereCloudEmbeddingProvider:
             "input_type": input_type,
             "embedding_types": ["float"],
         }
-        with httpx.Client(timeout=120.0) as client:
-            response = client.post(COHERE_EMBED_URL, json=payload, headers=self._headers())
-            response.raise_for_status()
-            data = response.json()
+        client = self._get_client()
+        response = post_json_with_retry(
+            client,
+            COHERE_EMBED_URL,
+            payload=payload,
+            headers=self._headers(),
+        )
+        data = response.json()
         self._record_usage(data, texts)
         vectors = self._parse_float_embeddings(data)
         if len(vectors) != len(texts):

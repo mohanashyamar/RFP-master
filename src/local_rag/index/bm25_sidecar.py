@@ -110,18 +110,22 @@ def get_bm25_sidecar(*, db_path: Path | None = None) -> Bm25SidecarBinding:
     """Return BM25 sidecar binding scoped to the active (or explicit) bm25 path."""
     target = db_path or config.active_bm25_path()
     key = _sidecar_key(target)
+    created = False
     with _sidecar_lock:
         binding = _sidecar_bindings.get(key)
         if binding is not None:
             _sidecar_bindings.move_to_end(key)
-            binding.refresh_if_stale()
-            return binding
-        binding = Bm25SidecarBinding(db_path=target)
+        else:
+            binding = Bm25SidecarBinding(db_path=target)
+            _sidecar_bindings[key] = binding
+            created = True
+            while len(_sidecar_bindings) > _MAX_SIDECAR_BINDINGS:
+                _sidecar_bindings.popitem(last=False)
+    if created:
         binding.reload_payload(db_path=target)
-        _sidecar_bindings[key] = binding
-        while len(_sidecar_bindings) > _MAX_SIDECAR_BINDINGS:
-            _sidecar_bindings.popitem(last=False)
-        return binding
+    else:
+        binding.refresh_if_stale()
+    return binding
 
 
 def reset_bm25_sidecar(*, db_path: Path | None = None) -> None:
