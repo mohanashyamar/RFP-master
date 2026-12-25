@@ -1,0 +1,55 @@
+# Staging environment overlay (isolated project, DB, Redis, volumes, and loopback edge port).
+# Project name MUST be separate from production: docker compose -p rfp-staging ...
+# Zero-cost co-hosting note: on an 8 GiB EC2 host, set MODEL_SERVER_EMBED_URL /
+# MODEL_SERVER_RERANK_URL to share the read-only BGE model server, or run staging on
+# the local persistent box with its own BGE container.
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-rfp_staging}
+      POSTGRES_USER: ${POSTGRES_USER:-rfp_staging_admin}
+    volumes:
+      - rfp_staging_pgdata:/var/lib/postgresql/data
+
+  redis:
+    volumes:
+      - rfp_staging_redis:/data
+
+  api:
+    environment:
+      APP_ENV: staging
+      SMARTD_DEPLOY_PROFILE: staging-docker
+      POSTGRES_DB: ${POSTGRES_DB:-rfp_staging}
+    volumes:
+      - rfp_staging_projects:/app/projects
+      - rfp_staging_kb:/app/knowledge_base
+      - rfp_staging_logs:/app/logs
+
+  api-green:
+    environment:
+      APP_ENV: staging
+      SMARTD_DEPLOY_PROFILE: staging-docker
+      POSTGRES_DB: ${POSTGRES_DB:-rfp_staging}
+    volumes:
+      - rfp_staging_projects:/app/projects
+      - rfp_staging_kb:/app/knowledge_base
+      - rfp_staging_logs:/app/logs
+
+  edge:
+    ports: !override
+      - "127.0.0.1:${RFP_STAGING_EDGE_PORT:-18081}:80"
+    volumes:
+      - ./deploy/edge/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/state/staging:/etc/nginx/edge-state
+
+volumes:
+  rfp_staging_pgdata:
+    name: rfp_staging_pgdata
+  rfp_staging_redis:
+    name: rfp_staging_redis
+  rfp_staging_projects:
+    name: rfp_staging_projects
+  rfp_staging_kb:
+    name: rfp_staging_kb
+  rfp_staging_logs:
+    name: rfp_staging_logs
