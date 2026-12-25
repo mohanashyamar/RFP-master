@@ -213,6 +213,28 @@ export const StudioFilesStep = ({
     }
   }
 
+  const handlePauseIndex = async () => {
+    if (!projectId) return
+    setError('')
+    try {
+      await pauseProjectIngest(projectId)
+      await refreshIngestJob()
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  const handleResumeIndex = async () => {
+    if (!projectId || !job?.job_id) return
+    setError('')
+    try {
+      await resumeProjectIngest(projectId, job.job_id)
+      await refreshIngestJob()
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
   const handleIndex = async (cleanFirst = false) => {
     if (!projectId) return
     if (structureIncomplete) {

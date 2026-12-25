@@ -13,61 +13,14 @@ from fastapi import Request
 from api.middleware.usage_metering import schedule_usage_event
 from api.services.openai_compat import (
     CallerAuthContext,
-    OpenAIChatCompletionRequest,
     OpenAIUsage,
-    _build_generate_request,
     estimate_tokens,
-    extract_query_and_prompt,
     format_citations,
-    format_question_with_history,
-    resolve_target_model,
+    prepare_openai_completion_context,
     scoped_openai_caller,
 )
 from api.services.project_generate import project_generate_event_stream
 from local_rag.logger import log
-
-
-def prepare_openai_stream_context(
-    req: OpenAIChatCompletionRequest,
-    caller: CallerAuthContext,
-    *,
-    x_org_id: str | None = None,
-) -> dict[str, Any]:
-    """Validate model/auth/messages before opening the SSE response stream."""
-    project_id, org_id, canonical_model = resolve_target_model(
-        req.model,
-        caller,
-        rag_options=req.rag_options,
-        x_org_id=x_org_id,
-    )
-    _latest_query, prompt_text = extract_query_and_prompt(req.messages)
-    question = format_question_with_history(req.messages)
-    model_wants_agentic = req.model.strip().lower().endswith("-agentic")
-    agentic_enabled = bool(
-        req.agentic
-        or (req.rag_options is not None and req.rag_options.agentic)
-        or model_wants_agentic
-    )
-    agentic_steps = (
-        req.agentic_max_steps
-        if req.agentic_max_steps is not None
-        else (req.rag_options.agentic_max_steps if req.rag_options is not None else 3)
-    )
-    gen_req = _build_generate_request(
-        question,
-        req.rag_options,
-        agentic=agentic_enabled,
-        agentic_max_steps=agentic_steps,
-    )
-    include_citations = req.rag_options.include_citations if req.rag_options is not None else True
-    return {
-        "project_id": project_id,
-        "org_id": org_id,
-        "canonical_model": canonical_model,
-        "gen_req": gen_req,
-        "prompt_text": prompt_text,
-        "include_citations": include_citations,
-    }
 
 
 async def stream_openai_rag_completion(

@@ -20,6 +20,7 @@ from api.services.openai_compat import (
     execute_openai_rag_completion,
     list_authorized_models,
     openai_error_response,
+    prepare_openai_completion_context,
     stream_chat_completion_events,
 )
 from local_rag.logger import log
@@ -102,12 +103,9 @@ async def create_openai_chat_completion(
         if rate_block is not None:
             return rate_block
         if req.stream:
-            from api.services.openai_compat_stream import (
-                prepare_openai_stream_context,
-                stream_openai_rag_completion,
-            )
+            from api.services.openai_compat_stream import stream_openai_rag_completion
 
-            stream_ctx = prepare_openai_stream_context(req, caller, x_org_id=x_org_id)
+            stream_ctx = prepare_openai_completion_context(req, caller, x_org_id=x_org_id)
             return StreamingResponse(
                 stream_openai_rag_completion(stream_ctx, caller, request=request),
                 media_type="text/event-stream",

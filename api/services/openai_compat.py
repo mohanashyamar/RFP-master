@@ -453,13 +453,13 @@ class RagCompletionResult:
     agentic_trace: dict[str, Any] | None = None
 
 
-async def execute_openai_rag_completion(
+def prepare_openai_completion_context(
     req: OpenAIChatCompletionRequest,
     caller: CallerAuthContext,
     *,
     x_org_id: str | None = None,
-) -> RagCompletionResult:
-    """Resolve model, run real org/project-scoped RAG retrieval & generation, and package result."""
+) -> dict[str, Any]:
+    """Validate model/auth/messages and build the generate request payload."""
     project_id, org_id, canonical_model = resolve_target_model(
         req.model,
         caller,
@@ -486,6 +486,30 @@ async def execute_openai_rag_completion(
         agentic_max_steps=agentic_steps,
     )
     include_citations = req.rag_options.include_citations if req.rag_options is not None else True
+    return {
+        "project_id": project_id,
+        "org_id": org_id,
+        "canonical_model": canonical_model,
+        "gen_req": gen_req,
+        "prompt_text": prompt_text,
+        "include_citations": include_citations,
+    }
+
+
+async def execute_openai_rag_completion(
+    req: OpenAIChatCompletionRequest,
+    caller: CallerAuthContext,
+    *,
+    x_org_id: str | None = None,
+) -> RagCompletionResult:
+    """Resolve model, run real org/project-scoped RAG retrieval & generation, and package result."""
+    ctx = prepare_openai_completion_context(req, caller, x_org_id=x_org_id)
+    project_id = ctx["project_id"]
+    org_id = ctx["org_id"]
+    canonical_model = ctx["canonical_model"]
+    gen_req = ctx["gen_req"]
+    prompt_text = ctx["prompt_text"]
+    include_citations = ctx["include_citations"]
 
     with scoped_openai_caller(caller, org_id=org_id):
         try:
