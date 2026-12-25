@@ -190,13 +190,19 @@ async def delete_organization_api(
         registry = get_org_registry_service()
         if registry.is_org_running(org_id):
             registry.stop_org(org_id)
+        from local_rag.workspace.org import delete_organization_with_report
+
         try:
-            removed = delete_organization(org_id, hard_projects=req.hard_projects)
+            removed, cleanup_errors = delete_organization_with_report(org_id, hard_projects=req.hard_projects)
         except ValueError as exc:
             log.warning("Organization delete failed: not found org_id=%s actor=%s", org_id, actor or "api-key")
             raise_from_exception(exc, status_code=404)
         log.info("Organization deleted org_id=%s removed_projects=%d actor=%s", org_id, len(removed), actor or "api-key")
-        return {"org_id": org_id, "removed_project_ids": removed}
+        return {
+            "org_id": org_id,
+            "removed_project_ids": removed,
+            "cleanup_errors": cleanup_errors,
+        }
 
 
 @router.post("/{org_id}/start", responses=merge_responses(RESPONSE_403, RESPONSE_404, RESPONSE_409))
@@ -458,3 +464,69 @@ async def replace_organization_members(org_id: str, req: ReplaceOrgMembersReques
         )
     log.info("Org members replaced org_id=%s total=%d actor=%s", org_id, len(updated), actor or "api-key")
     return {"org_id": org_id, "members": updated}
+
+@router.get("/{org_id}/data-export", responses=merge_responses(RESPONSE_403, RESPONSE_404))
+async def export_organization_data(org_id: str) -> dict[str, Any]:
+    """GDPR tenant data export: org metadata, members, projects, and uploaded document inventory."""
+    from datetime import datetime, timezone
+    from local_rag.db.postgres import is_postgres_store_enabled
+    from local_rag.project.loader import load_manifest, project_dir
+    from local_rag.workspace.org import project_ids_for_org
+
+    assert_caller_may_access_org(org_id)
+    require_org_admin(org_id)
+    ws = load_workspace()
+    record = ws.organization_by_id(org_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Organization not found: {org_id}")
+
+    members: list[dict[str, Any]] = []
+    if is_postgres_store_enabled():
+        try:
+            from local_rag.db.membership_store import list_org_members
+
+            for member in list_org_members(org_id):
+                members.append(
+                    {
+                        "user_id": getattr(member, "user_id", None),
+                        "email": getattr(member, "email", None),
+                        "role": getattr(member, "role", None),
+                    }
+                )
+        except Exception as exc:
+            log.warning("[gdpr] Could not export org members org_id=%s: %s", org_id, exc)
+
+    projects_export: list[dict[str, Any]] = []
+    for pid in project_ids_for_org(org_id):
+        manifest = load_manifest(pid)
+        uploads_root = project_dir(pid) / "uploads"
+        files_inventory: list[dict[str, Any]] = []
+        if uploads_root.is_dir():
+            for fp in sorted(uploads_root.rglob("*")):
+                if fp.is_file():
+                    stat = fp.stat()
+                    files_inventory.append(
+                        {
+                            "path": str(fp.relative_to(uploads_root)),
+                            "size_bytes": stat.st_size,
+                        }
+                    )
+        projects_export.append(
+            {
+                "project_id": pid,
+                "display_name": manifest.display_name if manifest else pid,
+                "manifest": manifest.to_dict() if manifest else None,
+                "uploaded_files": files_inventory,
+            }
+        )
+
+    return {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "organization": {
+            "id": record.id,
+            "display_name": record.display_name,
+            "storage_profile": record.storage_profile,
+        },
+        "members": members,
+        "projects": projects_export,
+    }

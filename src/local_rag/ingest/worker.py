@@ -27,9 +27,9 @@ def init_worker_config(config_dict: dict[str, Any] | None) -> None:
         set_active_org_id(str(org_id))
     project_id = config_dict.get("project_id")
     if project_id:
-        from local_rag.project.context import set_active_project_id
+        from local_rag.project.context import set_scoped_project_id
 
-        set_active_project_id(str(project_id))
+        set_scoped_project_id(str(project_id))
     config_from_worker_dict(config_dict)
 
 

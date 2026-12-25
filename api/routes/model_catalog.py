@@ -246,13 +246,47 @@ async def delete_catalog_model(
     return {"deleted": True, "id": model_id}
 
 
+def _resolve_verified_active_models_org_id(x_org_id: str | None) -> str | None:
+    """Resolve org_id for /api/models/active without trusting an unverified X-Org-Id header."""
+    from local_rag.org.context import get_active_org_id
+    from local_rag.security.request_principal import get_request_principal
+
+    requested = (x_org_id or "").strip() or None
+    principal = get_request_principal()
+    active_org = (get_active_org_id() or "").strip() or None
+    if principal is None:
+        return active_org
+    if getattr(principal, "is_platform_admin", False) or getattr(principal, "role", None) == "platform_admin":
+        return requested or active_org
+    allowed_orgs: set[str] = set()
+    for oid in getattr(principal, "org_ids", None) or ():
+        if str(oid).strip():
+            allowed_orgs.add(str(oid).strip())
+    single_org = getattr(principal, "org_id", None)
+    if single_org and str(single_org).strip():
+        allowed_orgs.add(str(single_org).strip())
+    if active_org:
+        allowed_orgs.add(active_org)
+    if requested:
+        if requested not in allowed_orgs:
+            raise HTTPException(
+                status_code=403,
+                detail=problem_detail(
+                    code=ErrorCode.FORBIDDEN,
+                    detail="Not authorized to query model status for the requested organization.",
+                ),
+            )
+        return requested
+    return active_org
+
+
 @public_router.get("/active", responses=RESPONSE_MODEL_CATALOG_PUBLIC)
 async def list_active_models(
     model_class: Annotated[str | None, Query(alias="class")] = None,
     x_org_id: Annotated[str | None, Header(alias="X-Org-Id")] = None,
 ) -> dict[str, Any]:
     _require_catalog_db()
-    org_id = (x_org_id or "").strip() or None
+    org_id = _resolve_verified_active_models_org_id(x_org_id)
     try:
         classes = await asyncio.to_thread(catalog_svc.resolve_model_class_list, model_class)
     except ModelCatalogError as exc:

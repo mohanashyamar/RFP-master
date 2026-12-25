@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from local_rag.models.routing import MODEL_SERVER_REGISTRY, resolve_server_url
+from local_rag.models.routing import MODEL_SERVER_REGISTRY, model_server_auth_headers, resolve_server_url
 
 _CACHE_TTL_S = 30.0
 _cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
@@ -61,8 +61,9 @@ def fetch_server_capabilities(
     url = f"{base.rstrip('/')}{_capabilities_path(sid)}"
     payload: dict[str, Any] | None = None
     try:
+        headers = model_server_auth_headers()
         with httpx.Client(timeout=timeout_s) as client:
-            response = client.get(url)
+            response = client.get(url, headers=headers) if headers else client.get(url)
             if response.status_code == 200:
                 data = response.json()
                 if isinstance(data, dict):
@@ -111,6 +112,6 @@ def model_availability_on_server(
         return {"installed": True, "ready": True, "status": "local", "server_id": sid}
     if mid in loaded_set:
         return {"installed": True, "ready": True, "status": "loaded", "server_id": sid}
-    if policy == "lazy_hf":
+    if policy == "lazy_hf" and not caps.get("offline"):
         return {"installed": True, "ready": True, "status": "lazy", "server_id": sid}
     return {"installed": False, "ready": False, "status": "unavailable", "server_id": sid}

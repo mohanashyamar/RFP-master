@@ -101,6 +101,7 @@ class UpdateProjectRequest(BaseModel):
     corpus: dict[str, Any] | None = None
     ingest: dict[str, Any] | None = None
     chunking: dict[str, Any] | None = None
+    force_reindex: bool = False
 
 
 class DuplicateRequest(BaseModel):
@@ -205,19 +206,29 @@ async def restore_project(project_id: ScopedProjectMemberId) -> dict[str, Any]:
 @router.get("/{project_id}/metadata-values", responses=merge_responses(RESPONSE_400, RESPONSE_404))
 async def get_metadata_values(project_id: ScopedProjectReaderId, field: str) -> dict[str, Any]:
     from local_rag.index import operations as index_ops
-    from local_rag.project.loader import apply_project
+    from local_rag.org.context import get_active_org_id
+    from local_rag.org.runtime import manifest_with_resolved_index
+    from local_rag.project_scope import project_runtime_scope
 
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
-    apply_project(manifest)
     allowed = {"team", "doc_year", "corpus_type", "business_unit", "source", "doc_type"}
     if field not in allowed:
         raise HTTPException(
             status_code=400,
             detail=f"Unsupported field. Allowed: {', '.join(sorted(allowed))}",
         )
-    values = index_ops.list_metadata_values(field)
+    active_org = get_active_org_id()
+    scoped_manifest = manifest_with_resolved_index(manifest, active_org) if active_org else manifest
+    if scoped_manifest.index or active_org:
+        with project_runtime_scope(scoped_manifest):
+            values = index_ops.list_metadata_values(field)
+    else:
+        from local_rag.project.context import scoped_project_id
+
+        with scoped_project_id(project_id):
+            values = index_ops.list_metadata_values(field)
     return {"project_id": project_id, "field": field, "values": values}
 
 
@@ -267,6 +278,12 @@ async def create_project(
             raise_from_exception(exc, status_code=400)
         if load_manifest(req.project_id) is not None:
             raise HTTPException(status_code=409, detail="Project already exists.")
+        from local_rag.org.storage import assert_no_collection_name_collision
+
+        try:
+            assert_no_collection_name_collision(req.project_id, list_projects())
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         if req.embedding_model is not None:
             _require_active_catalog_repo_id(req.embedding_model, model_class="offline_embedding")
         if req.reranker_model is not None:
@@ -327,7 +344,7 @@ async def remove_project(project_id: ScopedProjectMemberId, hard: bool = True) -
         return {"ok": True, "project_id": project_id}
 
 
-@router.patch("/{project_id}", responses=RESPONSE_404)
+@router.patch("/{project_id}", responses=merge_responses(RESPONSE_404, RESPONSE_409))
 async def update_project(project_id: ScopedProjectMemberId, req: UpdateProjectRequest) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         manifest = load_manifest(project_id)
@@ -341,6 +358,20 @@ async def update_project(project_id: ScopedProjectMemberId, req: UpdateProjectRe
             req.chunk_tokens,
             req.overlap_tokens,
         )
+        if req.embedding_model is not None and not req.force_reindex:
+            fp = manifest.index_fingerprint if isinstance(manifest.index_fingerprint, dict) else {}
+            prev_model = str(fp.get("embedding_model") or "").strip()
+            chunk_count = int(fp.get("chunk_count") or 0)
+            new_model = req.embedding_model.strip()
+            if prev_model and new_model and prev_model != new_model and chunk_count > 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Collection already has {chunk_count} indexed chunk(s) built with "
+                        f"{prev_model!r}. Switching to {new_model!r} requires re-indexing; "
+                        "pass force_reindex=true to confirm."
+                    ),
+                )
         if any(v is not None for v in model_fields):
             _apply_model_fields(manifest, req)
         if req.corpus is not None:
@@ -458,6 +489,12 @@ async def probe_model_route(model_id: str) -> dict[str, Any]:
 @router.post("/{project_id}/duplicate", responses=merge_responses(RESPONSE_400, RESPONSE_404, RESPONSE_409))
 async def duplicate_project_route(project_id: ScopedProjectMemberId, req: DuplicateRequest) -> dict[str, Any]:
     with log_context(project_id=req.new_project_id, phase="studio"):
+        from local_rag.org.storage import assert_no_collection_name_collision
+
+        try:
+            assert_no_collection_name_collision(req.new_project_id, list_projects())
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         try:
             manifest = duplicate_project(
                 project_id,

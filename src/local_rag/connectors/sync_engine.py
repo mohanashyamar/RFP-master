@@ -42,9 +42,9 @@ from local_rag.ingest.chunk_meta import chunk_item_to_index_meta
 from local_rag.ingest.chunking import file_hash, process_file_chunks
 from local_rag.org.context import set_active_org_id, reset_active_org_id
 from local_rag.project.context import (
-    get_active_project_id,
     project_uploads_dir,
-    set_active_project_id,
+    reset_scoped_project_id,
+    set_scoped_project_id,
 )
 from local_rag.project.loader import project_dir
 from local_rag.security.document_acl import (
@@ -348,8 +348,7 @@ def _run_connector_sync_locked(
     now_iso = _now_iso()
 
     org_token = set_active_org_id(org_id)
-    prev_project = get_active_project_id()
-    set_active_project_id(project_id)
+    project_token = set_scoped_project_id(project_id)
     try:
         for doc in docs:
             stats.items_seen += 1
@@ -453,7 +452,7 @@ def _run_connector_sync_locked(
             added_rows=added_bm25_rows,
         )
     finally:
-        set_active_project_id(prev_project)
+        reset_scoped_project_id(project_token)
         reset_active_org_id(org_token)
 
     if stats.errors:

@@ -50,11 +50,38 @@ def org_database(org_id: str, database_name: str | None = None) -> str:
     return f"{org_id}{ORG_DEFAULT_DATABASE_SUFFIX}"
 
 
+def canonical_collection_key(project_id: str) -> str:
+    """Canonical collection key used to detect hyphen/underscore collisions (a-b vs a_b)."""
+    return project_id.strip().lower().replace("-", "_")
+
+
 def project_collection_name(project_id: str, *, manifest_collection: str | None = None) -> str:
-    """Chroma collection name for a project."""
+    """Vector collection name for a project."""
     if manifest_collection and str(manifest_collection).strip():
         return str(manifest_collection).strip()
     return f"{project_id.replace('-', '_')}_kb"
+
+
+def find_colliding_project_id(project_id: str, existing_project_ids: list[str] | set[str]) -> str | None:
+    """Return an existing project_id whose collection name would collide with project_id."""
+    target_coll = project_collection_name(project_id).lower()
+    for existing in existing_project_ids:
+        if not existing or existing == project_id:
+            continue
+        if project_collection_name(existing).lower() == target_coll:
+            return existing
+    return None
+
+
+def assert_no_collection_name_collision(project_id: str, existing_project_ids: list[str] | set[str]) -> None:
+    """Raise ValueError if project_id maps to the same collection name as another project."""
+    colliding = find_colliding_project_id(project_id, existing_project_ids)
+    if colliding is not None:
+        coll = project_collection_name(project_id)
+        raise ValueError(
+            f"Project ID {project_id!r} collides with existing project {colliding!r} "
+            f"on vector collection {coll!r}."
+        )
 
 
 def project_bm25_path(org_id: str, project_id: str) -> Path:

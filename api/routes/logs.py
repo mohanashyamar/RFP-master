@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import queue
 from datetime import datetime
 from pathlib import Path
@@ -180,6 +181,40 @@ async def get_retrieval_audit(
     }
 
 
+
+
+def _sse_session_still_authorized(request: Request) -> bool:
+    """Re-verify bearer JWT / session revocation for long-lived SSE log streams."""
+    auth_header = (request.headers.get("authorization") or "").strip()
+    token = ""
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+    if not token:
+        token = (request.cookies.get("smartd_access_token") or "").strip()
+    if not token:
+        # API-key or test-bypassed admin session
+        from local_rag.security.api_key_registry import get_request_api_key_scope
+
+        scope = get_request_api_key_scope()
+        return scope is not None and "*" in scope
+    try:
+        from local_rag.security.jwt_auth import decode_access_token
+
+        claims = decode_access_token(token)
+        jti = str(claims.get("jti") or "").strip()
+        if jti:
+            try:
+                from local_rag.security.token_revocation import is_token_revoked
+
+                if is_token_revoked(jti):
+                    return False
+            except ImportError:
+                pass
+        return bool(claims.get("sub"))
+    except Exception:
+        return False
+
+
 @router.get("/stream", responses=RESPONSE_403)
 async def stream_logs(
     request: Request,
@@ -202,9 +237,20 @@ async def stream_logs(
 
             # ── Live stream ────────────────────────────────────────────────
             loop = asyncio.get_running_loop()
+            reauth_interval = max(
+                5.0,
+                float(os.getenv("LOG_STREAM_REAUTH_INTERVAL_SECONDS", "30") or "30"),
+            )
+            last_reauth = loop.time()
             while True:
                 if await request.is_disconnected():
                     break
+                now = loop.time()
+                if now - last_reauth >= reauth_interval:
+                    if not _sse_session_still_authorized(request):
+                        yield 'event: auth_revoked\ndata: {"detail": "Session revoked or expired."}\n\n'
+                        break
+                    last_reauth = now
                 entry = await loop.run_in_executor(None, _blocking_get, q)
                 if entry is None:
                     # No new log within heartbeat window — send keep-alive

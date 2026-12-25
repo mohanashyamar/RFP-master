@@ -76,14 +76,47 @@ def encrypt_credentials(credentials: dict[str, Any] | None) -> str:
     return f"{CONN_ENC_PREFIX}{blob}"
 
 
+def _derive_key_from_raw_secret(raw: str) -> bytes:
+    cleaned = raw.strip()
+    try:
+        decoded = base64.b64decode(cleaned, validate=True)
+        if len(decoded) == 32:
+            return hmac.new(decoded, b"smartd-connector-creds-v1", hashlib.sha256).digest()
+    except Exception:
+        pass
+    return hmac.new(cleaned.encode("utf-8"), b"smartd-connector-creds-v1", hashlib.sha256).digest()
+
+
+def _fallback_decryption_keys() -> list[bytes]:
+    """Return optional previous KEKs from CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS for zero-downtime rotation."""
+    raw = (os.getenv("CREDENTIAL_ENCRYPTION_PREVIOUS_KEYS") or "").strip()
+    if not raw:
+        return []
+    keys: list[bytes] = []
+    for part in raw.split(","):
+        item = part.strip()
+        if item:
+            keys.append(_derive_key_from_raw_secret(item))
+    return keys
+
+
+def _strip_version_prefix(raw_str: str) -> str:
+    if raw_str.startswith(CONN_ENC_PREFIX):
+        return raw_str[len(CONN_ENC_PREFIX) :]
+    if raw_str.startswith("conn_enc:v"):
+        rest = raw_str[len("conn_enc:v") :]
+        sep = rest.find(":")
+        if sep > 0 and rest[:sep].isdigit():
+            return rest[sep + 1 :]
+    raise ConnectorCredentialError("Stored connector credentials are not in encrypted format.")
+
+
 def decrypt_credentials(stored: str | None) -> dict[str, Any]:
-    """Decrypt a stored conn_enc:v1: blob back into a credentials dict."""
+    """Decrypt a stored conn_enc:vN: blob back into a credentials dict (with fallback KEK rotation)."""
     raw_str = (stored or "").strip()
     if not raw_str:
         return {}
-    if not raw_str.startswith(CONN_ENC_PREFIX):
-        raise ConnectorCredentialError("Stored connector credentials are not in encrypted format.")
-    payload = raw_str[len(CONN_ENC_PREFIX) :]
+    payload = _strip_version_prefix(raw_str)
     try:
         raw = base64.urlsafe_b64decode(payload.encode("ascii"))
     except Exception as exc:
@@ -91,15 +124,30 @@ def decrypt_credentials(stored: str | None) -> dict[str, Any]:
     if len(raw) <= _NONCE_BYTES:
         raise ConnectorCredentialError("Encrypted connector credentials payload is too short.")
     nonce, ciphertext = raw[:_NONCE_BYTES], raw[_NONCE_BYTES:]
-    key = _derive_encryption_key()
-    try:
-        plain = AESGCM(key).decrypt(nonce, ciphertext, None).decode("utf-8")
-        data = json.loads(plain)
-    except Exception as exc:
-        raise ConnectorCredentialError("Failed to decrypt connector credentials.") from exc
+    candidate_keys = [_derive_encryption_key(), *_fallback_decryption_keys()]
+    last_exc: Exception | None = None
+    data: Any = None
+    for key in candidate_keys:
+        try:
+            plain = AESGCM(key).decrypt(nonce, ciphertext, None).decode("utf-8")
+            data = json.loads(plain)
+            last_exc = None
+            break
+        except Exception as exc:
+            last_exc = exc
+    if last_exc is not None:
+        raise ConnectorCredentialError("Failed to decrypt connector credentials.") from last_exc
     if not isinstance(data, dict):
-        raise ConnectorCredentialError("Decrypted connector credentials must be a JSON object.")
+        raise ConnectorCredentialError("Decrypted connector credentials payload is invalid.")
     return data
+
+
+def rotate_encrypted_credentials(stored: str | None) -> str:
+    """Decrypt with primary or previous KEK and re-encrypt under the current primary KEK."""
+    creds = decrypt_credentials(stored)
+    if not creds:
+        return ""
+    return encrypt_credentials(creds)
 
 
 def _mask_secret_value(value: Any) -> str:

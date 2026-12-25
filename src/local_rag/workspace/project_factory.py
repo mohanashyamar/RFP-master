@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 from local_rag.project.loader import (
+    list_projects,
     load_manifest,
     project_dir,
     save_manifest,
@@ -18,13 +19,16 @@ ARCHIVE_SUFFIX = ".archived"
 
 
 def unique_project_id(base_name: str, existing: set[str]) -> str:
+    from local_rag.org.storage import canonical_collection_key
+
+    existing_canonical = {canonical_collection_key(pid) for pid in existing}
     base = slugify_project_id(base_name)
-    if base not in existing:
+    if base not in existing and canonical_collection_key(base) not in existing_canonical:
         validate_project_id(base)
         return base
     for i in range(2, 1000):
         candidate = f"{base}-{i}"[:64]
-        if candidate not in existing:
+        if candidate not in existing and canonical_collection_key(candidate) not in existing_canonical:
             validate_project_id(candidate)
             return candidate
     raise ValueError("Could not allocate a unique project_id.")
@@ -42,6 +46,9 @@ def create_collection_project(
     validate_project_id(node.project_id)
     if load_manifest(node.project_id) is not None:
         raise FileExistsError(f"Project already exists: {node.project_id}")
+    from local_rag.org.storage import assert_no_collection_name_collision
+
+    assert_no_collection_name_collision(node.project_id, list_projects())
     org_id = node.org_id
     manifest = new_project_manifest(
         node.project_id,

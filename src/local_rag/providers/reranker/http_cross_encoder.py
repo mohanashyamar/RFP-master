@@ -8,7 +8,7 @@ import httpx
 
 from local_rag.index.types import SearchResult
 from local_rag.logger import log
-from local_rag.models.routing import resolve_model_endpoint, resolve_reranker_server_url
+from local_rag.models.routing import model_server_auth_headers, resolve_model_endpoint, resolve_reranker_server_url
 
 _PASSAGE_MAX_CHARS = 1800
 
@@ -87,8 +87,9 @@ class HttpCrossEncoderReranker:
             "top_n": max(1, top_n),
         }
         try:
+            headers = model_server_auth_headers()
             with httpx.Client(timeout=120.0) as client:
-                response = client.post(url, json=payload)
+                response = client.post(url, json=payload, headers=headers) if headers else client.post(url, json=payload)
                 response.raise_for_status()
                 data = response.json()
         except Exception as exc:

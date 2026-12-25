@@ -18,6 +18,7 @@ from common import (
     resolve_local_model_ref,
     scan_local_model_ids,
     server_id,
+    trust_remote_code_enabled,
 )
 
 app = FastAPI(title="Nexus RAG Platform Rerank Server")
@@ -43,7 +44,7 @@ def _get_reranker(model_id: str) -> Any:
         _require_local(resolved, mid)
         cross = CrossEncoder(
             resolved,
-            trust_remote_code=True,
+            trust_remote_code=trust_remote_code_enabled(),
             local_files_only=_local_files_only(),
         )
         _rerankers[mid] = cross

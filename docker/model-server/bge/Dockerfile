@@ -20,9 +20,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY docker/model-server/requirements-gpu.lock ./requirements.txt
+ARG TORCH_VARIANT=cpu
+COPY docker/model-server/requirements-gpu.lock ./requirements-gpu.lock
+COPY docker/model-server/requirements-gpu.txt ./requirements-gpu.txt
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --require-hashes --only-binary :all: -r requirements.txt
+    if [ "$TORCH_VARIANT" = "gpu" ]; then \
+        pip install --require-hashes --only-binary :all: -r requirements-gpu.lock; \
+    else \
+        pip install --only-binary :all: --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple -r requirements-gpu.txt; \
+    fi
 
 COPY docker/model-server/common.py ./common.py
 COPY docker/model-server/catalog_paths.py ./catalog_paths.py

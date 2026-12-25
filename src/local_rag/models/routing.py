@@ -184,3 +184,10 @@ def validate_embedding_route_for_ingest(model_id: str) -> str | None:
         f"No model-server URL for embedding model '{mid}'. "
         "Set EMBEDDING_SERVER_URL or provision an active catalog model."
     )
+
+def model_server_auth_headers() -> dict[str, str]:
+    """Return Bearer auth headers for internal model-server requests when configured."""
+    token = (os.getenv("MODEL_SERVER_AUTH_TOKEN") or "").strip()
+    if not token:
+        return {}
+    return {"Authorization": f"Bearer {token}"}

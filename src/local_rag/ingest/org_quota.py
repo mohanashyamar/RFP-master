@@ -161,9 +161,28 @@ def reserve_org_chunk_quota(*, org_id: str | None, additional_chunks: int) -> It
                 )
         _ORG_RESERVED[oid] = _ORG_RESERVED.get(oid, 0) + additional_chunks
 
+    stop_renew = threading.Event()
+    renewer: threading.Thread | None = None
+    if redis_reserved and redis_client is not None and callable(getattr(redis_client, "expire", None)):
+        key = _redis_reserve_key(oid)
+        interval = max(5, _QUOTA_RESERVE_TTL_SECONDS // 3)
+
+        def _renew_quota_ttl() -> None:
+            while not stop_renew.wait(interval):
+                try:
+                    redis_client.expire(key, _QUOTA_RESERVE_TTL_SECONDS)
+                except Exception as exc:
+                    log.warning("Failed to renew Redis org quota reservation TTL: %s", exc)
+
+        renewer = threading.Thread(target=_renew_quota_ttl, name=f"quota-renew-{oid}", daemon=True)
+        renewer.start()
+
     try:
         yield
     finally:
+        stop_renew.set()
+        if renewer is not None:
+            renewer.join(timeout=2.0)
         with lock:
             remaining = _ORG_RESERVED.get(oid, 0) - additional_chunks
             if remaining <= 0:

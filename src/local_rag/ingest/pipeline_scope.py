@@ -10,24 +10,32 @@ if TYPE_CHECKING:
     from local_rag.core.context import RAGContext
 
 
-def resolve_ingest_project_id(ctx: RAGContext | None) -> str | None:
-    from local_rag.project.context import get_active_project_id
-
-    project_id = get_active_project_id()
-    if project_id:
-        return project_id
-    if ctx is None:
-        return None
-    manifest = getattr(ctx, "manifest", None)
+def _manifest_project_id(manifest: object) -> str | None:
     if manifest is None:
         return None
     pid = getattr(manifest, "project_id", None)
     if pid:
         return str(pid)
+    if isinstance(manifest, dict) and manifest.get("project_id"):
+        return str(manifest["project_id"])
     if hasattr(manifest, "to_dict"):
         raw = manifest.to_dict().get("project_id")
         return str(raw) if raw else None
     return None
+
+
+def resolve_ingest_project_id(ctx: RAGContext | None) -> str | None:
+    """Resolve project_id from explicit ctx manifest, then ContextVar scope, then CLI fallback."""
+    if ctx is not None:
+        pid = _manifest_project_id(getattr(ctx, "manifest", None))
+        if pid:
+            return pid
+    from local_rag.project.context import get_active_project_id, get_scoped_project_id
+
+    scoped = get_scoped_project_id()
+    if scoped:
+        return scoped
+    return get_active_project_id()
 
 
 @contextmanager

@@ -44,11 +44,22 @@ def sanitize_repo_dir(repo_id: str) -> str:
 
 def catalog_storage_path(model_id: str, model_class: str) -> Path:
     """Build the canonical on-disk path for a catalog model (no user-supplied paths)."""
+    raw_id = (model_id or "").strip()
+    if not raw_id or ".." in raw_id or raw_id in {".", "/"}:
+        raise ValueError(f"Invalid model_id: {model_id!r}")
     normalized = model_class.strip().lower()
     subdir = _CLASS_SUBDIRS.get(normalized)
     if not subdir:
         raise ValueError(f"Unsupported model_class: {model_class}")
-    return models_root_path() / subdir / sanitize_repo_dir(model_id)
+    base_dir = (models_root_path() / subdir).resolve()
+    target = (base_dir / sanitize_repo_dir(raw_id)).resolve()
+    try:
+        target.relative_to(base_dir)
+    except ValueError as exc:
+        raise ValueError("Resolved catalog path escapes allowed model storage.") from exc
+    if target == base_dir:
+        raise ValueError("Resolved catalog path cannot be the storage root.")
+    return target
 
 
 def resolve_catalog_dir(local_dir: str) -> Path:

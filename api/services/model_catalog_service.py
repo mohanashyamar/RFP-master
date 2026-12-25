@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -272,13 +273,33 @@ def progress_payload(model_id: str) -> dict[str, Any] | None:
     }
 
 
+def _local_weights_present(row: ModelCatalogRow) -> bool:
+    """Return True when weights for an offline catalog model exist locally or on the model server."""
+    if row.local_dir:
+        local_path = Path(row.local_dir)
+        if local_path.is_dir() and any(local_path.iterdir()):
+            return True
+    role = "rerank" if row.model_class == ModelClass.OFFLINE_RERANKING else "embedding"
+    from local_rag.models.server_probe import model_availability_on_server
+
+    server_id = (row.server_id or "bge").strip() or "bge"
+    probe = model_availability_on_server(server_id, row.repo_id, role=role)
+    return probe.get("status") in {"local", "loaded"}
+
+
 def activate_model(model_id: str) -> ModelCatalogRow | None:
     row = get_catalog_row_by_id(model_id)
     if row is None:
         return None
     if row.model_class in {ModelClass.OFFLINE_EMBEDDING, ModelClass.OFFLINE_RERANKING}:
-        if not row.cloud_inference_provider and not row.local_dir:
-            raise ModelCatalogError("Offline model has no local_dir; download before activate.")
+        if not row.cloud_inference_provider:
+            if not row.local_dir:
+                raise ModelCatalogError("Offline model has no local_dir; download before activate.")
+            if not _local_weights_present(row):
+                raise ModelCatalogError(
+                    f"Offline model weights for '{row.repo_id}' are not present on disk; "
+                    "download the model before activating."
+                )
     return set_catalog_status(model_id, ModelStatus.ACTIVE, download_pct=100)
 
 
@@ -294,7 +315,11 @@ def remove_model(model_id: str, *, delete_files: bool = False) -> bool:
         from api.services.model_download_client import delete_remote_model_files
 
         try:
-            delete_remote_model_files(model_id=row.id, model_class=row.model_class.value)
+            delete_remote_model_files(
+                model_id=row.repo_id,
+                model_class=row.model_class.value,
+                repo_id=row.repo_id,
+            )
         except Exception as exc:
             log.warning("Failed to remove model dir on model-server %s: %s", row.local_dir, exc)
     return delete_catalog_row(model_id)
