@@ -44,6 +44,12 @@ lock:
 	    -o docker/model-server/requirements-gpu.lock \
 	    --generate-hashes --only-binary :all: \
 	    --python-version 3.14 --python-platform linux
+	uv pip compile docker/model-server/requirements-gpu.txt \
+	    -o docker/model-server/requirements-cpu.lock \
+	    --generate-hashes --only-binary :all: \
+	    --python-version 3.14 --python-platform linux \
+	    --extra-index-url https://download.pytorch.org/whl/cpu \
+	    --index-strategy unsafe-best-match
 
 ## Install git hooks (run once after cloning).
 hooks:

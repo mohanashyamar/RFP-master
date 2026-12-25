@@ -62,6 +62,14 @@ def catalog_storage_path(model_id: str, model_class: str) -> Path:
     return target
 
 
+def _is_within_root(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
 def resolve_catalog_dir(local_dir: str) -> Path:
     """Resolve local_dir and ensure it stays under MODELS_ROOT or LOCAL_MODELS_DIR."""
     raw = local_dir.strip()
@@ -70,11 +78,12 @@ def resolve_catalog_dir(local_dir: str) -> Path:
     candidate = Path(raw)
     if not candidate.is_absolute():
         raise ValueError("local_dir must be an absolute path.")
-    resolved = candidate.resolve()
-    for root in allowed_catalog_roots():
-        try:
-            resolved.relative_to(root)
-            return resolved
-        except ValueError:
-            continue
-    raise ValueError("local_dir is outside allowed model storage.")
+    # Lexical allowlist first so request paths cannot probe the filesystem.
+    lexical = Path(os.path.normpath(str(candidate)))
+    roots = allowed_catalog_roots()
+    if not any(lexical == root or _is_within_root(lexical, root) for root in roots):
+        raise ValueError("local_dir is outside allowed model storage.")
+    resolved = lexical.resolve()
+    if not any(resolved == root or _is_within_root(resolved, root) for root in roots):
+        raise ValueError("local_dir is outside allowed model storage.")
+    return resolved
