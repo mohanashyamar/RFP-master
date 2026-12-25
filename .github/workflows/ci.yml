@@ -1,23 +1,34 @@
+# Required CI checks for pull requests and protected branches (staging, main).
+# Prepared locally in /workspace/nexus-finish/pipeline-setup/ — not pushed.
 name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [staging, main]
   pull_request:
+    branches: [staging, main]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
+    name: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
       - name: Install dependencies
         run: uv sync --frozen --no-build --group dev
-      - name: MCP multi-org and kernel tests
+      - name: Core backend & multi-org tests
         run: |
           .venv/bin/pytest -q \
             tests/test_mcp_multi_org_gateway.py \
@@ -27,35 +38,47 @@ jobs:
             tests/test_api_key_registry.py \
             tests/test_api_key_org_routes.py
 
-  docker-build:
+  ui:
+    name: ui
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Install and build RAG Studio UI
+        working-directory: ui
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+  docker-build:
+    name: docker-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
-      - name: Validate merged compose
+      - name: Validate merged compose config
         run: |
           python scripts/sync_env.py --profile prod --create --merge-missing
           docker compose -f docker-compose.yml -f docker-compose.raas.yml --env-file .env config -q
-      - name: Build all images (core)
+      - name: Build core images
         run: bash scripts/docker/build-all.sh --dual-tag-api --skip-sync-env
-      - name: Build Jina image
-        if: github.event_name == 'workflow_dispatch'
-        run: bash scripts/docker/build-all.sh --include-jina --skip-ui --dual-tag-api --skip-sync-env
 
   compose-smoke:
+    name: compose-smoke
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch'
     steps:
-      - uses: actions/checkout@v4
-      - name: Validate compose file
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate and start dev stack
         run: |
           python scripts/sync_env.py --profile dev --create --merge-missing
           docker compose -f docker-compose.yml -f docker-compose.raas.yml --env-file .env config -q
-      - name: Build and start stack
-        run: |
-          python scripts/sync_env.py --profile dev --create --merge-missing
           docker compose -f docker-compose.yml -f docker-compose.raas.yml --env-file .env up --build -d
       - name: Wait for health endpoints
         run: bash scripts/docker/compose-smoke.sh

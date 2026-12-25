@@ -1,0 +1,83 @@
+# Builds ONE immutable commit-tagged release artifact when CI passes on staging.
+# Staging pulls this prerelease (staging-<sha12>). Production later promotes the exact
+# same verified artifact without rebuilding differently.
+name: Release Staging Artifact
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [staging]
+  workflow_dispatch:
+    inputs:
+      db_migration:
+        description: Release contains a database migration
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-staging
+  cancel-in-progress: false
+
+jobs:
+  package-staging:
+    runs-on: ubuntu-latest
+    environment: staging
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Build immutable commit-tagged bundle & manifest
+        run: |
+          set -euo pipefail
+          SHA="$(git rev-parse HEAD)"
+          TAG="${SHA::12}"
+          RELEASE_TAG="staging-${TAG}"
+          mkdir -p out
+          git archive --format=zip --prefix=RFP-master-src/ -o "out/rfp-src-${TAG}.zip" HEAD
+          tar -czf "out/rfp-deploy-${TAG}.tgz" deploy docker-compose*.yml docker/ui/Dockerfile.prod 2>/dev/null || \
+            tar -czf "out/rfp-deploy-${TAG}.tgz" deploy docker-compose*.yml
+          SRC_SHA="$(sha256sum "out/rfp-src-${TAG}.zip" | awk '{print $1}')"
+          DEP_SHA="$(sha256sum "out/rfp-deploy-${TAG}.tgz" | awk '{print $1}')"
+          cat > out/manifest.json <<EOF
+          {
+            "schema_version": 2,
+            "channel": "staging",
+            "release_tag": "${RELEASE_TAG}",
+            "commit": "${SHA}",
+            "image_tag": "${TAG}",
+            "built_at_utc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "db_migration": ${{ inputs.db_migration || false }},
+            "artifacts": {
+              "source_zip": { "file": "rfp-src-${TAG}.zip", "sha256": "${SRC_SHA}" },
+              "deploy_bundle": { "file": "rfp-deploy-${TAG}.tgz", "sha256": "${DEP_SHA}" }
+            }
+          }
+          EOF
+          echo "RELEASE_TAG=${RELEASE_TAG}" >> "$GITHUB_ENV"
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+
+      - name: Publish immutable staging prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "Immutable release ${RELEASE_TAG} already exists; refusing to overwrite."
+            exit 0
+          fi
+          gh release create "${RELEASE_TAG}" \
+            --prerelease \
+            --target "${{ github.event.workflow_run.head_sha || github.sha }}" \
+            --title "Staging ${TAG}" \
+            --notes "Immutable staging artifact for commit ${{ github.event.workflow_run.head_sha || github.sha }}." \
+            "out/rfp-src-${TAG}.zip" \
+            "out/rfp-deploy-${TAG}.tgz" \
+            out/manifest.json
