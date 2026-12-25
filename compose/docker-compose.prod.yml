@@ -1,0 +1,52 @@
+# Production environment overlay (isolated project, DB, Redis, volumes, and loopback edge port).
+# Project name MUST be separate from staging: docker compose -p rfp-prod ...
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-rfp_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-rfp_prod_admin}
+    volumes:
+      - rfp_prod_pgdata:/var/lib/postgresql/data
+
+  redis:
+    volumes:
+      - rfp_prod_redis:/data
+
+  api:
+    environment:
+      APP_ENV: production
+      SMARTD_DEPLOY_PROFILE: prod-docker
+      POSTGRES_DB: ${POSTGRES_DB:-rfp_prod}
+    volumes:
+      - rfp_prod_projects:/app/projects
+      - rfp_prod_kb:/app/knowledge_base
+      - rfp_prod_logs:/app/logs
+
+  api-green:
+    environment:
+      APP_ENV: production
+      SMARTD_DEPLOY_PROFILE: prod-docker
+      POSTGRES_DB: ${POSTGRES_DB:-rfp_prod}
+    volumes:
+      - rfp_prod_projects:/app/projects
+      - rfp_prod_kb:/app/knowledge_base
+      - rfp_prod_logs:/app/logs
+
+  edge:
+    ports: !override
+      - "127.0.0.1:${RFP_PROD_EDGE_PORT:-18080}:80"
+    volumes:
+      - ./deploy/edge/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/state/prod:/etc/nginx/edge-state
+
+volumes:
+  rfp_prod_pgdata:
+    name: rfp_prod_pgdata
+  rfp_prod_redis:
+    name: rfp_prod_redis
+  rfp_prod_projects:
+    name: rfp_prod_projects
+  rfp_prod_kb:
+    name: rfp_prod_kb
+  rfp_prod_logs:
+    name: rfp_prod_logs

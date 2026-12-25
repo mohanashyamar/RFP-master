@@ -1,0 +1,98 @@
+# Promotes an already-verified immutable staging release to production (main).
+# Requires the 'production' GitHub Environment manual approval gate.
+# Never rebuilds the artifact differently: downloads staging-<sha12>, verifies SHA-256
+# checksums, checks commit ancestry on main, and publishes prod-<sha12>.
+name: Promote Staging to Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      staging_tag:
+        description: Verified staging release tag to promote (e.g. staging-d4a6b3523132)
+        required: true
+        type: string
+      staging_verified:
+        description: Confirm staging health checks and smoke tests passed for this tag
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    environment: production   # Configure required reviewers in GitHub Environment settings
+    steps:
+      - name: Validate promotion inputs
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.staging_verified }}" != "true" ]; then
+            echo "ERROR: staging_verified must be true before promoting to production." >&2
+            exit 1
+          fi
+          case "${{ inputs.staging_tag }}" in
+            staging-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+            *) echo "ERROR: staging_tag must match staging-<12-hex-sha>." >&2; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Download staging artifact and verify immutability
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          STAGING_TAG="${{ inputs.staging_tag }}"
+          TAG="${STAGING_TAG#staging-}"
+          PROD_TAG="prod-${TAG}"
+          mkdir -p promoted
+          gh release download "${STAGING_TAG}" -D promoted
+
+          python3 - <<'PY'
+          import hashlib, json, pathlib, subprocess, sys
+          p = pathlib.Path("promoted")
+          m = json.loads((p / "manifest.json").read_text())
+          commit = m["commit"]
+          # Ensure the promoted commit is on main (merged via staging -> main PR)
+          subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/main"], check=True)
+          for key, meta in m["artifacts"].items():
+              fp = p / meta["file"]
+              actual = hashlib.sha256(fp.read_bytes()).hexdigest()
+              if actual != meta["sha256"]:
+                  sys.exit(f"Checksum mismatch for {key}: expected {meta['sha256']}, got {actual}")
+          m["channel"] = "production"
+          m["promoted_from"] = m["release_tag"]
+          m["release_tag"] = f"prod-{m['image_tag']}"
+          (p / "manifest.json").write_text(json.dumps(m, indent=2) + "\n")
+          print("Verified immutable artifact for commit", commit)
+          PY
+
+          echo "PROD_TAG=${PROD_TAG}" >> "$GITHUB_ENV"
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+
+      - name: Publish production release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "${PROD_TAG}" >/dev/null 2>&1; then
+            echo "Production release ${PROD_TAG} already exists; refusing to overwrite."
+            exit 0
+          fi
+          gh release create "${PROD_TAG}" \
+            --latest \
+            --target main \
+            --title "Production ${TAG}" \
+            --notes "Promoted immutable artifact from ${{ inputs.staging_tag }} after approval." \
+            "promoted/rfp-src-${TAG}.zip" \
+            "promoted/rfp-deploy-${TAG}.tgz" \
+            promoted/manifest.json

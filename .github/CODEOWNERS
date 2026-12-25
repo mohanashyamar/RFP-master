@@ -1,0 +1,6 @@
+# Default code owners for Nexus RAG Platform / RFP-master
+* @mohanashyamar
+/.github/ @mohanashyamar
+/deploy/ @mohanashyamar
+/alembic/ @mohanashyamar
+/alembic_vector/ @mohanashyamar
