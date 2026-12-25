@@ -47,10 +47,10 @@ def test_ensure_bootstrap_users_creates_vendor_and_org_admins() -> None:
         )
 
     with (
-        patch("local_rag.security.bootstrap_users.is_postgres_store_enabled", return_value=True),
-        patch("local_rag.security.bootstrap_users.get_user_by_email", return_value=None),
-        patch("local_rag.security.bootstrap_users.create_user", side_effect=_create_user),
-        patch("local_rag.security.bootstrap_users._bootstrap_org_ids", return_value=["default", "acme"]),
+        patch("local_rag.security.bootstrap_users.is_postgres_store_enabled", return_value=True, autospec=True),
+        patch("local_rag.security.bootstrap_users.get_user_by_email", return_value=None, autospec=True),
+        patch("local_rag.security.bootstrap_users.create_user", side_effect=_create_user, autospec=True),
+        patch("local_rag.security.bootstrap_users._bootstrap_org_ids", return_value=["default", "acme"], autospec=True),
     ):
         ensure_bootstrap_users()
 
@@ -69,8 +69,8 @@ def test_ensure_bootstrap_users_creates_vendor_and_org_admins() -> None:
 
 def test_ensure_bootstrap_users_skips_when_postgres_disabled() -> None:
     with (
-        patch("local_rag.security.bootstrap_users.is_postgres_store_enabled", return_value=False),
-        patch("local_rag.security.bootstrap_users.create_user") as create_mock,
+        patch("local_rag.security.bootstrap_users.is_postgres_store_enabled", return_value=False, autospec=True),
+        patch("local_rag.security.bootstrap_users.create_user", autospec=True) as create_mock,
     ):
         ensure_bootstrap_users()
     create_mock.assert_not_called()
@@ -97,14 +97,14 @@ def test_ensure_bootstrap_users_resets_drifted_password() -> None:
         password_hash=existing.stored_hash,
     )
     with (
-        patch("local_rag.security.bootstrap_users.is_postgres_store_enabled", return_value=True),
-        patch("local_rag.security.bootstrap_users.get_user_by_email", return_value=existing_user),
-        patch("local_rag.security.bootstrap_users.verify_password", return_value=False),
-        patch("local_rag.security.bootstrap_users.hash_password", return_value="new-hash"),
-        patch("local_rag.security.bootstrap_users.get_postgres_connection") as conn_ctx,
-        patch("local_rag.security.bootstrap_users.ensure_schema"),
-        patch("local_rag.security.bootstrap_users._bootstrap_org_ids", return_value=[]),
-        patch("local_rag.security.bootstrap_users.create_user") as create_mock,
+        patch("local_rag.security.bootstrap_users.is_postgres_store_enabled", return_value=True, autospec=True),
+        patch("local_rag.security.bootstrap_users.get_user_by_email", return_value=existing_user, autospec=True),
+        patch("local_rag.security.bootstrap_users.verify_password", return_value=False, autospec=True),
+        patch("local_rag.security.bootstrap_users.hash_password", return_value="new-hash", autospec=True),
+        patch("local_rag.security.bootstrap_users.get_postgres_connection", autospec=True) as conn_ctx,
+        patch("local_rag.security.bootstrap_users.ensure_schema", autospec=True),
+        patch("local_rag.security.bootstrap_users._bootstrap_org_ids", return_value=[], autospec=True),
+        patch("local_rag.security.bootstrap_users.create_user", autospec=True) as create_mock,
     ):
         connection = conn_ctx.return_value.__enter__.return_value
         ensure_bootstrap_users()

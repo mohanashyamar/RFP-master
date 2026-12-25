@@ -91,8 +91,15 @@ export const OrgProvider = ({ children }) => {
     if (!isError || !(error instanceof ApiHttpError) || !error.isAuthError) return
     expireSession()
     const reason = consumeSessionEndReason()
-    navigate(reason === 'trial_expired' ? '/login?reason=trial_expired' : '/login', { replace: true })
-  }, [isError, error, expireSession, navigate])
+    const currentPath = `${location.pathname}${location.search || ''}`
+    const params = new URLSearchParams()
+    if (reason === 'trial_expired') params.set('reason', 'trial_expired')
+    if (currentPath.startsWith('/') && !currentPath.startsWith('//') && !currentPath.startsWith('/login')) {
+      params.set('next', currentPath)
+    }
+    const qs = params.toString()
+    navigate(qs ? `/login?${qs}` : '/login', { replace: true, state: { from: currentPath } })
+  }, [isError, error, expireSession, navigate, location.pathname, location.search])
 
   const organizations = useMemo(() => {
     const all = data?.organizations || []

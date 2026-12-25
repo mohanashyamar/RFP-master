@@ -24,6 +24,7 @@ def test_remove_chunks_for_source_deletes_ids(monkeypatch: pytest.MonkeyPatch) -
     with patch(
         "local_rag.ingest.source_removal.existing_chunks_for_source",
         return_value=(["c1", "c2"], [{}, {}]),
+        autospec=True,
     ):
         deleted, ids = remove_chunks_for_source(collection, "old.pdf")
     assert deleted == 2
@@ -41,15 +42,19 @@ def test_reconcile_removes_prior_source_chunks() -> None:
     with patch(
         "local_rag.ingest.doc_hash_reconcile.indexed_sources_for_doc_hash",
         return_value=["abc.pdf"],
+        autospec=True,
     ), patch(
         "local_rag.ingest.doc_hash_reconcile.list_active_by_doc_hash",
         return_value=[],
+        autospec=True,
     ), patch(
         "local_rag.ingest.doc_hash_reconcile.remove_chunks_for_source",
         return_value=(3, ["c1", "c2", "c3"]),
+        autospec=True,
     ) as remove_mock, patch(
         "local_rag.ingest.doc_hash_reconcile.soft_delete_by_source_keys",
         return_value=1,
+        autospec=True,
     ) as soft_delete_mock:
         reconcile_doc_hash_rename(
             collection,
@@ -79,11 +84,14 @@ def test_ingest_single_file_reconciles_before_parse(tmp_path: Path) -> None:
     with patch(
         "local_rag.ingest.build_db_run.file_hash",
         return_value="hash1",
+        autospec=True,
     ), patch(
         "local_rag.ingest.build_db_run._reconcile_doc_hash_rename",
+        autospec=True,
     ) as reconcile_mock, patch(
         "local_rag.ingest.chunking.parse_file_chunks_with_quarantine",
         return_value=([], 0),
+        autospec=True,
     ):
         _ingest_single_file(
             stats,

@@ -1,4 +1,4 @@
-# Enterprise Canvas Analysis — RAG Studio Builder
+# Enterprise Canvas Analysis — Nexus RAG Platform Builder
 
 > **Implementation status (2026-06-14):** Phases 1–4 are largely complete for the **library pipeline canvas** and **organization structure canvas**. See [§10 Implementation Progress](#10-implementation-progress-2026-06-14) for the full checklist.
 >
@@ -390,7 +390,7 @@ Two toolbar buttons, one behavior. Likely a placeholder for a "reset to server-s
 
 ### Feature Comparison Matrix
 
-| Feature | LangFlow Reference | RAG Studio Current | Gap |
+| Feature | LangFlow Reference | Nexus RAG Platform Current | Gap |
 |---|---|---|---|
 | **Canvas type** | Free-form DAG | Org: hierarchy tree / Pipeline: static strip | Major |
 | **Node types / components** | 100+ across 15 categories | 4 structural + 5 pipeline blocks | Major |
@@ -487,7 +487,7 @@ The pipeline canvas just needs to stop treating `canvas` as a serialization arti
 
 If the UI exposed the full kernel surface, the capabilities comparison vs LangFlow would look like this:
 
-| Capability | LangFlow | RAG Studio Kernel | RAG Studio UI |
+| Capability | LangFlow | Nexus RAG Platform Kernel | Nexus RAG Platform UI |
 |---|---|---|---|
 | Hybrid retrieval (dense + BM25 + rerank) | ✓ | ✓ | ✓ |
 | Multiple vector backends | ✓ | ✓ (Chroma, Qdrant, pgvector, Elastic) | ~ (only top 3) |
@@ -501,7 +501,7 @@ If the UI exposed the full kernel surface, the capabilities comparison vs LangFl
 | Org-scoped access control | ✗ | ✓ | ✓ |
 | MCP server export | ✗ | ✓ | ✓ |
 
-The RAG Studio kernel has **several unique enterprise capabilities LangFlow doesn't have** (org-scoped ACL, corpus tags, structural hierarchy, MCP export). The gap in the table above is almost entirely a frontend problem, not a backend one.
+The Nexus RAG Platform kernel has **several unique enterprise capabilities LangFlow doesn't have** (org-scoped ACL, corpus tags, structural hierarchy, MCP export). The gap in the table above is almost entirely a frontend problem, not a backend one.
 
 ---
 

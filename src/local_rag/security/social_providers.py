@@ -63,7 +63,7 @@ def social_provider_config(provider: str) -> SocialProviderConfig | None:
             client_id=client_id,
             client_secret=secret,
             discovery_url=f"https://login.microsoftonline.com/{tenant}/v2.0",
-            scopes="openid email profile",
+            scopes="openid profile email User.Read",
             uses_oidc=True,
         )
     if name == "github":

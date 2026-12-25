@@ -33,6 +33,7 @@ class User:
     must_change_password: bool = False
     password_changed_at: datetime | None = None
     password_login_enabled: bool = True
+    email_verified: bool = True
 
 
 @dataclass(frozen=True)
@@ -61,13 +62,14 @@ def _row_to_user(row: tuple) -> User:
         must_change_password=must_change,
         password_changed_at=changed_at,
         password_login_enabled=bool(row[9]) if len(row) > 9 else True,
+        email_verified=bool(row[10]) if len(row) > 10 else True,
     )
 
 
 _USER_COLUMNS = (
     "id, email, display_name, is_active, is_platform_admin, "
     "token_version, password_hash, must_change_password, password_changed_at, "
-    "password_login_enabled"
+    "password_login_enabled, email_verified"
 )
 
 
@@ -127,6 +129,51 @@ def create_user(
         conn.commit()
     log.info("[auth] User created user_id=%s", user.id)
     return user
+
+
+def create_user_with_password_hash(
+    email: str,
+    password_hash: str,
+    *,
+    display_name: str | None = None,
+    email_verified: bool = True,
+) -> User:
+    """Create a user from a pre-hashed Argon2 password (used after email OTP verification)."""
+    _require_postgres()
+    normalized = _normalize_email(email)
+    verified_at = datetime.now(UTC) if email_verified else None
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        row = conn.execute(
+            f"""
+            INSERT INTO users (
+                email, password_hash, display_name, is_platform_admin,
+                must_change_password, email_verified, email_verified_at
+            )
+            VALUES (%s, %s, %s, false, false, %s, %s)
+            RETURNING {_USER_COLUMNS}
+            """,
+            (normalized, password_hash, display_name, email_verified, verified_at),
+        ).fetchone()
+        if row is None:
+            raise RuntimeError("Failed to create user.")
+        user = _row_to_user(row)
+        conn.commit()
+    log.info("[auth] Verified user created user_id=%s", user.id)
+    return user
+
+
+def delete_user_by_id(user_id: str) -> bool:
+    """Hard-delete a newly created user during signup rollback."""
+    _require_postgres()
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        cur = conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
+        conn.commit()
+        deleted = cur.rowcount > 0
+    if deleted:
+        invalidate_user_scope_cache(user_id)
+    return deleted
 
 
 def create_user_without_password(
@@ -314,9 +361,20 @@ def set_user_org_grants(
     _require_postgres()
     cleaned = _normalize_org_grants(grants)
 
+    removed_orgs: list[str] = []
+
     def _apply(connection: object) -> None:
         ensure_schema(connection)
         from local_rag.db.organization_store import ensure_organization
+
+        existing_rows = connection.execute(
+            "SELECT org_id FROM user_org_grants WHERE user_id = %s",
+            (user_id,),
+        ).fetchall()
+        existing_orgs = {str(r[0]).strip() for r in existing_rows if r and r[0]}
+        new_orgs = {grant.org_id for grant in cleaned}
+        removed = sorted(existing_orgs - new_orgs)
+        removed_orgs.extend(removed)
 
         for grant in cleaned:
             ensure_organization(grant.org_id)
@@ -326,25 +384,50 @@ def set_user_org_grants(
                 "INSERT INTO user_org_grants (user_id, org_id, role) VALUES (%s, %s, %s)",
                 (user_id, grant.org_id, grant.role),
             )
+        if removed:
+            connection.execute(
+                """
+                UPDATE api_keys
+                SET revoked_at = now()
+                WHERE user_id = %s::uuid
+                  AND revoked_at IS NULL
+                  AND id IN (
+                      SELECT key_id FROM api_key_orgs WHERE org_id = ANY(%s)
+                  )
+                """,
+                (user_id, removed),
+            )
+
+    from local_rag.security.api_key_cache import invalidate_api_key_cache
 
     if conn is not None:
         _apply(conn)
         invalidate_user_scope_cache(user_id)
+        if removed_orgs:
+            invalidate_api_key_cache()
         return
     with get_postgres_connection(bypass_rls=True) as connection:
         _apply(connection)
         connection.commit()
     invalidate_user_scope_cache(user_id)
+    if removed_orgs:
+        invalidate_api_key_cache()
 
 
-def change_user_password(user_id: str, new_plain_password: str) -> User:
-    """Set a new password and clear ``must_change_password``."""
+def change_user_password(
+    user_id: str,
+    new_plain_password: str,
+    *,
+    enable_password_login: bool = False,
+) -> User:
+    """Set a new password, clear ``must_change_password``, and optionally re-enable password login."""
     _require_postgres()
     from local_rag.security.org_security_policy import validate_password_for_org_ids
 
     grants = get_user_org_grants(user_id)
     validate_password_for_org_ids(new_plain_password, [grant.org_id for grant in grants])
     password_hashed = hash_password(new_plain_password)
+    enable_clause = ", password_login_enabled = true" if enable_password_login else ""
     with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         row = conn.execute(
@@ -353,12 +436,21 @@ def change_user_password(user_id: str, new_plain_password: str) -> User:
             SET password_hash = %s,
                 must_change_password = false,
                 password_changed_at = now(),
-                token_version = token_version + 1
+                token_version = token_version + 1{enable_clause}
             WHERE id = %s
             RETURNING {_USER_COLUMNS}
             """,
             (password_hashed, user_id),
         ).fetchone()
+        if row is not None:
+            conn.execute(
+                """
+                UPDATE refresh_tokens
+                SET revoked_at = now()
+                WHERE user_id = %s AND revoked_at IS NULL
+                """,
+                (user_id,),
+            )
         conn.commit()
     if row is None:
         raise RuntimeError(f"User not found: {user_id}")
@@ -389,12 +481,52 @@ def bump_token_version(user_id: str) -> int:
     return int(row[0])
 
 
-def deactivate_user(user_id: str) -> None:
+def revoke_all_refresh_tokens_for_user(user_id: str) -> int:
+    """Revoke every active refresh token belonging to ``user_id``."""
     _require_postgres()
     with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
-        conn.execute("UPDATE users SET is_active = false WHERE id = %s", (user_id,))
+        rows = conn.execute(
+            """
+            UPDATE refresh_tokens
+            SET revoked_at = now()
+            WHERE user_id = %s AND revoked_at IS NULL
+            RETURNING id
+            """,
+            (user_id,),
+        ).fetchall()
         conn.commit()
+    count = len(rows)
+    if count:
+        log.info("[auth] Revoked all refresh tokens user_id=%s count=%d", user_id, count)
+    return count
+
+
+def deactivate_user(user_id: str) -> None:
+    _require_postgres()
+    from local_rag.security.api_key_cache import invalidate_api_key_cache
+
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        conn.execute("UPDATE users SET is_active = false WHERE id = %s", (user_id,))
+        conn.execute(
+            """
+            UPDATE refresh_tokens
+            SET revoked_at = now()
+            WHERE user_id = %s AND revoked_at IS NULL
+            """,
+            (user_id,),
+        )
+        conn.execute(
+            """
+            UPDATE api_keys
+            SET revoked_at = now()
+            WHERE user_id = %s::uuid AND revoked_at IS NULL
+            """,
+            (user_id,),
+        )
+        conn.commit()
+    invalidate_api_key_cache()
     log.info("[auth] User deactivated user_id=%s", user_id)
     bump_token_version(user_id)
 
@@ -481,3 +613,22 @@ def revoke_refresh_token(plaintext: str) -> bool:
     if revoked:
         log.info("[auth] Refresh token revoked")
     return revoked
+
+def record_terms_acceptance(user_id: str, terms_version: str) -> None:
+    """Persist the user's Terms of Service & Privacy Policy acceptance timestamp and version."""
+    _require_postgres()
+    version = (terms_version or "").strip()[:32]
+    if not version:
+        return
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        conn.execute(
+            """
+            UPDATE users
+            SET terms_accepted_at = now(),
+                terms_version = %s
+            WHERE id = %s
+            """,
+            (version, user_id),
+        )
+        conn.commit()

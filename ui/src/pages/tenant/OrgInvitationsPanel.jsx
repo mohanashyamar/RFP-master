@@ -153,7 +153,7 @@ export const OrgInvitationsPanel = ({ orgId }) => {
         </p>
         {acceptUrl && (
           <div className="space-y-1">
-            <p className="text-xs font-medium text-emerald-800">Invitation link (shown once)</p>
+            <p className="text-xs font-medium text-amber-800">Secret invitation link (shown once — share directly with the invitee only)</p>
             <div className="text-xs bg-slate-900 text-slate-100 rounded-lg px-3 py-2 font-mono break-all">
               {acceptUrl}
             </div>

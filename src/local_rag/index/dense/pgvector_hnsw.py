@@ -8,6 +8,7 @@ from typing import Any
 from psycopg import sql
 
 from local_rag.index.engines._helpers import require_non_empty_org_id
+from local_rag.index.vector_validation import validate_sql_identifier
 from local_rag.logger import log
 
 INDEX_PREFIX = "kb_hnsw_"
@@ -77,10 +78,11 @@ def _validate_slice_dimension(
     org_id: str,
     embedding_dim: int,
 ) -> None:
+    safe_table = validate_sql_identifier(table, label="pgvector table name")
     row = conn.execute(
         f"""
         SELECT COUNT(*)
-        FROM {table}
+        FROM {safe_table}
         WHERE collection = %s AND org_id = %s AND embedding IS NOT NULL
           AND COALESCE(embedding_dim, vector_dims(embedding)) <> %s
         """,
@@ -105,6 +107,7 @@ def ensure_hnsw_index(
     embedding_model: str = "",
 ) -> str | None:
     """Create partial HNSW index for one tenant slice if missing (idempotent)."""
+    table = validate_sql_identifier(table, label="pgvector table name")
     coll = (collection or "").strip()
     oid = require_non_empty_org_id(org_id, operation="ensure_hnsw_index")
     dim = int(embedding_dim)

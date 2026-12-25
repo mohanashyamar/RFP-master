@@ -12,6 +12,14 @@ from local_rag.db_crypto import decrypt_text, encrypt_text
 _ATTEMPT_TTL = timedelta(minutes=10)
 
 
+class SsoAttemptError(ValueError):
+    """Raised when an SSO state cannot be consumed."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 @dataclass(frozen=True)
 class SsoLoginAttempt:
     org_id: str
@@ -19,6 +27,7 @@ class SsoLoginAttempt:
     nonce: str
     code_verifier: str | None
     saml_request_id: str | None
+    return_to: str | None = None
 
 
 def hash_sso_state(state: str) -> str:
@@ -38,6 +47,7 @@ def create_sso_login_attempt(
     nonce: str,
     code_verifier: str | None = None,
     saml_request_id: str | None = None,
+    return_to: str | None = None,
 ) -> None:
     _require_postgres()
     state_value = (state or "").strip()
@@ -54,9 +64,9 @@ def create_sso_login_attempt(
             """
             INSERT INTO sso_login_attempts (
                 state_hash, org_id, provider, nonce, code_verifier_enc,
-                saml_request_id, expires_at
+                saml_request_id, expires_at, return_to
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 hash_sso_state(state_value),
@@ -66,6 +76,7 @@ def create_sso_login_attempt(
                 verifier_enc,
                 (saml_request_id or "").strip() or None,
                 expires_at,
+                (return_to or "").strip() or None,
             ),
         )
         conn.commit()
@@ -76,7 +87,8 @@ def consume_sso_login_attempt(state: str) -> SsoLoginAttempt:
     _require_postgres()
     state_value = (state or "").strip()
     if not state_value:
-        raise ValueError("Invalid SSO state.")
+        raise SsoAttemptError("state_invalid", "Invalid SSO state.")
+    state_hash = hash_sso_state(state_value)
     with get_postgres_connection(bypass_rls=True) as conn:
         ensure_schema(conn)
         row = conn.execute(
@@ -86,13 +98,24 @@ def consume_sso_login_attempt(state: str) -> SsoLoginAttempt:
             WHERE state_hash = %s
               AND consumed_at IS NULL
               AND expires_at > now()
-            RETURNING org_id, provider, nonce, code_verifier_enc, saml_request_id
+            RETURNING org_id, provider, nonce, code_verifier_enc, saml_request_id, return_to
             """,
-            (hash_sso_state(state_value),),
+            (state_hash,),
         ).fetchone()
+        if row is None:
+            existing = conn.execute(
+                """
+                SELECT consumed_at, expires_at <= now() AS is_expired
+                FROM sso_login_attempts
+                WHERE state_hash = %s
+                """,
+                (state_hash,),
+            ).fetchone()
+            conn.commit()
+            if existing is not None and existing[0] is None and bool(existing[1]):
+                raise SsoAttemptError("state_expired", "SSO login session expired.")
+            raise SsoAttemptError("state_invalid", "Invalid SSO state.")
         conn.commit()
-    if row is None:
-        raise ValueError("Invalid SSO state.")
     verifier_enc = str(row[3]) if row[3] else ""
     verifier = decrypt_text(verifier_enc) if verifier_enc else None
     return SsoLoginAttempt(
@@ -101,6 +124,7 @@ def consume_sso_login_attempt(state: str) -> SsoLoginAttempt:
         nonce=str(row[2]),
         code_verifier=verifier,
         saml_request_id=str(row[4]) if row[4] else None,
+        return_to=str(row[5]) if len(row) > 5 and row[5] else None,
     )
 
 
@@ -126,3 +150,23 @@ def remember_saml_assertion(*, assertion_id: str, org_id: str, expires_at: datet
         conn.commit()
     if inserted is None:
         raise ValueError("SAML assertion was already used.")
+
+
+def purge_stale_sso_attempts() -> dict[str, int]:
+    """Delete expired or consumed SSO login attempts and expired SAML assertion records."""
+    if not is_postgres_store_enabled():
+        return {"sso_attempts": 0, "saml_assertions": 0}
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        attempts = conn.execute(
+            """
+            DELETE FROM sso_login_attempts
+            WHERE expires_at <= now() OR consumed_at IS NOT NULL
+            RETURNING state_hash
+            """
+        ).fetchall()
+        assertions = conn.execute(
+            "DELETE FROM saml_seen_assertions WHERE expires_at <= now() RETURNING assertion_id"
+        ).fetchall()
+        conn.commit()
+    return {"sso_attempts": len(attempts), "saml_assertions": len(assertions)}

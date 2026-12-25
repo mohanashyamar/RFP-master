@@ -130,13 +130,14 @@ def test_trial_start_returns_session_without_a_password(monkeypatch: pytest.Monk
         expires_in=900,
     )
     with (
-        patch("api.routes.auth._ensure_identity_ready"),
-        patch("api.services.trial_login.ensure_demo_workspace"),
-        patch("api.services.trial_login.create_user_without_password", return_value=fake_user) as create_user,
-        patch("api.routes.auth._issue_token_pair", return_value=tokens),
+        patch("api.routes.auth._ensure_identity_ready", autospec=True),
+        patch("api.services.trial_login.ensure_demo_workspace", autospec=True),
+        patch("api.services.trial_login.create_user_without_password", return_value=fake_user, autospec=True) as create_user,
+        patch("api.routes.auth._issue_token_pair", return_value=tokens, autospec=True),
         patch(
             "api.services.trial_login.check_rate_limit",
             return_value=SimpleNamespace(limited=False, unavailable=False),
+            autospec=True,
         ),
     ):
         response = _trial_client().post("/api/auth/trial")
@@ -154,10 +155,11 @@ def test_trial_start_returns_session_without_a_password(monkeypatch: pytest.Monk
 def test_trial_start_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TRIAL_LOGIN_ENABLED", "true")
     with (
-        patch("api.routes.auth._ensure_identity_ready"),
+        patch("api.routes.auth._ensure_identity_ready", autospec=True),
         patch(
             "api.services.trial_login.check_rate_limit",
             return_value=SimpleNamespace(limited=True, unavailable=False),
+            autospec=True,
         ),
     ):
         response = _trial_client().post("/api/auth/trial")

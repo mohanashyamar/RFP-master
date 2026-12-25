@@ -48,17 +48,18 @@ def test_invite_creates_pending_invitation_without_password(invite_env: None) ->
     client = _org_client()
     workspace = type("Ws", (), {"organization_by_id": lambda _self, oid: _FakeOrg(oid, "Acme")})()
     with (
-        patch("api.routes.organizations.assert_caller_may_access_org"),
-        patch("api.routes.organizations.require_org_members_admin"),
-        patch("api.routes.organizations._require_postgres_for_org_members"),
-        patch("api.services.org_invitation_service.load_workspace", return_value=workspace),
-        patch("api.services.org_invitation_service.get_user_by_email", return_value=None),
+        patch("api.routes.organizations.assert_caller_may_access_org", autospec=True),
+        patch("api.routes.organizations.require_org_members_admin", autospec=True),
+        patch("api.routes.organizations._require_postgres_for_org_members", autospec=True),
+        patch("api.services.org_invitation_service.load_workspace", return_value=workspace, autospec=True),
+        patch("api.services.org_invitation_service.get_user_by_email", return_value=None, autospec=True),
         patch(
             "api.services.org_invitation_service.create_invitation",
             return_value=(_invitation(), "invite-token-value"),
+            autospec=True,
         ) as create_mock,
-        patch("local_rag.security.user_store.create_user") as user_mock,
-        patch("local_rag.security.personal_api_keys.insert_user_org_api_key") as provision_mock,
+        patch("local_rag.security.user_store.create_user", autospec=True) as user_mock,
+        patch("local_rag.security.personal_api_keys.insert_user_org_api_key", autospec=True) as provision_mock,
     ):
         response = client.post(
             "/api/organizations/acme/members/invite",
@@ -91,13 +92,13 @@ def test_invite_existing_member_is_rejected(invite_env: None) -> None:
     )()
     grant = type("Grant", (), {"org_id": "acme"})()
     with (
-        patch("api.routes.organizations.assert_caller_may_access_org"),
-        patch("api.routes.organizations.require_org_members_admin"),
-        patch("api.routes.organizations._require_postgres_for_org_members"),
-        patch("api.services.org_invitation_service.load_workspace", return_value=workspace),
-        patch("api.services.org_invitation_service.get_user_by_email", return_value=existing),
-        patch("api.services.org_invitation_service.get_user_org_grants", return_value=[grant]),
-        patch("api.services.org_invitation_service.create_invitation") as create_mock,
+        patch("api.routes.organizations.assert_caller_may_access_org", autospec=True),
+        patch("api.routes.organizations.require_org_members_admin", autospec=True),
+        patch("api.routes.organizations._require_postgres_for_org_members", autospec=True),
+        patch("api.services.org_invitation_service.load_workspace", return_value=workspace, autospec=True),
+        patch("api.services.org_invitation_service.get_user_by_email", return_value=existing, autospec=True),
+        patch("api.services.org_invitation_service.get_user_org_grants", return_value=[grant], autospec=True),
+        patch("api.services.org_invitation_service.create_invitation", autospec=True) as create_mock,
     ):
         response = client.post(
             "/api/organizations/acme/members/invite",

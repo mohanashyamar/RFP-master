@@ -1,37 +1,39 @@
-# Social sign-in
+# Social Sign-In Setup
 
-RAG Studio can offer Google, Microsoft, GitHub, and Apple on `/login`. A provider appears only when its credentials are set on the API process. Unconfigured providers are omitted, so the sign-in page does not show a broken button.
+Users can sign in or sign up with **Google**, **Microsoft**, **GitHub**, or **Apple** on `/login` and `/signup`.
+Buttons appear only for providers whose credentials are configured in the environment.
 
-Each provider application must allow this redirect URI:
+## Callback URL
 
-`{SMARTD_PUBLIC_API_URL}/api/auth/social/callback`
+Register one callback URL with every enabled provider:
 
-`SMARTD_PUBLIC_UI_URL` must be the browser origin that serves RAG Studio. `JWT_SECRET_KEY` is required, as it is for the rest of sign-in.
+```text
+<SMARTD_PUBLIC_API_URL>/api/auth/social/callback
+```
 
-## Environment variables
+Set both public URLs in the API environment:
 
-| Provider | Required variables |
-|---|---|
-| Google | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` |
-| Microsoft | `MICROSOFT_OAUTH_CLIENT_ID`, `MICROSOFT_OAUTH_CLIENT_SECRET` |
-| GitHub | `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` |
-| Apple | `APPLE_OAUTH_CLIENT_ID`, `APPLE_OAUTH_TEAM_ID`, `APPLE_OAUTH_KEY_ID`, `APPLE_OAUTH_PRIVATE_KEY` |
+```env
+SMARTD_PUBLIC_API_URL=https://api.example.com
+SMARTD_PUBLIC_UI_URL=https://app.example.com
+```
 
-Optional: `MICROSOFT_OAUTH_TENANT` defaults to `common`, which accepts personal and work Microsoft accounts. Set it to a tenant id to limit sign-in to that tenant.
+## Provider Credentials
 
-`APPLE_OAUTH_PRIVATE_KEY` is the `.p8` key. Newlines may be stored as `\n`.
+- **Google**: `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`
+- **Microsoft**: `MICROSOFT_OAUTH_CLIENT_ID`, `MICROSOFT_OAUTH_CLIENT_SECRET`, optional `MICROSOFT_OAUTH_TENANT` (defaults to `common`)
+- **GitHub**: `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`
+- **Apple**: `APPLE_OAUTH_CLIENT_ID`, `APPLE_OAUTH_TEAM_ID`, `APPLE_OAUTH_KEY_ID`, `APPLE_OAUTH_PRIVATE_KEY`
 
-Do not put these values in the UI build or commit them.
+## Security, Account Linking & Provisioning Rules
 
-The API calls the providers' fixed sign-in hosts: `accounts.google.com`, `oauth2.googleapis.com`, `login.microsoftonline.com`, `github.com`, `api.github.com`, and `appleid.apple.com`.
-
-## Account rules
-
-- The provider must return a verified email. GitHub uses a verified address from the GitHub emails API. Google and Apple must set `email_verified`. Microsoft work accounts often omit that claim; after the ID token is verified, a missing claim is treated as verified.
-- A new verified email creates a passwordless account with no organization. After sign-in, that person can try the demo or ask an administrator for an invitation.
-- If a password account already uses that email, social sign-in stops. The person signs in with the existing account. The social login is not attached automatically.
-- A passwordless invited account can be linked when the verified email matches and the account is not already linked to that provider.
-- If any of the person's organizations forces SSO, social sign-in is refused. They use that organization's SSO.
-- Sign-in uses state, nonce, PKCE, and a verified ID token for Google, Microsoft, and Apple. The login attempt is single-use.
-
-Organization SSO on `/login` is unchanged and still appears when the sign-in link includes an organization.
+- **Verified email requirement**: Google and Apple must supply `email_verified: true`. Microsoft requires `email_verified: true`, `xms_edov: true`, or an explicitly pinned single-tenant `MICROSOFT_OAUTH_TENANT`. GitHub requires a verified email from `/user/emails`.
+- **Unverified or hidden provider email fallback**: When a provider omits a verified email (for example GitHub with a private email or multi-tenant Microsoft without `xms_edov`), Nexus RAG Platform stores a 10-minute pending session and redirects to `/login/social/verify-email`. The user enters their email, verifies a 6-digit OTP (`purpose=social_email_verify`), and completes sign-in or account linking.
+- **Existing local password account linking**: A social login never silently merges into an existing password account. Instead, Nexus RAG Platform issues a 10-minute pending link token and redirects to `/login/social/link`, where the user authenticates with their existing password (and MFA if enabled) to confirm linking.
+- **Linked provider management**: Authenticated users can list linked providers via `GET /api/auth/social/links` and unlink via `DELETE /api/auth/social/links/{provider}`. Unlinking is blocked if it would remove the user's only sign-in method while `password_login_enabled=false`.
+- **Workspace & invitation provisioning**:
+  - If an open organization invitation matches the verified email (passed via `?invite=`), the user joins the invited organization without creating a separate personal workspace.
+  - Otherwise, when `AUTH_SELF_SIGNUP_ENABLED=true`, brand-new social users automatically receive an isolated personal workspace.
+  - Users in force-SSO organizations are blocked from social sign-in (`social_error=force_sso`).
+- **Deep links**: Optional relative `?next=/app/...` paths are validated, persisted on the OAuth attempt, and honored after `/login/social/callback`.
+- **Distinct error codes**: `cancelled` (user cancelled at provider), `state_expired`, `state_invalid`, `unverified_email`, `account_exists`, `force_sso`, and `failed`.

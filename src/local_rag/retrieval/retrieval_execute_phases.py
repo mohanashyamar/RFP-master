@@ -303,11 +303,22 @@ def maybe_apply_rescue(
     return rescue_phase, retrieval_ms, True
 
 
+def _acl_overfetch_top_k(max_results: int) -> int:
+    """Overfetch candidates for non-admin principals so restricted chunks cannot starve top-K."""
+    from local_rag.security.request_principal import get_request_principal
+
+    principal = get_request_principal()
+    if principal is not None and principal.is_platform_admin:
+        return max_results
+    return min(max(max_results * 4, max_results + 20), 200)
+
+
 def apply_acl_filter(
     phase: RankedPhase,
     *,
     retrieval_cfg: RetrievalConfig | None = None,
     threshold: float | None = None,
+    max_results: int | None = None,
 ) -> tuple[RankedPhase, int]:
     from local_rag.retrieval import _passes_confidence_gate
     from local_rag.security.document_acl import filter_results_by_document_acl
@@ -315,6 +326,8 @@ def apply_acl_filter(
     pre_acl_count = len(phase.ranked)
     ranked = filter_results_by_document_acl(phase.ranked)
     acl_filtered_count = pre_acl_count - len(ranked)
+    if max_results is not None and max_results > 0 and len(ranked) > max_results:
+        ranked = ranked[:max_results]
     status = phase.status
     message = phase.message
     top_score = phase.top_score
@@ -443,10 +456,11 @@ def execute_retrieval_pipeline(
 
     preflight = preflight_kb(skipped_large_corpus=bm25_skipped_large_corpus())
     plan = build_retrieval_plan(query, retrieval_cfg)
+    fetch_k = _acl_overfetch_top_k(max_results)
     raw_results, diagnostics, retrieval_ms, expansion = run_hybrid_search(
         query=query,
         query_variants=query_variants,
-        max_results=max_results,
+        max_results=fetch_k,
         where=where,
         retrieval_cfg=retrieval_cfg,
         plan=plan,
@@ -456,7 +470,7 @@ def execute_retrieval_pipeline(
         trace=trace,
         query=query,
         query_variants=query_variants,
-        max_results=max_results,
+        max_results=fetch_k,
         where=where,
         retrieval_cfg=retrieval_cfg,
         plan=plan,
@@ -470,7 +484,7 @@ def execute_retrieval_pipeline(
         reranker_impl=ctx.reranker,
         query=query,
         raw_results=raw_results,
-        max_results=max_results,
+        max_results=fetch_k,
         retrieval_cfg=retrieval_cfg,
         diagnostics=diagnostics,
         threshold=threshold,
@@ -481,7 +495,7 @@ def execute_retrieval_pipeline(
         trace=trace,
         query=query,
         query_variants=query_variants,
-        max_results=max_results,
+        max_results=fetch_k,
         where=where,
         retrieval_cfg=retrieval_cfg,
         plan=plan,
@@ -498,7 +512,7 @@ def execute_retrieval_pipeline(
             reranker_impl=ctx.reranker,
             query=query,
             raw_results=raw_results,
-            max_results=max_results,
+            max_results=fetch_k,
             retrieval_cfg=retrieval_cfg,
             diagnostics=diagnostics,
             threshold=threshold,
@@ -508,7 +522,7 @@ def execute_retrieval_pipeline(
     phase, retrieval_ms, used_rescue = maybe_apply_rescue(
         query=query,
         query_variants=query_variants,
-        max_results=max_results,
+        max_results=fetch_k,
         where=where,
         retrieval_cfg=retrieval_cfg,
         plan=plan,
@@ -522,6 +536,7 @@ def execute_retrieval_pipeline(
         phase,
         retrieval_cfg=retrieval_cfg,
         threshold=threshold,
+        max_results=max_results,
     )
     return finalize_retrieval_outcome(
         query=query,

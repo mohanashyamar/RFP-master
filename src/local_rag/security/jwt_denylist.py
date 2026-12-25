@@ -67,3 +67,23 @@ def is_access_token_jti_denied(jti: str) -> bool:
             exc,
         )
         return bool(url)
+
+
+def check_production_revocation_readiness() -> bool:
+    """Verify Redis-backed JWT revocation readiness.
+
+    Raises RuntimeError when SMARTD_REQUIRE_REDIS_REVOCATION=1 and REDIS_URL is unset.
+    Returns True if REDIS_URL is configured, False otherwise.
+    """
+    url = os.getenv("REDIS_URL", "").strip()
+    if url:
+        return True
+    require_redis = os.getenv("SMARTD_REQUIRE_REDIS_REVOCATION", "").strip().lower() in {"1", "true", "yes"}
+    if require_redis:
+        raise RuntimeError(
+            "REDIS_URL is required when SMARTD_REQUIRE_REDIS_REVOCATION=1 so logged-out access tokens are revoked immediately."
+        )
+    log.warning(
+        "[security] REDIS_URL is not set; access-token JTI revocation on logout is disabled until token expiry."
+    )
+    return False

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from local_rag.index.vector_validation import validate_in_values
+
 _TABLE_COLUMNS = frozenset({"org_id", "project_id", "source", "content_hash", "collection"})
+_KNOWN_OPS = frozenset({"$eq", "$in", "$contains"})
 
 
 def translate_logical_clause(
@@ -16,11 +19,16 @@ def translate_logical_clause(
     table_alias: str,
     translate_clause,
 ) -> tuple[str, list[Any]]:
+    raw_items = clause.get(op_key)
+    if raw_items is None:
+        return empty_sql, []
+    if not isinstance(raw_items, list):
+        return "FALSE", []
     parts: list[str] = []
     params: list[Any] = []
-    for item in clause.get(op_key) or []:
+    for item in raw_items:
         if not isinstance(item, dict):
-            continue
+            return "FALSE", []
         sql, bind = translate_clause(item, table_alias=table_alias)
         parts.append(f"({sql})")
         params.extend(bind)
@@ -35,16 +43,27 @@ def translate_table_predicate(
     *,
     table_alias: str,
 ) -> tuple[str | None, list[Any]]:
+    if not predicate or any(op not in _KNOWN_OPS for op in predicate):
+        return "FALSE", []
     column = f"{table_alias}.{key}"
-    if "$eq" in predicate:
-        return f"{column} = %s", [predicate["$eq"]]
-    if "$in" not in predicate:
+    clauses: list[str] = []
+    params: list[Any] = []
+    for op in sorted(predicate):
+        if op == "$eq":
+            clauses.append(f"{column} = %s")
+            params.append(predicate["$eq"])
+        elif op == "$in":
+            values = validate_in_values(predicate.get("$in"), field=key, op="$in")
+            if not values:
+                return "FALSE", []
+            placeholders = ", ".join(["%s"] * len(values))
+            clauses.append(f"{column} IN ({placeholders})")
+            params.extend(values)
+        else:
+            return "FALSE", []
+    if not clauses:
         return "FALSE", []
-    values = predicate.get("$in") or []
-    if not values:
-        return "FALSE", []
-    placeholders = ", ".join(["%s"] * len(values))
-    return f"{column} IN ({placeholders})", list(values)
+    return " AND ".join(clauses), params
 
 
 def translate_metadata_predicate(
@@ -53,26 +72,39 @@ def translate_metadata_predicate(
     *,
     table_alias: str,
 ) -> tuple[str | None, list[Any]]:
-    if "$eq" in predicate:
-        if key == "type":
-            return f"lower({table_alias}.metadata->>%s) = %s", [key, str(predicate["$eq"]).lower()]
-        return f"{table_alias}.metadata->>%s = %s", [key, str(predicate["$eq"])]
-    if "$contains" in predicate:
-        needle = str(predicate["$contains"])
-        escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        # Array membership for list metadata, substring for legacy comma-joined strings.
-        sql = (
-            f"((jsonb_typeof({table_alias}.metadata->%s) = 'array' AND {table_alias}.metadata->%s ? %s) "
-            f"OR (jsonb_typeof({table_alias}.metadata->%s) <> 'array' AND {table_alias}.metadata->>%s ILIKE %s ESCAPE '\\'))"
-        )
-        return sql, [key, key, needle, key, key, f"%{escaped}%"]
-    if "$in" not in predicate:
+    if not predicate or any(op not in _KNOWN_OPS for op in predicate):
         return "FALSE", []
-    values = predicate.get("$in") or []
-    if not values:
+    clauses: list[str] = []
+    params: list[Any] = []
+    for op in sorted(predicate):
+        if op == "$eq":
+            if key == "type":
+                clauses.append(f"lower({table_alias}.metadata->>%s) = %s")
+                params.extend([key, str(predicate["$eq"]).lower()])
+            else:
+                clauses.append(f"{table_alias}.metadata->>%s = %s")
+                params.extend([key, str(predicate["$eq"])])
+        elif op == "$contains":
+            needle = str(predicate["$contains"])
+            escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            clauses.append(
+                f"((jsonb_typeof({table_alias}.metadata->%s) = 'array' AND {table_alias}.metadata->%s ? %s) "
+                f"OR (jsonb_typeof({table_alias}.metadata->%s) <> 'array' AND {table_alias}.metadata->>%s ILIKE %s ESCAPE '\\'))"
+            )
+            params.extend([key, key, needle, key, key, f"%{escaped}%"])
+        elif op == "$in":
+            values = validate_in_values(predicate.get("$in"), field=key, op="$in")
+            if not values:
+                return "FALSE", []
+            placeholders = ", ".join(["%s"] * len(values))
+            clauses.append(f"{table_alias}.metadata->>%s IN ({placeholders})")
+            params.append(key)
+            params.extend(str(value) for value in values)
+        else:
+            return "FALSE", []
+    if not clauses:
         return "FALSE", []
-    placeholders = ", ".join(["%s"] * len(values))
-    return f"{table_alias}.metadata->>%s IN ({placeholders})", [key, *[str(value) for value in values]]
+    return " AND ".join(clauses), params
 
 
 def translate_field_predicate(

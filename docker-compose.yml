@@ -1,4 +1,4 @@
-# SmartD / RAG Studio — service base (images + volumes).
+# Nexus RAG Platform — service base (images + volumes).
 #
 # Postgres (pgvector) starts by default — no profile required.
 # Prefer make dev or make prod (same RaaS stack: --profile chroma --profile pgvector).
@@ -8,6 +8,12 @@
 #
 # Image versions are managed in versions.env — edit there, not here.
 # versions.env is loaded via --env-file in the Makefile and compose commands.
+
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 x-api-image: &api-image
   build:
@@ -27,7 +33,7 @@ x-api-shared-env: &api-shared-env
   CHROMA_PORT: "8000"
   ACTIVE_VECTOR_BACKEND: ${ACTIVE_VECTOR_BACKEND:-pgvector}
   PGVECTOR_DSN: ${PGVECTOR_DSN:-${DATABASE_URL:-}}
-  REDIS_URL: redis://redis:6379/0
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
   INGEST_QUEUE_ENABLED: "1"
   SMARTD_API_KEY: ${SMARTD_API_KEY:-}
   SMARTD_API_KEYS: ${SMARTD_API_KEYS:-}
@@ -48,8 +54,8 @@ x-api-shared-env: &api-shared-env
   INGEST_PARSE_MAX_SECTION_BYTES: ${INGEST_PARSE_MAX_SECTION_BYTES:-33554432}
   INGEST_PARSE_MAX_FILE_BYTES: ${INGEST_PARSE_MAX_FILE_BYTES:-134217728}
   MODELS_ROOT: ${MODELS_ROOT:-/models}
-  TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
-  TRUSTED_PROXY_HOSTS: ${TRUSTED_PROXY_HOSTS:-ui}
+  TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12}
+  TRUSTED_PROXY_HOSTS: ${TRUSTED_PROXY_HOSTS:-ui,ui-green,edge}
 
 x-api-volumes: &api-volumes
   - smartd-projects:/app/projects
@@ -77,7 +83,14 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 5
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: ${POSTGRES_MEMORY:-768M}
 
   chroma:
     profiles: ["chroma"]
@@ -99,22 +112,45 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 5
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: ${CHROMA_MEMORY:-512M}
 
   redis:
     image: redis:${REDIS_VERSION}
-    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - 'if [ -n "$${REDIS_PASSWORD:-}" ]; then exec redis-server /usr/local/etc/redis/redis.conf --requirepass "$$REDIS_PASSWORD"; else exec redis-server /usr/local/etc/redis/redis.conf; fi'
     volumes:
       - smartd-redis-data:/data
       - ./docker/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
     expose:
       - "6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test:
+        [
+          "CMD-SHELL",
+          'if [ -n "$${REDIS_PASSWORD:-}" ]; then REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping; else redis-cli ping; fi',
+        ]
       interval: 10s
       timeout: 5s
       retries: 5
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: ${REDIS_MEMORY:-256M}
 
   bge:
     build:
@@ -154,11 +190,17 @@ services:
       timeout: 10s
       start_period: 180s
       retries: 5
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    logging: *default-logging
     restart: unless-stopped
     deploy:
       resources:
         limits:
-          memory: ${BGE_SERVER_MEMORY:-14G}
+          memory: ${BGE_SERVER_MEMORY:-2G}
 
   api:
     <<: *api-image
@@ -195,11 +237,17 @@ services:
       timeout: 10s
       start_period: 60s
       retries: 5
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    logging: *default-logging
     restart: unless-stopped
     deploy:
       resources:
         limits:
-          memory: ${API_MEMORY:-12G}
+          memory: ${API_MEMORY:-1280M}
 
   mcp-gateway:
     <<: *api-image
@@ -238,11 +286,17 @@ services:
       timeout: 10s
       start_period: 120s
       retries: 5
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    logging: *default-logging
     restart: unless-stopped
     deploy:
       resources:
         limits:
-          memory: ${API_MEMORY:-12G}
+          memory: ${MCP_MEMORY:-${API_MEMORY:-512M}}
 
   ingest-worker:
     # Local load testing: docker compose up --scale ingest-worker=N (K8s uses KEDA ScaledObject)
@@ -261,7 +315,7 @@ services:
     environment:
       CHROMA_HOST: chroma
       CHROMA_PORT: "8000"
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       INGEST_QUEUE_ENABLED: "1"
       MODEL_SERVER_EMBED_URL: http://bge:8002
       MODEL_SERVER_RERANK_URL: http://bge:8002
@@ -297,11 +351,17 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 3
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    logging: *default-logging
     restart: unless-stopped
     deploy:
       resources:
         limits:
-          memory: 8G
+          memory: ${INGEST_MEMORY:-1G}
 
   ui:
     build:
@@ -317,12 +377,18 @@ services:
       MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-100}
     ports:
       - "${SMARTD_HTTP_PORT:-8080}:8080"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    logging: *default-logging
     restart: unless-stopped
     deploy:
       resources:
         limits:
-          memory: 512M
-          cpus: "1"
+          memory: ${UI_MEMORY:-256M}
+          cpus: "${UI_CPUS:-1}"
 
 volumes:
   smartd-postgres-data:

@@ -27,6 +27,7 @@ __all__ = [
 ]
 from local_rag.logger import log
 from local_rag.org.isolation import OrgIsolationError
+from local_rag.eval.faithfulness import evaluate_faithfulness
 from local_rag.tool_output_sanitize import sanitize_generation_answer
 from local_rag.workspace.scoped_generate import (
     ScopedGenerateContext,
@@ -34,7 +35,12 @@ from local_rag.workspace.scoped_generate import (
     prepare_scoped_generate,
     stream_scoped_answer,
 )
-from local_rag.workspace.scoped_search import ScopedSearchOutcome, execute_scoped_search
+from local_rag.workspace.scoped_search import (
+    ScopedSearchHit,
+    ScopedSearchOutcome,
+    ScopedSearchSummary,
+    execute_scoped_search,
+)
 from api.services.retrieval_metadata import retrieval_metadata_payload
 
 
@@ -78,6 +84,7 @@ def _search_results_payload(
     org_id: str,
     scope_node_id: str,
     outcome: ScopedSearchOutcome,
+    agentic_trace: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     meta = outcome.retrieval_meta
     metadata: dict[str, object] = {"bm25_stale": _bm25_stale_flag()}
@@ -97,11 +104,74 @@ def _search_results_payload(
                 "project_id": hit.project_id,
                 "document": hit.result.document,
                 "source": hit.result.source,
+                "doc_type": hit.result.doc_type,
+                "page": hit.result.page,
                 "score": hit.result.rerank_score,
+                "bboxes": list(getattr(hit.result, "bboxes", None) or []),
+                "section_heading": str(getattr(hit.result, "section_heading", "") or ""),
             }
             for hit in outcome.hits
         ],
+        **({"agentic_trace": agentic_trace} if agentic_trace is not None else {}),
     }
+
+
+def _execute_org_agentic_search(
+    scope: OrgScopeContext,
+    *,
+    query: str,
+    max_results: int,
+    where: dict[str, Any] | None,
+    max_steps: int = 3,
+) -> tuple[ScopedSearchOutcome, dict[str, Any]]:
+    from local_rag.retrieval.agentic import run_agentic_retrieval
+
+    def _scoped_search_fn(sub_query: str, top_k: int, sub_where: dict[str, Any] | None):
+        sub_outcome = execute_scoped_search(
+            scope.project_ids,
+            query=sub_query,
+            max_results=top_k,
+            where=sub_where,
+            scope_node_id=scope.scope_node_id,
+        )
+        if sub_outcome.status == "isolation_error":
+            raise OrgIsolationError(sub_outcome.message or "Organization isolation error.")
+        results = []
+        for hit in sub_outcome.hits:
+            if not hit.result.project_id:
+                hit.result.project_id = hit.project_id
+            results.append(hit.result)
+        return results
+
+    agentic_res = run_agentic_retrieval(
+        question=query,
+        org_id=scope.org_id,
+        max_results=max_results,
+        where=where,
+        search_fn=_scoped_search_fn,
+        max_steps=max_steps,
+    )
+    hits = [
+        ScopedSearchHit(
+            project_id=str(r.project_id or (scope.project_ids[0] if scope.project_ids else "")),
+            result=r,
+        )
+        for r in agentic_res.outcome.results
+    ]
+    scoped_outcome = ScopedSearchOutcome(
+        status=agentic_res.outcome.status,
+        message=agentic_res.outcome.message,
+        hits=hits,
+        project_ids=list(scope.project_ids),
+        summary=ScopedSearchSummary(
+            total_projects=len(scope.project_ids),
+            searched_projects=len(scope.project_ids),
+            matched_projects=len({h.project_id for h in hits if h.project_id}),
+            total_hits=len(hits),
+        ),
+        retrieval_meta=agentic_res.outcome.metadata,
+    )
+    return scoped_outcome, agentic_res.trace.to_dict()
 
 
 def run_org_search(
@@ -111,6 +181,8 @@ def run_org_search(
     max_results: int,
     where: dict[str, Any] | None,
     query_variants: list[str] | None = None,
+    agentic: bool = False,
+    agentic_max_steps: int = 3,
 ) -> dict[str, Any]:
     if not scope.project_ids:
         log.warning("Org search scope is empty org_id=%s scope_node_id=%s", scope.org_id, scope.scope_node_id)
@@ -126,15 +198,25 @@ def run_org_search(
                 summary=None,
             ),
         )
+    agentic_trace: dict[str, Any] | None = None
     try:
-        outcome = execute_scoped_search(
-            scope.project_ids,
-            query=query,
-            max_results=max_results,
-            where=where,
-            scope_node_id=scope.scope_node_id,
-            query_variants=query_variants,
-        )
+        if agentic:
+            outcome, agentic_trace = _execute_org_agentic_search(
+                scope,
+                query=query,
+                max_results=max_results,
+                where=where,
+                max_steps=agentic_max_steps,
+            )
+        else:
+            outcome = execute_scoped_search(
+                scope.project_ids,
+                query=query,
+                max_results=max_results,
+                where=where,
+                scope_node_id=scope.scope_node_id,
+                query_variants=query_variants,
+            )
     except Exception as exc:
         log.error("Org search failed org_id=%s scope_node_id=%s error=%s", scope.org_id, scope.scope_node_id, exc, exc_info=True)
         raise
@@ -145,6 +227,7 @@ def run_org_search(
         org_id=scope.org_id,
         scope_node_id=scope.scope_node_id,
         outcome=outcome,
+        agentic_trace=agentic_trace,
     )
 
 
@@ -155,8 +238,47 @@ def prepare_org_generate(
     max_results: int,
     where: dict[str, Any] | None,
     query_variants: list[str] | None = None,
+    agentic: bool = False,
+    agentic_max_steps: int = 3,
 ) -> ScopedGenerateContext:
     try:
+        if agentic:
+            from local_rag.project.loader import load_manifest
+            from local_rag.workspace.scoped_generate import (
+                ScopedGeneratePlan,
+                _display_name_for_project,
+                _retrieval_outcome_from_hits,
+                resolve_generator_project_id,
+            )
+
+            search_outcome, agentic_trace = _execute_org_agentic_search(
+                scope,
+                query=question,
+                max_results=max_results,
+                where=where,
+                max_steps=agentic_max_steps,
+            )
+            retrieval_outcome = _retrieval_outcome_from_hits(search_outcome, search_outcome.hits)
+            if search_outcome.retrieval_meta is not None:
+                retrieval_outcome.metadata = search_outcome.retrieval_meta
+            gen_pid = resolve_generator_project_id(scope.scope_node_id, search_outcome.hits)
+            gen_manifest = load_manifest(gen_pid) if gen_pid else None
+            plan = ScopedGeneratePlan(
+                scope_node_id=scope.scope_node_id,
+                scope_node_type="org",
+                generator_project_id=gen_pid,
+                generator_display_name=_display_name_for_project(gen_pid) if gen_pid else None,
+                project_ids=list(scope.project_ids),
+            )
+            ctx = ScopedGenerateContext(
+                plan=plan,
+                search_outcome=search_outcome,
+                retrieval_outcome=retrieval_outcome,
+                ranked_results=[h.result for h in search_outcome.hits],
+                manifest=gen_manifest.to_dict() if gen_manifest is not None else None,
+            )
+            ctx.agentic_trace = agentic_trace  # type: ignore[attr-defined]
+            return ctx
         ctx = prepare_scoped_generate(
             scope_node_id=scope.scope_node_id,
             query=question,
@@ -219,10 +341,16 @@ def org_generate_payload(
                 "project_id": hit.project_id,
                 "document": hit.result.document,
                 "source": hit.result.source,
+                "doc_type": hit.result.doc_type,
+                "page": hit.result.page,
                 "score": hit.result.rerank_score,
+                "bboxes": list(getattr(hit.result, "bboxes", None) or []),
+                "section_heading": str(getattr(hit.result, "section_heading", "") or ""),
             }
             for hit in hits
         ],
+        "faithfulness": evaluate_faithfulness(safe_answer, [hit.result for hit in hits]).to_dict(),
+        **({"agentic_trace": getattr(ctx, "agentic_trace", None)} if getattr(ctx, "agentic_trace", None) is not None else {}),
     }
 
 
@@ -233,6 +361,8 @@ async def run_org_generate(
     max_results: int,
     where: dict[str, Any] | None,
     query_variants: list[str] | None = None,
+    agentic: bool = False,
+    agentic_max_steps: int = 3,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     ctx = prepare_org_generate(
@@ -241,6 +371,8 @@ async def run_org_generate(
         max_results=max_results,
         where=where,
         query_variants=query_variants,
+        agentic=agentic,
+        agentic_max_steps=agentic_max_steps,
     )
     if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES:
         return org_generate_payload(

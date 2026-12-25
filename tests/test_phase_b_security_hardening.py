@@ -61,7 +61,7 @@ def test_log_insecure_api_warning_emits_when_active(monkeypatch: pytest.MonkeyPa
     reset_runtime_security_flags_for_tests()
     monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "dev-docker")
     monkeypatch.setenv("SMARTD_ALLOW_INSECURE_API", "true")
-    with patch("local_rag.logger.log.warning") as mock_warning:
+    with patch("local_rag.logger.log.warning", autospec=True) as mock_warning:
         log_insecure_api_warning_if_enabled()
     mock_warning.assert_called_once()
     reset_runtime_security_flags_for_tests()
@@ -69,7 +69,7 @@ def test_log_insecure_api_warning_emits_when_active(monkeypatch: pytest.MonkeyPa
 
 def test_warn_platform_scoped_api_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SMARTD_API_KEYS", '{"k1": ["*"], "k2": ["org-a"]}')
-    with patch("local_rag.logger.log.warning") as mock_warning:
+    with patch("local_rag.logger.log.warning", autospec=True) as mock_warning:
         warn_platform_scoped_api_keys()
     mock_warning.assert_called_once()
     assert mock_warning.call_args[0][1] == 1
@@ -88,8 +88,8 @@ def test_assert_caller_may_access_org_requires_membership_when_principal_without
     )
     try:
         with (
-            patch("api.deps.org_role.load_user_scope_snapshot", return_value=snapshot),
-            patch("api.deps.api_key_scope.is_org_active", return_value=True),
+            patch("api.deps.org_role.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+            patch("api.deps.api_key_scope.is_org_active", return_value=True, autospec=True),
         ):
             with pytest.raises(HTTPException) as exc:
                 assert_caller_may_access_org("org-a")
@@ -104,7 +104,7 @@ def test_api_key_org_member_bypasses_node_write_acl() -> None:
     bind_request_api_key_scope(frozenset({"org-a"}))
     bind_request_api_key_org_roles({"org-a": "member"})
     try:
-        with patch("local_rag.workspace.access.load_workspace") as mock_ws:
+        with patch("local_rag.workspace.access.load_workspace", autospec=True) as mock_ws:
             node = type("Node", (), {"permissions": {"write": ["alice-only"]}, "id": "n1"})()
             manifest = type(
                 "Ws",
@@ -117,6 +117,7 @@ def test_api_key_org_member_bypasses_node_write_acl() -> None:
             with patch(
                 "local_rag.workspace.access.structure_node_for_project",
                 return_value=("org-a", "n1"),
+                autospec=True,
             ):
                 assert_project_write_access("lib-a")
     finally:
@@ -128,7 +129,7 @@ def test_jwt_without_node_grant_denied_for_restricted_write() -> None:
     principal = RequestPrincipal(user_id="bob", is_platform_admin=False, email="bob@example.com")
     bind_request_api_key_scope(None)
     bind_request_api_key_org_roles(None)
-    with patch("local_rag.workspace.access.load_workspace") as mock_ws:
+    with patch("local_rag.workspace.access.load_workspace", autospec=True) as mock_ws:
         node = type("Node", (), {"permissions": {"write": ["alice-only"]}, "id": "n1"})()
         manifest = type(
             "Ws",
@@ -141,10 +142,12 @@ def test_jwt_without_node_grant_denied_for_restricted_write() -> None:
         with patch(
             "local_rag.workspace.access.structure_node_for_project",
             return_value=("org-a", "n1"),
+            autospec=True,
         ):
             with patch(
                 "local_rag.workspace.access.get_request_principal",
                 return_value=principal,
+                autospec=True,
             ):
                 with pytest.raises(AccessDeniedError):
                     assert_project_write_access("lib-a")

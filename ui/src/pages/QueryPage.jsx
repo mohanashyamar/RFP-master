@@ -10,6 +10,9 @@ import { FeedbackButtons } from '../components/FeedbackButtons'
 import { QueryHistoryList } from '../components/QueryHistoryList'
 import { RetrievalStatusBanner } from '../components/RetrievalStatusBanner'
 import { SearchPassageList } from '../components/SearchPassageList'
+import { CitationPreviewDrawer } from '../components/citations/CitationPreviewDrawer'
+import { FaithfulnessBadge } from '../components/eval/FaithfulnessBadge'
+import { AgenticTracePanel } from '../components/query/AgenticTracePanel'
 import { useQueryHistory } from '../hooks/useQueryHistory'
 import { useStreamAbort } from '../hooks/useStreamAbort'
 import { useOrg } from '../context/OrgContext'
@@ -86,10 +89,14 @@ export default function QueryPage() {
   const [answer, setAnswer] = useState('')
   const [sources, setSources] = useState([])
   const [resultRows, setResultRows] = useState([])
+  const [faithfulness, setFaithfulness] = useState(null)
+  const [agenticMode, setAgenticMode] = useState(false)
+  const [agenticTrace, setAgenticTrace] = useState(null)
   const [searching, setSearching] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState('')
   const [openCitation, setOpenCitation] = useState('')
+  const [activeCitation, setActiveCitation] = useState(null)
   const [sourceOptions, setSourceOptions] = useState([])
   const historyKey = `product-query-${projectId || scopeNodeId || 'none'}`
   const { history, pushQuery, clearHistory } = useQueryHistory(historyKey)
@@ -104,6 +111,8 @@ export default function QueryPage() {
     markOnboardingStep(user?.user_id, 'citation')
     setOpenCitation(source)
     const match = passages.findIndex((row) => row.source === source)
+    const matchedRow = match >= 0 ? passages[match] : resultRows.find((row) => row.source === source)
+    setActiveCitation(matchedRow || { source, page: 1, bboxes: [] })
     const target = document.getElementById(`citation-${match >= 0 ? match : 0}`)
     target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
@@ -124,6 +133,8 @@ export default function QueryPage() {
     setAnswer('')
     setSources([])
     setResultRows([])
+    setFaithfulness(null)
+    setAgenticTrace(null)
   }
 
   useEffect(() => {
@@ -190,11 +201,14 @@ export default function QueryPage() {
         activeOrgId,
         signal,
         maxResults,
+        agentic: agenticMode,
         setGenerating,
         resetSearchFeedback,
         setAnswer,
         setSources,
         setResultRows,
+        setFaithfulness,
+        setAgenticTrace,
         setError,
         setters: searchSetters,
       })
@@ -348,6 +362,17 @@ export default function QueryPage() {
           >
             {searching ? 'Searching…' : 'Search passages'}
           </button>
+          <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={agenticMode}
+              disabled={!kbReady || generating}
+              onChange={(e) => setAgenticMode(e.target.checked)}
+              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              aria-label="Agentic Multi-Hop"
+            />
+            <span>Agentic Multi-Hop</span>
+          </label>
           <button
             type="button"
             disabled={isQueryActionDisabled({ ...actionDisabledBase, busy: generating })}
@@ -409,6 +434,12 @@ export default function QueryPage() {
             {answer || (generating ? '…' : '')}
             {generating && <span className="inline-block w-2 h-4 bg-indigo-400 animate-pulse ml-0.5 align-middle" />}
           </p>
+          {!generating && faithfulness ? (
+            <FaithfulnessBadge faithfulness={faithfulness} />
+          ) : null}
+          {!generating && agenticTrace ? (
+            <AgenticTracePanel trace={agenticTrace} />
+          ) : null}
           <AnswerSources
             sources={sources}
             results={resultRows}
@@ -440,9 +471,21 @@ export default function QueryPage() {
             libraries={libraries}
             showLibrary={useScope}
             highlightSource={openCitation}
+            onSelectPassage={(row) => {
+              markOnboardingStep(user?.user_id, 'citation')
+              setOpenCitation(row.source || '')
+              setActiveCitation(row)
+            }}
           />
         </details>
       )}
+      <CitationPreviewDrawer
+        open={Boolean(activeCitation)}
+        onClose={() => setActiveCitation(null)}
+        citation={activeCitation}
+        projectId={activeCitation?.project_id || projectId}
+        orgId={activeOrgId}
+      />
     </div>
   )
 }

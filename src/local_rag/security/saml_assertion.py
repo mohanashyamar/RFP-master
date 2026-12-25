@@ -43,22 +43,29 @@ def _local(tag: str) -> str:
 
 
 def assertion_element(root: ET.Element) -> ET.Element:
+    if root.find(".//saml:EncryptedAssertion", SAML_NS) is not None:
+        raise ValueError(
+            "Encrypted SAML assertions are not supported. Configure your IdP to send signed, unencrypted assertions."
+        )
     if _local(root.tag) == "Assertion":
         return root
-    assertion = root.find(".//saml:Assertion", SAML_NS)
-    if assertion is None:
-        raise ValueError("SAML response did not include an assertion.")
-    return assertion
+    if _local(root.tag) != "Response":
+        raise ValueError("SAML signed element must be an Assertion or Response.")
+    # Signature-wrapping guard: only accept a direct Assertion child of the signed Response
+    direct_assertions = [child for child in root if _local(child.tag) == "Assertion"]
+    if len(direct_assertions) != 1:
+        raise ValueError("SAML response must contain exactly one direct Assertion element.")
+    return direct_assertions[0]
 
 
 def _validate_response_binding(root: ET.Element, *, acs_url: str, request_id: str) -> None:
     if _local(root.tag) != "Response":
         return
     destination = (root.attrib.get("Destination") or "").strip()
-    if destination and destination != acs_url:
+    if not destination or destination != acs_url:
         raise ValueError("SAML destination mismatch.")
     response_in_response_to = (root.attrib.get("InResponseTo") or "").strip()
-    if response_in_response_to and response_in_response_to != request_id:
+    if not response_in_response_to or response_in_response_to != request_id:
         raise ValueError("SAML InResponseTo mismatch.")
 
 

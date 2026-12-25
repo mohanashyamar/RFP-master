@@ -73,3 +73,36 @@ def start_trial_session(request: Request):
         "org_id": demo_org_id(),
         "is_trial": True,
     }
+
+
+def purge_expired_trial_users() -> int:
+    """Remove expired passwordless trial accounts and cascade their org grants and refresh tokens."""
+    from local_rag.db.postgres import ensure_schema, get_postgres_connection, is_postgres_store_enabled
+    from local_rag.security.trial_access import TRIAL_EMAIL_DOMAIN, trial_session_minutes
+
+    if not is_postgres_store_enabled():
+        return 0
+    grace_minutes = trial_session_minutes() + 15
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        rows = conn.execute(
+            """
+            DELETE FROM users u
+            WHERE u.password_login_enabled = false
+              AND u.email LIKE %s
+              AND NOT EXISTS (
+                  SELECT 1 FROM refresh_tokens rt
+                  WHERE rt.user_id = u.id
+                    AND rt.revoked_at IS NULL
+                    AND rt.expires_at > now()
+              )
+              AND u.created_at < now() - (%s || ' minutes')::interval
+            RETURNING u.id
+            """,
+            (f"trial-%@{TRIAL_EMAIL_DOMAIN}", str(grace_minutes)),
+        ).fetchall()
+        conn.commit()
+    count = len(rows)
+    if count:
+        log.info("[trial] Purged expired trial users count=%d", count)
+    return count

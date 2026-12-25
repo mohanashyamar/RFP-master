@@ -7,11 +7,14 @@ from typing import Any, Callable
 from local_rag.db_crypto import collection_add_batch
 from local_rag.index.bm25_store import decode_stored_hit
 from local_rag.index.dense.chroma_client_helpers import merge_org_chroma_where, resolve_chroma_org_id
+from local_rag.index.engines._helpers import payload_org_id
 from local_rag.index.filters import IndexFilter
 from local_rag.index.parent_child import search_result_from_stored_hit
 from local_rag.index.types import SearchResult, similarity_from_chroma_cosine_distance
+from local_rag.index.vector_validation import validate_parallel_lengths, validate_vector_batch
 from local_rag.ingest.source_key import source_lookup_keys
 from local_rag.logger import log
+from local_rag.org.isolation import OrgIsolationError
 from local_rag.runtime_config.access import active_rag_config
 
 
@@ -78,9 +81,16 @@ class ChromaDenseStore:
         documents: list[str],
         metadatas: list[dict],
     ) -> None:
-        if not documents:
+        if not documents and not ids and not metadatas:
             return
-        batch_size = active_rag_config().ingest.batch_size
+        validate_parallel_lengths(ids=ids, documents=documents, metadatas=metadatas)
+        batch_org = payload_org_id(metadatas[0])
+        for index, meta in enumerate(metadatas):
+            if payload_org_id(meta) != batch_org:
+                raise OrgIsolationError(
+                    f"cross-org upsert blocked in chroma dense store at index {index}"
+                )
+        batch_size = max(1, int(active_rag_config().ingest.batch_size))
         embed_fn = self._embed_documents
         for start in range(0, len(documents), batch_size):
             end = start + batch_size
@@ -130,8 +140,13 @@ class ChromaDenseStore:
         org_id: str | None = None,
     ) -> list[SearchResult]:
         oid = resolve_chroma_org_id(org_id=org_id, filters=filters, operation="query_by_text")
+        if top_k <= 0:
+            return []
         where = merge_org_chroma_where(oid, filters)
-        embeddings = self._embed_query([query])
+        raw_embeddings = self._embed_query([query])
+        embeddings, _ = validate_vector_batch(raw_embeddings)
+        if not embeddings:
+            raise ValueError("query embedding must not be empty")
         kwargs: dict = {
             "query_embeddings": embeddings,
             "n_results": top_k,
@@ -144,20 +159,24 @@ class ChromaDenseStore:
         collection_name = str(getattr(self._collection, "name", "") or "chroma")
         repair_chroma_collection(self._collection, cache_key=f"chroma-store:{collection_name}")
         res = self._collection.query(**kwargs)
-        docs = res["documents"][0]
-        metas = res["metadatas"][0]
-        dists = res["distances"][0]
+        doc_rows = res.get("documents") or []
+        if not doc_rows:
+            return []
+        docs = doc_rows[0]
+        metas = (res.get("metadatas") or [[]])[0]
+        dists = (res.get("distances") or [[]])[0]
         id_rows = (res.get("ids") or [[]])[0]
         hits: list[SearchResult] = []
         for index, doc in enumerate(docs):
-            meta = metas[index]
+            meta = metas[index] if index < len(metas) else {}
             chunk_id = id_rows[index] if index < len(id_rows) else ""
             doc, meta = decode_stored_hit(doc, meta)
+            dist = dists[index] if index < len(dists) else 1.0
             hits.append(search_result_from_stored_hit(
                 doc,
                 meta,
                 chunk_id=chunk_id or "",
-                vector_score=round(similarity_from_chroma_cosine_distance(dists[index]), 4),
+                vector_score=round(similarity_from_chroma_cosine_distance(dist), 4),
             ))
         return hits
 
@@ -172,7 +191,7 @@ class ChromaDenseStore:
         oid = resolve_chroma_org_id(org_id=org_id, operation="iter_all_chunks")
         where = merge_org_chroma_where(oid, None)
         offset = 0
-        capped = max(1, batch_size)
+        capped = max(1, int(batch_size))
         while True:
             row = self._collection.get(
                 where=where,

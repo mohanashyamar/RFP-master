@@ -110,7 +110,7 @@ class QdrantBm25Backend:
         )
         return KBStatus(
             ready=True,
-            chunk_count=store.count(),
+            chunk_count=store.count(org_id=org_id) if org_id else 0,
             source_files=source_files,
             embedding_model=config.EMBEDDING_MODEL,
             db_path=store._url,

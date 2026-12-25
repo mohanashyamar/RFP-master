@@ -130,7 +130,7 @@ def try_incremental_bm25_update(
         ids, documents, metadatas = loaded
         if not ids and not added_ids:
             return False
-        ids, documents, metadatas = _apply_bm25_deletions(ids, documents, metadatas, deleted_ids)
+        ids, documents, metadatas = _apply_bm25_deletions(ids, documents, metadatas, list(deleted_ids) + list(added_ids))
         if not _append_bm25_additions(collection, ids, documents, metadatas, added_ids):
             return False
         if not documents:

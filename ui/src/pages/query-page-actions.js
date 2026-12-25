@@ -90,11 +90,14 @@ export const runGenerate = async ({
   activeOrgId,
   signal,
   maxResults = 8,
+  agentic = false,
   setGenerating,
   resetSearchFeedback,
   setAnswer,
   setSources,
   setResultRows,
+  setFaithfulness,
+  setAgenticTrace,
   setError,
   setters,
 }) => {
@@ -111,6 +114,8 @@ export const runGenerate = async ({
   setAnswer('')
   setSources([])
   setResultRows([])
+  if (setFaithfulness) setFaithfulness(null)
+  if (setAgenticTrace) setAgenticTrace(null)
   try {
     const trimmed = query.trim()
     const onDone = (payload) => {
@@ -126,6 +131,8 @@ export const runGenerate = async ({
       }
       setResultRows(rows)
       setSources(resolveAnswerSources(payload.sources, rows))
+      if (setFaithfulness) setFaithfulness(payload.faithfulness ?? null)
+      if (setAgenticTrace) setAgenticTrace(payload.agentic_trace ?? null)
       if (rows.length) {
         setters.setPassages(rows.map(normalizeSearchResult))
       }
@@ -143,6 +150,7 @@ export const runGenerate = async ({
             maxResults,
             generate: true,
             filters,
+            agentic,
           }),
           {
             onToken: (token) => setAnswer((prev) => prev + token),
@@ -156,7 +164,7 @@ export const runGenerate = async ({
         )
       : consumeGenerateStream(
           `/api/projects/${encodeURIComponent(projectId)}/generate/stream`,
-          buildProjectGenerateBody({ query: trimmed, maxResults, filters }),
+          buildProjectGenerateBody({ query: trimmed, maxResults, filters, agentic }),
           {
             onToken: (token) => setAnswer((prev) => prev + token),
             onDone,

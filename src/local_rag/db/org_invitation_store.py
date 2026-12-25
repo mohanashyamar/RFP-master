@@ -130,6 +130,24 @@ def get_invitation_for_org(org_id: str, invitation_id: str) -> OrgInvitation | N
     return _row_to_invitation(row) if row is not None else None
 
 
+def get_invitation_by_id(invitation_id: str) -> OrgInvitation | None:
+    _require_postgres()
+    inv_id = (invitation_id or "").strip()
+    if not inv_id:
+        return None
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        row = conn.execute(
+            f"""
+            SELECT {_COLUMNS}
+            FROM org_invitations
+            WHERE id = %s
+            """,
+            (inv_id,),
+        ).fetchone()
+    return _row_to_invitation(row) if row is not None else None
+
+
 def get_invitation_by_token(token: str) -> OrgInvitation | None:
     _require_postgres()
     token_value = (token or "").strip()
@@ -219,3 +237,45 @@ def mark_invitation_accepted(invitation_id: str) -> bool:
         ).fetchone()
         conn.commit()
     return row is not None
+
+
+def has_accepted_invitation(org_id: str, email: str) -> bool:
+    """Return True if email has an accepted invitation for org_id."""
+    if not is_postgres_store_enabled():
+        return False
+    oid = (org_id or "").strip().lower()
+    normalized = (email or "").strip().lower()
+    if not oid or not normalized:
+        return False
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        row = conn.execute(
+            """
+            SELECT 1 FROM org_invitations
+            WHERE org_id = %s AND email = %s AND accepted_at IS NOT NULL
+            LIMIT 1
+            """,
+            (oid, normalized),
+        ).fetchone()
+    return row is not None
+
+
+def purge_expired_invitations(*, older_than_days: int = 30) -> int:
+    """Delete expired, revoked, or accepted invitation rows older than retention."""
+    if not is_postgres_store_enabled():
+        return 0
+    cutoff = datetime.now(UTC) - timedelta(days=max(1, int(older_than_days)))
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        rows = conn.execute(
+            """
+            DELETE FROM org_invitations
+            WHERE (accepted_at IS NOT NULL AND accepted_at < %s)
+               OR (revoked_at IS NOT NULL AND revoked_at < %s)
+               OR (expires_at < %s)
+            RETURNING id
+            """,
+            (cutoff, cutoff, cutoff),
+        ).fetchall()
+        conn.commit()
+    return len(rows)

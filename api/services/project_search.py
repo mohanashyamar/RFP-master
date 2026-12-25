@@ -51,8 +51,12 @@ def _search_under_scope(
             {
                 "document": r.document,
                 "source": r.source,
+                "doc_type": r.doc_type,
+                "page": r.page,
                 "score": r.rerank_score,
                 "project_id": project_id or None,
+                "bboxes": list(getattr(r, "bboxes", None) or []),
+                "section_heading": str(getattr(r, "section_heading", "") or ""),
             }
             for r in display
         ],

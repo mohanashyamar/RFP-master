@@ -122,9 +122,9 @@ def _load_from_json_corpus(json_path: Path, *, db_path: Path) -> dict | None:
         read_verified_local_json,
         read_verified_sidecar,
     )
-    from local_rag.index.bm25_object_storage import read_bm25_sidecar
+    from local_rag.index.bm25_object_storage import read_bm25_inline_json, read_bm25_sidecar
 
-    # Fast path: inline-HMAC format (single-file, one atomic write).
+    # Fast path: inline-HMAC format (single-file, one atomic write, local or remote).
     if json_path.is_file():
         try:
             raw_text = json_path.read_text(encoding="utf-8")
@@ -132,6 +132,9 @@ def _load_from_json_corpus(json_path: Path, *, db_path: Path) -> dict | None:
                 return parse_bm25_corpus_payload(raw_text)
         except OSError:
             pass
+    remote_inline = read_bm25_inline_json(db_path)
+    if remote_inline is not None and _verify_inline_hmac(remote_inline):
+        return parse_bm25_corpus_payload(remote_inline)
 
     # Fallback: two-file sidecar format (backward compat with older builds).
     _, hmac_path = _bm25_paths(db_path)
@@ -262,7 +265,7 @@ def search_bm25_payload(
     n_results: int,
     where: dict | None = None,
 ) -> list[SearchResult]:
-    if not payload:
+    if not payload or n_results <= 0:
         return []
     tokenized_query = tokenize_for_bm25(query)
     bm25 = payload["index"]
@@ -299,16 +302,29 @@ def search_bm25_payload(
     return results
 
 
-def _metadata_matches_where(meta: dict | None, where: dict | None) -> bool:
+def _metadata_matches_where(
+    meta: dict | None,
+    where: dict | None,
+    *,
+    _depth: int = 0,
+) -> bool:
+    from local_rag.index.vector_validation import MAX_FILTER_DEPTH
+
+    if _depth > MAX_FILTER_DEPTH:
+        return False
     if where is None:
         return True
     if not isinstance(where, dict):
         return False
     metadata = meta or {}
-    if "$and" in where:
-        return _matches_boolean_clauses(metadata, where.get("$and"), require_all=True)
-    if "$or" in where:
-        return _matches_boolean_clauses(metadata, where.get("$or"), require_all=False)
+    if "$and" in where and not _matches_boolean_clauses(
+        metadata, where.get("$and"), require_all=True, depth=_depth + 1
+    ):
+        return False
+    if "$or" in where and not _matches_boolean_clauses(
+        metadata, where.get("$or"), require_all=False, depth=_depth + 1
+    ):
+        return False
     for key, predicate in where.items():
         if key in {"$and", "$or"}:
             continue
@@ -322,11 +338,14 @@ def _matches_boolean_clauses(
     clauses: Any,
     *,
     require_all: bool,
+    depth: int = 1,
 ) -> bool:
     if not isinstance(clauses, list):
         return False
+    if any(not isinstance(clause, dict) for clause in clauses):
+        return False
     evaluator = all if require_all else any
-    return evaluator(_metadata_matches_where(metadata, clause) for clause in clauses)
+    return evaluator(_metadata_matches_where(metadata, clause, _depth=depth) for clause in clauses)
 
 
 _CONTAINS = "$contains"
@@ -342,11 +361,22 @@ def _matches_contains(value: Any, needle: str) -> bool:
     return haystack == needle
 
 
+def _scalar_equal(key: str, value: Any, expected: Any) -> bool:
+    if key == "type" and isinstance(value, str) and isinstance(expected, str):
+        return value.strip().lower() == expected.strip().lower()
+    return value == expected
+
+
 def _matches_field_predicate(metadata: dict[str, Any], key: str, predicate: Any) -> bool:
-    if not isinstance(predicate, dict):
-        return False
     value = metadata.get(key)
-    if "$eq" in predicate and value != predicate.get("$eq"):
+    if not isinstance(predicate, dict):
+        # Bare scalar equality (e.g. {"source": "doc.md"}) is equivalent to {"$eq": value}.
+        if isinstance(predicate, (str, int, float, bool)):
+            return _scalar_equal(key, value, predicate)
+        return False
+    if not predicate:
+        return False
+    if "$eq" in predicate and not _scalar_equal(key, value, predicate.get("$eq")):
         return False
     if "$in" in predicate:
         allowed = predicate.get("$in")

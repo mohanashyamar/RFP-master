@@ -80,6 +80,8 @@ export const buildOrgQueryBody = ({
   maxResults = 8,
   generate = false,
   filters = {},
+  agentic = false,
+  agenticMaxSteps,
 }) => {
   const text = requireQueryText(query, 'Query text is required')
   const body = {
@@ -94,17 +96,32 @@ export const buildOrgQueryBody = ({
   if (generate) {
     body.question = text
   }
+  if (agentic) {
+    body.agentic = true
+    if (agenticMaxSteps != null) body.agentic_max_steps = agenticMaxSteps
+  }
   return body
 }
 
 /** GenerateRequest — project-scoped generate uses `question`. */
-export const buildProjectGenerateBody = ({ query, maxResults = 8, filters = {} }) => {
+export const buildProjectGenerateBody = ({
+  query,
+  maxResults = 8,
+  filters = {},
+  agentic = false,
+  agenticMaxSteps,
+}) => {
   const text = requireQueryText(query, 'Question text is required')
-  return {
+  const body = {
     question: text,
     max_results: maxResults,
     ...buildFilterPayload(filters),
   }
+  if (agentic) {
+    body.agentic = true
+    if (agenticMaxSteps != null) body.agentic_max_steps = agenticMaxSteps
+  }
+  return body
 }
 
 const normalizeSourceString = (value) => {

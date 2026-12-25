@@ -19,7 +19,7 @@ from local_rag.security.jwt_auth import (
     resolve_bearer_token,
 )
 from local_rag.security.jwt_denylist import is_access_token_jti_denied
-from local_rag.security.request_principal import RequestPrincipal
+from local_rag.security.request_principal import RequestPrincipal, principal_from_org_roles
 from local_rag.security.user_scope_cache import UserScopeSnapshot, load_user_scope_snapshot
 from local_rag.security.user_store import get_user_by_id
 
@@ -63,10 +63,12 @@ def scope_from_claims(claims: AccessTokenClaims) -> frozenset[str] | None:
 def principal_from_claims(claims: AccessTokenClaims) -> RequestPrincipal:
     user = get_user_by_id(claims.user_id)
     email = user.email if user is not None else ""
-    return RequestPrincipal(
+    snapshot = load_user_scope_snapshot(claims.user_id)
+    return principal_from_org_roles(
         user_id=claims.user_id,
         is_platform_admin=claims.is_platform_admin,
         email=email,
+        org_roles=snapshot.org_roles if snapshot is not None else None,
     )
 
 
@@ -78,10 +80,27 @@ def resolve_bearer_auth(headers: Any) -> BearerAuthResult | None:
     claims = resolve_bearer_claims(headers)
     if claims is None:
         return None
-    scope = scope_from_claims(claims)
+    snapshot = load_user_scope_snapshot(claims.user_id)
+    if snapshot is None:
+        return None
+    scope = _scope_from_snapshot(claims, snapshot)
     if scope is None:
         return None
-    return BearerAuthResult(claims=claims, scope=scope, principal=principal_from_claims(claims))
+    user = get_user_by_id(claims.user_id)
+    from local_rag.security.auth_policy import mfa_enrollment_required, password_change_required_for_age
+
+    if snapshot.must_change_password or (user is not None and password_change_required_for_age(user)):
+        return None
+    if user is not None and mfa_enrollment_required(user):
+        return None
+    email = user.email if user is not None else ""
+    principal = principal_from_org_roles(
+        user_id=claims.user_id,
+        is_platform_admin=claims.is_platform_admin,
+        email=email,
+        org_roles=snapshot.org_roles,
+    )
+    return BearerAuthResult(claims=claims, scope=scope, principal=principal)
 
 
 def authenticate_api_key_headers(headers: Any) -> ApiKeyAuthResult | None:

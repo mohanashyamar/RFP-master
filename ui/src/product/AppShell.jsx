@@ -2,6 +2,7 @@ import PropTypes from 'prop-types'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { AuthUserMenu } from '../components/auth/AuthUserMenu'
+import { EmailVerificationBanner } from '../components/auth/EmailVerificationBanner'
 import { ContextBar } from '../components/navigation/ContextBar'
 import { STUDIO_TITLE } from '../studio/copy'
 
@@ -102,6 +103,7 @@ export const AppShell = ({ subtitle, sidebar, mainClass, banner }) => {
         ) : null}
 
         <ContextBar />
+        <EmailVerificationBanner />
         {banner}
         <main id="main-content" className={mainClass}>
           <Outlet />

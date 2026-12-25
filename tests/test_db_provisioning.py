@@ -101,14 +101,14 @@ def test_project_store_bypasses_rls_only_without_org(monkeypatch: pytest.MonkeyP
     ctx.__enter__.return_value = conn
     ctx.__exit__.return_value = False
     monkeypatch.setattr("local_rag.project.postgres_store.get_active_org_id", lambda: None)
-    with patch("local_rag.project.postgres_store.get_postgres_connection", return_value=ctx) as connect:
-        with patch("local_rag.project.postgres_store.ensure_schema"):
+    with patch("local_rag.project.postgres_store.get_postgres_connection", return_value=ctx, autospec=True) as connect:
+        with patch("local_rag.project.postgres_store.ensure_schema", autospec=True):
             assert PostgresProjectStore().list_ids() == ["kb-a"]
     connect.assert_called_once_with(bypass_rls=True)
 
     monkeypatch.setattr("local_rag.project.postgres_store.get_active_org_id", lambda: "org-a")
-    with patch("local_rag.project.postgres_store.get_postgres_connection", return_value=ctx) as connect:
-        with patch("local_rag.project.postgres_store.ensure_schema"):
+    with patch("local_rag.project.postgres_store.get_postgres_connection", return_value=ctx, autospec=True) as connect:
+        with patch("local_rag.project.postgres_store.ensure_schema", autospec=True):
             PostgresProjectStore().list_ids()
     connect.assert_called_once_with(bypass_rls=False)
 
@@ -133,7 +133,7 @@ def test_chroma_provision_raises_when_tenant_stays_missing(monkeypatch: pytest.M
     admin = MagicMock()
     admin.get_tenant.side_effect = Exception("missing")
     admin.create_tenant.side_effect = Exception("denied")
-    with patch("local_rag.vectorstore.chroma_client._admin_client", return_value=admin):
+    with patch("local_rag.vectorstore.chroma_client._admin_client", return_value=admin, autospec=True):
         with pytest.raises(RuntimeError, match="tenant"):
             provision_org_chroma("org-a")
 
@@ -143,8 +143,8 @@ def test_catalog_finalize_marks_failed_then_raises() -> None:
     from local_rag.db.vector_db_catalog_types import VectorDbStatus, VectorDbType
 
     row = SimpleNamespace(id="cat-1", db_type=VectorDbType.PGVECTOR)
-    with patch.object(service, "bootstrap_pgvector_for_catalog_row", side_effect=RuntimeError("boom")):
-        with patch.object(service, "set_vector_db_status") as set_status:
+    with patch.object(service, "bootstrap_pgvector_for_catalog_row", side_effect=RuntimeError("boom"), autospec=True):
+        with patch.object(service, "set_vector_db_status", autospec=True) as set_status:
             with pytest.raises(RuntimeError, match="boom"):
                 service._finalize_catalog_row(row)
     set_status.assert_called_once_with(
@@ -168,7 +168,7 @@ def test_bm25_failure_does_not_complete_migration(monkeypatch: pytest.MonkeyPatc
     )
     monkeypatch.setattr(migrator, "_rebuild_bm25_sidecars", MagicMock(side_effect=RuntimeError("bm25")))
     monkeypatch.setattr(migrator, "_write_manifest_backends", MagicMock())
-    with patch("api.services.vector_migration.upsert_vector_backend_config") as upsert:
+    with patch("api.services.vector_migration.upsert_vector_backend_config", autospec=True) as upsert:
         with pytest.raises(RuntimeError, match="bm25"):
             migrator._activate_target_sync()
     assert migrator._write_manifest_backends.call_args_list[-1].args[0] == "chroma"
@@ -227,6 +227,7 @@ def test_pgvector_bootstrap_fails_without_connection_string() -> None:
     with patch(
         "local_rag.db.vector_db_catalog_store.decrypt_vector_db_connection_string",
         return_value="",
+        autospec=True,
     ):
         with pytest.raises(RuntimeError, match="connection string"):
             bootstrap_pgvector_for_catalog_row(row)

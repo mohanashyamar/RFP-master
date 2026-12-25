@@ -45,6 +45,8 @@ class GenerateRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=4000)
     max_results: int = Field(default=5, ge=1, le=20)
     query_variants: list[str] = Field(default_factory=list)
+    agentic: bool = False
+    agentic_max_steps: int = Field(default=3, ge=1, le=4)
     filter_source: str | None = None
     filter_doc_type: str | None = None
     filter_team: str | None = None

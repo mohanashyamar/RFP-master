@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from local_rag.security.org_security_policy import (
+    effective_password_min_length,
     merge_strictest_security_policies,
     resolve_org_security_policy,
 )
@@ -56,11 +57,27 @@ def password_change_required_for_age(user: User, *, explicit_org_id: str | None 
 
 
 def mfa_required_for_user(user: User, *, explicit_org_id: str | None = None) -> bool:
+    """Platform admins always require MFA; org members follow the strictest org policy."""
     if user.is_platform_admin:
-        return False
+        return True
     policy = resolve_login_security_policy(user, explicit_org_id=explicit_org_id)
     return bool(policy.mfa_required)
 
 
 def mfa_enrollment_required(user: User, *, explicit_org_id: str | None = None) -> bool:
     return mfa_required_for_user(user, explicit_org_id=explicit_org_id) and not is_user_mfa_verified(user.id)
+
+
+def password_below_policy_minimum(
+    plain_password: str,
+    user: User,
+    *,
+    explicit_org_id: str | None = None,
+) -> bool:
+    """Return True when an existing user's valid password is shorter than the current minimum."""
+    policy = resolve_login_security_policy(user, explicit_org_id=explicit_org_id)
+    min_len = effective_password_min_length(
+        policy,
+        mfa_enforced=mfa_required_for_user(user, explicit_org_id=explicit_org_id),
+    )
+    return len(plain_password or "") < min_len

@@ -20,7 +20,7 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             env_path.write_text("EMBEDDING_MODEL=BAAI/bge-small-en-v1.5\n", encoding="utf-8")
             with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
                 config_route, "_reload_config_only", return_value=None
-            ):
+            , autospec=True):
                 result = config_route.update_config(
                     DummyBody({"EMBEDDING_MODEL": "BAAI/bge-base-en-v1.5"}),
                     _=None,
@@ -40,7 +40,7 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             )
             with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
                 config_route, "_reload_config_only", return_value=None
-            ) as mocked_reload:
+            , autospec=True) as mocked_reload:
                 result = config_route.update_config(
                     DummyBody(
                         {
@@ -62,7 +62,7 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             env_path.write_text("QUERY_VARIANT_MODE=minimal\n", encoding="utf-8")
             with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
                 config_route, "_reload_config_only", return_value=None
-            ) as mocked_reload:
+            , autospec=True) as mocked_reload:
                 result = config_route.update_config(DummyBody({"QUERY_VARIANT_MODE": "full"}), _=None)
             self.assertEqual(result["status"], "saved")
             self.assertFalse(result["restart_required"])
@@ -76,7 +76,7 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             env_path.write_text("INGEST_CHUNK_SIZE_TOKENS=512\n", encoding="utf-8")
             with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
                 config_route, "_reload_config_only", return_value=None
-            ):
+            , autospec=True):
                 result = config_route.update_config(
                     DummyBody({"INGEST_CHUNK_SIZE_TOKENS": "256"}),
                     _=None,
@@ -91,7 +91,7 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             env_path.write_text("QUERY_VARIANT_MODE=minimal\n", encoding="utf-8")
             with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
                 config_route, "_reload_config_only", return_value=None
-            ) as mocked_reload:
+            , autospec=True) as mocked_reload:
                 result = config_route.update_config(
                     DummyBody({"QUERY_VARIANT_MODE": "minimal"}),
                     _=None,
@@ -105,7 +105,7 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             env_path.write_text("RESCUE_MODE=auto\n", encoding="utf-8")
             with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
                 config_route, "_reload_config_only", return_value=None
-            ):
+            , autospec=True):
                 result = config_route.update_config(DummyBody({"RESCUE_MODE": "on"}), _=None)
             self.assertEqual(result["status"], "saved")
             self.assertIn("RESCUE_MODE", result["changed_keys"])
@@ -117,7 +117,7 @@ class ConfigUpdateContractTestCase(unittest.TestCase):
             env_path.write_text("NO_MATCH_FORENSICS_MODE=auto\n", encoding="utf-8")
             with patch.object(config_route, "_ENV_PATH", env_path), patch.object(
                 config_route, "_reload_config_only", return_value=None
-            ):
+            , autospec=True):
                 result = config_route.update_config(
                     DummyBody({"NO_MATCH_FORENSICS_MODE": "on"}),
                     _=None,

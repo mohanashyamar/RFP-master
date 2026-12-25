@@ -51,6 +51,7 @@ def test_pgvector_backend_hybrid_search_uses_orchestrator() -> None:
     with patch(
         "local_rag.index.hybrid_search.run_hybrid_search",
         return_value=(fake_results, fake_diag),
+        autospec=True,
     ) as mocked:
         results, diag = backend.hybrid_search("query", top_n=5)
     mocked.assert_called_once_with("query", top_n=5, where=None)
@@ -63,14 +64,17 @@ def test_wipe_vector_index_pgvector_calls_dense_wipe(tmp_path: Path) -> None:
     fake_store = MagicMock()
     fake_store.wipe_collection.return_value = 12
     manifest = SimpleNamespace(index={"backend": "pgvector"})
-    with patch("local_rag.index.wipe._resolve_active_backend", return_value="pgvector"), patch(
+    with patch("local_rag.index.wipe._resolve_active_backend", return_value="pgvector", autospec=True), patch(
         "local_rag.index.dense.factory.resolve_runtime_dense_store",
         return_value=fake_store,
-    ), patch("local_rag.runtime_config.state.get_request_manifest", return_value=manifest), patch(
+        autospec=True,
+    ), patch("local_rag.runtime_config.state.get_request_manifest", return_value=manifest, autospec=True), patch(
         "local_rag.index.bm25_object_storage.delete_bm25_sidecar",
-    ), patch("local_rag.config.active_vector_db_path", return_value=tmp_path), patch(
+        autospec=True,
+    ), patch("local_rag.config.active_vector_db_path", return_value=tmp_path, autospec=True), patch(
         "local_rag.config.active_collection_name",
         return_value="col-a",
+        autospec=True,
     ):
         wipe_vector_index(db_path=tmp_path, org_id="org-1")
     fake_store.wipe_collection.assert_called_once_with(org_id="org-1")
@@ -81,10 +85,12 @@ def test_sync_revision_non_chroma_reloads_sidecar(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(revision, "_last_synced_kb_revision", "old")
     monkeypatch.setattr(revision, "read_kb_revision_marker", lambda: "new")
-    with patch("local_rag.index.registry.resolve_backend_name", return_value="pgvector"), patch(
+    with patch("local_rag.index.registry.resolve_backend_name", return_value="pgvector", autospec=True), patch(
         "local_rag.index.bm25_sidecar.get_bm25_sidecar",
+        autospec=True,
     ) as sidecar_mock, patch(
         "local_rag.retrieval.search_orchestrator.SearchOrchestrator",
+        autospec=True,
     ) as orch_mock:
         assert revision.sync_vectorstore_if_kb_rebuilt_externally() is True
     sidecar_mock.return_value.reload_payload.assert_called_once()

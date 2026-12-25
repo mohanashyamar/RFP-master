@@ -227,3 +227,92 @@ def disk_usage_for_path(path) -> dict[str, float]:
         "free_gb": round(usage.free / (1024 ** 3), 2),
         "used_pct": round(used_pct, 2),
     }
+def _probe_postgres_dsn(dsn: str, *, timeout_s: float = 2.0, label: str = "postgres") -> bool:
+    import math
+
+    import psycopg
+
+    connect_timeout = max(1, int(math.ceil(timeout_s)))
+    stmt_timeout_ms = max(200, int(timeout_s * 1000))
+    try:
+        with psycopg.connect(
+            dsn,
+            connect_timeout=connect_timeout,
+            options=f"-c statement_timeout={stmt_timeout_ms}",
+        ) as conn:
+            row = conn.execute("SELECT 1").fetchone()
+            return bool(row and row[0] == 1)
+    except Exception as exc:
+        log.warning("[health] %s unreachable: %s", label, exc)
+        return False
+
+
+def postgres_reachable(timeout_s: float = 2.0) -> bool | None:
+    """Fast, bounded readiness check for the management PostgreSQL database."""
+    import os
+
+    from local_rag.db import postgres as pg_mod
+
+    if not pg_mod.is_postgres_store_enabled():
+        return None
+    pool = getattr(pg_mod, "_pool", None)
+    if pool is not None:
+        try:
+            with pool.connection(timeout=timeout_s) as conn:
+                stmt_timeout_ms = max(200, int(timeout_s * 1000))
+                conn.execute(f"SET LOCAL statement_timeout = {stmt_timeout_ms}")
+                row = conn.execute("SELECT 1").fetchone()
+                return bool(row and row[0] == 1)
+        except Exception as exc:
+            log.warning("[health] postgres pool probe failed: %s", exc)
+            return False
+    dsn = os.getenv("DATABASE_URL", "").strip()
+    if not dsn:
+        return False
+    return _probe_postgres_dsn(dsn, timeout_s=timeout_s, label="postgres")
+
+
+def pgvector_reachable(timeout_s: float = 2.0) -> bool | None:
+    """Fast, bounded readiness check for the pgvector database when configured."""
+    import os
+
+    from local_rag.db.pgvector_pool import resolve_pgvector_dsn
+    from local_rag.db.postgres import is_postgres_store_enabled
+    from local_rag.index.runtime_status import active_backend_name
+
+    explicit_dsn = os.getenv("PGVECTOR_DSN", "").strip()
+    if not explicit_dsn:
+        if not is_postgres_store_enabled() or active_backend_name() != "pgvector":
+            return None
+    dsn = explicit_dsn or resolve_pgvector_dsn()
+    if not dsn:
+        return None
+    return _probe_postgres_dsn(dsn, timeout_s=timeout_s, label="pgvector")
+
+
+def redis_reachable(timeout_s: float = 2.0) -> bool | None:
+    """Fast, bounded readiness check for Redis when REDIS_URL is configured."""
+    import os
+
+    url = os.getenv("REDIS_URL", "").strip()
+    if not url:
+        return None
+    client = None
+    try:
+        import redis
+
+        client = redis.from_url(
+            url,
+            socket_connect_timeout=timeout_s,
+            socket_timeout=timeout_s,
+        )
+        return bool(client.ping())
+    except Exception as exc:
+        log.warning("[health] redis unreachable: %s", exc)
+        return False
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass

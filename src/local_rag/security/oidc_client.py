@@ -9,6 +9,7 @@ import secrets
 import time
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode
 
@@ -70,6 +71,8 @@ def _decode_aux_token(token: str) -> dict[str, Any]:
         raise RuntimeError("JWT_SECRET_KEY must be at least 32 characters.")
     try:
         payload = jwt.decode(token, secret, algorithms=[_algorithm()])
+    except jwt.ExpiredSignatureError as exc:
+        raise ValueError("state_expired") from exc
     except jwt.PyJWTError as exc:
         raise ValueError("Invalid SSO token.") from exc
     return dict(payload) if isinstance(payload, dict) else {}
@@ -260,7 +263,54 @@ def verify_oidc_id_token(
     token_nonce = str(claims.get("nonce") or "").strip()
     if not token_nonce or token_nonce != expected_nonce:
         raise ValueError("OIDC nonce mismatch.")
+    # OpenID Connect Core 3.1.3.7: when aud contains multiple audiences, azp must equal client_id.
+    raw_aud = claims.get("aud")
+    raw_azp = str(claims.get("azp") or "").strip()
+    if isinstance(raw_aud, list) and len(raw_aud) > 1:
+        if not raw_azp or raw_azp != audience:
+            raise ValueError("OIDC authorized party (azp) mismatch.")
+    elif raw_azp and raw_azp != audience:
+        raise ValueError("OIDC authorized party (azp) mismatch.")
     return claims
+
+
+@dataclass(frozen=True)
+class OidcIdentity:
+    issuer: str
+    subject: str
+    email: str | None
+    email_verified: bool | None
+
+
+def resolve_oidc_identity(
+    token_payload: dict[str, Any],
+    row: OrgSsoConfigRow,
+    *,
+    nonce: str,
+) -> OidcIdentity:
+    discovery = fetch_oidc_discovery(str(row.discovery_url or ""))
+    claims = verify_oidc_id_token(
+        str(token_payload.get("id_token") or ""),
+        discovery=discovery,
+        client_id=str(row.client_id or ""),
+        nonce=nonce,
+    )
+    issuer = str(claims.get("iss") or discovery.issuer or "").strip()
+    subject = str(claims.get("sub") or "").strip()
+    if not issuer or not subject:
+        raise ValueError("OIDC ID token is missing issuer or subject.")
+    email = _email_from_claim_dict(claims)
+    raw_verified = claims.get("email_verified")
+    email_verified: bool | None = bool(raw_verified) if raw_verified is not None else None
+    if not email:
+        access_token = str(token_payload.get("access_token") or "").strip()
+        email = _email_from_userinfo(access_token, discovery)
+    return OidcIdentity(
+        issuer=issuer,
+        subject=subject,
+        email=email,
+        email_verified=email_verified,
+    )
 
 
 def resolve_oidc_email(
@@ -288,19 +338,32 @@ def resolve_oidc_email(
 
 def create_sso_exchange_token(*, user_id: str, org_id: str) -> str:
     return _encode_aux_token(
-        {"sub": user_id, "sso_org_id": org_id, "typ": "sso_exchange"},
+        {
+            "sub": user_id,
+            "sso_org_id": org_id,
+            "typ": "sso_exchange",
+            "jti": secrets.token_urlsafe(16),
+        },
         expire_minutes=2,
     )
 
 
-def parse_sso_exchange_token(token: str) -> tuple[str, str]:
+def parse_sso_exchange_token_claims(token: str) -> tuple[str, str, str, datetime]:
     claims = _decode_aux_token(token)
     if str(claims.get("typ") or "") != "sso_exchange":
         raise ValueError("Invalid SSO exchange token.")
     user_id = str(claims.get("sub") or "").strip()
     org_id = str(claims.get("sso_org_id") or "").strip()
-    if not user_id or not org_id:
+    jti = str(claims.get("jti") or "").strip()
+    exp_raw = claims.get("exp")
+    if not user_id or not org_id or not jti or exp_raw is None:
         raise ValueError("Invalid SSO exchange token.")
+    expires_at = datetime.fromtimestamp(int(exp_raw), tz=UTC)
+    return user_id, org_id, jti, expires_at
+
+
+def parse_sso_exchange_token(token: str) -> tuple[str, str]:
+    user_id, org_id, _jti, _exp = parse_sso_exchange_token_claims(token)
     return user_id, org_id
 
 

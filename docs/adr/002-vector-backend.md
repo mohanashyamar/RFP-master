@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-RAG Studio stores dense vectors in Chroma for local and single-node deployments. Postgres with pgvector is the shared data-plane option when the corpus and query load outgrow a local Chroma volume.
+Nexus RAG Platform stores dense vectors in Chroma for local and single-node deployments. Postgres with pgvector is the shared data-plane option when the corpus and query load outgrow a local Chroma volume.
 
 ## Decision
 

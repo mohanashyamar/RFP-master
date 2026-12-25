@@ -1,3 +1,4 @@
+import { APP_NAME } from '../lib/product-brand'
 import PropTypes from 'prop-types'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -133,7 +134,7 @@ export const VisitorOnboarding = ({ documentsTo, askTo, userId, audience = 'visi
         </h2>
         <p className="mt-1 text-sm text-slate-700">
           {visitor
-            ? 'RAG Studio answers questions from indexed documents and cites the passage it used. This demo is read-only and uses synthetic sample documents.'
+            ? `${APP_NAME} answers questions from indexed documents and cites the passage it used. This demo is read-only and uses synthetic sample documents.`
             : 'Open a library, ask a question, and open a citation to see where the answer came from.'}
         </p>
         <p className="mt-2 text-sm font-medium text-slate-800" aria-live="polite">

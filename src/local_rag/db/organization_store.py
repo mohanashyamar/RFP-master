@@ -16,6 +16,27 @@ class OrganizationRow:
     is_active: bool
 
 
+
+def claim_new_organization(org_id: str, display_name: str | None = None) -> bool:
+    """Atomically claim a new org_id row. Returns True if inserted, False if already exists."""
+    if not is_postgres_store_enabled():
+        return True
+    label = (display_name or org_id).strip() or org_id
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        row = conn.execute(
+            """
+            INSERT INTO organizations (org_id, display_name, is_active)
+            VALUES (%s, %s, true)
+            ON CONFLICT (org_id) DO NOTHING
+            RETURNING org_id
+            """,
+            (org_id, label),
+        ).fetchone()
+        conn.commit()
+    return row is not None
+
+
 def ensure_organization(org_id: str, display_name: str | None = None) -> None:
     if not is_postgres_store_enabled():
         return
@@ -139,3 +160,16 @@ def sync_api_key_orgs(
             key_id,
             len(normalized),
         )
+
+def delete_organization_row(org_id: str) -> bool:
+    """Remove an organization row (used for creation rollback and hard cleanup)."""
+    if not is_postgres_store_enabled():
+        return False
+    with get_postgres_connection(bypass_rls=True) as conn:
+        ensure_schema(conn)
+        cur = conn.execute(
+            "DELETE FROM organizations WHERE org_id = %s",
+            (org_id,),
+        )
+        conn.commit()
+        return cur.rowcount > 0

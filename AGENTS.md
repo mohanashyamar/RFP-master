@@ -1,6 +1,6 @@
 # Agent guide
 
-This repository is RAG Studio. Follow `CLAUDE.md` and the layer rules in `.cursor/rules/`.
+This repository is Nexus RAG Platform. Follow `CLAUDE.md` and the layer rules in `.cursor/rules/`.
 
 | Work | Read |
 |---|---|

@@ -1,6 +1,6 @@
-/** Enterprise RAG Studio — user-facing strings (no framework jargon). */
+/** Nexus RAG Platform — user-facing strings (no framework jargon). */
 
-export const STUDIO_TITLE = 'RAG Studio'
+export { APP_NAME as STUDIO_TITLE } from '../lib/product-brand'
 export const STUDIO_SUBTITLE = 'Build a knowledge base in your environment'
 
 /** Product navigation labels (single source of truth). */
@@ -18,6 +18,8 @@ export const NAV = {
   allDocuments: 'All documents',
   search: 'Search',
   ask: 'Ask',
+  evaluations: 'Evaluations',
+  connectors: 'Connectors',
   connection: 'Connection',
   assistants: 'Assistants & API',
   settings: 'Settings',

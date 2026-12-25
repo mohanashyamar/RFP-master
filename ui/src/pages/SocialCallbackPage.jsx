@@ -1,16 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../components/ui/button'
+import { MfaChallengeField } from '../components/auth/MfaChallengeField'
 import { useAuth } from '../context/AuthContext'
 import { useSafeNavigate } from '../hooks/useSafeNavigate'
-import { resolvePostLoginDestination } from '../lib/post-login-redirect'
+import { resolveSignedInRedirect } from '../lib/post-login-redirect'
 import { AuthApiError, exchangeSocialToken } from '../studio/auth-api'
 
-const readExchangeToken = () => {
+const readCallbackFragment = () => {
   const hash = window.location.hash.startsWith('#')
     ? window.location.hash.slice(1)
     : window.location.hash
-  return (new URLSearchParams(hash).get('exchange') || '').trim()
+  const params = new URLSearchParams(hash)
+  return {
+    token: (params.get('exchange') || '').trim(),
+    nextPath: (params.get('next') || '').trim(),
+  }
 }
 
 const SocialCallbackPage = () => {
@@ -18,19 +23,22 @@ const SocialCallbackPage = () => {
   const navigate = useSafeNavigate('/app/home')
   const [error, setError] = useState('')
   const [exchangeToken, setExchangeToken] = useState('')
+  const nextPathRef = useRef('')
   const [mfaCode, setMfaCode] = useState('')
   const [mfaStep, setMfaStep] = useState(false)
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
-  const finishSignIn = async (token, code = '') => {
+  const finishSignIn = async (token, code = '', nextPath = '') => {
     await exchangeSocialToken(token, code)
     const profile = await loadProfile()
-    const destination = resolvePostLoginDestination(profile)
-    navigate(destination.path, { replace: true })
+    const target = resolveSignedInRedirect(profile, nextPath || nextPathRef.current)
+    navigate(target, { replace: true })
   }
 
   useEffect(() => {
-    const token = readExchangeToken()
+    const { token, nextPath } = readCallbackFragment()
+    nextPathRef.current = nextPath
     if (window.location.hash) {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
     }
@@ -39,7 +47,7 @@ const SocialCallbackPage = () => {
       return
     }
     setExchangeToken(token)
-    finishSignIn(token).catch((err) => {
+    finishSignIn(token, '', nextPath).catch((err) => {
       if (err instanceof AuthApiError && err.code === 'MFA_REQUIRED') {
         setMfaStep(true)
         return
@@ -53,7 +61,7 @@ const SocialCallbackPage = () => {
     setSubmitting(true)
     setError('')
     try {
-      await finishSignIn(exchangeToken, mfaCode.trim())
+      await finishSignIn(exchangeToken, mfaCode.trim(), nextPathRef.current)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'That authenticator code did not match. Try again.')
     } finally {
@@ -70,31 +78,24 @@ const SocialCallbackPage = () => {
             Social sign-in succeeded. Your organization also requires a code from your authenticator app.
           </p>
           <form className="mt-6 space-y-4" onSubmit={handleMfa}>
-            <label className="block text-sm font-medium text-slate-700">
-              <span className="block">Authenticator code</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                required
-                value={mfaCode}
-                onChange={(e) => setMfaCode(e.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                aria-label="MFA code"
-              />
-            </label>
+            <MfaChallengeField
+              id="social-mfa-code"
+              value={mfaCode}
+              onChange={setMfaCode}
+              useRecoveryCode={useRecoveryCode}
+              onToggleRecoveryCode={setUseRecoveryCode}
+              disabled={submitting}
+              autoFocus
+            />
             {error && (
-              <p className="text-sm text-red-700" role="alert">
+              <p className="text-sm text-rose-700" role="alert">
                 {error}
               </p>
             )}
-            <Button type="submit" className="w-full" disabled={submitting}>
-              {submitting ? 'Checking…' : 'Continue'}
+            <Button type="submit" disabled={submitting} className="w-full">
+              {submitting ? 'Verifying…' : 'Verify and sign in'}
             </Button>
           </form>
-          <Link to="/login" className="mt-4 block text-center text-sm text-indigo-600 hover:underline">
-            Back to sign in
-          </Link>
         </div>
       </div>
     )
@@ -104,24 +105,26 @@ const SocialCallbackPage = () => {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
         <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-          <h1 className="text-lg font-semibold text-slate-900">Sign-in did not finish</h1>
-          <p className="mt-2 text-sm text-slate-600" role="alert">
+          <h1 className="text-lg font-semibold text-slate-900">Social sign-in could not finish</h1>
+          <p className="mt-3 text-sm text-slate-600" role="alert">
             {error}
           </p>
-          <Link
-            to="/login"
-            className="mt-6 inline-block rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-          >
-            Back to sign in
-          </Link>
+          <div className="mt-6">
+            <Link
+              to="/login"
+              className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            >
+              Back to sign in
+            </Link>
+          </div>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <p className="text-sm text-slate-600">Finishing sign-in…</p>
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 text-sm text-slate-600">
+      Completing sign-in…
     </div>
   )
 }

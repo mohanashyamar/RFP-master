@@ -107,7 +107,36 @@ def preload_enabled() -> bool:
     return os.getenv("MODEL_SERVER_PRELOAD", "false").strip().lower() in {"1", "true", "yes"}
 
 
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def model_auto_download_allowed() -> bool:
+    """Automatic Hugging Face downloads require explicit ALLOW_MODEL_AUTO_DOWNLOAD=true."""
+    return os.getenv("ALLOW_MODEL_AUTO_DOWNLOAD", "false").strip().lower() in _TRUE_VALUES
+
+
+def enforce_model_download_policy() -> bool:
+    """Force HF/Transformers offline unless automatic downloads are explicitly allowed."""
+    if model_auto_download_allowed():
+        os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+        return False
+    for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_DATASETS_OFFLINE"):
+        os.environ[name] = "1"
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+    return True
+
+
+def download_disabled_message(model_ref: str) -> str:
+    return (
+        f"Model weights for '{model_ref}' are not present locally and automatic model downloads are "
+        "disabled (ALLOW_MODEL_AUTO_DOWNLOAD=false). Mount pre-downloaded weights, or set "
+        "ALLOW_MODEL_AUTO_DOWNLOAD=true to opt in."
+    )
+
+
 def download_on_start_enabled() -> bool:
+    if not model_auto_download_allowed():
+        return False
     return os.getenv("MODEL_SERVER_DOWNLOAD_ON_START", "true").strip().lower() in {"1", "true", "yes"}
 
 

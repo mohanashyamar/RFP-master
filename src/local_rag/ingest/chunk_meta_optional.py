@@ -32,13 +32,16 @@ _OPTIONAL_META_KEYS = (
     "column_types_json",
     "truncated_fields",
     "truncated_chars",
+    "bboxes",
+    "section_heading",
+    "block_type",
 )
 
 
 def apply_optional_meta_keys(item: dict, meta_row: dict) -> None:
     for key in _OPTIONAL_META_KEYS:
         value = item.get(key)
-        if value is None or value == "":
+        if value is None or value == "" or value == []:
             continue
         if key == "truncated":
             meta_row[key] = bool(value)

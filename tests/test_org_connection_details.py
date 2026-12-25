@@ -44,7 +44,7 @@ def test_connection_details_returns_org_fields(client: TestClient) -> None:
     assert body["api"]["search"] == "/api/organizations/test-org-1/search"
     assert body["mcp_url"] == "http://127.0.0.1:8081/mcp"
     assert "search_org_knowledge" in body["mcp_tool_example"]
-    assert body["mcp_server_key"] == "SmartD — Test Org 1"
+    assert body["mcp_server_key"] == "Nexus RAG Platform — Test Org 1"
     assert body["mcp_snippet"]["mcpServers"][body["mcp_server_key"]]["headers"]["X-Org-Id"] == "test-org-1"
     assert "mcp_snippet_text" in body
     assert body["mcp_claude_server_key"] == "smartd-test-org-1"

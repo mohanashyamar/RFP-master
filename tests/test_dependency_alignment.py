@@ -22,11 +22,35 @@ def _pin_in_file(path: Path, package: str, version: str) -> None:
     assert re.search(pattern, text), f"{package}=={version} missing in {path}"
 
 
+def _version_tuple(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def _requirement_floor(path: Path, package: str) -> tuple[int, ...]:
+    """Lowest version a requirement line allows (``pkg==X`` or ``pkg>=X``)."""
+    match = re.search(
+        rf"^{re.escape(package)}(?:\[[^\]]*\])?\s*(==|>=)\s*([0-9]+(?:\.[0-9]+)*)",
+        _read(path),
+        re.MULTILINE,
+    )
+    assert match, f"{package} requirement missing in {path}"
+    return _version_tuple(match.group(2))
+
+
 def test_cryptography_security_floor() -> None:
+    floor = _version_tuple(_CRYPTOGRAPHY_PIN)
     _pin_in_file(ROOT / "requirements.txt", "cryptography", _CRYPTOGRAPHY_PIN)
-    _pin_in_file(ROOT / "docker" / "api" / "requirements-cpu.txt", "cryptography", _CRYPTOGRAPHY_PIN)
+    # The CPU image may pin (==) or floor (>=) cryptography, but never below the security floor.
+    cpu_requirements = ROOT / "docker" / "api" / "requirements-cpu.txt"
+    assert _requirement_floor(cpu_requirements, "cryptography") >= floor, (
+        f"cryptography floor in {cpu_requirements} is below {_CRYPTOGRAPHY_PIN}"
+    )
     pyproject = _read(ROOT / "pyproject.toml")
-    assert "cryptography>=46.0.7" in pyproject
+    assert f"cryptography>={_CRYPTOGRAPHY_PIN}" in pyproject
+    lock = ROOT / "docker" / "api" / "requirements-cpu.lock"
+    locked = re.search(r"^cryptography==([0-9]+(?:\.[0-9]+)*)", _read(lock), re.MULTILINE)
+    assert locked, f"cryptography missing in {lock}"
+    assert _version_tuple(locked.group(1)) >= floor
 
 
 def test_transformers_aligned_with_model_server() -> None:

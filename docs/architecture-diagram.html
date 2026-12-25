@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SmartD / RAG Studio — Architecture</title>
+  <title>Nexus RAG Platform — Architecture</title>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 1200px; margin: 2rem auto; padding: 0 1rem; }
     h1 { font-size: 1.5rem; }
@@ -22,7 +22,7 @@
   </style>
 </head>
 <body>
-  <h1>SmartD / RAG Studio — Architecture</h1>
+  <h1>Nexus RAG Platform — Architecture</h1>
   <p class="note">
     Open this file in a browser (double-click or drag into Chrome/Edge/Firefox).
     <strong>Section 1</strong> is the main overview in plain language.
@@ -37,7 +37,7 @@
   <pre class="mermaid">
 flowchart TB
     subgraph product [How you connect]
-        UI["Web app — RAG Studio"]
+        UI["Web app — Nexus RAG Platform"]
         API["Backend services"]
         MCP["MCP server — any MCP client"]
     end
@@ -120,7 +120,7 @@ flowchart TB
     <pre class="mermaid">
 flowchart TB
   subgraph external [External systems]
-    Browser["RAG Studio browser"]
+    Browser["Nexus RAG Platform browser"]
     MCPClients["MCP clients — Claude Cursor others"]
     LLM["LLM API BYOK"]
   end
@@ -159,7 +159,7 @@ flowchart TB
     <h3>Code layers (deployment)</h3>
     <pre class="mermaid">
 flowchart TB
-  Browser[RAG Studio] --> UI[ui React]
+  Browser[Nexus RAG Platform] --> UI[ui React]
   MCPClients[MCP clients] --> MCPGW[mcp_gateway]
   UI --> API[api FastAPI]
   UI --> MCPGW

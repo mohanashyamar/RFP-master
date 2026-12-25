@@ -85,7 +85,8 @@ def rebuild_bm25_admin(
     _: Annotated[None, Depends(require_platform_admin)],
 ) -> dict[str, Any]:
     """Rebuild BM25 sidecar for each project collection in the org."""
-    from local_rag.index.bm25_store import rebuild_bm25_from_collection
+    from local_rag.index.bm25_store import rebuild_bm25_from_collection, rebuild_bm25_from_dense_store
+    from local_rag.index.dense.project_store import open_dense_store_for_project
     from local_rag.org.storage import (
         ensure_project_bm25_dir,
         org_database,
@@ -99,10 +100,7 @@ def rebuild_bm25_admin(
 
     org_id = req.org_id
     log.info("Admin BM25 rebuild started org_id=%s", org_id)
-    client = create_chroma_client(
-        tenant=org_tenant(org_id),
-        database=org_database(org_id),
-    )
+    chroma_client = None
     rebuilt: list[str] = []
     try:
         for project_id in project_ids_for_org(org_id):
@@ -111,10 +109,22 @@ def rebuild_bm25_admin(
                 project_id,
                 manifest.index if manifest else None,
             )
+            backend = str(index.get("backend", "chroma")).strip().lower() or "chroma"
             coll_name = str(index.get("collection", project_collection_name(project_id)))
-            collection = client.get_collection(coll_name)
             bm25_dir = ensure_project_bm25_dir(org_id, project_id)
-            rebuild_bm25_from_collection(collection, db_path=bm25_dir)
+            if backend in {"pgvector", "qdrant"}:
+                store = open_dense_store_for_project(backend, collection=coll_name, org_id=org_id)
+                if store is None:
+                    raise RuntimeError(f"Unsupported dense backend: {backend}")
+                rebuild_bm25_from_dense_store(store, db_path=bm25_dir, org_id=org_id)
+            else:
+                if chroma_client is None:
+                    chroma_client = create_chroma_client(
+                        tenant=org_tenant(org_id),
+                        database=org_database(org_id),
+                    )
+                collection = chroma_client.get_collection(coll_name)
+                rebuild_bm25_from_collection(collection, db_path=bm25_dir)
             rebuilt.append(project_id)
     except Exception as exc:
         log.error("Admin BM25 rebuild failed org_id=%s rebuilt_so_far=%s error=%s", org_id, rebuilt, exc, exc_info=True)

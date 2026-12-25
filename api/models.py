@@ -139,9 +139,13 @@ class ChunkResult(BaseModel):
         description="Calibrated rerank score (sigmoid of cross-encoder logit minus bias); compare to RETRIEVAL_CONFIDENCE_THRESHOLD",
     )
     chunk_id     : str   = Field(default="", description="Stable chunk id from the vector index (e.g. chunk_0)")
+    bboxes       : list[dict[str, Any]] = Field(default_factory=list, description="Normalized 0..1 page bounding boxes")
+    section_heading: str = Field(default="", description="Section heading context for the passage")
 
     @classmethod
     def from_search_result(cls, result: Any) -> ChunkResult:
+        raw_bboxes = getattr(result, "bboxes", None)
+        bboxes = list(raw_bboxes) if isinstance(raw_bboxes, (list, tuple)) else []
         return cls(
             document=result.document,
             source=result.source,
@@ -150,6 +154,8 @@ class ChunkResult(BaseModel):
             vector_score=result.vector_score,
             rerank_score=result.rerank_score,
             chunk_id=result.chunk_id,
+            bboxes=bboxes,
+            section_heading=str(getattr(result, "section_heading", "") or ""),
         )
 
 

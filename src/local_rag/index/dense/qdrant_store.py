@@ -18,6 +18,11 @@ from local_rag.index.engines._helpers import payload_org_id
 from local_rag.index.filters import IndexFilter
 from local_rag.index.parent_child import search_result_from_stored_hit
 from local_rag.index.types import SearchResult
+from local_rag.index.vector_validation import (
+    validate_parallel_lengths,
+    validate_vector,
+    validate_vector_batch,
+)
 from local_rag.ingest.source_key import source_lookup_keys
 from local_rag.logger import log
 from local_rag.org.isolation import OrgIsolationError
@@ -102,12 +107,18 @@ class QdrantDenseStore:
         self._collection = collection
         self._embedding_model = embedding_model
         self._client: Any = None
+        self._dimension: int | None = None
 
     @classmethod
-    def from_runtime_config(cls, *, catalog_row=None) -> QdrantDenseStore:
+    def from_runtime_config(
+        cls,
+        *,
+        catalog_row=None,
+        org_id: str | None = None,
+    ) -> QdrantDenseStore:
         from local_rag.org.context import get_active_org_id
 
-        oid = get_active_org_id()
+        oid = (org_id or "").strip() or get_active_org_id()
         cfg = active_rag_config()
         if catalog_row is not None:
             url = (catalog_row.endpoint or "").strip() or _qdrant_url(org_id=oid)
@@ -115,11 +126,14 @@ class QdrantDenseStore:
             store = cls(url=url, collection=collection, embedding_model=cfg.models.embedding_model)
             store._catalog_org_id = oid
             return store
-        return cls(
+        store = cls(
             url=_qdrant_url(org_id=oid),
             collection=_collection_name(org_id=oid),
             embedding_model=cfg.models.embedding_model,
         )
+        if oid:
+            store._catalog_org_id = oid
+        return store
 
     def _client_instance(self) -> Any:
         if self._client is not None:
@@ -158,6 +172,7 @@ class QdrantDenseStore:
 
     def iter_all_chunks(self, *, org_id: str | None = None, batch_size: int = 5000):
         oid = resolve_qdrant_org_id(org_id=org_id, operation="iter_all_chunks")
+        capped = max(1, int(batch_size))
         client = self._client_instance()
         scroll_filter = org_scroll_filter(oid)
         next_offset = None
@@ -165,7 +180,7 @@ class QdrantDenseStore:
             points, next_offset = client.scroll(
                 collection_name=self._collection,
                 scroll_filter=scroll_filter,
-                limit=batch_size,
+                limit=capped,
                 offset=next_offset,
                 with_payload=True,
             )
@@ -219,21 +234,14 @@ class QdrantDenseStore:
         documents: list[str],
         metadatas: list[dict],
     ) -> None:
-        if not documents:
+        if not documents and not ids and not metadatas:
             return
+        validate_parallel_lengths(ids=ids, documents=documents, metadatas=metadatas)
         from qdrant_client.http import models
 
-        provider = self._embedding_provider()
-        vectors = provider.embed_documents(documents)
-        client = self._client_instance()
-        from local_rag.index.dense.qdrant_client_helpers import ensure_qdrant_payload_indexes
-        from local_rag.index.legacy_metadata import repair_qdrant_collection
-
-        ensure_qdrant_payload_indexes(client, self._collection)
-        repair_qdrant_collection(client, self._collection)
+        coerced_payloads: list[dict[str, Any]] = []
         batch_org_id = ""
-        points = []
-        for chunk_id, doc, meta, vector in zip(ids, documents, metadatas, vectors):
+        for meta in metadatas:
             payload = coerce_metadata_row(meta)
             row_org_id = payload_org_id(payload)
             if not batch_org_id:
@@ -241,10 +249,68 @@ class QdrantDenseStore:
             elif row_org_id != batch_org_id:
                 raise OrgIsolationError("cross-org upsert blocked in qdrant dense store batch")
             payload["org_id"] = row_org_id
+            if self._embedding_model and not payload.get("embedding_model"):
+                payload["embedding_model"] = self._embedding_model
+            coerced_payloads.append(payload)
+
+        provider = self._embedding_provider()
+        raw_vectors = provider.embed_documents(documents)
+        validate_parallel_lengths(ids=ids, vectors=raw_vectors)
+        vectors, dim = validate_vector_batch(raw_vectors, expected_dim=self._dimension)
+        if self._dimension is None and dim > 0:
+            self._dimension = dim
+
+        client = self._client_instance()
+        from local_rag.index.dense.qdrant_client_helpers import ensure_qdrant_payload_indexes
+        from local_rag.index.legacy_metadata import repair_qdrant_collection
+
+        ensure_qdrant_payload_indexes(client, self._collection)
+        repair_qdrant_collection(client, self._collection)
+        points = []
+        for chunk_id, doc, payload, vector in zip(ids, documents, coerced_payloads, vectors):
             payload["chunk_id"] = str(chunk_id)
             payload["text"] = doc
             points.append(models.PointStruct(id=qdrant_point_id(str(chunk_id)), vector=vector, payload=payload))
         client.upsert(collection_name=self._collection, points=points)
+
+    def update_metadatas_batch(
+        self,
+        ids: list[str],
+        metadatas: list[dict],
+        *,
+        org_id: str | None = None,
+    ) -> int:
+        if not ids and not metadatas:
+            return 0
+        validate_parallel_lengths(ids=ids, metadatas=metadatas)
+        from qdrant_client.http import models
+
+        oid = resolve_qdrant_org_id(org_id=org_id, operation="update_metadatas_batch")
+        prepared: list[tuple[str, dict[str, Any]]] = []
+        for chunk_id, meta in zip(ids, metadatas):
+            payload = coerce_metadata_row(meta)
+            row_org_id = payload_org_id(payload)
+            if row_org_id != oid:
+                raise OrgIsolationError("cross-org metadata update blocked in qdrant dense store")
+            payload["org_id"] = oid
+            payload["chunk_id"] = str(chunk_id)
+            prepared.append((str(chunk_id), payload))
+        client = self._client_instance()
+        updated = 0
+        for chunk_id, payload in prepared:
+            scoped_selector = models.Filter(
+                must=[
+                    models.FieldCondition(key="org_id", match=models.MatchValue(value=oid)),
+                    models.HasIdCondition(has_id=[qdrant_point_id(chunk_id)]),
+                ]
+            )
+            client.set_payload(
+                collection_name=self._collection,
+                payload=payload,
+                points=scoped_selector,
+            )
+            updated += 1
+        return updated
 
     def delete_by_ids(self, ids: list[str], *, org_id: str | None = None) -> None:
         if not ids:
@@ -308,9 +374,11 @@ class QdrantDenseStore:
         org_id: str | None = None,
     ) -> list[SearchResult]:
         oid = resolve_qdrant_org_id(org_id=org_id, filters=filters, operation="query_by_text")
-        provider = self._embedding_provider()
-        vector = provider.embed_query(query)
+        if top_k <= 0:
+            return []
         q_filter = merge_org_into_qdrant_filter(oid, filters)
+        provider = self._embedding_provider()
+        vector = validate_vector(provider.embed_query(query), label="query embedding")
         client = self._client_instance()
         from local_rag.index.dense.qdrant_client_helpers import ensure_qdrant_payload_indexes
         from local_rag.index.legacy_metadata import repair_qdrant_collection

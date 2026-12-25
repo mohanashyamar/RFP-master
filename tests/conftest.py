@@ -57,11 +57,24 @@ def isolated_projects(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _restore_process_environ() -> Iterator[None]:
+    """Undo direct ``os.environ`` writes (e.g. project activation) so they never leak into later tests."""
+    snapshot = dict(os.environ)
+    yield
+    for key in os.environ.keys() - snapshot.keys():
+        del os.environ[key]
+    for key, value in snapshot.items():
+        if os.environ.get(key) != value:
+            os.environ[key] = value
+
+
+@pytest.fixture(autouse=True)
 def _local_dev_deploy_profile(monkeypatch):
     """Allow API routes without SMARTD_API_KEY in unit tests."""
     from local_rag.runtime.security_flags import reset_runtime_security_flags_for_tests
 
     monkeypatch.setenv("SMARTD_DEPLOY_PROFILE", "dev-docker")
+    monkeypatch.setenv("AUTH_BREACHED_PASSWORD_CHECK_ENABLED", "false")
     # A developer shell may export PROJECT_STORE=postgres. Unit tests that
     # isolate workspace.yaml must not read or overwrite that shared store.
     # Tests that need Postgres set PROJECT_STORE again in their own fixture.

@@ -60,14 +60,14 @@ def _sample_row() -> ModelCatalogRow:
 
 
 def test_active_models_requires_postgres(client: TestClient) -> None:
-    with patch("api.routes.model_catalog.is_model_catalog_enabled", return_value=False):
+    with patch("api.routes.model_catalog.is_model_catalog_enabled", return_value=False, autospec=True):
         response = client.get("/api/models/active")
     assert response.status_code == 503
 
 
 def test_active_models_customer_payload(client: TestClient) -> None:
     row = _sample_row()
-    with patch("api.routes.model_catalog.is_model_catalog_enabled", return_value=True):
+    with patch("api.routes.model_catalog.is_model_catalog_enabled", return_value=True, autospec=True):
         with patch(
             "api.services.model_catalog_service.list_customer_active_models",
             return_value=[{
@@ -77,6 +77,7 @@ def test_active_models_customer_payload(client: TestClient) -> None:
                 "model_class": row.model_class.value,
                 "embedding_dim": row.embedding_dim,
             }],
+            autospec=True,
         ):
             response = client.get("/api/models/active?class=offline_embedding")
     assert response.status_code == 200
@@ -103,7 +104,7 @@ def test_admin_search_hub_requires_platform_admin(client: TestClient) -> None:
 
 def test_admin_search_hub_with_admin_scope(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SMARTD_API_KEYS", '{"admin-key":["*"]}')
-    with patch("api.routes.model_catalog.is_model_catalog_enabled", return_value=True):
+    with patch("api.routes.model_catalog.is_model_catalog_enabled", return_value=True, autospec=True):
         with patch(
             "api.services.model_catalog_service.search_huggingface_hub",
             new_callable=AsyncMock,
@@ -147,17 +148,19 @@ def test_admin_provision_enqueues_download(client: TestClient, monkeypatch: pyte
         **{**row.__dict__, "status": ModelStatus.PENDING, "download_pct": 0},
     )
     monkeypatch.setenv("SMARTD_API_KEYS", '{"admin-key":["*"]}')
-    with patch("api.routes.model_catalog.is_model_catalog_enabled", return_value=True):
+    with patch("api.routes.model_catalog.is_model_catalog_enabled", return_value=True, autospec=True):
         with patch(
             "api.services.model_catalog_service.provision_catalog_model",
             return_value=pending_row,
+            autospec=True,
         ):
             with patch(
                 "api.services.model_catalog_service.should_start_catalog_download",
                 return_value=True,
+                autospec=True,
             ):
-                with patch("api.routes.model_catalog.enqueue_model_download") as enqueue_mock:
-                    with patch("api.routes.model_catalog.is_download_running", return_value=True):
+                with patch("api.routes.model_catalog.enqueue_model_download", autospec=True) as enqueue_mock:
+                    with patch("api.routes.model_catalog.is_download_running", return_value=True, autospec=True):
                         response = client.post(
                             "/api/admin/models/provision",
                             json={
@@ -175,10 +178,11 @@ def test_admin_provision_enqueues_download(client: TestClient, monkeypatch: pyte
 def test_admin_delete_model_success(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     model_id = "11111111-1111-1111-1111-111111111111"
     monkeypatch.setenv("SMARTD_API_KEYS", '{"admin-key":["*"]}')
-    with patch("api.routes.model_catalog.is_model_catalog_enabled", return_value=True):
+    with patch("api.routes.model_catalog.is_model_catalog_enabled", return_value=True, autospec=True):
         with patch(
             "api.services.model_catalog_service.remove_model",
             return_value={"deleted": True, "id": model_id},
+            autospec=True,
         ):
             response = client.delete(
                 f"/api/admin/models/{model_id}",

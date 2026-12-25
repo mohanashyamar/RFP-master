@@ -5,6 +5,7 @@ from __future__ import annotations
 from local_rag.runtime_config.access import active_rag_config
 from local_rag.ingest.content_safety import content_hash
 from local_rag.index.types import SearchResult
+from local_rag.ingest.pdf_layout import parse_bboxes_metadata as _parse_hit_bboxes
 
 
 def make_section_id(source: str, parent_text: str) -> str:
@@ -61,4 +62,6 @@ def search_result_from_stored_hit(
         access_mode=str(meta.get("access_mode") or "open"),
         access_read=str(meta.get("access_read") or ""),
         pii_detected=str(meta.get("pii_detected") or ""),
+        bboxes=_parse_hit_bboxes(meta.get("bboxes")),
+        section_heading=str(meta.get("section_heading") or meta.get("heading") or ""),
     )

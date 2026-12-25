@@ -1,3 +1,4 @@
+import { toast } from 'sonner'
 import PropTypes from 'prop-types'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { clearOrgContext } from '../lib/active-org-id'
@@ -171,3 +172,5 @@ export const useAuth = () => {
   }
   return ctx
 }
+
+export const useOptionalAuth = () => useContext(AuthContext) || { isAuthenticated: false, user: null }

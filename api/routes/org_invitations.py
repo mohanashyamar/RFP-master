@@ -12,6 +12,7 @@ from api.deps.org_role import require_org_members_admin
 from api.openapi_responses import RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409, merge_responses
 from api.services.org_invitation_service import (
     InvitationRejected,
+    bulk_create_org_invitations,
     create_org_invitation,
     list_org_invitations,
     resend_org_invitation,
@@ -105,6 +106,32 @@ async def resend_invitation_api(org_id: str, invitation_id: str) -> dict[str, An
     _require_postgres()
     try:
         return resend_org_invitation(org_id, invitation_id, actor=_actor())
+    except InvitationRejected as exc:
+        _raise_invitation(exc)
+        raise
+
+
+class BulkInvitationsRequest(BaseModel):
+    csv: str = Field(..., min_length=3, max_length=100_000)
+    default_role: str = Field(default="member", min_length=1, max_length=32)
+
+
+@router.post(
+    "/{org_id}/invitations/bulk",
+    status_code=201,
+    responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404),
+)
+async def bulk_create_invitations_api(org_id: str, req: BulkInvitationsRequest) -> dict[str, Any]:
+    assert_caller_may_access_org(org_id)
+    require_org_members_admin(org_id)
+    _require_postgres()
+    try:
+        return bulk_create_org_invitations(
+            org_id,
+            csv_text=req.csv,
+            invited_by=_actor(),
+            default_role=req.default_role,
+        )
     except InvitationRejected as exc:
         _raise_invitation(exc)
         raise

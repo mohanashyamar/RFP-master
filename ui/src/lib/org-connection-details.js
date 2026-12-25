@@ -1,8 +1,9 @@
 /** Builds org connection details client-side: MCP snippets, API paths, curl examples, and project IDs. */
 
 import { ApiHttpError } from './api-http-error'
+import { APP_NAME } from './product-brand'
 
-const SMARTD_PREFIX = 'SmartD — '
+const SMARTD_PREFIX = `${APP_NAME} — `
 
 const orgCollectionName = (orgId) => `${String(orgId).replaceAll('-', '_')}_kb`
 

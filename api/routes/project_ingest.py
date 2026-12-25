@@ -120,8 +120,10 @@ async def upload_project_files(
     job, lock = job_store.namespace(ns)
     if ingest_job_is_running(ns, job, lock, org_id=org_id):
         raise HTTPException(status_code=409, detail="Ingestion already running for this project.")
+    from local_rag.db.org_ingest_config_resolve import resolve_allowed_extensions
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
 
+    allowed_extensions = resolve_allowed_extensions(org_id) or SUPPORTED_EXTENSIONS
     uploads = project_uploads_dir(project_id)
     uploads.mkdir(parents=True, exist_ok=True)
     saved: list[str] = []
@@ -129,7 +131,7 @@ async def upload_project_files(
     for upload in files:
         safe_name, reject_reason = resolve_upload_name(
             upload.filename,
-            SUPPORTED_EXTENSIONS,
+            allowed_extensions,
         )
         if reject_reason:
             rejected.append(reject_reason)
@@ -143,6 +145,7 @@ async def upload_project_files(
             rejected.append(str(exc))
             continue
         if detail := upload_too_large_detail(size):
+            dest.unlink(missing_ok=True)
             raise HTTPException(status_code=413, detail=detail)
         saved.append(dest.name)
     from local_rag.db.audit import audit_log
@@ -169,7 +172,13 @@ def list_project_ingest_files(
 ):
     if load_manifest(project_id) is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
-    return list_ingest_files(project_uploads_dir(project_id), project_id=project_id)
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+
+    token = set_active_org_id(scope.org_id)
+    try:
+        return list_ingest_files(project_uploads_dir(project_id), project_id=project_id)
+    finally:
+        reset_active_org_id(token)
 
 
 @router.post(
@@ -316,8 +325,10 @@ def dry_run_project_ingest(
 ):
     """Parse and diff staged files without writing to Chroma or BM25."""
     from local_rag.core.context import RAGContext
+    from local_rag.db.org_ingest_config_resolve import resolve_allowed_extensions
     from local_rag.ingest.build_db import build_database
     from local_rag.ingest.parse_files import SUPPORTED_EXTENSIONS
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
     from local_rag.project_scope import project_runtime_scope
     from local_rag.runtime_config.snapshot import RuntimeSnapshot
 
@@ -325,25 +336,30 @@ def dry_run_project_ingest(
     manifest = load_manifest(project_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)
+    allowed_extensions = resolve_allowed_extensions(org_id) or SUPPORTED_EXTENSIONS
     uploads = project_uploads_dir(project_id)
     staged = [
         str(f) for f in sorted(uploads.rglob("*"))
-        if f.is_file() and f.suffix.lower() in SUPPORTED_EXTENSIONS
+        if f.is_file() and f.suffix.lower() in allowed_extensions
     ]
     if not staged and not req.clean_first:
         raise HTTPException(status_code=400, detail="No files are staged for ingestion.")
     snapshot = RuntimeSnapshot.from_manifest(manifest)
     ctx = RAGContext.for_snapshot(snapshot, manifest.to_dict())
-    with project_runtime_scope(manifest, snapshot):
-        result = build_database(
-            staged,
-            clean_first=req.clean_first,
-            formats=req.formats,
-            ctx=ctx,
-            sweep_removed_sources_flag=req.sweep_removed_sources,
-            staging_roots=[uploads.resolve()],
-            dry_run=True,
-        )
+    org_token = set_active_org_id(org_id)
+    try:
+        with project_runtime_scope(manifest, snapshot):
+            result = build_database(
+                staged,
+                clean_first=req.clean_first,
+                formats=req.formats,
+                ctx=ctx,
+                sweep_removed_sources_flag=req.sweep_removed_sources,
+                staging_roots=[uploads.resolve()],
+                dry_run=True,
+            )
+    finally:
+        reset_active_org_id(org_token)
     from local_rag.db.audit import audit_log
 
     audit_log(
@@ -562,14 +578,24 @@ def resume_project_ingest(
     if str(checkpoint.get("project_id") or "") != project_id:
         raise HTTPException(status_code=404, detail="Checkpoint does not match this project.")
     checkpoint_org = str(checkpoint.get("org_id") or "").strip()
-    if checkpoint_org and checkpoint_org != org_id:
+    if not checkpoint_org or checkpoint_org != org_id:
         raise HTTPException(status_code=404, detail="Checkpoint does not match this organization.")
     remaining = list(checkpoint.get("remaining_paths") or [])
     if not remaining:
         raise HTTPException(status_code=409, detail="Checkpoint has no remaining files to ingest.")
     payload = dict(checkpoint.get("payload") or {})
-    clear_ingest_pause(project_id)
-    clear_ingest_checkpoint(job_id)
+    require_embedding_ready_for_ingest(project_id)
+    if bool(payload.get("clean_first")):
+        manifest = load_manifest(project_id)
+        from local_rag.runtime_config.snapshot import RuntimeSnapshot
+
+        snapshot = RuntimeSnapshot.from_manifest(manifest)
+        assert_wipe_index_matches_org_storage(
+            project_id,
+            collection_name=snapshot.active_collection_name(),
+            tenant=snapshot.active_tenant(),
+            database=snapshot.active_database(),
+        )
     ns = _job_namespace(project_id)
     job, lock = job_store.namespace(ns)
 
@@ -613,6 +639,8 @@ def resume_project_ingest(
             priority=str(payload.get("priority") or "standard"),
         ),
     )
+    clear_ingest_pause(project_id)
+    clear_ingest_checkpoint(job_id)
     return {
         "status": result.get("status", "started"),
         "project_id": project_id,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import chromadb
 
+from local_rag.index.dense.project_store import open_dense_store_for_project, resolve_project_index
 from local_rag.org.isolation import OrgIsolationError, require_org_id
 from local_rag.org.metadata_retag import (
     ancestor_tags_for_project,
@@ -46,14 +47,41 @@ def _retag_project_in_org(
     node_id: str | None,
     ws,
 ) -> int:
+    from local_rag.security.document_acl import acl_fields_from_node
+
+    backend, coll_name, _index = resolve_project_index(project_id)
+    node = find_workspace_node(ws, project_id)
+    tags = ancestor_tags_for_project(ws, node)
+    acl_fields = acl_fields_from_node(node)
+    if backend in {"pgvector", "qdrant"}:
+        try:
+            store = open_dense_store_for_project(backend, collection=coll_name, org_id=org_id)
+            if store is None:
+                return 0
+            updated = 0
+            for ids, _docs, metas in store.iter_all_chunks(org_id=org_id):
+                if not ids:
+                    continue
+                new_metas = build_retagged_metadatas(
+                    metas=metas,
+                    project_id=project_id,
+                    org_id=org_id,
+                    node_id=node_id,
+                    tags=tags,
+                    acl_fields=acl_fields,
+                )
+                updated += store.update_metadatas_batch(ids, new_metas, org_id=org_id)
+            return updated
+        except Exception as exc:
+            raise OrgIsolationError(
+                f"Cannot retag {backend} store for {org_id!r}/{project_id!r}: {exc}",
+            ) from exc
     try:
         collection = _collection_for_project(project_id, org_id)
     except Exception as exc:
         raise OrgIsolationError(
             f"Cannot open vector store for {org_id!r}/{project_id!r}: {exc}",
         ) from exc
-    node = find_workspace_node(ws, project_id)
-    tags = ancestor_tags_for_project(ws, node)
     rows = collection.get(include=["metadatas"])
     ids = list(rows.get("ids") or [])
     metas = list(rows.get("metadatas") or [])
@@ -65,6 +93,7 @@ def _retag_project_in_org(
         org_id=org_id,
         node_id=node_id,
         tags=tags,
+        acl_fields=acl_fields,
     )
     collection.update(ids=ids, metadatas=new_metas)
     return len(ids)
@@ -82,15 +111,29 @@ def retag_project_ids(project_ids: list[str]) -> dict[str, int]:
         from local_rag.workspace.metadata_stale import clear_metadata_stale
 
         clear_metadata_stale(project_ids)
+        try:
+            from local_rag.index.cache_invalidation import invalidate_kb_caches
+            from local_rag.vectorstore.revision import bump_kb_revision_marker
+
+            bump_kb_revision_marker()
+            invalidate_kb_caches()
+        except Exception:
+            pass
     return {"chunks_updated": updated}
 
 
 def purge_project_chunks(project_id: str) -> int:
-    """Remove all chunks for ``project_id`` from its Chroma collection."""
+    """Remove all chunks for project_id from its active vector collection."""
     org_id, _ = resolve_project_org_context(project_id)
     if not org_id:
         org_id = require_org_id()
     try:
+        backend, coll_name, _index = resolve_project_index(project_id)
+        if backend in {"pgvector", "qdrant"}:
+            store = open_dense_store_for_project(backend, collection=coll_name, org_id=org_id)
+            if store is None:
+                return 0
+            return int(store.wipe_collection(org_id=org_id))
         collection = _collection_for_project(project_id, org_id)
         rows = collection.get(include=[])
         ids = list(rows.get("ids") or [])

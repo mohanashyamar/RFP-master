@@ -56,7 +56,7 @@ async def get_async_pgvector_connection(*, bypass_rls: bool = False, org_id: str
         await pool.open()
     async with pool.connection() as conn:
         try:
-            await configure_connection_rls_async(conn, bypass_rls=bypass_rls)
+            await configure_connection_rls_async(conn, bypass_rls=bypass_rls, org_id=oid)
             yield conn
         finally:
             await reset_connection_rls_async(conn)

@@ -37,7 +37,13 @@ class FilesystemBm25Store(Bm25Store):
     def publish_epoch(self, db_path: Path, epoch: str) -> None:
         path = db_path / ".kb_epoch"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(epoch, encoding="utf-8")
+        tmp = path.with_name(f".kb_epoch.{os.getpid()}.tmp")
+        try:
+            tmp.write_text(epoch, encoding="utf-8")
+            os.replace(tmp, path)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def read_epoch(self, db_path: Path) -> str:
         path = db_path / ".kb_epoch"

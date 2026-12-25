@@ -22,6 +22,7 @@ from local_rag.index.engines._helpers import (
 )
 from local_rag.index.filters_qdrant import translate_index_filter_to_qdrant
 from local_rag.index.vector_engine import VectorEngine
+from local_rag.index.vector_validation import validate_vector, validate_vector_batch
 from local_rag.logger import log
 from local_rag.org.isolation import OrgIsolationError
 
@@ -42,6 +43,7 @@ class QdrantEngine(VectorEngine):
         self._org_id = (org_id or "").strip() or None
         self._url = url or _qdrant_url(org_id=self._org_id)
         self._client: Any = None
+        self._expected_dimension: int | None = None
 
     def _client_instance(self) -> Any:
         if self._client is not None:
@@ -87,6 +89,7 @@ class QdrantEngine(VectorEngine):
                     ),
                 )
             ensure_qdrant_payload_indexes(client, name)
+            self._expected_dimension = dimension
             log.info("[qdrant_engine] collection ready collection=%s dimension=%d", name, dimension)
             return True
 
@@ -100,6 +103,8 @@ class QdrantEngine(VectorEngine):
         payloads: list[dict[str, Any]],
     ) -> int:
         name = (collection_name or "").strip()
+        if not name:
+            raise ValueError("collection_name is required")
         count = len(vectors)
         if count != len(documents) or count != len(payloads):
             raise ValueError("vectors, documents, and payloads must have equal length")
@@ -109,6 +114,9 @@ class QdrantEngine(VectorEngine):
         for index, payload in enumerate(payloads):
             if payload_org_id(payload) != oid:
                 raise OrgIsolationError(f"cross-org upsert blocked at payload index {index}")
+        cleaned_vectors, dim = validate_vector_batch(vectors, expected_dim=self._expected_dimension)
+        if self._expected_dimension is None and dim > 0:
+            self._expected_dimension = dim
 
         def _upsert() -> int:
             from qdrant_client.http import models
@@ -116,7 +124,7 @@ class QdrantEngine(VectorEngine):
             client = self._client_instance()
             ensure_qdrant_payload_indexes(client, name)
             points: list[Any] = []
-            for index, (vector, doc, raw_payload) in enumerate(zip(vectors, documents, payloads)):
+            for index, (vector, doc, raw_payload) in enumerate(zip(cleaned_vectors, documents, payloads)):
                 payload = coerce_metadata_row(dict(raw_payload))
                 payload["org_id"] = oid
                 payload["text"] = doc
@@ -140,9 +148,12 @@ class QdrantEngine(VectorEngine):
         filter_dict: dict[str, Any],
     ) -> list[dict[str, Any]]:
         name = (collection_name or "").strip()
+        if not name:
+            raise ValueError("collection_name is required")
         oid = require_non_empty_org_id(org_id, operation="query")
         if top_k <= 0:
             return []
+        checked_vector = validate_vector(vector, label="query vector")
         q_filter = translate_index_filter_to_qdrant(merge_org_filter(oid, filter_dict or {}))
 
         def _query() -> list[dict[str, Any]]:
@@ -153,7 +164,7 @@ class QdrantEngine(VectorEngine):
             repair_qdrant_collection(client, name)
             response = client.query_points(
                 collection_name=name,
-                query=vector,
+                query=checked_vector,
                 limit=top_k,
                 query_filter=q_filter,
                 with_payload=True,
@@ -178,6 +189,8 @@ class QdrantEngine(VectorEngine):
 
     def count(self, collection_name: str, org_id: str) -> int:
         name = (collection_name or "").strip()
+        if not name:
+            raise ValueError("collection_name is required")
         oid = require_non_empty_org_id(org_id, operation="count")
         q_filter = translate_index_filter_to_qdrant(merge_org_filter(oid, {}))
 
@@ -195,7 +208,10 @@ class QdrantEngine(VectorEngine):
         batch_size: int = 2000,
     ) -> Iterator[tuple[list[str], list[list[float]], list[str], list[dict[str, Any]]]]:
         name = (collection_name or "").strip()
+        if not name:
+            raise ValueError("collection_name is required")
         oid = require_non_empty_org_id(org_id, operation="iter_batches")
+        capped = max(1, int(batch_size))
         q_filter = translate_index_filter_to_qdrant(merge_org_filter(oid, {}))
         client = self._client_instance()
         next_offset = None
@@ -203,7 +219,7 @@ class QdrantEngine(VectorEngine):
             points, next_offset = client.scroll(
                 collection_name=name,
                 scroll_filter=q_filter,
-                limit=batch_size,
+                limit=capped,
                 offset=next_offset,
                 with_payload=True,
                 with_vectors=True,

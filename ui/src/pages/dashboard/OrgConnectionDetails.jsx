@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import PropTypes from 'prop-types'
 import { useQuery } from '@tanstack/react-query'
 import { CopyButton } from '../../components/CopyButton'
+import { EmbedWidgetSnippetPanel } from '../../components/org/EmbedWidgetSnippetPanel'
 import { useWorkspaceStructure } from '../../hooks/useApiQuery'
 import { showDevInference } from '../../lib/product-mode'
 import { loadOrgConnectionDetails } from '../../studio/org-api'
@@ -183,6 +184,11 @@ export const OrgConnectionDetails = ({
               <DetailRow label="Search URL" value={fullUrls.search} />
               <DetailRow label="Generate URL" value={fullUrls.generate} />
               <DetailRow label="curl example" value={curlForUi} />
+              <EmbedWidgetSnippetPanel
+                orgId={data.org_id}
+                projectIds={data.project_ids || []}
+                apiOrigin={apiOrigin}
+              />
               <p className="text-[10px] font-semibold text-slate-500 uppercase pt-2">MCP (streamable HTTP)</p>
               <DetailRow label="MCP URL" value={data.mcp_url} />
               <DetailRow label="Tool example" value={data.mcp_tool_example} mono />

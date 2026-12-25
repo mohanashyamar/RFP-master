@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from local_rag.db.rls import commit_preserving_rls
+
 import json
 from contextlib import contextmanager
 from typing import Any, Generator
@@ -106,7 +108,7 @@ class PostgresProjectStore:
                     (project_id, payload, org_id),
                 ).fetchone()
             new_version = int(row[0])
-            conn.commit()
+            commit_preserving_rls(conn)
             manifest.db_version = new_version
             return new_version
 
@@ -122,4 +124,4 @@ class PostgresProjectStore:
         with _project_connection() as conn:
             ensure_schema(conn)
             conn.execute("DELETE FROM projects WHERE project_id = %s", (project_id,))
-            conn.commit()
+            commit_preserving_rls(conn)

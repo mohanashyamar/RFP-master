@@ -1,4 +1,4 @@
-# SmartD / RAG Studio
+# Nexus RAG Platform
 
 ## Quick start (unzipped repository)
 

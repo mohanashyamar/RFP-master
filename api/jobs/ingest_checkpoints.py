@@ -24,8 +24,12 @@ def _redis_available() -> bool:
     return bool(os.getenv("REDIS_URL", "").strip())
 
 
-def _pause_key(namespace: str) -> str:
-    return f"{INGEST_PAUSE_PREFIX}{(namespace or '').strip()}"
+def _pause_key(namespace: str, org_id: str | None = None) -> str:
+    ns = (namespace or "").strip()
+    oid = (org_id or "").strip()
+    if oid:
+        return f"{INGEST_PAUSE_PREFIX}{oid}:{ns}"
+    return f"{INGEST_PAUSE_PREFIX}{ns}"
 
 
 def _checkpoint_key(job_id: str) -> str:
@@ -46,39 +50,42 @@ def request_ingest_pause(
     job, lock = job_store.namespace(ns)
     if not ingest_job_is_running(ns, job, lock, org_id=org_id):
         return False
-    if not job_store.request_pause(ns):
-        return False
+    local_paused = job_store.request_pause(ns, org_id=org_id)
     if _redis_available():
         client = _redis_client()
-        client.set(_pause_key(ns), "1", ex=86400)
-    log.info("Ingest pause requested ns=%s", ns)
+        client.set(_pause_key(ns, org_id), "1", ex=86400)
+        log.info("Ingest pause requested (redis propagated) ns=%s org=%s", ns, org_id)
+        return True
+    if not local_paused:
+        return False
+    log.info("Ingest pause requested ns=%s org=%s", ns, org_id)
     return True
 
 
-def clear_ingest_pause(namespace: str) -> None:
+def clear_ingest_pause(namespace: str, *, org_id: str | None = None) -> None:
     ns = (namespace or "").strip()
     if not ns:
         return
     from api.ingest_jobs import job_store
 
-    job_store.clear_pause(ns)
+    job_store.clear_pause(ns, org_id=org_id)
     if _redis_available():
         client = _redis_client()
-        client.delete(_pause_key(ns))
+        client.delete(_pause_key(ns, org_id))
 
 
-def is_ingest_pause_requested(namespace: str) -> bool:
+def is_ingest_pause_requested(namespace: str, *, org_id: str | None = None) -> bool:
     ns = (namespace or "").strip()
     if not ns:
         return False
     from api.ingest_jobs import job_store
 
-    if job_store.is_pause_requested(ns):
+    if job_store.is_pause_requested(ns, org_id=org_id):
         return True
     if not _redis_available():
         return False
     client = _redis_client()
-    return bool(client.exists(_pause_key(ns)))
+    return bool(client.exists(_pause_key(ns, org_id)))
 
 
 def save_ingest_checkpoint(

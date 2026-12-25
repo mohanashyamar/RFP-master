@@ -225,7 +225,7 @@ def _prose_chunk_payload(
         if dropped is not None:
             dropped[0] += 1
         return None
-    heading = build_heading(chunk_doc.metadata)
+    heading = build_heading(chunk_doc.metadata) or str(section_meta.get("section_heading") or "").strip()
     embed_text = build_embed_text(cleaned, filepath.name, heading)
     payload: dict = {
         "embed_text": embed_text,
@@ -240,6 +240,15 @@ def _prose_chunk_payload(
         ),
         "ingest_source": ingest_source,
     }
+    section_heading = str(section_meta.get("section_heading") or heading or "").strip()
+    if section_heading:
+        payload["section_heading"] = section_heading
+    raw_bboxes = section_meta.get("bboxes")
+    if isinstance(raw_bboxes, list) and raw_bboxes:
+        payload["bboxes"] = list(raw_bboxes)
+    block_type = str(section_meta.get("block_type") or "").strip()
+    if block_type:
+        payload["block_type"] = block_type
     if use_parent_child:
         payload["section_id"] = section_id
         payload["parent_text"] = safe_parent

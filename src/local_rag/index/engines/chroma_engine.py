@@ -15,6 +15,7 @@ from local_rag.index.engines._helpers import (
 )
 from local_rag.index.filters_chroma import translate_index_filter_to_chroma
 from local_rag.index.vector_engine import VectorEngine
+from local_rag.index.vector_validation import validate_vector, validate_vector_batch
 from local_rag.logger import log
 from local_rag.org.isolation import OrgIsolationError
 from local_rag.org.storage import org_database, org_tenant
@@ -29,6 +30,7 @@ class ChromaEngine(VectorEngine):
         self._client: Any = None
         self._tenant: str | None = None
         self._database: str | None = None
+        self._expected_dimension: int | None = None
 
     def _resolve_org(self, org_id: str) -> str:
         return require_non_empty_org_id(org_id, operation="chroma")
@@ -63,6 +65,8 @@ class ChromaEngine(VectorEngine):
         name = (collection_name or "").strip()
         if not name:
             raise ValueError("collection_name is required")
+        if dimension <= 0:
+            raise ValueError("dimension must be positive")
         oid = self._bound_org_id
         if not oid:
             raise OrgIsolationError("org_id must be bound on ChromaEngine for create_collection")
@@ -71,6 +75,7 @@ class ChromaEngine(VectorEngine):
             client = self._client_for_org(oid)
             metadata = {"hnsw:space": "cosine", "dimension": str(dimension)}
             client.get_or_create_collection(name=name, metadata=metadata)
+            self._expected_dimension = dimension
             log.info("[chroma_engine] collection ready collection=%s org_id=%s", name, oid)
             return True
 
@@ -84,6 +89,8 @@ class ChromaEngine(VectorEngine):
         payloads: list[dict[str, Any]],
     ) -> int:
         name = (collection_name or "").strip()
+        if not name:
+            raise ValueError("collection_name is required")
         count = len(vectors)
         if count != len(documents) or count != len(payloads):
             raise ValueError("vectors, documents, and payloads must have equal length")
@@ -96,6 +103,9 @@ class ChromaEngine(VectorEngine):
                 raise OrgIsolationError(
                     f"cross-org upsert blocked at payload index {index}"
                 )
+        cleaned_vectors, dim = validate_vector_batch(vectors, expected_dim=self._expected_dimension)
+        if self._expected_dimension is None and dim > 0:
+            self._expected_dimension = dim
 
         def _upsert() -> int:
             client = self._client_for_org(oid)
@@ -104,7 +114,7 @@ class ChromaEngine(VectorEngine):
             metas = [coerce_metadata_row(dict(p)) for p in payloads]
             collection.upsert(
                 ids=ids,
-                embeddings=vectors,
+                embeddings=cleaned_vectors,
                 documents=documents,
                 metadatas=metas,
             )
@@ -122,9 +132,12 @@ class ChromaEngine(VectorEngine):
         filter_dict: dict[str, Any],
     ) -> list[dict[str, Any]]:
         name = (collection_name or "").strip()
+        if not name:
+            raise ValueError("collection_name is required")
         oid = require_non_empty_org_id(org_id, operation="query")
         if top_k <= 0:
             return []
+        checked_vector = validate_vector(vector, label="query vector")
         where = translate_index_filter_to_chroma(merge_org_filter(oid, filter_dict or {}))
 
         def _query() -> list[dict[str, Any]]:
@@ -134,7 +147,7 @@ class ChromaEngine(VectorEngine):
 
             repair_chroma_collection(collection, cache_key=f"chroma:{oid}:{name}")
             result = collection.query(
-                query_embeddings=[vector],
+                query_embeddings=[checked_vector],
                 n_results=top_k,
                 where=where,
                 include=["documents", "metadatas", "distances"],
@@ -161,6 +174,8 @@ class ChromaEngine(VectorEngine):
 
     def count(self, collection_name: str, org_id: str) -> int:
         name = (collection_name or "").strip()
+        if not name:
+            raise ValueError("collection_name is required")
         oid = require_non_empty_org_id(org_id, operation="count")
         where = translate_index_filter_to_chroma(merge_org_filter(oid, {}))
 
@@ -179,7 +194,10 @@ class ChromaEngine(VectorEngine):
         batch_size: int = 2000,
     ) -> Iterator[tuple[list[str], list[list[float]], list[str], list[dict[str, Any]]]]:
         name = (collection_name or "").strip()
+        if not name:
+            raise ValueError("collection_name is required")
         oid = require_non_empty_org_id(org_id, operation="iter_batches")
+        capped = max(1, int(batch_size))
         where = translate_index_filter_to_chroma(merge_org_filter(oid, {}))
         offset = 0
         client = self._client_for_org(oid)
@@ -187,7 +205,7 @@ class ChromaEngine(VectorEngine):
         while True:
             batch = collection.get(
                 where=where,
-                limit=batch_size,
+                limit=capped,
                 offset=offset,
                 include=["embeddings", "documents", "metadatas"],
             )
@@ -203,6 +221,6 @@ class ChromaEngine(VectorEngine):
                 row["org_id"] = oid
                 payloads.append(row)
             yield list(ids), list(vectors), list(docs), payloads
-            if len(ids) < batch_size:
+            if len(ids) < capped:
                 break
             offset += len(ids)

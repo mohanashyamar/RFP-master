@@ -34,8 +34,15 @@ export const RequireAuth = () => {
 
   if (!isAuthenticated) {
     const reason = consumeSessionEndReason()
-    const loginPath = reason === 'trial_expired' ? '/login?reason=trial_expired' : '/login'
-    return <Navigate to={loginPath} replace state={{ from: location.pathname }} />
+    const currentPath = `${location.pathname}${location.search || ''}`
+    const params = new URLSearchParams()
+    if (reason === 'trial_expired') params.set('reason', 'trial_expired')
+    if (currentPath.startsWith('/') && !currentPath.startsWith('//') && !currentPath.startsWith('/login')) {
+      params.set('next', currentPath)
+    }
+    const qs = params.toString()
+    const loginPath = qs ? `/login?${qs}` : '/login'
+    return <Navigate to={loginPath} replace state={{ from: currentPath }} />
   }
 
   if (mustChangePassword && location.pathname !== '/change-password') {

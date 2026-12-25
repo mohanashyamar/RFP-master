@@ -1,4 +1,4 @@
-# RAG Studio logic audit
+# Nexus RAG Platform logic audit
 
 Verified by reading the running code and reproducing the failing cases. Suspicions that were not reproduced are listed separately and were not treated as bugs.
 

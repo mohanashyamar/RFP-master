@@ -98,14 +98,15 @@ def test_expired_invitation_is_not_open() -> None:
 def test_create_invitation_returns_token_once(invite_env: None) -> None:
     client = _client()
     with (
-        patch("api.routes.org_invitations.assert_caller_may_access_org"),
-        patch("api.routes.org_invitations.require_org_members_admin"),
-        patch("api.routes.org_invitations.is_postgres_store_enabled", return_value=True),
-        patch("api.services.org_invitation_service.load_workspace", return_value=_workspace()),
-        patch("api.services.org_invitation_service.get_user_by_email", return_value=None),
+        patch("api.routes.org_invitations.assert_caller_may_access_org", autospec=True),
+        patch("api.routes.org_invitations.require_org_members_admin", autospec=True),
+        patch("api.routes.org_invitations.is_postgres_store_enabled", return_value=True, autospec=True),
+        patch("api.services.org_invitation_service.load_workspace", return_value=_workspace(), autospec=True),
+        patch("api.services.org_invitation_service.get_user_by_email", return_value=None, autospec=True),
         patch(
             "api.services.org_invitation_service.create_invitation",
             return_value=(_invitation(), "one-time-token"),
+            autospec=True,
         ),
     ):
         response = client.post(
@@ -123,15 +124,15 @@ def test_accept_invitation_sets_invitee_password(invite_env: None) -> None:
     client = _client()
     created = _user()
     with (
-        patch("api.routes.auth_invitations.is_postgres_store_enabled", return_value=True),
-        patch("api.routes.auth_invitations.is_jwt_configured", return_value=True),
-        patch("api.services.org_invitation_service.get_invitation_by_token", return_value=_invitation()),
-        patch("api.services.org_invitation_service.password_login_blocked_for_org", return_value=False),
-        patch("api.services.org_invitation_service.org_sso_enabled", return_value=False),
-        patch("api.services.org_invitation_service.get_user_by_email", return_value=None),
-        patch("api.services.org_invitation_service.create_user", return_value=created) as create_mock,
-        patch("api.services.org_invitation_service.mark_invitation_accepted", return_value=True) as mark_mock,
-        patch("local_rag.security.personal_api_keys.insert_user_org_api_key") as provision_mock,
+        patch("api.routes.auth_invitations.is_postgres_store_enabled", return_value=True, autospec=True),
+        patch("api.routes.auth_invitations.is_jwt_configured", return_value=True, autospec=True),
+        patch("api.services.org_invitation_service.get_invitation_by_token", return_value=_invitation(), autospec=True),
+        patch("api.services.org_invitation_service.password_login_blocked_for_org", return_value=False, autospec=True),
+        patch("api.services.org_invitation_service.org_sso_enabled", return_value=False, autospec=True),
+        patch("api.services.org_invitation_service.get_user_by_email", return_value=None, autospec=True),
+        patch("api.services.org_invitation_service.create_user", return_value=created, autospec=True) as create_mock,
+        patch("api.services.org_invitation_service.mark_invitation_accepted", return_value=True, autospec=True) as mark_mock,
+        patch("local_rag.security.personal_api_keys.insert_user_org_api_key", autospec=True) as provision_mock,
     ):
         response = client.post(
             "/api/auth/invitations/accept",
@@ -153,10 +154,10 @@ def test_accept_expired_invitation_fails(invite_env: None) -> None:
     client = _client()
     expired = _invitation(expires_at=datetime.now(UTC) - timedelta(hours=1))
     with (
-        patch("api.routes.auth_invitations.is_postgres_store_enabled", return_value=True),
-        patch("api.routes.auth_invitations.is_jwt_configured", return_value=True),
-        patch("api.services.org_invitation_service.get_invitation_by_token", return_value=expired),
-        patch("api.services.org_invitation_service.create_user") as create_mock,
+        patch("api.routes.auth_invitations.is_postgres_store_enabled", return_value=True, autospec=True),
+        patch("api.routes.auth_invitations.is_jwt_configured", return_value=True, autospec=True),
+        patch("api.services.org_invitation_service.get_invitation_by_token", return_value=expired, autospec=True),
+        patch("api.services.org_invitation_service.create_user", autospec=True) as create_mock,
     ):
         response = client.post(
             "/api/auth/invitations/accept",
@@ -171,10 +172,10 @@ def test_accept_reused_invitation_fails(invite_env: None) -> None:
     client = _client()
     reused = _invitation(accepted_at=datetime.now(UTC))
     with (
-        patch("api.routes.auth_invitations.is_postgres_store_enabled", return_value=True),
-        patch("api.routes.auth_invitations.is_jwt_configured", return_value=True),
-        patch("api.services.org_invitation_service.get_invitation_by_token", return_value=reused),
-        patch("api.services.org_invitation_service.create_user") as create_mock,
+        patch("api.routes.auth_invitations.is_postgres_store_enabled", return_value=True, autospec=True),
+        patch("api.routes.auth_invitations.is_jwt_configured", return_value=True, autospec=True),
+        patch("api.services.org_invitation_service.get_invitation_by_token", return_value=reused, autospec=True),
+        patch("api.services.org_invitation_service.create_user", autospec=True) as create_mock,
     ):
         response = client.post(
             "/api/auth/invitations/accept",
@@ -188,11 +189,11 @@ def test_accept_reused_invitation_fails(invite_env: None) -> None:
 def test_revoke_invitation(invite_env: None) -> None:
     client = _client()
     with (
-        patch("api.routes.org_invitations.assert_caller_may_access_org"),
-        patch("api.routes.org_invitations.require_org_members_admin"),
-        patch("api.routes.org_invitations.is_postgres_store_enabled", return_value=True),
-        patch("api.services.org_invitation_service.load_workspace", return_value=_workspace()),
-        patch("api.services.org_invitation_service.revoke_invitation", return_value=True) as revoke_mock,
+        patch("api.routes.org_invitations.assert_caller_may_access_org", autospec=True),
+        patch("api.routes.org_invitations.require_org_members_admin", autospec=True),
+        patch("api.routes.org_invitations.is_postgres_store_enabled", return_value=True, autospec=True),
+        patch("api.services.org_invitation_service.load_workspace", return_value=_workspace(), autospec=True),
+        patch("api.services.org_invitation_service.revoke_invitation", return_value=True, autospec=True) as revoke_mock,
     ):
         response = client.post("/api/organizations/acme/invitations/inv-1/revoke")
     assert response.status_code == 200
@@ -204,9 +205,9 @@ def test_revoked_invitation_cannot_be_accepted(invite_env: None) -> None:
     client = _client()
     revoked = _invitation(revoked_at=datetime.now(UTC))
     with (
-        patch("api.routes.auth_invitations.is_postgres_store_enabled", return_value=True),
-        patch("api.routes.auth_invitations.is_jwt_configured", return_value=True),
-        patch("api.services.org_invitation_service.get_invitation_by_token", return_value=revoked),
+        patch("api.routes.auth_invitations.is_postgres_store_enabled", return_value=True, autospec=True),
+        patch("api.routes.auth_invitations.is_jwt_configured", return_value=True, autospec=True),
+        patch("api.services.org_invitation_service.get_invitation_by_token", return_value=revoked, autospec=True),
     ):
         preview = client.post("/api/auth/invitations/preview", json={"token": "revoked-token-value"})
         accept = client.post(
@@ -222,18 +223,19 @@ def test_force_sso_invitation_creates_sso_only_user(invite_env: None) -> None:
     client = _client()
     created = _user(password_hash=None, password_login_enabled=False)
     with (
-        patch("api.routes.auth_invitations.is_postgres_store_enabled", return_value=True),
-        patch("api.routes.auth_invitations.is_jwt_configured", return_value=True),
-        patch("api.services.org_invitation_service.get_invitation_by_token", return_value=_invitation()),
-        patch("api.services.org_invitation_service.password_login_blocked_for_org", return_value=True),
-        patch("api.services.org_invitation_service.org_sso_enabled", return_value=True),
-        patch("api.services.org_invitation_service.get_user_by_email", return_value=None),
+        patch("api.routes.auth_invitations.is_postgres_store_enabled", return_value=True, autospec=True),
+        patch("api.routes.auth_invitations.is_jwt_configured", return_value=True, autospec=True),
+        patch("api.services.org_invitation_service.get_invitation_by_token", return_value=_invitation(), autospec=True),
+        patch("api.services.org_invitation_service.password_login_blocked_for_org", return_value=True, autospec=True),
+        patch("api.services.org_invitation_service.org_sso_enabled", return_value=True, autospec=True),
+        patch("api.services.org_invitation_service.get_user_by_email", return_value=None, autospec=True),
         patch(
             "api.services.org_invitation_service.create_user_without_password",
             return_value=created,
+            autospec=True,
         ) as sso_mock,
-        patch("api.services.org_invitation_service.create_user") as password_mock,
-        patch("api.services.org_invitation_service.mark_invitation_accepted", return_value=True),
+        patch("api.services.org_invitation_service.create_user", autospec=True) as password_mock,
+        patch("api.services.org_invitation_service.mark_invitation_accepted", return_value=True, autospec=True),
     ):
         preview = client.post("/api/auth/invitations/preview", json={"token": "force-sso-token-value"})
         accept = client.post(
@@ -264,10 +266,10 @@ def test_password_login_disabled_for_sso_only_user(invite_env: None) -> None:
     client = TestClient(app)
     sso_user = _user(password_hash=None, password_login_enabled=False)
     with (
-        patch("api.routes.auth._ensure_identity_ready"),
-        patch("api.routes.auth.login_rate_limit_status", return_value=LoginRateLimitStatus.ALLOWED),
-        patch("api.routes.auth.get_user_by_email", return_value=sso_user),
-        patch("api.routes.auth.verify_password_or_dummy", return_value=False) as verify_mock,
+        patch("api.routes.auth._ensure_identity_ready", autospec=True),
+        patch("api.routes.auth.login_rate_limit_status", return_value=LoginRateLimitStatus.ALLOWED, autospec=True),
+        patch("api.routes.auth.get_user_by_email", return_value=sso_user, autospec=True),
+        patch("api.routes.auth.verify_password_or_dummy", return_value=False, autospec=True) as verify_mock,
     ):
         response = client.post(
             "/api/auth/login",

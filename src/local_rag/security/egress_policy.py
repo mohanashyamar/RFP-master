@@ -176,3 +176,77 @@ def validate_provider_base_url(base_url: str) -> EgressValidationResult:
     if not resolved_result.allowed:
         return _blocked_result(hostname, resolved_result.reason or "URL host could not be resolved.")
     return resolved_result
+
+
+def validate_and_resolve_egress_url(url: str) -> tuple[str, list[str]]:
+    """Validate URL against egress policy and return (hostname, allowed_ips).
+
+    Callers can pass the resolved IP into a pinned transport or verify the peer
+    IP right before connecting, shrinking the DNS-rebinding window.
+    """
+    require_allowed_egress_url(url)
+    parsed = urlparse((url or "").strip())
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:
+        raise ValueError("URL host is required.")
+    resolved = _resolve_host_ips(hostname)
+    if not resolved:
+        raise ValueError("URL host could not be resolved.")
+    allowed: list[str] = []
+    for address in resolved:
+        if _is_blocked_ip(address) and not (_allow_localhost() and address.is_loopback):
+            raise ValueError(_BLOCKED_ADDRESS_REASON)
+        allowed.append(str(address))
+    return hostname, allowed
+
+
+def _format_host_header(hostname: str, port: int | None, scheme: str) -> str:
+    default_port = 443 if scheme == "https" else 80
+    host_display = f"[{hostname}]" if ":" in hostname and not hostname.startswith("[") else hostname
+    if port is not None and port != default_port:
+        return f"{host_display}:{port}"
+    return host_display
+
+
+def _pin_request_to_ip(request: object, *, hostname: str, pinned_ip: str) -> object:
+    """Rewrite an httpx.Request target host to a validated IP while preserving Host & TLS SNI."""
+    import httpx
+
+    req = request
+    assert isinstance(req, httpx.Request)
+    orig_url = req.url
+    headers = httpx.Headers(req.headers)
+    if "host" not in headers:
+        headers["host"] = _format_host_header(hostname, orig_url.port, orig_url.scheme)
+    extensions = dict(req.extensions)
+    if orig_url.scheme == "https":
+        extensions["sni_hostname"] = hostname
+    pinned_url = orig_url.copy_with(host=pinned_ip)
+    return httpx.Request(
+        method=req.method,
+        url=pinned_url,
+        headers=headers,
+        stream=req.stream,
+        extensions=extensions,
+    )
+
+
+def create_safe_egress_client(
+    *,
+    timeout: float = 10.0,
+    follow_redirects: bool = False,
+):
+    """Return an httpx.Client that pins every connection to an egress-validated IP."""
+    import httpx
+
+    class SafeEgressTransport(httpx.HTTPTransport):
+        def handle_request(self, request: httpx.Request) -> httpx.Response:
+            hostname, allowed_ips = validate_and_resolve_egress_url(str(request.url))
+            pinned = _pin_request_to_ip(request, hostname=hostname, pinned_ip=allowed_ips[0])
+            return super().handle_request(pinned)
+
+    return httpx.Client(
+        timeout=timeout,
+        follow_redirects=follow_redirects,
+        transport=SafeEgressTransport(),
+    )

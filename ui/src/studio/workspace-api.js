@@ -89,3 +89,8 @@ export const fetchExplorerFacets = ({ params, orgId }) => {
     headers: buildOrgRequestHeaders(orgId),
   })
 }
+
+export const fetchOrganizationStats = (orgId) =>
+  requestJson(`/api/organizations/${encodeURIComponent(orgId)}/stats`, {
+    headers: buildOrgRequestHeaders(orgId),
+  })

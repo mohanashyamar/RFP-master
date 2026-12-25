@@ -140,6 +140,7 @@ def test_dry_run_blocked_when_structure_incomplete(ingest_auth_client: TestClien
     with patch(
         "api.deps.structure_completeness.org_structure_incomplete_message",
         return_value="structure incomplete",
+        autospec=True,
     ):
         response = ingest_auth_client.post(
             "/api/projects/lib-a/ingest/dry-run",
@@ -154,6 +155,7 @@ def test_clean_blocked_when_structure_incomplete(ingest_auth_client: TestClient)
     with patch(
         "api.deps.structure_completeness.org_structure_incomplete_message",
         return_value="structure incomplete",
+        autospec=True,
     ):
         response = ingest_auth_client.post(
             "/api/projects/lib-a/ingest/clean",
@@ -207,6 +209,7 @@ def test_reload_blocked_when_structure_incomplete(ingest_auth_client: TestClient
     with patch(
         "api.deps.structure_completeness.org_structure_incomplete_message",
         return_value="structure incomplete",
+        autospec=True,
     ):
         response = ingest_auth_client.post(
             "/api/projects/lib-a/ingest/reload",
@@ -220,6 +223,7 @@ def test_cancel_blocked_when_structure_incomplete(ingest_auth_client: TestClient
     with patch(
         "api.deps.structure_completeness.org_structure_incomplete_message",
         return_value="structure incomplete",
+        autospec=True,
     ):
         response = ingest_auth_client.post(
             "/api/projects/lib-a/ingest/cancel",
@@ -291,19 +295,21 @@ def test_on_project_ingest_success_sets_org_context() -> None:
 
     hook = on_project_ingest_success("lib-a", org_id="org-a")
     with (
-        patch("api.routes.project_ingest.load_manifest", return_value=FakeManifest()),
+        patch("api.routes.project_ingest.load_manifest", return_value=FakeManifest(), autospec=True),
         patch(
             "local_rag.runtime_config.snapshot.RuntimeSnapshot.from_manifest",
             return_value=object(),
+            autospec=True,
         ),
-        patch("local_rag.project_scope.project_runtime_scope"),
-        patch("local_rag.index.operations.reload_store"),
-        patch("api.routes.project_ingest.finalize_ingest_for_project"),
+        patch("local_rag.project_scope.project_runtime_scope", autospec=True),
+        patch("local_rag.index.operations.reload_store", autospec=True),
+        patch("api.routes.project_ingest.finalize_ingest_for_project", autospec=True),
         patch(
             "local_rag.org.context.set_active_org_id",
             side_effect=_fake_set_active_org_id,
+            autospec=True,
         ),
-        patch("local_rag.org.context.reset_active_org_id"),
+        patch("local_rag.org.context.reset_active_org_id", autospec=True),
     ):
         hook()
     assert captured.get("org_id") == "org-a"

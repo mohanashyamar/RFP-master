@@ -51,9 +51,9 @@ def test_projects_apply_blocking_detail_is_json_string() -> None:
         remediation="Re-ingest with the selected embedding model.",
     )
     with (
-        patch("api.routes.projects.load_manifest", return_value=manifest),
-        patch("api.routes.projects.apply_project", return_value=[blocking]),
-        patch("api.routes.projects.resolve_user_status", return_value="blocked"),
+        patch("api.routes.projects.load_manifest", return_value=manifest, autospec=True),
+        patch("api.routes.projects.apply_project", return_value=[blocking], autospec=True),
+        patch("api.routes.projects.resolve_user_status", return_value="blocked", autospec=True),
     ):
         response = client.post("/api/projects/demo/apply")
     assert response.status_code == 400
@@ -86,9 +86,9 @@ def test_builder_apply_blocking_detail_is_json_string() -> None:
         remediation="Re-ingest with the selected embedding model.",
     )
     with (
-        patch("api.routes.builder.load_manifest", return_value=manifest),
-        patch("api.routes.builder.apply_project", return_value=[blocking]),
-        patch("api.routes.builder.resolve_user_status", return_value="blocked"),
+        patch("api.routes.builder.load_manifest", return_value=manifest, autospec=True),
+        patch("api.routes.builder.apply_project", return_value=[blocking], autospec=True),
+        patch("api.routes.builder.resolve_user_status", return_value="blocked", autospec=True),
     ):
         response = client.post("/api/builder/libraries/demo/apply")
     assert response.status_code == 400
@@ -112,6 +112,7 @@ def test_projects_archived_route() -> None:
     with patch(
         "api.routes.projects.list_archived_projects",
         return_value=[{"project_id": "old-lib", "archived_at": "2026-01-01"}],
+        autospec=True,
     ):
         response = client.get("/api/projects/archived")
     assert response.status_code == 200
@@ -124,10 +125,10 @@ def test_builder_delete_credential_route() -> None:
     from api.deps.admin import require_platform_admin
 
     client = _app_with_router(builder.router, {require_platform_admin: lambda: None})
-    with patch("api.routes.builder.delete_credential", return_value=True):
+    with patch("api.routes.builder.delete_credential", return_value=True, autospec=True):
         response = client.delete("/api/builder/credentials/my-key")
     assert response.status_code == 200
-    with patch("api.routes.builder.delete_credential", return_value=False):
+    with patch("api.routes.builder.delete_credential", return_value=False, autospec=True):
         response = client.delete("/api/builder/credentials/missing")
     assert response.status_code == 404
 
@@ -138,7 +139,7 @@ def test_logs_audit_route_empty_when_no_file() -> None:
     from api.deps.admin import require_platform_admin
 
     client = _app_with_router(logs.router, {require_platform_admin: lambda: None})
-    with patch("api.routes.logs._audit_path") as mock_path:
+    with patch("api.routes.logs._audit_path", autospec=True) as mock_path:
         mock_path.return_value.is_file.return_value = False
         response = client.get("/api/logs/audit?limit=5")
     assert response.status_code == 200
@@ -161,11 +162,12 @@ def test_projects_metadata_values_delegates_to_kernel() -> None:
         display_name="Demo",
     )
     with (
-        patch("api.routes.projects.load_manifest", return_value=manifest),
-        patch("local_rag.project.loader.apply_project"),
+        patch("api.routes.projects.load_manifest", return_value=manifest, autospec=True),
+        patch("local_rag.project.loader.apply_project", autospec=True),
         patch(
             "local_rag.index.operations.list_metadata_values",
             return_value=["2024", "2025"],
+            autospec=True,
         ) as mock_list,
     ):
         response = client.get("/api/projects/demo/metadata-values?field=doc_year")
@@ -190,18 +192,19 @@ def test_generate_stream_emits_token_and_done_events() -> None:
         yield " world"
 
     with (
-        patch("api.routes.generate.prepare_org_generate", return_value=FakeCtx()),
+        patch("api.routes.generate.prepare_org_generate", return_value=FakeCtx(), autospec=True),
         patch("api.routes.generate.stream_org_generate_tokens", new=fake_stream),
-        patch("api.routes.generate.finalize_scoped_answer", return_value="Hello world"),
+        patch("api.routes.generate.finalize_scoped_answer", return_value="Hello world", autospec=True),
         patch(
             "api.routes.generate.org_generate_payload",
             return_value={"answer": "Hello world", "status": "ok"},
+            autospec=True,
         ),
-        patch("api.routes.generate.org_scoped_execution") as mock_scope,
-        patch("api.deps.org_request.assert_caller_may_access_org"),
-        patch("api.deps.org_request.require_org_reader"),
-        patch("api.deps.org_request.require_org_structure_complete"),
-        patch("api.routes.generate._where_from_request", return_value=None),
+        patch("api.routes.generate.org_scoped_execution", autospec=True) as mock_scope,
+        patch("api.deps.org_request.assert_caller_may_access_org", autospec=True),
+        patch("api.deps.org_request.require_org_reader", autospec=True),
+        patch("api.deps.org_request.require_org_structure_complete", autospec=True),
+        patch("api.routes.generate._where_from_request", return_value=None, autospec=True),
     ):
         mock_scope.return_value.__enter__.return_value = MagicMock(
             org_id="default",

@@ -71,12 +71,12 @@ def test_org_admin_can_query_own_audit_events(
         }
     ]
     with (
-        patch("api.routes.org_audit_events._require_postgres"),
-        patch("api.routes.org_audit_events.query_data_audit_log", return_value=sample),
-        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),
-        patch("api.deps.org_role.load_user_scope_snapshot", return_value=snapshot),
-        patch("api.middleware.api_key.get_user_by_id", return_value=None),
-        patch("local_rag.security.user_store.get_user_by_id", return_value=None),
+        patch("api.routes.org_audit_events._require_postgres", autospec=True),
+        patch("api.routes.org_audit_events.query_data_audit_log", return_value=sample, autospec=True),
+        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.deps.org_role.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.middleware.api_key.get_user_by_id", return_value=None, autospec=True),
+        patch("local_rag.security.user_store.get_user_by_id", return_value=None, autospec=True),
     ):
         response = audit_client.get(
             "/api/organizations/org-a/audit-events",
@@ -104,10 +104,10 @@ def test_org_member_jwt_cannot_query_audit_events(
         token_version=1,
     )
     with (
-        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot),
-        patch("api.deps.org_role.load_user_scope_snapshot", return_value=snapshot),
-        patch("api.middleware.api_key.get_user_by_id", return_value=None),
-        patch("local_rag.security.user_store.get_user_by_id", return_value=None),
+        patch("api.middleware.api_key.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.deps.org_role.load_user_scope_snapshot", return_value=snapshot, autospec=True),
+        patch("api.middleware.api_key.get_user_by_id", return_value=None, autospec=True),
+        patch("local_rag.security.user_store.get_user_by_id", return_value=None, autospec=True),
     ):
         response = audit_client.get(
             "/api/organizations/org-a/audit-events",

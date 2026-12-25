@@ -27,6 +27,25 @@ def validate_workspace(manifest: WorkspaceManifest) -> list[CompatibilityIssue]:
     return _validate_workspace_flexible(manifest)
 
 
+def validate_workspace_for_org(
+    manifest: WorkspaceManifest,
+    org_id: str,
+) -> list[CompatibilityIssue]:
+    """Validate workspace invariants scoped to a single organization (no cross-org leakage)."""
+    org_record = manifest.organization_by_id(org_id)
+    if org_record is None:
+        return []
+    scoped_manifest = WorkspaceManifest(
+        schema_version=manifest.schema_version,
+        organization=org_record.to_dict(),
+        organizations=[org_record],
+        structure_schema=manifest.structure_schema,
+        nodes=manifest.nodes_for_org(org_id),
+        metadata_stale_projects=list(manifest.metadata_stale_projects),
+    )
+    return _validate_workspace_flexible(scoped_manifest)
+
+
 def _validate_workspace_flexible(manifest: WorkspaceManifest) -> list[CompatibilityIssue]:
     by_id = {n.id: n for n in manifest.nodes}
     roots = _organization_roots(manifest)
@@ -98,6 +117,18 @@ def validate_move(
             remediation="Choose a different parent.",
         )]
     parent = manifest.node_by_id(new_parent_id) if new_parent_id else None
+    if parent is not None:
+        from local_rag.workspace.org import node_org_id
+
+        source_org = node_org_id(node, manifest)
+        target_org = node_org_id(parent, manifest)
+        if source_org and target_org and source_org != target_org:
+            return [CompatibilityIssue(
+                code="WORKSPACE_CROSS_ORG_MOVE",
+                severity="block",
+                message="Cannot move a node across organization boundaries.",
+                remediation="Choose a parent within the same organization.",
+            )]
     parent_type = parent.type if parent else None
     if not can_place_under(manifest, child_type=node.type, parent_type=parent_type):
         return [CompatibilityIssue(

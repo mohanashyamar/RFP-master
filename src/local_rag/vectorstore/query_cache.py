@@ -1,4 +1,4 @@
-"""LRU hybrid search result cache keyed by model, query, filters, and KB epoch."""
+"""LRU hybrid search result cache keyed by model, query, filters, store identity, and KB epoch."""
 
 from __future__ import annotations
 
@@ -6,11 +6,14 @@ import hashlib
 import json
 import os
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import replace
 
 from local_rag.index.types import SearchResult
-from local_rag.vectorstore.revision import read_kb_revision_marker
+from local_rag.vectorstore.revision import read_effective_kb_epoch, read_kb_revision_marker
+
+_DEFAULT_TTL_SECONDS = 300.0
 
 
 def _clone_hits(hits: list[SearchResult]) -> list[SearchResult]:
@@ -39,11 +42,13 @@ def query_cache_enabled() -> bool:
 def _active_store_identity() -> str:
     """Identify the bound collection so cached hits cannot cross projects."""
     try:
+        from local_rag.org.context import get_active_org_id
         from local_rag.runtime_config.access import active_rag_config
 
         cfg = active_rag_config()
         return "|".join(
             [
+                (get_active_org_id() or "").strip(),
                 str(cfg.active_vector_db_path()),
                 cfg.active_collection_name(),
                 str(cfg.active_bm25_path()),
@@ -63,21 +68,22 @@ def _cache_maxsize() -> int:
         return 256
 
 
+def _cache_ttl_seconds() -> float:
+    raw = os.getenv("QUERY_CACHE_TTL_SECONDS", str(int(_DEFAULT_TTL_SECONDS))).strip()
+    try:
+        return max(1.0, float(raw))
+    except ValueError:
+        return _DEFAULT_TTL_SECONDS
+
+
 class HybridQueryCache:
-    """Process-local LRU cache invalidated when ``.kb_epoch`` changes."""
+    """Process-local LRU cache keyed per (model, store_identity+query digest, kb_epoch)."""
 
-    def __init__(self, *, maxsize: int = 256) -> None:
+    def __init__(self, *, maxsize: int = 256, ttl_seconds: float | None = None) -> None:
         self._maxsize = maxsize
-        self._entries: OrderedDict[tuple[str, str, str], list[SearchResult]] = OrderedDict()
+        self._ttl_seconds = ttl_seconds if ttl_seconds is not None else _cache_ttl_seconds()
+        self._entries: OrderedDict[tuple[str, str, str], tuple[float, list[SearchResult]]] = OrderedDict()
         self._lock = threading.RLock()
-        self._epoch = read_kb_revision_marker()
-
-    def _maybe_reset_epoch(self) -> None:
-        epoch = read_kb_revision_marker()
-        if epoch == self._epoch:
-            return
-        self._epoch = epoch
-        self._entries.clear()
 
     @staticmethod
     def make_key(
@@ -90,34 +96,40 @@ class HybridQueryCache:
         rrf_sparse_weight: float | None = None,
     ) -> tuple[str, str, str]:
         where_blob = json.dumps(where, sort_keys=True, default=str) if where else ""
+        store_identity = _active_store_identity()
         digest = hashlib.sha256(
             (
                 f"{query.strip()}|{where_blob}|{top_k}|"
-                f"{rrf_dense_weight}|{rrf_sparse_weight}|{_active_store_identity()}"
+                f"{rrf_dense_weight}|{rrf_sparse_weight}|{store_identity}"
             ).encode("utf-8"),
         ).hexdigest()
-        return (embedding_model, digest, read_kb_revision_marker())
+        epoch = read_effective_kb_epoch() if os.getenv("REDIS_URL", "").strip() else read_kb_revision_marker()
+        return (embedding_model, digest, epoch)
 
     def get(self, key: tuple[str, str, str]) -> list[SearchResult] | None:
+        now = time.monotonic()
         with self._lock:
-            self._maybe_reset_epoch()
-            if key[2] != self._epoch:
+            entry = self._entries.get(key)
+            if entry is None:
                 return None
-            hits = self._entries.get(key)
-            if hits is None:
+            expires_at, hits = entry
+            if now >= expires_at:
+                self._entries.pop(key, None)
                 return None
             self._entries.move_to_end(key)
             return _clone_hits(hits)
 
     def set(self, key: tuple[str, str, str], hits: list[SearchResult]) -> None:
+        expires_at = time.monotonic() + self._ttl_seconds
         with self._lock:
-            self._maybe_reset_epoch()
-            if key[2] != self._epoch:
-                return
-            self._entries[key] = _clone_hits(hits)
+            self._entries[key] = (expires_at, _clone_hits(hits))
             self._entries.move_to_end(key)
             while len(self._entries) > self._maxsize:
                 self._entries.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
 
 
 _CACHE: HybridQueryCache | None = None

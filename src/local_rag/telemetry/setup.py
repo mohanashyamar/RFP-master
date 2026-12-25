@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+from starlette.responses import Response
+
 from local_rag.logger import log
 
 
@@ -34,7 +36,6 @@ def setup_prometheus(app) -> None:
         return
     try:
         from prometheus_client import CONTENT_TYPE_LATEST, Gauge, generate_latest
-        from starlette.responses import Response
 
         from local_rag.security.rate_limit.service import active_rate_limit_backend
         from local_rag.telemetry.metrics import INGEST_DURATION, METRICS_AVAILABLE, SEARCH_LATENCY, SEARCH_TOTAL
@@ -47,7 +48,7 @@ def setup_prometheus(app) -> None:
             ["backend"],
         )
 
-        @app.get("/metrics")
+        @app.get("/metrics", include_in_schema=False, response_class=Response)
         async def metrics() -> Response:
             backend = active_rate_limit_backend()
             for label in ("redis", "postgres", "memory", "unavailable"):

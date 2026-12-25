@@ -14,6 +14,8 @@ Run with: uvicorn api.main:app --host 0.0.0.0 --port 8000
 
 from __future__ import annotations
 
+from local_rag.branding import app_display_name
+
 
 
 import sys
@@ -58,6 +60,10 @@ from api.routes import (
     auth_trial,
 
     auth_invitations,
+    auth_self_service,
+    auth_mfa,
+    auth_sessions,
+    auth_workspace,
 
     config,
 
@@ -120,6 +126,9 @@ from api.routes import (
     auth_sso,
 
     auth_social,
+    auth_passwordless,
+    auth_passkeys,
+    auth_account,
 
     org_invitations,
 
@@ -128,6 +137,10 @@ from api.routes import (
     org_ingest_ops,
 
     project_ingest,
+
+    project_connectors,
+    project_agentic,
+    project_eval,
 
     project_query,
 
@@ -144,6 +157,10 @@ from api.routes import (
     search,
 
     templates,
+
+    citation_preview,
+
+    openai_compat,
 
     v1,
 
@@ -163,6 +180,9 @@ from api.services.project_runtime import shutdown_project_registry
 
 
 def _on_startup() -> None:
+    from local_rag.runtime.model_download_guard import enforce_model_download_policy
+
+    enforce_model_download_policy()
     start_audit_retention_scheduler()
     from api.services.demo_workspace import schedule_demo_workspace_seed
 
@@ -194,13 +214,13 @@ def _shutdown_runtimes() -> None:
 
 app = create_api_app(
 
-    title="SmartD API",
+    title=f"{app_display_name()} API",
 
     description=(
 
         "Hybrid RAG retrieval pipeline (Chroma dense + BM25 sparse + CrossEncoder rerank) "
 
-        "for SmartD knowledge bases. Returns ranked knowledge-base chunks; answer synthesis "
+        f"for {app_display_name()} knowledge bases. Returns ranked knowledge-base chunks; answer synthesis "
 
         "is delegated to the caller's LLM."
 
@@ -299,10 +319,23 @@ app = create_api_app(
         auth_social.router,
 
         auth_invitations.router,
+        auth_self_service.router,
+        auth_mfa.router,
+        auth_sessions.router,
+        auth_workspace.router,
+        auth_passwordless.router,
+        auth_passkeys.router,
+        auth_account.router,
 
         org_invitations.router,
 
         project_runtime.router,
+
+        project_connectors.router,
+
+        project_agentic.router,
+
+        project_eval.router,
 
         project_query.router,
 
@@ -327,6 +360,10 @@ app = create_api_app(
         admin_organizations.router,
 
         admin_vector_db.router,
+
+        citation_preview.router,
+
+        openai_compat.router,
 
     ],
 

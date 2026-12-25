@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import os
+import secrets
 import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode
 
@@ -23,7 +26,21 @@ _GITHUB_AUTHORIZE = "https://github.com/login/oauth/authorize"
 _GITHUB_TOKEN = "https://github.com/login/oauth/access_token"
 _GITHUB_USER = "https://api.github.com/user"
 _GITHUB_EMAILS = "https://api.github.com/user/emails"
+_MICROSOFT_GRAPH_ME = "https://graph.microsoft.com/v1.0/me"
 _APPLE_AUDIENCE = "https://appleid.apple.com"
+
+SOCIAL_INTENT_LOGIN = "login"
+SOCIAL_INTENT_SIGNUP = "signup"
+VALID_SOCIAL_INTENTS = frozenset({SOCIAL_INTENT_LOGIN, SOCIAL_INTENT_SIGNUP})
+
+
+@dataclass(frozen=True)
+class SocialStateClaims:
+    provider: str
+    nonce: str
+    invite_id: str | None = None
+    intent: str = SOCIAL_INTENT_LOGIN
+    terms_version: str | None = None
 
 
 def social_redirect_uri() -> str:
@@ -33,19 +50,34 @@ def social_redirect_uri() -> str:
     return f"{base}/api/auth/social/callback"
 
 
-def create_social_state_token(*, provider: str, nonce: str) -> str:
-    return _encode_aux_token(
-        {
-            "sub": f"social:{provider}",
-            "social_provider": provider,
-            "social_nonce": nonce,
-            "typ": "social_state",
-        },
-        expire_minutes=10,
-    )
+def create_social_state_token(
+    *,
+    provider: str,
+    nonce: str,
+    invite_id: str | None = None,
+    intent: str = SOCIAL_INTENT_LOGIN,
+    terms_version: str | None = None,
+) -> str:
+    normalized_intent = (intent or SOCIAL_INTENT_LOGIN).strip().lower()
+    if normalized_intent not in VALID_SOCIAL_INTENTS:
+        raise ValueError("Invalid social login intent.")
+    claims: dict[str, Any] = {
+        "sub": f"social:{provider}",
+        "social_provider": provider,
+        "social_nonce": nonce,
+        "social_intent": normalized_intent,
+        "typ": "social_state",
+    }
+    cleaned_invite = (invite_id or "").strip()
+    if cleaned_invite:
+        claims["social_invite_id"] = cleaned_invite
+    cleaned_terms = (terms_version or "").strip()
+    if cleaned_terms:
+        claims["social_terms_version"] = cleaned_terms
+    return _encode_aux_token(claims, expire_minutes=10)
 
 
-def parse_social_state_token(state: str) -> tuple[str, str]:
+def parse_social_state_details(state: str) -> SocialStateClaims:
     claims = _decode_aux_token(state)
     if str(claims.get("typ") or "") != "social_state":
         raise ValueError("Invalid social login state.")
@@ -53,23 +85,55 @@ def parse_social_state_token(state: str) -> tuple[str, str]:
     nonce = str(claims.get("social_nonce") or "").strip()
     if not provider or not nonce:
         raise ValueError("Invalid social login state.")
-    return provider, nonce
+    raw_intent = str(claims.get("social_intent") or SOCIAL_INTENT_LOGIN).strip().lower()
+    if raw_intent not in VALID_SOCIAL_INTENTS:
+        raise ValueError("Invalid social login state.")
+    invite_id = str(claims.get("social_invite_id") or "").strip() or None
+    terms_version = str(claims.get("social_terms_version") or "").strip() or None
+    return SocialStateClaims(
+        provider=provider,
+        nonce=nonce,
+        invite_id=invite_id,
+        intent=raw_intent,
+        terms_version=terms_version,
+    )
+
+
+def parse_social_state_claims(state: str) -> tuple[str, str, str | None]:
+    details = parse_social_state_details(state)
+    return details.provider, details.nonce, details.invite_id
+
+
+def parse_social_state_token(state: str) -> tuple[str, str]:
+    details = parse_social_state_details(state)
+    return details.provider, details.nonce
 
 
 def create_social_exchange_token(*, user_id: str) -> str:
     return _encode_aux_token(
-        {"sub": user_id, "typ": "social_exchange"},
+        {
+            "sub": user_id,
+            "typ": "social_exchange",
+            "jti": secrets.token_urlsafe(16),
+        },
         expire_minutes=2,
     )
 
 
-def parse_social_exchange_token(token: str) -> str:
+def parse_social_exchange_token_claims(token: str) -> tuple[str, str, datetime]:
     claims = _decode_aux_token(token)
     if str(claims.get("typ") or "") != "social_exchange":
         raise ValueError("Invalid social sign-in token.")
     user_id = str(claims.get("sub") or "").strip()
-    if not user_id:
+    jti = str(claims.get("jti") or "").strip()
+    exp_raw = claims.get("exp")
+    if not user_id or not jti or exp_raw is None:
         raise ValueError("Invalid social sign-in token.")
+    return user_id, jti, datetime.fromtimestamp(int(exp_raw), tz=UTC)
+
+
+def parse_social_exchange_token(token: str) -> str:
+    user_id, _jti, _exp = parse_social_exchange_token_claims(token)
     return user_id
 
 
@@ -162,9 +226,42 @@ def _claim_email_verified(claims: dict[str, Any], *, provider: str) -> bool:
     if raw is True or str(raw).strip().lower() == "true":
         return True
     if provider == "microsoft" and raw is None:
-        # Microsoft work accounts often omit email_verified after a verified ID token.
-        return True
+        # Do not trust a missing email_verified on multi-tenant Microsoft tokens unless
+        # xms_edov confirms domain-owner verification or the app tenant is explicitly pinned.
+        xms_edov = claims.get("xms_edov")
+        if xms_edov in {True, 1} or str(xms_edov or "").strip().lower() in {"1", "true"}:
+            return True
+        pinned_tenant = (
+            os.getenv("MICROSOFT_OAUTH_TENANT", "").strip().lower()
+            or os.getenv("SOCIAL_MICROSOFT_TENANT", "").strip().lower()
+        )
+        token_tid = str(claims.get("tid") or "").strip().lower()
+        if (
+            pinned_tenant
+            and pinned_tenant not in {"common", "organizations", "consumers"}
+            and token_tid == pinned_tenant
+        ):
+            return True
+        return False
     return False
+
+
+def _microsoft_graph_profile(access_token: str) -> dict[str, Any]:
+    """Fetch Microsoft Graph /v1.0/me profile when OIDC id_token omits email or name."""
+    if not access_token:
+        return {}
+    try:
+        require_allowed_egress_url(_MICROSOFT_GRAPH_ME)
+        with httpx.Client(timeout=15.0) as client:
+            response = client.get(
+                _MICROSOFT_GRAPH_ME,
+                headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+        return payload if isinstance(payload, dict) else {}
+    except (httpx.HTTPError, ValueError):
+        return {}
 
 
 def _github_identity(access_token: str) -> dict[str, str]:
@@ -196,9 +293,17 @@ def _github_identity(access_token: str) -> dict[str, str]:
             if isinstance(item, dict) and item.get("verified") is True:
                 verified = str(item.get("email") or "").strip().lower()
                 break
-    if not subject or "@" not in verified:
-        raise ValueError("unverified_email")
+    if not subject:
+        raise ValueError("GitHub did not return an account id.")
     display = str(profile.get("name") or profile.get("login") or "").strip()
+    if "@" not in verified:
+        fallback_email = str(profile.get("email") or "").strip().lower()
+        return {
+            "subject": subject,
+            "email": fallback_email if "@" in fallback_email else "",
+            "display_name": display,
+            "email_verified": "false",
+        }
     return {"subject": subject, "email": verified, "display_name": display, "email_verified": "true"}
 
 
@@ -225,16 +330,38 @@ def resolve_social_identity(
         client_id=config.client_id,
         nonce=nonce,
     )
-    email = str(claims.get("email") or "").strip().lower()
-    subject = str(claims.get("sub") or "").strip()
+    if config.provider == "microsoft":
+        subject = str(claims.get("oid") or claims.get("sub") or "").strip()
+    else:
+        subject = str(claims.get("sub") or "").strip()
     if not subject:
         raise ValueError("The sign-in provider did not return an account id.")
-    if "@" not in email or not _claim_email_verified(claims, provider=config.provider):
-        raise ValueError("unverified_email")
+
+    email = str(claims.get("email") or "").strip().lower()
     display = str(claims.get("name") or "").strip()
+    is_verified = "@" in email and _claim_email_verified(claims, provider=config.provider)
+
+    if config.provider == "microsoft" and ("@" not in email or not display):
+        access_token = str(token_payload.get("access_token") or "").strip()
+        graph = _microsoft_graph_profile(access_token)
+        if not display:
+            display = str(graph.get("displayName") or "").strip()
+        if "@" not in email:
+            for candidate in (
+                graph.get("mail"),
+                claims.get("preferred_username"),
+                graph.get("userPrincipalName"),
+            ):
+                cleaned = str(candidate or "").strip().lower()
+                if "@" in cleaned:
+                    email = cleaned
+                    break
+            # Re-evaluate verification ONLY from explicit id_token claims (email_verified / xms_edov / pinned tenant)
+            is_verified = "@" in email and "#ext#" not in email and _claim_email_verified(claims, provider="microsoft")
+
     return {
         "subject": subject,
-        "email": email,
+        "email": email if "@" in email else "",
         "display_name": display,
-        "email_verified": "true",
+        "email_verified": "true" if is_verified else "false",
     }

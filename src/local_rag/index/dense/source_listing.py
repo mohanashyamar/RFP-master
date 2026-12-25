@@ -33,7 +33,7 @@ def dense_source_files(backend: str, *, collection: str, org_id: str) -> list[st
 def _pgvector_metadatas(collection: str, org_id: str) -> list[dict[str, Any]]:
     from local_rag.index.dense.pgvector_store import PgVectorDenseStore
 
-    store = PgVectorDenseStore.from_runtime_config()
+    store = PgVectorDenseStore.from_runtime_config(org_id=org_id)
     store._collection = collection
     rows: list[dict[str, Any]] = []
     for _ids, _docs, metas in store.iter_all_chunks(org_id=org_id):
@@ -44,7 +44,7 @@ def _pgvector_metadatas(collection: str, org_id: str) -> list[dict[str, Any]]:
 def _qdrant_metadatas(collection: str, org_id: str) -> list[dict[str, Any]]:
     from local_rag.index.dense.qdrant_store import QdrantDenseStore
 
-    store = QdrantDenseStore.from_runtime_config()
+    store = QdrantDenseStore.from_runtime_config(org_id=org_id)
     store._collection = collection
     rows: list[dict[str, Any]] = []
     for _ids, _docs, metas in store.iter_all_chunks(org_id=org_id):

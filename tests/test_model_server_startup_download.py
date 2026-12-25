@@ -29,6 +29,8 @@ def catalog_download(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setenv("LOCAL_MODELS_DIR", str(tmp_path / "local"))
     monkeypatch.setenv("EMBEDDING_MODEL", "BAAI/bge-m3")
     monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    # Downloads now require an explicit opt-in (ALLOW_MODEL_AUTO_DOWNLOAD, default false).
+    monkeypatch.setenv("ALLOW_MODEL_AUTO_DOWNLOAD", "true")
     _load_module("catalog_paths", PATHS_PATH)
     _load_module("common", COMMON_PATH)
     return _load_module("catalog_download", CATALOG_PATH)

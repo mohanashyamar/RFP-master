@@ -51,6 +51,8 @@ class OrgQueryRequest(BaseModel):
         default_factory=list,
         description="Optional additional query phrasings for higher recall.",
     )
+    agentic: bool = False
+    agentic_max_steps: int = Field(default=3, ge=1, le=4)
     filter_source: str | None = None
     filter_doc_type: str | None = None
     filter_team: str | None = None
@@ -128,6 +130,8 @@ async def query_organization(
                     max_results=req.max_results,
                     where=where,
                     query_variants=req.query_variants or None,
+                    agentic=req.agentic,
+                    agentic_max_steps=req.agentic_max_steps,
                 )
                 from api.middleware.usage_metering import emit_usage_event
 
@@ -140,6 +144,8 @@ async def query_organization(
                 max_results=req.max_results,
                 where=where,
                 query_variants=req.query_variants or None,
+                agentic=req.agentic,
+                agentic_max_steps=req.agentic_max_steps,
             )
             from api.middleware.usage_metering import emit_usage_event
 
@@ -168,6 +174,8 @@ async def query_organization_stream(
                     max_results=req.max_results,
                     where=where,
                     query_variants=req.query_variants or None,
+                    agentic=req.agentic,
+                    agentic_max_steps=req.agentic_max_steps,
                 )
                 from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES
 

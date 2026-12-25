@@ -1,4 +1,4 @@
-# RAG Studio role audit
+# Nexus RAG Platform role audit
 
 Walked signed-out visitors, trial users, members, organization administrators, and platform administrators against the local stack. Each confirmed issue was reproduced in the browser or through the API, then fixed on this branch.
 

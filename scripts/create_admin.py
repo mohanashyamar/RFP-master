@@ -17,6 +17,12 @@ def main() -> int:
     parser.add_argument("--email", required=True, help="Admin email address")
     parser.add_argument("--password", required=True, help="Admin password")
     parser.add_argument("--display-name", default=None, help="Optional display name")
+    parser.add_argument(
+        "--no-force-change",
+        action="store_true",
+        default=False,
+        help="Local dev only: do not require password change on first login.",
+    )
     args = parser.parse_args()
 
     from local_rag.db.postgres import is_postgres_store_enabled
@@ -34,13 +40,18 @@ def main() -> int:
         print(f"User already exists: {existing.email} ({existing.id})")
         return 0
 
+    must_change = not bool(args.no_force_change)
     user = create_user(
         args.email,
         args.password,
         display_name=args.display_name,
         is_platform_admin=True,
+        must_change_password=must_change,
     )
-    print(f"Created platform admin: {user.email} ({user.id})")
+    if must_change:
+        print(f"Created platform admin: {user.email} ({user.id}) [password change required at first login]")
+    else:
+        print(f"Created platform admin: {user.email} ({user.id}) [local-dev: no forced password change]")
     return 0
 
 

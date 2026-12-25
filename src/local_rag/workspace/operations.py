@@ -105,9 +105,14 @@ def build_structure_response(
         visible_nodes = manifest.nodes_for_org(org_id)
     for node in visible_nodes:
         nodes_out.append(node_dict_with_summary(manifest, node))
+    scoped_orgs = (
+        [o.to_dict() for o in manifest.organizations if o.id == org_id]
+        if org_id is not None
+        else organizations_payload(manifest)
+    )
     return {
         "organization": organization_meta_for_response(manifest, org_id),
-        "organizations": organizations_payload(manifest),
+        "organizations": scoped_orgs,
         "org_id": org_id,
         "nodes": nodes_out,
         "tree": _nested_tree(manifest, org_id=org_id),
@@ -266,14 +271,35 @@ def update_node(
             mark_metadata_stale(descendant_collection_project_ids(node_id))
     if sort_order is not None:
         node.sort_order = sort_order
+    affected_perm_projects: list[str] = []
     if permissions is not None:
-        node.permissions = dict(permissions) if permissions else {}
+        new_perms = dict(permissions) if permissions else {}
+        if new_perms != (node.permissions or {}):
+            node.permissions = new_perms
+            if manifest.is_library_node(node) and node.project_id:
+                affected_perm_projects = [node.project_id]
+            else:
+                affected_perm_projects = descendant_collection_project_ids(node_id)
+            if affected_perm_projects:
+                mark_metadata_stale(affected_perm_projects)
+        else:
+            node.permissions = new_perms
     if manifest.is_library_node(node) and node.project_id and display_name is not None:
         proj = load_manifest(node.project_id)
         if proj is not None:
             proj.display_name = node.display_name
             save_manifest(proj)
     save_workspace(manifest)
+    if affected_perm_projects:
+        retag_projects_after_structure_change(affected_perm_projects)
+        try:
+            from local_rag.index.cache_invalidation import invalidate_kb_caches
+            from local_rag.vectorstore.revision import bump_kb_revision_marker
+
+            bump_kb_revision_marker()
+            invalidate_kb_caches()
+        except Exception as exc:
+            log.warning("KB cache invalidation after permission change failed: %s", exc)
     return node
 
 
@@ -293,16 +319,21 @@ def move_node(
     if node.type == NODE_ORGANIZATION:
         raise ValueError("Cannot move the organization root.")
     new_parent = manifest.node_by_id(parent_id) if parent_id else None
-    if new_parent is not None and node.org_id and new_parent.org_id and node.org_id != new_parent.org_id:
-        from local_rag.org.isolation import OrgIsolationError
+    if new_parent is not None:
+        from local_rag.workspace.org import node_org_id
 
-        log.warning(
-            "[security] Cross-org node move rejected node=%s org=%s target_org=%s",
-            node_id,
-            node.org_id,
-            new_parent.org_id,
-        )
-        raise OrgIsolationError("Cannot move a node across organization boundaries.")
+        source_org = node_org_id(node, manifest)
+        target_org = node_org_id(new_parent, manifest)
+        if source_org and target_org and source_org != target_org:
+            from local_rag.org.isolation import OrgIsolationError
+
+            log.warning(
+                "[security] Cross-org node move rejected node=%s org=%s target_org=%s",
+                node_id,
+                source_org,
+                target_org,
+            )
+            raise OrgIsolationError("Cannot move a node across organization boundaries.")
     if parent_id is None:
         raise ValueError(
             "Cannot move a node without a parent. Remove the hierarchy link instead."

@@ -62,3 +62,22 @@ def trial_minutes_remaining(expires_at: datetime, *, now: datetime | None = None
     if remaining < 60:
         return 0
     return int(remaining // 60)
+
+
+def is_trial_principal(principal: object | None) -> bool:
+    """Unified check for RequestPrincipal or User objects in middleware and services."""
+    if principal is None:
+        return False
+    if hasattr(principal, "password_login_enabled"):
+        return is_trial_user(principal)
+    email = getattr(principal, "email", None)
+    if not is_trial_email(email):
+        return False
+    user_id = getattr(principal, "user_id", None)
+    if user_id:
+        from local_rag.security.user_store import get_user_by_id
+
+        user = get_user_by_id(str(user_id))
+        if user is not None:
+            return is_trial_user(user)
+    return True

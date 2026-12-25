@@ -5,6 +5,7 @@ import { RequireAuth } from '../components/auth/RequireAuth'
 import { RequireOrgAdmin } from '../components/auth/RequireOrgAdmin'
 import { RequireVendor } from '../components/auth/RequireVendor'
 import { ErrorBoundary } from '../components/ErrorBoundary'
+import AccountSecurityPage from '../pages/AccountSecurityPage'
 import ChangePasswordPage from '../pages/ChangePasswordPage'
 import MfaEnrollmentPage from '../pages/MfaEnrollmentPage'
 import { VendorModelCatalog } from '../pages/admin/VendorModelCatalog'
@@ -30,6 +31,8 @@ import {
 import { OrganizationLayout } from '../pages/builder/OrganizationLayout'
 import Dashboard from '../pages/Dashboard'
 import QueryPage from '../pages/QueryPage'
+import EvalDashboardPage from '../pages/eval/EvalDashboardPage'
+import ConnectorsPage from '../pages/connectors/ConnectorsPage'
 import OnboardingWizardPage from '../pages/OnboardingWizardPage'
 import { TenantDocumentExplorer } from '../pages/tenant/TenantDocumentExplorer'
 import { TenantConnectionPage } from '../pages/tenant/TenantConnectionPage'
@@ -51,6 +54,7 @@ const LegacyOrganizationRedirect = () => (
   <LegacyTenantRedirect target="organization-structure" />
 )
 
+const accountSecurityPage = wrap(<AccountSecurityPage />)
 const changePasswordPage = wrap(<ChangePasswordPage />)
 const mfaEnrollmentPage = wrap(<MfaEnrollmentPage />)
 const onboardingPage = wrap(<OnboardingWizardPage />)
@@ -96,6 +100,8 @@ const libraryDesignPage = wrap(<LibraryDesignPage />)
 const libraryConnectPage = <LibraryConnectPage />
 const tenantDocumentExplorer = wrap(<TenantDocumentExplorer />)
 const queryPage = wrap(<QueryPage />)
+const evalDashboardPage = wrap(<EvalDashboardPage />)
+const connectorsPage = wrap(<ConnectorsPage />)
 const legacyHome = <LegacyTenantRedirect target="home" />
 const legacyConnection = <LegacyTenantRedirect target="connection" />
 const legacyOrganization = <LegacyTenantRedirect target="organization-structure" />
@@ -119,6 +125,8 @@ export default function AuthenticatedRoutes() {
       <Route element={requireAuth}>
         <Route path="/change-password" element={changePasswordPage} />
         <Route path="/enroll-mfa" element={mfaEnrollmentPage} />
+        <Route path="/account/security" element={accountSecurityPage} />
+        <Route path="/settings/security" element={accountSecurityPage} />
         <Route element={requireOrgStructure}>
           <Route element={tenantLayout}>
             <Route path="/onboarding" element={onboardingPage} />
@@ -167,7 +175,9 @@ export default function AuthenticatedRoutes() {
               </Route>
             </Route>
             <Route path="documents" element={tenantDocumentExplorer} />
-            <Route path="query" element={queryPage} />
+            <Route path="evaluations" element={evalDashboardPage} />
+            <Route path="connectors" element={connectorsPage} />
+              <Route path="query" element={queryPage} />
           </Route>
         </Route>
 

@@ -80,8 +80,8 @@ def test_bm25_scores_only_filtered_candidates() -> None:
         ],
         "ids": ["1", "2"],
     }
-    with patch("local_rag.index.bm25_store.tokenize_for_bm25", return_value=["keep"]):
-        with patch("local_rag.index.bm25_store.decode_stored_hit", side_effect=lambda doc, meta: (doc, meta)):
+    with patch("local_rag.index.bm25_store.tokenize_for_bm25", return_value=["keep"], autospec=True):
+        with patch("local_rag.index.bm25_store.decode_stored_hit", side_effect=lambda doc, meta: (doc, meta), autospec=True):
             results = search_bm25_payload(
                 payload,
                 query="keep",
@@ -119,11 +119,12 @@ def test_legacy_org_header_requires_structure_check() -> None:
     from api.deps.org_request import legacy_org_from_header
 
     with (
-        patch("api.deps.org_request.assert_caller_may_access_org"),
-        patch("api.deps.org_request.require_org_reader"),
+        patch("api.deps.org_request.assert_caller_may_access_org", autospec=True),
+        patch("api.deps.org_request.require_org_reader", autospec=True),
         patch(
             "api.deps.org_request.require_org_structure_complete",
             side_effect=HTTPException(status_code=400, detail="incomplete"),
+            autospec=True,
         ),
     ):
         with pytest.raises(HTTPException) as exc_info:
@@ -135,10 +136,10 @@ def test_ingest_delete_checks_running_job_for_org() -> None:
     from api.services import ingest_file_delete
 
     with (
-        patch.object(ingest_file_delete, "load_manifest", return_value=object()),
-        patch.object(ingest_file_delete, "assert_safe_filename", return_value="a.txt"),
-        patch.object(ingest_file_delete.job_store, "namespace", return_value=({}, MagicMock())),
-        patch.object(ingest_file_delete, "ingest_job_is_running", return_value=True) as running,
+        patch.object(ingest_file_delete, "load_manifest", return_value=object(), autospec=True),
+        patch.object(ingest_file_delete, "assert_safe_filename", return_value="a.txt", autospec=True),
+        patch.object(ingest_file_delete.job_store, "namespace", return_value=({}, MagicMock()), autospec=True),
+        patch.object(ingest_file_delete, "ingest_job_is_running", return_value=True, autospec=True) as running,
     ):
         with pytest.raises(HTTPException) as exc_info:
             ingest_file_delete.delete_ingest_file(project_id="kb", filename="a.txt", org_id="org-a")
@@ -169,7 +170,7 @@ def test_org_search_raises_on_isolation_error() -> None:
         project_ids=["p1", "p2"],
         summary=ScopedSearchSummary(2, 0, 0, 2),
     )
-    with patch("api.services.org_query.execute_scoped_search", return_value=outcome):
+    with patch("api.services.org_query.execute_scoped_search", return_value=outcome, autospec=True):
         with pytest.raises(OrgIsolationError, match="multiple organizations"):
             run_org_search(scope, query="policy", max_results=3, where=None)
 
@@ -180,11 +181,17 @@ def test_ensure_schema_runs_ddl_before_rls_role(monkeypatch: pytest.MonkeyPatch)
     calls: list[str] = []
 
     class FakeConn:
+        _last = ""
+
         def execute(self, statement: str, *_args: object) -> FakeConn:
             calls.append(statement)
+            self._last = statement
             return self
 
-        def fetchone(self) -> tuple[bool]:
+        def fetchone(self) -> tuple[object, ...]:
+            if "pg_roles" in self._last and "session_user" in self._last:
+                # Legacy superuser login: (session_user, rolsuper, rolbypassrls)
+                return ("smartd", True, True)
             return (True,)
 
         def commit(self) -> None:
@@ -199,13 +206,15 @@ def test_ensure_schema_runs_ddl_before_rls_role(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(postgres, "grant_runtime_roles", lambda _conn: calls.append("GRANT"))
     monkeypatch.setattr(
         "local_rag.db.rls.configure_connection_rls",
-        lambda _conn, *, bypass_rls: calls.append(f"ROLE:{bypass_rls}"),
+        lambda _conn, *, bypass_rls, org_id=None: calls.append(f"ROLE:{bypass_rls}"),
     )
     postgres.ensure_schema(FakeConn())
-    assert calls[0] == "RESET ROLE"
+    # ensure_schema now probes session-role privileges before RESET ROLE; nothing else may precede it.
+    reset_index = calls.index("RESET ROLE")
+    assert all("pg_roles" in statement for statement in calls[:reset_index])
     assert "CREATE TABLE example (id int)" not in calls
     assert calls.index("GRANT") > calls.index("RESET ROLE")
-    assert calls.index("ROLE:True") > calls.index("GRANT")
+    assert calls.index("ROLE:False") > calls.index("GRANT")
 
 
 def test_config_put_ignores_masked_secret(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -244,7 +253,7 @@ def test_chroma_dense_query_repairs_legacy_metadata() -> None:
         "ids": [[]],
     }
     store = ChromaDenseStore(collection, embed_query=lambda _texts: [[0.1, 0.2]])
-    with patch("local_rag.index.legacy_metadata.repair_chroma_collection") as repair:
+    with patch("local_rag.index.legacy_metadata.repair_chroma_collection", autospec=True) as repair:
         hits = store.query_by_text("policy", 3, org_id="org-a")
     assert hits == []
     repair.assert_called_once()
@@ -260,12 +269,13 @@ def test_qdrant_dense_query_indexes_and_repairs() -> None:
     provider = MagicMock()
     provider.embed_query.return_value = [0.1, 0.2]
     with (
-        patch.object(store, "_client_instance", return_value=client),
-        patch.object(store, "_embedding_provider", return_value=provider),
+        patch.object(store, "_client_instance", return_value=client, autospec=True),
+        patch.object(store, "_embedding_provider", return_value=provider, autospec=True),
         patch(
             "local_rag.index.dense.qdrant_client_helpers.ensure_qdrant_payload_indexes",
+            autospec=True,
         ) as ensure,
-        patch("local_rag.index.legacy_metadata.repair_qdrant_collection") as repair,
+        patch("local_rag.index.legacy_metadata.repair_qdrant_collection", autospec=True) as repair,
     ):
         hits = store.query_by_text("policy", 3, org_id="org-a")
     assert hits == []
@@ -280,11 +290,11 @@ def test_workspace_delete_checks_running_job_for_org() -> None:
 
     running = MagicMock(return_value=True)
     with (
-        patch("api.services.upload.assert_safe_filename", return_value="a.pdf"),
-        patch("local_rag.org.context.set_active_org_id", return_value="token"),
-        patch("local_rag.org.context.reset_active_org_id"),
-        patch("local_rag.org.isolation.assert_project_in_org"),
-        patch("api.ingest_jobs.job_store.namespace", return_value=({}, MagicMock())),
+        patch("api.services.upload.assert_safe_filename", return_value="a.pdf", autospec=True),
+        patch("local_rag.org.context.set_active_org_id", return_value="token", autospec=True),
+        patch("local_rag.org.context.reset_active_org_id", autospec=True),
+        patch("local_rag.org.isolation.assert_project_in_org", autospec=True),
+        patch("api.ingest_jobs.job_store.namespace", return_value=({}, MagicMock()), autospec=True),
         patch("api.ingest_dispatch.ingest_job_is_running", running),
     ):
         with pytest.raises(HTTPException) as exc_info:

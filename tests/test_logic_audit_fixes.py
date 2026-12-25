@@ -56,27 +56,29 @@ def test_scoped_search_drops_no_match_hits() -> None:
         metadata=RetrievalMetadata(1, 0, 1, 1, 1, 1.0, 1.0, 2.0, 0.1, False),
     )
     with (
-        patch("local_rag.org_registry.get_org_registry", return_value=registry),
-        patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["p1"]),
-        patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-1"),
-        patch("local_rag.workspace.access.filter_projects_with_read_access", return_value=["p1"]),
-        patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest),
-        patch("local_rag.workspace.scoped_search.vectorstore.load"),
-        patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=True),
-        patch("local_rag.workspace.scoped_search.vectorstore.sync_vectorstore_if_kb_rebuilt_externally"),
-        patch("local_rag.workspace.scoped_search.vectorstore.status") as mock_status,
-        patch("local_rag.workspace.scoped_search.execute_retrieval", return_value=weak),
+        patch("local_rag.org_registry.get_org_registry", return_value=registry, autospec=True),
+        patch("local_rag.workspace.scoped_search.filter_project_ids_for_org", return_value=["p1"], autospec=True),
+        patch("local_rag.workspace.scoped_search._org_id_for_project_ids", return_value="org-1", autospec=True),
+        patch("local_rag.workspace.access.filter_projects_with_read_access", return_value=["p1"], autospec=True),
+        patch("local_rag.workspace.scoped_search.load_manifest", return_value=manifest, autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.load", autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.is_ready", return_value=True, autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.sync_vectorstore_if_kb_rebuilt_externally", autospec=True),
+        patch("local_rag.workspace.scoped_search.vectorstore.status", autospec=True) as mock_status,
+        patch("local_rag.workspace.scoped_search.execute_retrieval", return_value=weak, autospec=True),
         patch(
             "local_rag.workspace.scoped_search.request_manifest_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+            autospec=True,
         ),
         patch(
             "local_rag.workspace.scoped_search.runtime_snapshot_context",
             return_value=MagicMock(__enter__=MagicMock(), __exit__=MagicMock()),
+            autospec=True,
         ),
-        patch("local_rag.workspace.scoped_search.RuntimeSnapshot.from_manifest", return_value=MagicMock()),
-        patch("local_rag.workspace.scoped_search.RAGContext.for_snapshot", return_value=MagicMock()),
-        patch("local_rag.retrieval.http_audit.audit_retrieval_outcome"),
+        patch("local_rag.workspace.scoped_search.RuntimeSnapshot.from_manifest", return_value=MagicMock(), autospec=True),
+        patch("local_rag.workspace.scoped_search.RAGContext.for_snapshot", return_value=MagicMock(), autospec=True),
+        patch("local_rag.retrieval.http_audit.audit_retrieval_outcome", autospec=True),
     ):
         mock_status.return_value = MagicMock(chunk_count=5)
         outcome = execute_scoped_search(["p1"], query="policy", max_results=3)
@@ -91,8 +93,8 @@ def test_multi_hop_keeps_successful_primary_diagnostics() -> None:
     failed_hop = SearchDiagnostics(variant_count=1, variant_failures=1, candidate_count=0)
     expansion = SimpleNamespace(search_variants=["encryption standard"])
     with (
-        patch("local_rag.vectorstore.expand_query_for_search", return_value=expansion),
-        patch("local_rag.vectorstore.search_with_diagnostics", return_value=([], failed_hop)),
+        patch("local_rag.vectorstore.expand_query_for_search", return_value=expansion, autospec=True),
+        patch("local_rag.vectorstore.search_with_diagnostics", return_value=([], failed_hop), autospec=True),
     ):
         _merged, diagnostics, _ms = run_multi_hop_search(
             subqueries=["the encryption standard"],
@@ -120,7 +122,7 @@ def test_streaming_chunk_ids_continue_across_windows() -> None:
         seen.append(kwargs["chunk_index"])
         return {"chunk_index": kwargs["chunk_index"]}
 
-    with patch("local_rag.ingest.incremental.chunk_item_to_index_meta", side_effect=_meta):
+    with patch("local_rag.ingest.incremental.chunk_item_to_index_meta", side_effect=_meta, autospec=True):
         _texts, _metas, first_ids = _build_incremental_add_batch(
             [item],
             source_name="doc.pdf",
@@ -184,10 +186,10 @@ def test_reindex_flag_reads_ingest_state_fingerprint(monkeypatch: pytest.MonkeyP
     marked: list[str] = []
     monkeypatch.setattr(ingest_reindex_flag, "mark_reindex_required", lambda project_id, **kwargs: marked.append(project_id))
     with (
-        patch("local_rag.project.loader.load_manifest", return_value=manifest),
-        patch("local_rag.ingest.ingest_config_fingerprint.ingest_config_fingerprint", return_value="new-fp"),
-        patch("local_rag.org.storage.resolve_project_org_context", return_value=("org-a", "node")),
-        patch("local_rag.ingest.file_state.stored_ingest_config_fingerprint", return_value="old-fp"),
+        patch("local_rag.project.loader.load_manifest", return_value=manifest, autospec=True),
+        patch("local_rag.ingest.ingest_config_fingerprint.ingest_config_fingerprint", return_value="new-fp", autospec=True),
+        patch("local_rag.org.storage.resolve_project_org_context", return_value=("org-a", "node"), autospec=True),
+        patch("local_rag.ingest.file_state.stored_ingest_config_fingerprint", return_value="old-fp", autospec=True),
     ):
         ingest_reindex_flag.evaluate_reindex_after_design_save("lib-a")
     assert marked == ["lib-a"]
@@ -199,10 +201,10 @@ def test_feedback_requires_org_access() -> None:
 
     req = FeedbackRequest(rating=1, query="policy", project_id="lib-a")
     with (
-        patch("api.routes.feedback.resolve_project_org_context", return_value=("org-a", "node")),
-        patch("api.routes.feedback.get_active_org_id", return_value=None),
-        patch("api.routes.feedback.require_org_reader", side_effect=HTTPException(status_code=403, detail="denied")),
-        patch("api.routes.feedback.record_feedback") as stored,
+        patch("api.routes.feedback.resolve_project_org_context", return_value=("org-a", "node"), autospec=True),
+        patch("api.routes.feedback.get_active_org_id", return_value=None, autospec=True),
+        patch("api.routes.feedback.require_org_reader", side_effect=HTTPException(status_code=403, detail="denied"), autospec=True),
+        patch("api.routes.feedback.record_feedback", autospec=True) as stored,
     ):
         with pytest.raises(HTTPException) as exc_info:
             submit_feedback(req, None)
@@ -264,7 +266,7 @@ def test_chroma_delete_by_source_scopes_active_org() -> None:
     coll = MagicMock()
     coll.count.side_effect = [4, 3]
     mgr._collection = coll
-    with patch("local_rag.org.context.get_active_org_id", return_value="org-a"):
+    with patch("local_rag.org.context.get_active_org_id", return_value="org-a", autospec=True):
         deleted = mgr.delete_by_source("file.pdf")
     coll.delete.assert_called_once_with(
         where={"$and": [{"source": {"$eq": "file.pdf"}}, {"org_id": {"$eq": "org-a"}}]}
@@ -315,10 +317,10 @@ def test_scoped_stream_uses_resolved_pipeline_prompt() -> None:
 
     async def _run() -> None:
         with (
-            patch("local_rag.workspace.scoped_generate.GenerationPipeline", return_value=pipeline),
-            patch("local_rag.workspace.scoped_generate.llm.generate_stream_async", side_effect=_stream),
-            patch("local_rag.workspace.scoped_generate.generation_llm_env"),
-            patch("local_rag.generation.grounding.finalize_generated_answer", side_effect=lambda answer, _ctx: answer),
+            patch("local_rag.workspace.scoped_generate.GenerationPipeline", return_value=pipeline, autospec=True),
+            patch("local_rag.workspace.scoped_generate.llm.generate_stream_async", side_effect=_stream, autospec=True),
+            patch("local_rag.workspace.scoped_generate.generation_llm_env", autospec=True),
+            patch("local_rag.generation.grounding.finalize_generated_answer", side_effect=lambda answer, _ctx: answer, autospec=True),
         ):
             tokens = []
             async for token in stream_scoped_answer(ctx, question="q"):
@@ -339,13 +341,13 @@ def test_collection_prompt_search_passes_org_filter() -> None:
         return SimpleNamespace(status="ok", results=[])
 
     with (
-        patch.object(svc, "ensure_organization"),
-        patch.object(svc, "get_org_collection_prompt", return_value=SimpleNamespace()),
-        patch("local_rag.vectorstore.is_ready", return_value=True),
-        patch("local_rag.project.loader.load_manifest", return_value=MagicMock()),
-        patch("local_rag.org.storage.require_project_org_id", return_value="org-a"),
-        patch("local_rag.retrieval.execute_retrieval_strict", side_effect=_capture),
-        patch("local_rag.formatting.xml_delimited.compile_xml_context", return_value=""),
+        patch.object(svc, "ensure_organization", autospec=True),
+        patch.object(svc, "get_org_collection_prompt", return_value=SimpleNamespace(), autospec=True),
+        patch("local_rag.vectorstore.is_ready", return_value=True, autospec=True),
+        patch("local_rag.project.loader.load_manifest", return_value=MagicMock(), autospec=True),
+        patch("local_rag.org.storage.require_project_org_id", return_value="org-a", autospec=True),
+        patch("local_rag.retrieval.execute_retrieval_strict", side_effect=_capture, autospec=True),
+        patch("local_rag.formatting.xml_delimited.compile_xml_context", return_value="", autospec=True),
     ):
         svc.test_collection_prompt("org-a", "policy", question="retention", project_id="lib-a")
     where = captured.get("where") or {}

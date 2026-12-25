@@ -9,7 +9,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from local_rag.security.request_principal import get_request_principal
-from local_rag.security.trial_access import is_trial_email
+from local_rag.security.trial_access import is_trial_principal
 
 TRIAL_READ_ONLY_DETAIL = (
     "This trial session is read-only. You can search the sample documents and "
@@ -27,8 +27,9 @@ _ALLOWED_POST_PATHS = frozenset(
         "/api/generate/stream",
     }
 )
+# Read-only retrieval/answer POSTs, including the dedicated agentic multi-hop query.
 _PROJECT_READ_POST = re.compile(
-    r"^/api/projects/[^/]+/(search|generate|generate/stream|test-search)$"
+    r"^/api/projects/[^/]+/(search|generate|generate/stream|test-search|agentic/query)$"
 )
 _ORG_READ_POST = re.compile(
     r"^/api/organizations/[^/]+/(query|query/stream|search|generate|generate/stream)$"
@@ -49,7 +50,7 @@ def trial_request_allowed(method: str, path: str) -> bool:
 class TrialReadonlyMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
         principal = get_request_principal()
-        if principal is not None and is_trial_email(principal.email):
+        if principal is not None and is_trial_principal(principal):
             if not trial_request_allowed(request.method, request.url.path):
                 return JSONResponse(
                     status_code=403,

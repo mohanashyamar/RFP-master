@@ -1,4 +1,4 @@
-"""HMAC-signed ingest completion webhooks with Redis retry queue."""
+"""HMAC-signed ingest completion webhooks with SSRF egress validation and Redis retry queue."""
 
 from __future__ import annotations
 
@@ -15,13 +15,17 @@ from local_rag.db.org_webhook_config_resolve import resolve_webhook_delivery_pol
 from local_rag.logger import log
 
 INGEST_WEBHOOK_RETRY_KEY = "ingest:webhook:retry"
+_MAX_MEMORY_WEBHOOK_RETRIES = 500
 _MEMORY_WEBHOOK_RETRY: list[dict[str, object]] = []
 _MEMORY_WEBHOOK_RETRY_LOCK = threading.Lock()
 
 
-def memory_webhook_retry_depth() -> int:
+def memory_webhook_retry_depth(*, org_id: str | None = None) -> int:
     with _MEMORY_WEBHOOK_RETRY_LOCK:
-        return len(_MEMORY_WEBHOOK_RETRY)
+        if not org_id:
+            return len(_MEMORY_WEBHOOK_RETRY)
+        oid = org_id.strip()
+        return sum(1 for item in _MEMORY_WEBHOOK_RETRY if str(item.get("org_id") or "").strip() == oid)
 
 
 def _redis_client():
@@ -44,16 +48,23 @@ def sign_webhook_payload(payload_bytes: bytes, *, org_id: str | None = None) -> 
     return f"sha256={digest}"
 
 
-def _post_webhook(url: str, body: dict[str, object], *, org_id: str | None = None) -> None:
-    import httpx
+def _validate_webhook_egress(url: str) -> None:
+    from local_rag.security.egress_policy import require_allowed_egress_url
 
+    require_allowed_egress_url(url)
+
+
+def _post_webhook(url: str, body: dict[str, object], *, org_id: str | None = None) -> None:
+    from local_rag.security.egress_policy import create_safe_egress_client
+
+    _validate_webhook_egress(url)
     payload_bytes = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
     headers = {"Content-Type": "application/json"}
     signature = sign_webhook_payload(payload_bytes, org_id=org_id)
     if signature:
         headers["X-Ingest-Signature"] = signature
     policy = resolve_webhook_delivery_policy(org_id)
-    with httpx.Client(timeout=policy.timeout_seconds) as client:
+    with create_safe_egress_client(timeout=policy.timeout_seconds, follow_redirects=False) as client:
         response = client.post(url, content=payload_bytes, headers=headers)
         response.raise_for_status()
 
@@ -84,6 +95,16 @@ def enqueue_ingest_webhook(*, url: str, body: dict[str, object], org_id: str | N
     target = (url or "").strip()
     if not target:
         return
+    try:
+        _validate_webhook_egress(target)
+    except ValueError as exc:
+        log.warning(
+            "[security] Blocked ingest webhook to disallowed egress target url=%s org=%s reason=%s",
+            target,
+            org_id,
+            exc,
+        )
+        return
     policy = resolve_webhook_delivery_policy(org_id)
     try:
         _post_webhook(target, body, org_id=org_id)
@@ -100,12 +121,11 @@ def enqueue_ingest_webhook(*, url: str, body: dict[str, object], org_id: str | N
                     "body": body,
                     "attempt": 1,
                     "org_id": (org_id or "").strip() or None,
-                    "next_at": time.time() + backoff[0],
-                },
+                    "next_at": time.time() + (backoff[0] if backoff else 5),
+                }
             )
-        from local_rag.telemetry.metrics import record_ingest_webhook_retry
-
-        record_ingest_webhook_retry()
+            if len(_MEMORY_WEBHOOK_RETRY) > _MAX_MEMORY_WEBHOOK_RETRIES:
+                del _MEMORY_WEBHOOK_RETRY[: len(_MEMORY_WEBHOOK_RETRY) - _MAX_MEMORY_WEBHOOK_RETRIES]
         return
     client = _redis_client()
     client.lpush(

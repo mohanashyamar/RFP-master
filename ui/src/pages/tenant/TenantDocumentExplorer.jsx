@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../../components/PageHeader'
 import { buildTenantRoutes } from '../../components/navigation/nav-routes'
 import { useOrg } from '../../context/OrgContext'
@@ -12,7 +12,6 @@ import {
   deleteExplorerDocument,
   fetchExplorerDocuments,
   fetchExplorerFacets,
-  getStructure,
 } from '../../studio/workspace-api'
 
 const FILTER_FIELDS = [
@@ -38,7 +37,6 @@ const facetOptions = (facets, field) => facets?.[field] || []
 
 export const TenantDocumentExplorer = () => {
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { activeOrgId } = useOrg()
   const { user } = useAuth()
@@ -51,7 +49,7 @@ export const TenantDocumentExplorer = () => {
   const [removeUpload, setRemoveUpload] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
-  const { data: structureData } = useWorkspaceStructure(activeOrgId)
+  const { data: structureData, error: structureError } = useWorkspaceStructure(activeOrgId)
   const [filters, setFilters] = useState(() => ({
     ...initialFilters,
     filter_project_id: searchParams.get('filter_project_id') || '',
@@ -67,23 +65,13 @@ export const TenantDocumentExplorer = () => {
   )
   const [scopeNodeId, setScopeNodeId] = useState('')
   const filterProjectId = filters.filter_project_id.trim()
-  const { data: crossOrgStructure } = useQuery({
-    queryKey: ['workspace', 'structure', 'all'],
-    queryFn: () => getStructure(undefined),
-    enabled: Boolean(filterProjectId),
-  })
-  const crossOrgNodes = crossOrgStructure?.structure?.nodes || []
-  const crossOrgLibrary = useMemo(
-    () => crossOrgNodes.find((node) => node.project_id === filterProjectId) || null,
-    [crossOrgNodes, filterProjectId],
-  )
   useEffect(() => {
-    if (!filterProjectId || !crossOrgLibrary) return
-    if (crossOrgLibrary.org_id && crossOrgLibrary.org_id !== activeOrgId) {
-      const routes = buildTenantRoutes(crossOrgLibrary.org_id)
-      navigate(routes.documentsWithProject(filterProjectId), { replace: true })
-    }
-  }, [filterProjectId, crossOrgLibrary, activeOrgId, navigate])
+    setFilters({
+      ...initialFilters,
+      filter_project_id: searchParams.get('filter_project_id') || '',
+    })
+    setPage(1)
+  }, [activeOrgId])
   useEffect(() => {
     if (orgRootId) {
       setScopeNodeId(orgRootId)
@@ -105,11 +93,10 @@ export const TenantDocumentExplorer = () => {
     () => structureNodes.some((node) => node.project_id === filterProjectId),
     [structureNodes, filterProjectId],
   )
-  const isProjectFilterUnknown = Boolean(filterProjectId) && !crossOrgLibrary
-  const isProjectFilterOutOfScope = Boolean(filterProjectId) && !selectedProjectInActiveOrg && Boolean(crossOrgLibrary)
   const isScopeReady = Boolean(activeOrgId) && Boolean(orgRootId) && scopeNodeId === orgRootId
-  const isOrgSwitchPending = Boolean(filterProjectId) && Boolean(crossOrgLibrary?.org_id) && crossOrgLibrary.org_id !== activeOrgId
-  const canQueryExplorer = isScopeReady && !isOrgSwitchPending && !isProjectFilterUnknown
+  const isProjectFilterOutOfScope =
+    Boolean(filterProjectId) && Boolean(structureData) && !selectedProjectInActiveOrg
+  const canQueryExplorer = isScopeReady && !isProjectFilterOutOfScope
 
   const queryParams = {
     scope_node_id: scopeNodeId,
@@ -137,15 +124,17 @@ export const TenantDocumentExplorer = () => {
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
   const hasOrgCollections = structureNodes.some((node) => node.project_id)
   let emptyStateMessage = 'No indexed documents match these filters.'
-  if (isProjectFilterUnknown) {
-    emptyStateMessage = `Library "${filterProjectId}" was not found in this workspace.`
-  } else if (isProjectFilterOutOfScope) {
-    emptyStateMessage = `Library "${filterProjectId}" belongs to a different organization than the current scope.`
+  if (isProjectFilterOutOfScope) {
+    emptyStateMessage = `Library "${filterProjectId}" is not available in this organization.`
   } else if (!hasOrgCollections) {
     emptyStateMessage = 'No libraries exist in this organization scope yet.'
   }
   let statusText = `${total.toLocaleString()} document(s)`
-  if (!canQueryExplorer) {
+  if (structureError) {
+    statusText = 'Unable to load organization scope.'
+  } else if (isProjectFilterOutOfScope) {
+    statusText = '0 document(s)'
+  } else if (!canQueryExplorer) {
     statusText = 'Preparing organization scope…'
   } else if (isLoading) {
     statusText = 'Loading…'
@@ -264,12 +253,12 @@ export const TenantDocumentExplorer = () => {
         <div className="px-4 py-2 border-b border-slate-200 text-sm text-slate-600">
           {statusText}
         </div>
-        {error && (
-          <p className="m-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
-            {error.message}
+        {(structureError || error) && (
+          <p role="alert" className="m-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+            {(structureError || error).message}
           </p>
         )}
-        {!error && rows.length === 0 && !isLoading && canQueryExplorer && (
+        {!structureError && !error && rows.length === 0 && !isLoading && (canQueryExplorer || isProjectFilterOutOfScope) && (
           <div className="m-4 space-y-2">
             <p className="text-sm text-slate-600">{emptyStateMessage}</p>
             {activeOrgId ? (

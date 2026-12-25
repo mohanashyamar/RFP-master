@@ -56,6 +56,7 @@ raas = [
   "opentelemetry-instrumentation-fastapi>=0.63",
   "signxml>=4.0.0",
   "lxml>=5.2.0",
+  "webauthn>=2.5.0",
 ]
 pgvector = ["psycopg[binary,pool]>=3.2"]
 s3 = ["boto3>=1.35"]
@@ -102,6 +103,7 @@ markers = [
     "postgres: tests that require PROJECT_STORE=postgres and DATABASE_URL",
     "embedding: tests that require EMBEDDING_SERVER_URL or a running model server",
     "kubectl: tests that require the kubectl CLI",
+    "integration: real-stack integration tests without mocked internal business logic",
 ]
 # ChromaDB 1.5.x still uses asyncio.iscoroutinefunction (deprecated in 3.14, removed in 3.16).
 # Upstream: https://github.com/chroma-core/chroma/issues/6729 — harmless until Chroma releases a fix.

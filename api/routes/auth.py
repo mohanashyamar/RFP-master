@@ -5,13 +5,14 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from api.deps.admin import require_admin
 from api.deps.auth import AuthenticatedUser, require_authenticated_user
 from local_rag.logger import log
 from api.errors import ErrorCode, problem_detail
+from api.services.auth_cookies import clear_refresh_token_cookie, resolve_refresh_token, set_refresh_token_cookie
 from local_rag.security.messages import INVALID_CREDENTIALS_DETAIL
 from api.middleware.auth_rate_limit import login_rate_limit_status
 from local_rag.security.rate_limit.service import LoginRateLimitStatus
@@ -20,6 +21,7 @@ from api.openapi_responses import (
     RESPONSE_400,
     RESPONSE_401,
     RESPONSE_403,
+    RESPONSE_404,
     RESPONSE_409,
     RESPONSE_429,
     RESPONSE_503,
@@ -59,13 +61,13 @@ _LOGIN_RESPONSES = merge_responses(RESPONSE_503, RESPONSE_429, RESPONSE_401, RES
 class LoginRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=254)
     password: str = Field(..., min_length=1)
-    mfa_code: str | None = Field(default=None, min_length=6, max_length=8)
+    mfa_code: str | None = Field(default=None, min_length=6, max_length=32)
 
 
 class PortalLoginRequest(BaseModel):
     username: str = Field(..., min_length=1, max_length=64)
     password: str = Field(..., min_length=1)
-    mfa_code: str | None = Field(default=None, min_length=6, max_length=8)
+    mfa_code: str | None = Field(default=None, min_length=6, max_length=32)
 
 
 class OrgLoginRequest(PortalLoginRequest):
@@ -73,7 +75,7 @@ class OrgLoginRequest(PortalLoginRequest):
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str = Field(..., min_length=1)
+    current_password: str = Field(default="", max_length=256)
     new_password: str = Field(..., min_length=8, max_length=128)
 
 
@@ -86,11 +88,11 @@ class RegisterRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str = Field(..., min_length=16)
+    refresh_token: str | None = Field(default=None, min_length=16)
 
 
 class LogoutRequest(BaseModel):
-    refresh_token: str = Field(..., min_length=16)
+    refresh_token: str | None = Field(default=None, min_length=16)
 
 
 class TokenResponse(BaseModel):
@@ -100,6 +102,7 @@ class TokenResponse(BaseModel):
     expires_in: int
     must_change_password: bool = False
     mfa_enrollment_required: bool = False
+    recovery_codes_remaining: int | None = None
 
 
 class MfaSetupResponse(BaseModel):
@@ -111,6 +114,11 @@ class MfaStatusResponse(BaseModel):
     enrolled: bool
     verified: bool
     enrollment_required: bool
+    recovery_codes: list[str] | None = None
+
+
+class AdminMfaResetRequest(BaseModel):
+    user_id: str = Field(..., min_length=1, max_length=128)
 
 
 class MfaConfirmRequest(BaseModel):
@@ -143,6 +151,10 @@ class MeResponse(BaseModel):
     mfa_enrolled: bool = False
     mfa_enrollment_required: bool = False
     is_trial: bool = False
+    email_verified: bool = True
+    password_login_enabled: bool = True
+    has_password: bool = True
+    recovery_codes_remaining: int | None = None
 
 
 def _ensure_identity_ready() -> None:
@@ -161,9 +173,9 @@ def _ensure_identity_ready() -> None:
 
 
 def _client_ip(request: Request) -> str:
-    if request.client is None:
-        return "unknown"
-    return request.client.host or "unknown"
+    from api.deps.client_ip import resolve_client_ip
+
+    return resolve_client_ip(request)
 
 
 def _login_audit_org_id(user: User, explicit_org_id: str | None = None) -> str:
@@ -182,6 +194,8 @@ def _issue_token_pair(
     *,
     explicit_org_id: str | None = None,
     refresh_expires_at: datetime | None = None,
+    request: Request | None = None,
+    response: Response | None = None,
 ) -> TokenResponse:
     from local_rag.security.auth_policy import (
         mfa_enrollment_required,
@@ -215,15 +229,28 @@ def _issue_token_pair(
         is_platform_admin=user.is_platform_admin,
         expire_minutes=access_mins,
     )
-    refresh_token, _record = issue_refresh_token(
+    from api.services.auth_security_alerts import notify_if_new_device_login
+
+    notify_if_new_device_login(user, request=request)
+    refresh_token, record = issue_refresh_token(
         user.id,
         expire_minutes=session_mins,
         expires_at=trial_deadline if is_trial_user(user) else None,
     )
+    if request is not None and getattr(record, "id", None):
+        from local_rag.security.session_store import record_refresh_token_metadata
+
+        record_refresh_token_metadata(
+            record.id,
+            user_agent=request.headers.get("user-agent"),
+            ip_address=_client_ip(request),
+        )
     must_change = user.must_change_password or password_change_required_for_age(
         user,
         explicit_org_id=explicit_org_id,
     )
+    if response is not None:
+        set_refresh_token_cookie(response, refresh_token, request=request, max_age=session_mins * 60)
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -238,11 +265,25 @@ def _finalize_password_login(
     *,
     explicit_org_id: str | None = None,
     mfa_code: str | None = None,
+    plain_password: str | None = None,
+    request: Request | None = None,
+    response: Response | None = None,
 ) -> TokenResponse:
     from api.services.login_mfa import require_login_mfa
+    from local_rag.security.auth_policy import password_below_policy_minimum
 
-    require_login_mfa(user, mfa_code, explicit_org_id=explicit_org_id)
-    return _issue_token_pair(user, explicit_org_id=explicit_org_id)
+    actor_ip = _client_ip(request) if request is not None else None
+    mfa_outcome = require_login_mfa(
+        user, mfa_code, explicit_org_id=explicit_org_id, actor_ip=actor_ip
+    )
+    pair = _issue_token_pair(user, explicit_org_id=explicit_org_id, request=request, response=response)
+    updates: dict[str, object] = {}
+    if mfa_outcome and mfa_outcome.used_recovery_code:
+        updates["recovery_codes_remaining"] = mfa_outcome.recovery_codes_remaining
+    if plain_password and not pair.must_change_password:
+        if password_below_policy_minimum(plain_password, user, explicit_org_id=explicit_org_id):
+            updates["must_change_password"] = True
+    return pair.model_copy(update=updates) if updates else pair
 
 
 def _reject_force_sso_password_login(user: User) -> None:
@@ -271,13 +312,40 @@ def _invalid_credentials_response() -> HTTPException:
     )
 
 
+def _raise_login_locked(retry_after: int, detail_msg: str) -> None:
+    payload = problem_detail(
+        code=ErrorCode.RATE_LIMIT_EXCEEDED,
+        detail=detail_msg,
+    )
+    payload["retry_after_seconds"] = retry_after
+    raise HTTPException(
+        status_code=429,
+        detail=payload,
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
 def _authenticate_password_login(
     request: Request,
     *,
     email: str,
     password: str,
 ) -> User:
+    from local_rag.db.audit import audit_auth_event
+    from local_rag.security.auth_lockout import (
+        check_password_lockout,
+        clear_password_lockout,
+        record_password_failure,
+    )
+
     client_ip = _client_ip(request)
+    lock_state = check_password_lockout(email)
+    if lock_state.locked:
+        log_auth_login_failure(email=email, reason="account_locked", client_ip=client_ip)
+        _raise_login_locked(
+            lock_state.retry_after_seconds,
+            f"Too many failed login attempts. Try again in {lock_state.retry_after_seconds} seconds.",
+        )
     limit_status = login_rate_limit_status(client_ip=client_ip, email=email)
     if limit_status == LoginRateLimitStatus.UNAVAILABLE:
         raise HTTPException(
@@ -289,23 +357,40 @@ def _authenticate_password_login(
         )
     if limit_status == LoginRateLimitStatus.LIMITED:
         log_auth_login_failure(email=email, reason="rate_limited", client_ip=client_ip)
-        raise HTTPException(
-            status_code=429,
-            detail=problem_detail(
-                code=ErrorCode.RATE_LIMIT_EXCEEDED,
-                detail="Too many login attempts. Try again later.",
-            ),
-        )
+        audit_auth_event(action="login_rate_limited", actor_ip=client_ip)
+        _raise_login_locked(60, "Too many login attempts. Try again in 60 seconds.")
     user = get_user_by_email(email)
     password_hash = None
     if user is not None and getattr(user, "password_login_enabled", True) and user.password_hash:
         password_hash = user.password_hash
     if not verify_password_or_dummy(password, password_hash):
+        fail_state = record_password_failure(email)
         log_auth_login_failure(email=email, reason="invalid_password", client_ip=client_ip)
+        if fail_state.locked:
+            audit_auth_event(
+                action="login_lockout",
+                user_id=user.id if user is not None else None,
+                actor_ip=client_ip,
+                metadata={"failed_attempts": fail_state.failed_attempts},
+            )
+            _raise_login_locked(
+                fail_state.retry_after_seconds,
+                f"Too many failed login attempts. Try again in {fail_state.retry_after_seconds} seconds.",
+            )
         raise _invalid_credentials_response()
-    if user is None or not user.is_active:
+    if user is None:
         log_auth_login_failure(email=email, reason="inactive", client_ip=client_ip)
         raise _invalid_credentials_response()
+    if not user.is_active:
+        log_auth_login_failure(email=email, reason="inactive", client_ip=client_ip)
+        raise HTTPException(
+            status_code=401,
+            detail=problem_detail(
+                code=ErrorCode.INVALID_CREDENTIALS,
+                detail="This account has been deactivated. Contact your administrator.",
+            ),
+        )
+    clear_password_lockout(email)
     return user
 
 
@@ -320,7 +405,7 @@ def _refresh_token_valid(record: object) -> bool:
 
 
 @router.post("/login", responses=_LOGIN_RESPONSES)
-def login(request: Request, body: LoginRequest) -> TokenResponse:
+def login(request: Request, response: Response, body: LoginRequest) -> TokenResponse:
     _ensure_identity_ready()
     user = _authenticate_password_login(
         request,
@@ -336,11 +421,11 @@ def login(request: Request, body: LoginRequest) -> TokenResponse:
         actor_ip=_client_ip(request),
     )
     log.info("Login success user_id=%s ip=%s", user.id, _client_ip(request))
-    return _finalize_password_login(user, mfa_code=body.mfa_code)
+    return _finalize_password_login(user, mfa_code=body.mfa_code, plain_password=body.password, request=request, response=response)
 
 
 @router.post("/login/vendor", responses=_LOGIN_RESPONSES)
-def login_vendor(request: Request, body: PortalLoginRequest) -> TokenResponse:
+def login_vendor(request: Request, response: Response, body: PortalLoginRequest) -> TokenResponse:
     _ensure_identity_ready()
     try:
         email = resolve_portal_login_email(portal="vendor", username=body.username)
@@ -359,11 +444,11 @@ def login_vendor(request: Request, body: PortalLoginRequest) -> TokenResponse:
         actor_ip=_client_ip(request),
     )
     log.info("Vendor login success user_id=%s ip=%s", user.id, _client_ip(request))
-    return _finalize_password_login(user, mfa_code=body.mfa_code)
+    return _finalize_password_login(user, mfa_code=body.mfa_code, request=request, response=response)
 
 
 @router.post("/login/org", responses=_LOGIN_RESPONSES)
-def login_org(request: Request, body: OrgLoginRequest) -> TokenResponse:
+def login_org(request: Request, response: Response, body: OrgLoginRequest) -> TokenResponse:
     _ensure_identity_ready()
     org_id = str(body.org_id).strip().lower()
     if not org_id:
@@ -399,7 +484,7 @@ def login_org(request: Request, body: OrgLoginRequest) -> TokenResponse:
         actor_ip=_client_ip(request),
     )
     log.info("Org login success user_id=%s org=%s ip=%s", user.id, org_id, _client_ip(request))
-    return _finalize_password_login(user, explicit_org_id=org_id, mfa_code=body.mfa_code)
+    return _finalize_password_login(user, explicit_org_id=org_id, mfa_code=body.mfa_code, plain_password=body.password, request=request, response=response)
 
 
 @router.post(
@@ -407,57 +492,98 @@ def login_org(request: Request, body: OrgLoginRequest) -> TokenResponse:
     responses=merge_responses(RESPONSE_503, RESPONSE_401, RESPONSE_403, RESPONSE_400),
 )
 def change_password(
+    request: Request,
+    response: Response,
     body: ChangePasswordRequest,
     current: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
 ) -> TokenResponse:
+    from local_rag.db.audit import audit_auth_event
+
     _ensure_identity_ready()
     user = get_user_by_id(current.user_id)
     if user is None or not user.is_active:
         log.warning("[security] Password change rejected: account inactive user_id=%s", current.user_id)
         raise HTTPException(status_code=403, detail="Account is inactive.")
-    if not verify_password_or_dummy(body.current_password, user.password_hash):
-        log.warning("Password change rejected: wrong current password user_id=%s", current.user_id)
-        raise HTTPException(status_code=401, detail="Current password is incorrect.")
-    if verify_password_or_dummy(body.new_password, user.password_hash):
-        raise HTTPException(status_code=400, detail="New password must differ from the current password.")
+    _reject_force_sso_password_login(user)
+    has_existing_password = bool(getattr(user, "password_login_enabled", True) and user.password_hash)
+    if has_existing_password:
+        if not body.current_password or not verify_password_or_dummy(body.current_password, user.password_hash):
+            log.warning("Password change rejected: wrong current password user_id=%s", current.user_id)
+            raise HTTPException(status_code=401, detail="Current password is incorrect.")
+        if verify_password_or_dummy(body.new_password, user.password_hash):
+            raise HTTPException(status_code=400, detail="New password must differ from the current password.")
     try:
-        updated = change_user_password(user.id, body.new_password)
+        updated = change_user_password(
+            user.id,
+            body.new_password,
+            enable_password_login=not has_existing_password,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    audit_auth_event(
+        action="password_set" if not has_existing_password else "password_change",
+        user_id=user.id,
+        org_id=_login_audit_org_id(user),
+        actor_ip=_client_ip(request),
+    )
+    from api.services.auth_security_alerts import send_password_changed_alert_email
+
+    send_password_changed_alert_email(to_email=updated.email, display_name=updated.display_name, reason="set" if not has_existing_password else "changed", ip_address=_client_ip(request))
     log.info("Password changed user_id=%s", user.id)
-    return _issue_token_pair(updated)
+    return _issue_token_pair(updated, request=request, response=response)
 
 
 @router.post(
     "/refresh",
     responses=merge_responses(RESPONSE_503, RESPONSE_401, RESPONSE_403),
 )
-def refresh_tokens(body: RefreshRequest) -> TokenResponse:
+def refresh_tokens(request: Request, response: Response, body: RefreshRequest | None = None) -> TokenResponse:
     _ensure_identity_ready()
-    record = get_refresh_token_by_plaintext(body.refresh_token)
-    if record is None or not _refresh_token_valid(record):
-        log.warning("Refresh rejected: invalid or expired token")
+    raw_refresh_token = resolve_refresh_token(request, body.refresh_token if body else None, required=True)
+    record = get_refresh_token_by_plaintext(raw_refresh_token)
+    if record is None:
+        log.warning("Refresh rejected: unknown token")
+        raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
+    if getattr(record, "revoked_at", None) is not None:
+        from local_rag.security.user_store import bump_token_version, revoke_all_refresh_tokens_for_user
+
+        log.warning("[security] Refresh token reuse detected; revoking all sessions user_id=%s", record.user_id)
+        revoke_all_refresh_tokens_for_user(record.user_id)
+        bump_token_version(record.user_id)
+        raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
+    if not _refresh_token_valid(record):
+        log.warning("Refresh rejected: expired token")
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
     user = get_user_by_id(record.user_id)
     if user is None or not user.is_active:
         log.warning("Refresh rejected: account inactive user_id=%s", record.user_id)
         raise HTTPException(status_code=403, detail="Account is inactive.")
-    revoke_refresh_token(body.refresh_token)
+    if not revoke_refresh_token(raw_refresh_token):
+        from local_rag.security.user_store import bump_token_version, revoke_all_refresh_tokens_for_user
+
+        log.warning("[security] Concurrent refresh token replay detected; revoking all sessions user_id=%s", record.user_id)
+        revoke_all_refresh_tokens_for_user(record.user_id)
+        bump_token_version(record.user_id)
+        raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
     log.debug("Tokens refreshed user_id=%s", user.id)
     from local_rag.security.trial_access import is_trial_user
 
     trial_deadline = record.expires_at if is_trial_user(user) else None
-    return _issue_token_pair(user, refresh_expires_at=trial_deadline)
+    return _issue_token_pair(user, refresh_expires_at=trial_deadline, request=request, response=response)
 
 
 @router.post("/logout", responses=RESPONSE_503)
 def logout(
     request: Request,
-    body: LogoutRequest,
+    response: Response,
+    body: LogoutRequest | None = None,
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> dict[str, str]:
     _ensure_identity_ready()
-    revoke_refresh_token(body.refresh_token)
+    raw_refresh_token = resolve_refresh_token(request, body.refresh_token if body else None)
+    if raw_refresh_token:
+        revoke_refresh_token(raw_refresh_token)
+    clear_refresh_token_cookie(response, request=request)
     access_token = resolve_bearer_token(authorization)
     logout_user_id: str | None = None
     logout_org_id: str | None = None
@@ -547,59 +673,11 @@ def get_me(current: Annotated[AuthenticatedUser, Depends(require_authenticated_u
         org_grants=[grant.org_id for grant in grants],
         org_memberships=memberships,
         must_change_password=must_change,
-        mfa_enrolled=is_user_mfa_verified(current.user_id),
+        mfa_enrolled=(mfa_enrolled := is_user_mfa_verified(current.user_id)),
         mfa_enrollment_required=mfa_enroll_required,
         is_trial=trial_user,
-    )
-
-
-@router.get("/mfa/status", responses=merge_responses(RESPONSE_503, RESPONSE_401))
-def mfa_status(
-    current: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
-) -> MfaStatusResponse:
-    _ensure_identity_ready()
-    from local_rag.security.auth_policy import mfa_enrollment_required
-    from local_rag.security.user_mfa_store import is_user_mfa_verified
-
-    user = get_user_by_id(current.user_id)
-    enrolled = is_user_mfa_verified(current.user_id)
-    return MfaStatusResponse(
-        enrolled=enrolled,
-        verified=enrolled,
-        enrollment_required=bool(user is not None and mfa_enrollment_required(user)),
-    )
-
-
-@router.post("/mfa/setup", responses=merge_responses(RESPONSE_503, RESPONSE_401))
-def mfa_setup(
-    current: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
-) -> MfaSetupResponse:
-    _ensure_identity_ready()
-    from local_rag.security.mfa_totp import provisioning_uri
-    from local_rag.security.user_mfa_store import begin_user_mfa_setup
-
-    secret = begin_user_mfa_setup(current.user_id)
-    return MfaSetupResponse(
-        secret=secret,
-        provisioning_uri=provisioning_uri(secret_b32=secret, account=current.email),
-    )
-
-
-@router.post("/mfa/confirm", responses=merge_responses(RESPONSE_503, RESPONSE_401, RESPONSE_400))
-def mfa_confirm(
-    body: MfaConfirmRequest,
-    current: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
-) -> MfaStatusResponse:
-    _ensure_identity_ready()
-    from local_rag.security.auth_policy import mfa_enrollment_required
-    from local_rag.security.user_mfa_store import confirm_user_mfa_setup, is_user_mfa_verified
-
-    if not confirm_user_mfa_setup(current.user_id, body.code):
-        raise HTTPException(status_code=400, detail="Invalid MFA code.")
-    user = get_user_by_id(current.user_id)
-    enrolled = is_user_mfa_verified(current.user_id)
-    return MfaStatusResponse(
-        enrolled=enrolled,
-        verified=enrolled,
-        enrollment_required=bool(user is not None and mfa_enrollment_required(user)),
+        email_verified=bool(getattr(user, "email_verified", True)) if user is not None else True,
+        password_login_enabled=(has_pw := bool(getattr(user, "password_login_enabled", True) and user.password_hash) if user is not None else True),
+        has_password=has_pw,
+        recovery_codes_remaining=__import__("local_rag.security.user_mfa_store", fromlist=["count_remaining_recovery_codes"]).count_remaining_recovery_codes(current.user_id) if mfa_enrolled else None,
     )

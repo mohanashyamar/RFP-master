@@ -1,6 +1,6 @@
 # Trial login for visitors
 
-Trial login lets a visitor open RAG Studio, enter a read-only demo organization, and ask questions about synthetic sample documents. It is off until you enable it.
+Trial login lets a visitor open Nexus RAG Platform, enter a read-only demo organization, and ask questions about synthetic sample documents. It is off until you enable it.
 
 ## Enable in production
 

@@ -171,12 +171,9 @@ async def stream_scoped_answer(
     pipeline = GenerationPipeline(ctx.manifest)
     gen_cfg = pipeline.config
     if not gen_cfg.enabled:
-        yield (
-            "[GENERATION NOT CONFIGURED] No LLM provider is set up for this project "
-            "(generation.enabled is false in kb.project.yaml). "
-            "Use search_org_knowledge instead — Claude reads the retrieved passages "
-            "and generates the answer directly as the language model."
-        )
+        from local_rag.generation.extractive import synthesize_extractive_answer
+
+        yield synthesize_extractive_answer(question, ctx.ranked_results)
         return
     context = pipeline.compile_context(ctx.ranked_results)
     user_message = build_user_message(

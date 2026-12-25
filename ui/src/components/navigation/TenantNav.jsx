@@ -18,6 +18,8 @@ export const TenantNav = () => {
   const libActive = pathname.includes('/libraries')
   const docsActive = pathname.includes('/documents')
   const searchActive = pathname.includes('/query')
+  const evalActive = pathname.includes('/evaluations')
+  const connectorsActive = pathname.includes('/connectors')
   const connectionActive = pathname.includes('/connection')
   const navRef = useActiveNavScroll(pathname)
 
@@ -40,6 +42,12 @@ export const TenantNav = () => {
       </NavLink>
       <NavLink to={routes.search} className={() => linkClass(searchActive)}>
         {NAV.search}
+      </NavLink>
+      <NavLink to={routes.evaluations} className={() => linkClass(evalActive)}>
+        {NAV.evaluations}
+      </NavLink>
+      <NavLink to={routes.connectors} className={() => linkClass(connectorsActive)}>
+        {NAV.connectors}
       </NavLink>
       <NavLink to={routes.connection} className={() => linkClass(connectionActive)}>
         {NAV.connection}

@@ -114,6 +114,74 @@ USERS_MUST_CHANGE_PASSWORD_COLUMN = """
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false
 """
 
+USERS_EMAIL_VERIFIED_COLUMN = """
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT true
+"""
+
+USERS_EMAIL_VERIFIED_AT_COLUMN = """
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ
+"""
+
+USERS_TERMS_ACCEPTED_AT_COLUMN = """
+ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ
+"""
+
+USERS_TERMS_VERSION_COLUMN = """
+ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_version TEXT
+"""
+
+SOCIAL_PENDING_ACTIONS_TABLE = """
+CREATE TABLE IF NOT EXISTS social_pending_actions (
+    token_hash TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    email TEXT,
+    display_name TEXT,
+    target_user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    invite_id UUID,
+    return_to TEXT,
+    expires_at TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+"""
+
+SOCIAL_PENDING_ACTIONS_INTENT_COLUMN = """
+ALTER TABLE social_pending_actions ADD COLUMN IF NOT EXISTS intent TEXT NOT NULL DEFAULT 'login'
+"""
+
+SOCIAL_PENDING_ACTIONS_TERMS_VERSION_COLUMN = """
+ALTER TABLE social_pending_actions ADD COLUMN IF NOT EXISTS terms_version TEXT
+"""
+
+SOCIAL_PENDING_ACTIONS_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_social_pending_actions_expires_at
+    ON social_pending_actions (expires_at)
+"""
+
+AUTH_EMAIL_CODES_TABLE = """
+CREATE TABLE IF NOT EXISTS auth_email_codes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    code_salt TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    payload_json TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 5,
+    expires_at TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+"""
+
+AUTH_EMAIL_CODES_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_auth_email_codes_email_purpose_created
+    ON auth_email_codes (email, purpose, created_at DESC)
+"""
+
 USER_ORG_GRANTS_TABLE = """
 CREATE TABLE IF NOT EXISTS user_org_grants (
     user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -512,6 +580,47 @@ CREATE INDEX IF NOT EXISTS idx_org_collection_prompts_org
     ON org_collection_prompts (org_id)
 """
 
+USERS_DELETED_AT_COLUMN = """
+ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ
+"""
+
+USER_PASSKEYS_TABLE = """
+CREATE TABLE IF NOT EXISTS user_passkeys (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    credential_id TEXT NOT NULL UNIQUE,
+    public_key TEXT NOT NULL,
+    sign_count BIGINT NOT NULL DEFAULT 0,
+    transports_json TEXT NOT NULL DEFAULT '[]',
+    name TEXT NOT NULL DEFAULT 'Passkey',
+    aaguid TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_used_at TIMESTAMPTZ
+)
+"""
+
+USER_PASSKEYS_USER_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_user_passkeys_user_id
+    ON user_passkeys (user_id)
+"""
+
+WEBAUTHN_CHALLENGES_TABLE = """
+CREATE TABLE IF NOT EXISTS webauthn_challenges (
+    challenge_hash TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT,
+    expires_at TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+"""
+
+WEBAUTHN_CHALLENGES_EXPIRES_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expires_at
+    ON webauthn_challenges (expires_at)
+"""
+
 ALL_DDL_STATEMENTS: tuple[str, ...] = (
     WORKSPACE_MANIFEST_TABLE,
     WORKSPACE_NODES_TABLE,
@@ -524,6 +633,21 @@ ALL_DDL_STATEMENTS: tuple[str, ...] = (
     USERS_TABLE,
     USERS_MUST_CHANGE_PASSWORD_COLUMN,
     USERS_PASSWORD_CHANGED_AT_COLUMN,
+    USERS_EMAIL_VERIFIED_COLUMN,
+    USERS_EMAIL_VERIFIED_AT_COLUMN,
+    USERS_TERMS_ACCEPTED_AT_COLUMN,
+    USERS_TERMS_VERSION_COLUMN,
+    USERS_DELETED_AT_COLUMN,
+    USER_PASSKEYS_TABLE,
+    USER_PASSKEYS_USER_INDEX,
+    WEBAUTHN_CHALLENGES_TABLE,
+    WEBAUTHN_CHALLENGES_EXPIRES_INDEX,
+    SOCIAL_PENDING_ACTIONS_TABLE,
+    SOCIAL_PENDING_ACTIONS_INTENT_COLUMN,
+    SOCIAL_PENDING_ACTIONS_TERMS_VERSION_COLUMN,
+    SOCIAL_PENDING_ACTIONS_INDEX,
+    AUTH_EMAIL_CODES_TABLE,
+    AUTH_EMAIL_CODES_INDEX,
     USER_MFA_TOTP_TABLE,
     USER_ORG_GRANTS_TABLE,
     USER_ORG_GRANTS_INDEX,

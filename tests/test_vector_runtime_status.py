@@ -15,6 +15,7 @@ def test_requires_chroma_connectivity_false_for_pgvector(monkeypatch) -> None:
     with patch(
         "local_rag.index.runtime_status.resolve_active_index_config",
         return_value={"backend": "pgvector"},
+        autospec=True,
     ):
         assert active_backend_name() == "pgvector"
         assert requires_chroma_connectivity() is False
@@ -25,6 +26,7 @@ def test_requires_chroma_connectivity_true_for_chroma_with_host(monkeypatch) -> 
     with patch(
         "local_rag.index.runtime_status.resolve_active_index_config",
         return_value={"backend": "chroma"},
+        autospec=True,
     ):
         assert requires_chroma_connectivity() is True
 
@@ -38,7 +40,8 @@ def test_pgvector_status_without_org_id_returns_zero_chunks() -> None:
     with patch(
         "local_rag.index.dense.pgvector_store.PgVectorDenseStore.from_runtime_config",
         return_value=store,
-    ), patch("local_rag.org.context.get_active_org_id", return_value=None):
+        autospec=True,
+    ), patch("local_rag.org.context.get_active_org_id", return_value=None, autospec=True):
         status = PgVectorBm25Backend().status()
 
     assert status.ready is True
@@ -71,12 +74,15 @@ def test_health_ready_skips_chroma_when_pgvector_backend(monkeypatch) -> None:
     with patch(
         "local_rag.index.runtime_status.active_vector_store_status",
         return_value=kb_status,
+        autospec=True,
     ), patch(
         "local_rag.index.runtime_status.requires_chroma_connectivity",
         return_value=False,
-    ), patch("local_rag.health.chroma_reachable", return_value=False), patch(
+        autospec=True,
+    ), patch("local_rag.health.chroma_reachable", return_value=False, autospec=True), patch(
         "local_rag.health.model_server_reachable",
         return_value=True,
+        autospec=True,
     ):
         client = TestClient(app)
         response = client.get("/api/health/ready")

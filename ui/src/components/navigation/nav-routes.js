@@ -24,6 +24,8 @@ export const buildTenantRoutes = (orgId) => {
     libraries: `${base}/libraries`,
     documents: `${base}/documents`,
     search: `${base}/query`,
+    evaluations: `${base}/evaluations`,
+    connectors: `${base}/connectors`,
     ask: `${base}/ask`,
     adminMembers: `${base}/admin/members`,
     adminSecurity: `${base}/admin/security`,

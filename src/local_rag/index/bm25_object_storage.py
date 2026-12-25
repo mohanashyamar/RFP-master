@@ -6,8 +6,9 @@ import os
 from abc import ABC, abstractmethod
 from pathlib import Path
 
-from local_rag.org.storage import project_bm25_path
+from local_rag.index.vector_validation import validate_path_segment
 from local_rag.logger import log
+from local_rag.org.storage import project_bm25_path
 
 BM25_JSON_NAME = "bm25_corpus.json"
 BM25_JSON_TMP_NAME = "bm25_corpus.json.tmp"
@@ -24,7 +25,7 @@ def bm25_storage_backend_name(org_id: str | None = None) -> str:
 
 
 def parse_org_project_from_bm25_path(db_path: Path) -> tuple[str, str] | None:
-    """Parse ``org_id`` and ``project_id`` from ``.../orgs/{org}/bm25/{project}``."""
+    """Parse org_id and project_id from .../orgs/{org}/bm25/{project}."""
     normalized = db_path.resolve().as_posix()
     marker = "/orgs/"
     if marker not in normalized:
@@ -68,7 +69,16 @@ class BM25StorageBackend(ABC):
 
 class LocalFilesystemBM25Backend(BM25StorageBackend):
     def _object_path(self, org_id: str, project_id: str, object_name: str) -> Path:
-        return project_bm25_path(org_id, project_id) / object_name
+        safe_org = validate_path_segment(org_id, label="org_id")
+        safe_project = validate_path_segment(project_id, label="project_id")
+        safe_name = validate_path_segment(object_name, label="object_name")
+        base = project_bm25_path(safe_org, safe_project).resolve()
+        candidate = (base / safe_name).resolve()
+        try:
+            candidate.relative_to(base)
+        except ValueError as exc:
+            raise ValueError(f"BM25 object path escapes tenant root: {object_name!r}") from exc
+        return candidate
 
     def read(self, org_id: str, project_id: str, object_name: str) -> bytes | None:
         path = self._object_path(org_id, project_id, object_name)
@@ -79,14 +89,27 @@ class LocalFilesystemBM25Backend(BM25StorageBackend):
     def write(self, org_id: str, project_id: str, object_name: str, data: bytes) -> None:
         path = self._object_path(org_id, project_id, object_name)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        try:
+            tmp.write_bytes(data)
+            os.replace(tmp, path)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def delete(self, org_id: str, project_id: str, object_name: str) -> None:
         self._object_path(org_id, project_id, object_name).unlink(missing_ok=True)
 
 
 class S3BM25StorageBackend(BM25StorageBackend):
-    def __init__(self, *, bucket: str, prefix: str, endpoint_url: str | None = None, credentials: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        bucket: str,
+        prefix: str,
+        endpoint_url: str | None = None,
+        credentials: dict[str, str] | None = None,
+    ) -> None:
         if not bucket:
             raise RuntimeError("BM25 bucket name is required when BM25_STORAGE_BACKEND=s3")
         self._bucket = bucket
@@ -102,9 +125,9 @@ class S3BM25StorageBackend(BM25StorageBackend):
                 "boto3 is required for BM25 S3 storage (pip install local-rag[s3])",
             ) from exc
         kwargs: dict[str, str] = {}
-        access_key = self._credentials.get("access_key_id", "").strip()
-        secret_key = self._credentials.get("secret_access_key", "").strip()
-        session_token = self._credentials.get("session_token", "").strip()
+        access_key = (self._credentials.get("access_key_id") or "").strip()
+        secret_key = (self._credentials.get("secret_access_key") or "").strip()
+        session_token = (self._credentials.get("session_token") or "").strip()
         if access_key and secret_key:
             kwargs["aws_access_key_id"] = access_key
             kwargs["aws_secret_access_key"] = secret_key
@@ -115,7 +138,10 @@ class S3BM25StorageBackend(BM25StorageBackend):
         return boto3.client("s3", **kwargs)
 
     def _object_key(self, org_id: str, project_id: str, object_name: str) -> str:
-        return f"{self._prefix}{org_id}/{project_id}/{object_name}"
+        safe_org = validate_path_segment(org_id, label="org_id")
+        safe_project = validate_path_segment(project_id, label="project_id")
+        safe_name = validate_path_segment(object_name, label="object_name")
+        return f"{self._prefix}{safe_org}/{safe_project}/{safe_name}"
 
     def read(self, org_id: str, project_id: str, object_name: str) -> bytes | None:
         key = self._object_key(org_id, project_id, object_name)
@@ -194,13 +220,28 @@ def _read_local_sidecar(db_path: Path) -> tuple[str, str] | None:
     )
 
 
-def read_bm25_sidecar(db_path: Path) -> tuple[str, str] | None:
-    """Return ``(json_text, hmac_signature)`` from object storage or local path."""
+def read_bm25_inline_json(db_path: Path) -> str | None:
+    """Return raw BM25 JSON text from remote object storage when configured."""
     scope = resolve_bm25_storage_scope(db_path)
-    backend_name = bm25_storage_backend_name()
+    scope_org = scope[0] if scope is not None else None
+    backend_name = bm25_storage_backend_name(org_id=scope_org)
     if scope is not None and backend_name != "local":
         org_id, project_id = scope
-        storage = resolve_bm25_object_storage()
+        storage = resolve_bm25_object_storage(org_id=org_id)
+        json_bytes = storage.read(org_id, project_id, BM25_JSON_NAME)
+        if json_bytes is not None:
+            return json_bytes.decode("utf-8")
+    return None
+
+
+def read_bm25_sidecar(db_path: Path) -> tuple[str, str] | None:
+    """Return (json_text, hmac_signature) from object storage or local path."""
+    scope = resolve_bm25_storage_scope(db_path)
+    scope_org = scope[0] if scope is not None else None
+    backend_name = bm25_storage_backend_name(org_id=scope_org)
+    if scope is not None and backend_name != "local":
+        org_id, project_id = scope
+        storage = resolve_bm25_object_storage(org_id=org_id)
         json_bytes = storage.read(org_id, project_id, BM25_JSON_NAME)
         hmac_bytes = storage.read(org_id, project_id, BM25_HMAC_NAME)
         if json_bytes is None or hmac_bytes is None:
@@ -214,10 +255,11 @@ def write_bm25_sidecar(db_path: Path, *, json_text: str, hmac_text: str) -> None
     from local_rag.security.paths import replace_file_under_root, write_text_under_root
 
     scope = resolve_bm25_storage_scope(db_path)
-    backend_name = bm25_storage_backend_name()
+    scope_org = scope[0] if scope is not None else None
+    backend_name = bm25_storage_backend_name(org_id=scope_org)
     if scope is not None and backend_name != "local":
         org_id, project_id = scope
-        storage = resolve_bm25_object_storage()
+        storage = resolve_bm25_object_storage(org_id=org_id)
         storage.write(org_id, project_id, BM25_JSON_NAME, json_text.encode("utf-8"))
         storage.write(org_id, project_id, BM25_HMAC_NAME, hmac_text.encode("utf-8"))
     try:
@@ -234,23 +276,16 @@ def write_bm25_sidecar(db_path: Path, *, json_text: str, hmac_text: str) -> None
 
 
 def write_bm25_sidecar_atomic(db_path: Path, *, json_text: str) -> None:
-    """Persist BM25 as a single atomic write with the HMAC embedded in the JSON.
-
-    Unlike :func:`write_bm25_sidecar`, this performs only one ``os.replace`` on
-    the local filesystem, eliminating the crash window that existed between the
-    two separate replace calls.  Any stale HMAC sidecar from the old format is
-    removed after the new file lands so the load path won't fall back to a stale
-    signature.
-    """
+    """Persist BM25 as a single atomic write with the HMAC embedded in the JSON."""
     from local_rag.security.paths import replace_file_under_root, write_text_under_root
 
     scope = resolve_bm25_storage_scope(db_path)
-    backend_name = bm25_storage_backend_name()
+    scope_org = scope[0] if scope is not None else None
+    backend_name = bm25_storage_backend_name(org_id=scope_org)
     if scope is not None and backend_name != "local":
         org_id, project_id = scope
-        storage = resolve_bm25_object_storage()
+        storage = resolve_bm25_object_storage(org_id=org_id)
         storage.write(org_id, project_id, BM25_JSON_NAME, json_text.encode("utf-8"))
-        # HMAC is embedded in the JSON; delete any stale sidecar object.
         try:
             storage.delete(org_id, project_id, BM25_HMAC_NAME)
         except Exception:
@@ -259,7 +294,6 @@ def write_bm25_sidecar_atomic(db_path: Path, *, json_text: str) -> None:
         db_path.mkdir(parents=True, exist_ok=True)
         write_text_under_root(db_path, BM25_JSON_TMP_NAME, json_text)
         replace_file_under_root(db_path, BM25_JSON_TMP_NAME, BM25_JSON_NAME)
-        # Remove stale two-file sidecar; non-fatal if absent.
         (db_path / BM25_HMAC_NAME).unlink(missing_ok=True)
     except OSError as exc:
         log.warning("[bm25] Sidecar write failed path=%s: %s", db_path, exc)
@@ -270,10 +304,11 @@ def write_bm25_sidecar_atomic(db_path: Path, *, json_text: str) -> None:
 
 def delete_bm25_sidecar(db_path: Path) -> None:
     scope = resolve_bm25_storage_scope(db_path)
-    backend_name = bm25_storage_backend_name()
+    scope_org = scope[0] if scope is not None else None
+    backend_name = bm25_storage_backend_name(org_id=scope_org)
     if scope is not None and backend_name != "local":
         org_id, project_id = scope
-        storage = resolve_bm25_object_storage()
+        storage = resolve_bm25_object_storage(org_id=org_id)
         storage.delete(org_id, project_id, BM25_JSON_NAME)
         storage.delete(org_id, project_id, BM25_HMAC_NAME)
     (db_path / BM25_JSON_NAME).unlink(missing_ok=True)

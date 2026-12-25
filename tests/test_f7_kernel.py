@@ -110,8 +110,8 @@ def test_manager_cache_evicts_oldest() -> None:
 
     cache_mod._manager_cache.clear()
     managers = [MagicMock() for _ in range(4)]
-    with patch.object(cache_mod, "VectorStoreManager", side_effect=managers):
-        with patch.object(cache_mod, "_snapshot_cache_key", side_effect=["k1", "k2", "k3", "k4"]):
+    with patch.object(cache_mod, "VectorStoreManager", side_effect=managers, autospec=True):
+        with patch.object(cache_mod, "_snapshot_cache_key", side_effect=["k1", "k2", "k3", "k4"], autospec=True):
             vs_mod.get_db()
             vs_mod.get_db()
             vs_mod.get_db()
@@ -132,8 +132,8 @@ def test_citations_from_results_dedupes_sources() -> None:
 def test_generation_pipeline_cache_reuses_instance() -> None:
     invalidate_generation_pipeline_cache()
     manifest = {"project_id": "p1", "generation": {"template_id": "general-qa"}}
-    with patch("local_rag.generation.pipeline.validate_generation_config", return_value=[]):
-        with patch("local_rag.generation.pipeline.generation_from_manifest") as gen_from:
+    with patch("local_rag.generation.pipeline.validate_generation_config", return_value=[], autospec=True):
+        with patch("local_rag.generation.pipeline.generation_from_manifest", autospec=True) as gen_from:
             gen_from.return_value = MagicMock(enabled=False)
             first = get_cached_generation_pipeline(manifest)
             second = get_cached_generation_pipeline(manifest)
@@ -182,7 +182,7 @@ async def _run_stream_test() -> None:
         def stream(self, *args, **kwargs):
             return FakeStream(lines)
 
-    with patch.object(llm, "_resolve_llm_connection", return_value=("openai", "key", "gpt-4", "")):
+    with patch.object(llm, "_resolve_llm_connection", return_value=("openai", "key", "gpt-4", ""), autospec=True):
         with patch("local_rag.llm.httpx.AsyncClient", FakeClient):
             tokens = []
             async for piece in llm.generate_stream_async("q", "ctx"):
@@ -195,7 +195,7 @@ def test_ingest_pipeline_run_async_delegates() -> None:
     pipeline = IngestPipeline()
 
     async def _run() -> IngestResult:
-        with patch.object(pipeline, "run", return_value=expected) as mock_run:
+        with patch.object(pipeline, "run", return_value=expected, autospec=True) as mock_run:
             actual = await pipeline.run_async(["file.pdf"])
         assert actual == expected
         mock_run.assert_called_once()
@@ -210,7 +210,7 @@ def test_generation_llm_env_does_not_mutate_os_environ() -> None:
 
     before = dict(os.environ)
     cfg = GenerationConfig(enabled=True, provider="openai", model="gpt-4")
-    with patch("local_rag.generation.runtime.get_credential_secret", return_value=None):
+    with patch("local_rag.generation.runtime.get_credential_secret", return_value=None, autospec=True):
         with generation_llm_env(cfg):
             ...  # Context entry/exit must not mutate os.environ when credentials are absent.
     assert os.environ == before
@@ -222,8 +222,9 @@ def test_ingest_on_progress_callback() -> None:
     def on_progress(phase: str, completed: int, total: int) -> None:
         events.append((phase, completed, total))
 
-    with patch("local_rag.org.isolation.require_org_id"), patch(
+    with patch("local_rag.org.isolation.require_org_id", autospec=True), patch(
         "local_rag.ingest.build_db.build_database",
+        autospec=True,
     ) as mock_build:
         mock_build.return_value = IngestResult(added=0, deleted=0, unchanged=0)
         IngestPipeline().run(["a.pdf"], on_progress=on_progress)

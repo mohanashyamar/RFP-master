@@ -41,7 +41,11 @@ def _get_async_pool() -> Any:
 
 
 @asynccontextmanager
-async def get_async_postgres_connection(*, bypass_rls: bool = False) -> AsyncGenerator[Any, None]:
+async def get_async_postgres_connection(
+    *,
+    bypass_rls: bool = False,
+    org_id: str | None = None,
+) -> AsyncGenerator[Any, None]:
     """Borrow an async connection from the management Postgres pool."""
     from local_rag.db.rls import configure_connection_rls_async, reset_connection_rls_async
 
@@ -50,7 +54,10 @@ async def get_async_postgres_connection(*, bypass_rls: bool = False) -> AsyncGen
         await pool.open()
     async with pool.connection() as conn:
         try:
-            await configure_connection_rls_async(conn, bypass_rls=bypass_rls)
+            if org_id is not None:
+                await configure_connection_rls_async(conn, bypass_rls=bypass_rls, org_id=org_id)
+            else:
+                await configure_connection_rls_async(conn, bypass_rls=bypass_rls)
             yield conn
         finally:
             await reset_connection_rls_async(conn)

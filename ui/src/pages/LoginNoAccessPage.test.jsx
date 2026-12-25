@@ -16,6 +16,7 @@ vi.mock('../context/AuthContext', () => ({
 
 vi.mock('../studio/auth-api', () => ({
   fetchTrialStatus: vi.fn().mockResolvedValue({ enabled: false }),
+  fetchAuthPublicConfig: vi.fn().mockResolvedValue({ self_signup_enabled: true }),
 }))
 
 describe('LoginNoAccessPage', () => {

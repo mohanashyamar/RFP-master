@@ -39,6 +39,9 @@ export const TenantSidebar = ({
     <NavLink to={routes.search} className={linkClass}>
       {NAV.ask}
     </NavLink>
+    <NavLink to={routes.evaluations} className={linkClass}>
+      {NAV.evaluations}
+    </NavLink>
     <NavGroup label={NAV.groupKnowledge}>
       <NavLink to={routes.libraries} className={linkClass}>
         {NAV.libraries}
@@ -51,6 +54,9 @@ export const TenantSidebar = ({
       </NavLink>
     </NavGroup>
     <NavGroup label={NAV.groupConnect}>
+      <NavLink to={routes.connectors} className={linkClass}>
+        {NAV.connectors}
+      </NavLink>
       <NavLink to={routes.connect} className={linkClass}>
         {NAV.assistants}
       </NavLink>

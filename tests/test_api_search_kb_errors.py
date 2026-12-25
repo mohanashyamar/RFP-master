@@ -47,10 +47,10 @@ def test_search_empty_kb_status_in_payload(
 ) -> None:
     client = _search_client(tmp_path, monkeypatch)
     with (
-        patch("api.deps.org_request.assert_caller_may_access_org"),
-        patch("api.deps.org_request.require_org_reader"),
-        patch("api.deps.org_request.require_org_structure_complete"),
-        patch("api.services.org_query.run_org_search") as mock_search,
+        patch("api.deps.org_request.assert_caller_may_access_org", autospec=True),
+        patch("api.deps.org_request.require_org_reader", autospec=True),
+        patch("api.deps.org_request.require_org_structure_complete", autospec=True),
+        patch("api.services.org_query.run_org_search", autospec=True) as mock_search,
     ):
         mock_search.return_value = {
             "status": "empty_kb",
@@ -72,10 +72,10 @@ def test_search_kb_not_ready_status_in_payload(
 ) -> None:
     client = _search_client(tmp_path, monkeypatch)
     with (
-        patch("api.deps.org_request.assert_caller_may_access_org"),
-        patch("api.deps.org_request.require_org_reader"),
-        patch("api.deps.org_request.require_org_structure_complete"),
-        patch("api.services.org_query.run_org_search") as mock_search,
+        patch("api.deps.org_request.assert_caller_may_access_org", autospec=True),
+        patch("api.deps.org_request.require_org_reader", autospec=True),
+        patch("api.deps.org_request.require_org_structure_complete", autospec=True),
+        patch("api.services.org_query.run_org_search", autospec=True) as mock_search,
     ):
         mock_search.return_value = {
             "status": "kb_not_ready",

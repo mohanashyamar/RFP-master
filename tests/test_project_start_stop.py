@@ -31,9 +31,10 @@ def test_start_returns_200(allow_project_in_org: None) -> None:
     mock_registry = MagicMock()
     mock_registry.is_running.return_value = False
     mock_registry.start.return_value = True
-    with patch("api.routes.project_runtime.load_manifest", return_value=MagicMock()), patch(
+    with patch("api.routes.project_runtime.load_manifest", return_value=MagicMock(), autospec=True), patch(
         "api.routes.project_runtime.get_registry",
         return_value=mock_registry,
+        autospec=True,
     ):
         r = client.post("/api/projects/demo/start", headers=admin_headers())
     assert r.status_code == 200
@@ -44,9 +45,10 @@ def test_start_returns_200(allow_project_in_org: None) -> None:
 def test_start_already_running_returns_409(allow_project_in_org: None) -> None:
     mock_registry = MagicMock()
     mock_registry.is_running.return_value = True
-    with patch("api.routes.project_runtime.load_manifest", return_value=MagicMock()), patch(
+    with patch("api.routes.project_runtime.load_manifest", return_value=MagicMock(), autospec=True), patch(
         "api.routes.project_runtime.get_registry",
         return_value=mock_registry,
+        autospec=True,
     ):
         r = client.post("/api/projects/demo/start", headers=admin_headers())
     assert r.status_code == 409
@@ -55,7 +57,7 @@ def test_start_already_running_returns_409(allow_project_in_org: None) -> None:
 def test_stop_not_running_returns_404(allow_project_in_org: None) -> None:
     mock_registry = MagicMock()
     mock_registry.stop.return_value = False
-    with patch("api.routes.project_runtime.get_registry", return_value=mock_registry):
+    with patch("api.routes.project_runtime.get_registry", return_value=mock_registry, autospec=True):
         r = client.post("/api/projects/demo/stop", headers=admin_headers())
     assert r.status_code == 404
 
@@ -70,7 +72,7 @@ def test_runtime_status_running(allow_project_in_org: None) -> None:
         "collection_name": "demo_kb",
         "cache_warning": False,
     }
-    with patch("api.routes.project_runtime.get_registry", return_value=mock_registry):
+    with patch("api.routes.project_runtime.get_registry", return_value=mock_registry, autospec=True):
         r = client.get("/api/projects/demo/runtime-status", headers=admin_headers())
     assert r.status_code == 200
     body = r.json()
@@ -80,13 +82,16 @@ def test_runtime_status_running(allow_project_in_org: None) -> None:
 
 def test_list_projects_includes_running_ids(monkeypatch: pytest.MonkeyPatch) -> None:
     install_api_keys(monkeypatch, "org-a")
-    with patch("api.routes.projects.list_projects", return_value=["demo"]), patch(
+    with patch("api.routes.projects.list_projects", return_value=["demo"], autospec=True), patch(
         "api.routes.projects.load_manifest",
+        autospec=True,
     ) as mock_load, patch(
         "local_rag.project.context.get_active_project_id",
         return_value="demo",
+        autospec=True,
     ), patch(
         "api.services.project_runtime.get_registry",
+        autospec=True,
     ) as mock_get_reg:
         manifest = MagicMock()
         manifest.project_id = "demo"

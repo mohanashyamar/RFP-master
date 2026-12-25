@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+from local_rag.branding import app_display_name
+
 import threading
 from pathlib import Path
 
 from local_rag.logger import log
 from local_rag.security.trial_access import demo_org_id, demo_project_id, trial_login_enabled
 
-DEMO_ORG_DISPLAY_NAME = "RAG Studio Demo"
+DEMO_ORG_DISPLAY_NAME = f"{app_display_name()} Demo"
 DEMO_LIBRARY_DISPLAY_NAME = "Sample handbook"
 
 _SAMPLE_DOCS: dict[str, str] = {
     "lumen-handbook.md": """# Lumen Sample Company handbook
 
-This file is synthetic sample content for the RAG Studio demo. It is not a client document.
+This file is synthetic sample content for the {app_display_name()} demo. It is not a client document.
 
 Lumen Sample Company builds a fictional desk lamp called the Lumen Arc.
 
@@ -25,7 +27,7 @@ The sample office is in Pune. Visitors should ask about support hours or the Lum
 """,
     "lumen-product-guide.md": """# Lumen Arc product guide
 
-This file is synthetic sample content for the RAG Studio demo. It is not a client document.
+This file is synthetic sample content for the {app_display_name()} demo. It is not a client document.
 
 The Lumen Arc lamp has three brightness levels: low, medium, and high.
 The warranty lasts 24 months from the purchase date.
@@ -35,7 +37,7 @@ To reset the lamp, hold the power button for 8 seconds.
 """,
     "lumen-security-faq.md": """# Lumen Sample security FAQ
 
-This file is synthetic sample content for the RAG Studio demo. It is not a client document.
+This file is synthetic sample content for the {app_display_name()} demo. It is not a client document.
 
 Sample documents in this demo workspace are stored only for product evaluation.
 The demo does not contain customer proposals, contracts, or personal records.
@@ -160,7 +162,7 @@ def _write_sample_documents(project_id: str) -> None:
     for name, body in _SAMPLE_DOCS.items():
         path = uploads / name
         if not path.is_file():
-            path.write_text(body, encoding="utf-8")
+            path.write_text(body.replace("{app_display_name()}", app_display_name()), encoding="utf-8")
 
 
 def _sample_documents_present(project_id: str) -> bool:

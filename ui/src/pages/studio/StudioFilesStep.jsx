@@ -406,10 +406,14 @@ export const StudioFilesStep = ({
         </p>
       )}
       {pending.length > 0 && (
-        <p className="text-sm text-slate-700">{pending.length} file(s) ready to index</p>
+        <p className="text-sm text-amber-800">
+          {pending.length} {pending.length === 1 ? 'file' : 'files'} ready to index
+        </p>
       )}
       {indexed.length > 0 && (
-        <p className="text-sm text-emerald-700">{indexed.length} file(s) indexed</p>
+        <p className="text-sm text-emerald-700">
+          {indexed.length} {indexed.length === 1 ? 'file' : 'files'} indexed
+        </p>
       )}
       {explorerHref && (
         <div className="text-sm">
@@ -470,7 +474,17 @@ export const StudioFilesStep = ({
                 {visibleFiles.map((file) => (
                   <tr key={`${file.name}:${file.status}:${file.chunk_count ?? ''}:${file.size ?? ''}`} className="border-b border-slate-100">
                     <td className="px-2 py-1">{file.name}</td>
-                    <td className="px-2 py-1">{file.status}</td>
+                    <td className="px-2 py-1">
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          file.status === 'indexed'
+                            ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                            : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
+                        }`}
+                      >
+                        {file.status === 'indexed' ? 'Indexed' : 'Pending'}
+                      </span>
+                    </td>
                     <td className="px-2 py-1 text-right">{file.chunk_count ?? '—'}</td>
                     {readOnly ? null : (
                       <td className="px-2 py-1 text-right">

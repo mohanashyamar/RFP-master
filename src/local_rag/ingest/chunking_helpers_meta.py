@@ -57,4 +57,9 @@ def tabular_meta_fields(section_meta: dict) -> dict:
     truncated_chars = section_meta.get("truncated_chars")
     if truncated_chars is not None:
         fields["truncated_chars"] = int(truncated_chars)
+    for key in ("section_heading", "block_type"):
+        _set_stripped_str(fields, section_meta, key)
+    raw_bboxes = section_meta.get("bboxes")
+    if isinstance(raw_bboxes, list) and raw_bboxes:
+        fields["bboxes"] = list(raw_bboxes)
     return fields
