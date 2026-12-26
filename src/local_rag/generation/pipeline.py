@@ -122,6 +122,25 @@ class GenerationPipeline:
             collection_configs=self._resolved.collection_prompts,
         )
 
+    async def _retrieve(
+        self,
+        *,
+        question: str,
+        max_results: int,
+        where: dict[str, Any] | None,
+        query_variants: list[str] | None,
+    ) -> RetrievalOutcome:
+        from local_rag.core.active_context import get_active_context
+
+        return await asyncio.to_thread(
+            execute_retrieval,
+            query=question,
+            max_results=max_results,
+            where=where,
+            query_variants=query_variants,
+            ctx=self._ctx or get_active_context(),
+        )
+
     async def retrieve_and_generate(
         self,
         *,
@@ -130,14 +149,11 @@ class GenerationPipeline:
         where: dict[str, Any] | None = None,
         query_variants: list[str] | None = None,
     ) -> GenerateResult:
-        from local_rag.core.active_context import get_active_context
-        outcome = await asyncio.to_thread(
-            execute_retrieval,
-            query=question,
+        outcome = await self._retrieve(
+            question=question,
             max_results=max_results,
             where=where,
             query_variants=query_variants,
-            ctx=self._ctx or get_active_context(),
         )
         if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
             return GenerateResult(
@@ -216,14 +232,11 @@ class GenerationPipeline:
         query_variants: list[str] | None = None,
     ) -> AsyncIterator[str]:
         """Retrieve context then stream LLM tokens."""
-        from local_rag.core.active_context import get_active_context
-        outcome = await asyncio.to_thread(
-            execute_retrieval,
-            query=question,
+        outcome = await self._retrieve(
+            question=question,
             max_results=max_results,
             where=where,
             query_variants=query_variants,
-            ctx=self._ctx or get_active_context(),
         )
         if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
             yield no_llm_status_answer(outcome.status, outcome.message)
