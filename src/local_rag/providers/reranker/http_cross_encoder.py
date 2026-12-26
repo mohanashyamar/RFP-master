@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import threading
 from copy import deepcopy
 
 import httpx
@@ -11,6 +10,7 @@ import httpx
 from local_rag.index.types import SearchResult
 from local_rag.logger import log
 from local_rag.models.routing import model_server_auth_headers, resolve_model_endpoint, resolve_reranker_server_url
+from local_rag.providers.timeout_http_client import TimeoutPooledHttpClient
 
 _PASSAGE_MAX_CHARS = 1800
 
@@ -64,31 +64,13 @@ class HttpCrossEncoderReranker:
         self._model_id = model_id
         self._model_path = (model_path or "").strip() or model_id
         self._base_url = resolve_reranker_server_url(model_id)
-        self._client_lock = threading.Lock()
-        self._client: httpx.Client | None = None
-        self._client_timeout: float | None = None
+        self._http = TimeoutPooledHttpClient(lambda timeout: httpx.Client(timeout=timeout))
 
     def _get_client(self, timeout: float) -> httpx.Client:
-        with self._client_lock:
-            if self._client is None or self._client_timeout != timeout:
-                if self._client is not None:
-                    try:
-                        self._client.close()
-                    except Exception:
-                        pass
-                self._client = httpx.Client(timeout=timeout)
-                self._client_timeout = timeout
-            return self._client
+        return self._http.get(timeout)
 
     def close(self) -> None:
-        with self._client_lock:
-            if self._client is not None:
-                try:
-                    self._client.close()
-                except Exception:
-                    pass
-                self._client = None
-                self._client_timeout = None
+        self._http.close()
 
     def __del__(self) -> None:
         try:

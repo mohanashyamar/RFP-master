@@ -12,7 +12,9 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
-from fastapi import Header, HTTPException
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Header, HTTPException
 
 logger = logging.getLogger(__name__)
 
@@ -275,3 +277,88 @@ def rank_rerank_scores(documents: list[str], raw_scores: Any, top_n: int) -> lis
         reverse=True,
     )
     return ranked[: max(1, top_n)]
+
+
+def role_lifespan(role: str, preload: Any):
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI):
+        enforce_model_download_policy()
+        log_model_load_context(role)
+        if preload_enabled():
+            preload()
+        yield
+
+    return _lifespan
+
+
+def health_payload(
+    *,
+    loaded_embedding: list[str],
+    loaded_reranker: list[str],
+    role: str | None = None,
+) -> dict[str, str | bool | list[str]]:
+    payload: dict[str, str | bool | list[str]] = {
+        "status": "ok",
+        "ready": True,
+        "server_id": server_id(),
+        "loaded_embedding_models": loaded_embedding,
+        "loaded_reranker_models": loaded_reranker,
+    }
+    if role:
+        payload["role"] = role
+    return payload
+
+
+def capabilities_payload(
+    *,
+    loaded_embedding: list[str],
+    loaded_reranker: list[str],
+    default_embedding: str,
+    default_rerank: str,
+    role: str | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "server_id": server_id(),
+        "policy": "lazy_hf",
+        "offline": not model_auto_download_allowed(),
+        "max_loaded_models": max_loaded_models(),
+        "max_concurrency": max_concurrency(),
+        "defaults": {"embedding": default_embedding, "rerank": default_rerank},
+        "local_models": scan_local_model_ids(),
+        "loaded": {"embedding": loaded_embedding, "rerank": loaded_reranker},
+    }
+    if role:
+        payload["role"] = role
+    return payload
+
+
+def run_embed(get_embedder: Any, limiter: InferenceLimiter, inputs: list[str], model: str | None) -> dict:
+    if not inputs:
+        return {"embeddings": []}
+    model_id = (model or default_embed_id()).strip()
+    with limiter.get():
+        encoder = get_embedder(model_id)
+        vectors = encoder.encode(inputs, normalize_embeddings=True).tolist()
+    return {"embeddings": vectors}
+
+
+def run_rerank(
+    get_reranker: Any,
+    limiter: InferenceLimiter,
+    *,
+    query: str,
+    documents: list[str],
+    model: str | None,
+    top_n: int,
+    instruction: str | None,
+) -> dict:
+    if not documents:
+        return {"results": []}
+    model_id = (model or default_rerank_id()).strip()
+    effective_query = effective_rerank_query(query, instruction)
+    with limiter.get():
+        cross = get_reranker(model_id)
+        pairs = [[effective_query, doc] for doc in documents]
+        raw_scores = cross.predict(pairs).tolist()
+    return {"results": rank_rerank_scores(documents, raw_scores, top_n)}
+

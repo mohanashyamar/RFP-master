@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from contextlib import asynccontextmanager
 from typing import Any
 
 import uvicorn
@@ -13,38 +12,27 @@ from pydantic import BaseModel
 
 from common import (
     InferenceLimiter,
+    capabilities_payload,
     default_rerank_id,
-    effective_rerank_query,
-    enforce_model_download_policy,
     evict_ordered_cache,
+    health_payload,
     listen_host,
     listen_port,
     local_files_only,
-    log_model_load_context,
-    max_concurrency,
     max_loaded_models,
-    model_auto_download_allowed,
-    preload_enabled,
-    rank_rerank_scores,
     require_internal_auth,
     require_local_weights,
     resolve_local_model_ref,
-    scan_local_model_ids,
-    server_id,
+    role_lifespan,
+    run_rerank,
     trust_remote_code_enabled,
 )
 
 
-@asynccontextmanager
-async def _lifespan(_app: FastAPI):
-    enforce_model_download_policy()
-    log_model_load_context("rerank")
-    if preload_enabled():
-        _get_reranker(default_rerank_id())
-    yield
-
-
-app = FastAPI(title="Nexus RAG Platform Rerank Server", lifespan=_lifespan)
+app = FastAPI(
+    title="Nexus RAG Platform Rerank Server",
+    lifespan=role_lifespan("rerank", lambda: _get_reranker(default_rerank_id())),
+)
 _rerankers: OrderedDict[str, Any] = OrderedDict()
 _lock = threading.RLock()
 _inference_limiter = InferenceLimiter()
@@ -83,44 +71,33 @@ def _get_reranker(model_id: str) -> Any:
 def health() -> dict[str, str | bool | list[str]]:
     with _lock:
         loaded = sorted(_rerankers.keys())
-    return {
-        "status": "ok",
-        "ready": True,
-        "server_id": server_id(),
-        "role": "rerank",
-        "loaded_embedding_models": [],
-        "loaded_reranker_models": loaded,
-    }
+    return health_payload(loaded_embedding=[], loaded_reranker=loaded, role="rerank")
 
 
 @app.get("/capabilities", dependencies=[Depends(require_internal_auth)])
 def capabilities() -> dict[str, Any]:
     with _lock:
         loaded = sorted(_rerankers.keys())
-    return {
-        "server_id": server_id(),
-        "role": "rerank",
-        "policy": "lazy_hf",
-        "offline": not model_auto_download_allowed(),
-        "max_loaded_models": max_loaded_models(),
-        "max_concurrency": max_concurrency(),
-        "defaults": {"embedding": "", "rerank": default_rerank_id()},
-        "local_models": scan_local_model_ids(),
-        "loaded": {"embedding": [], "rerank": loaded},
-    }
+    return capabilities_payload(
+        loaded_embedding=[],
+        loaded_reranker=loaded,
+        default_embedding="",
+        default_rerank=default_rerank_id(),
+        role="rerank",
+    )
 
 
 @app.post("/rerank", dependencies=[Depends(require_internal_auth)])
 def rerank(req: RerankRequest) -> dict:
-    if not req.documents:
-        return {"results": []}
-    model_id = (req.model or default_rerank_id()).strip()
-    effective_query = effective_rerank_query(req.query, req.instruction)
-    with _inference_limiter.get():
-        cross = _get_reranker(model_id)
-        pairs = [[effective_query, doc] for doc in req.documents]
-        raw_scores = cross.predict(pairs).tolist()
-    return {"results": rank_rerank_scores(req.documents, raw_scores, req.top_n)}
+    return run_rerank(
+        _get_reranker,
+        _inference_limiter,
+        query=req.query,
+        documents=req.documents,
+        model=req.model,
+        top_n=req.top_n,
+        instruction=req.instruction,
+    )
 
 
 if __name__ == "__main__":

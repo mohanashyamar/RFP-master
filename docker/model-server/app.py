@@ -20,22 +20,20 @@ from catalog_download import (
 )
 from common import (
     InferenceLimiter,
+    capabilities_payload,
     default_embed_id,
     default_rerank_id,
     download_on_start_enabled,
-    effective_rerank_query,
+    health_payload,
     listen_host,
     listen_port,
     local_files_only,
     log_model_load_context,
-    max_concurrency,
     max_loaded_models,
-    model_auto_download_allowed,
     preload_enabled,
-    rank_rerank_scores,
     require_internal_auth,
-    scan_local_model_ids,
-    server_id,
+    run_embed,
+    run_rerank,
     startup_embedding_models,
     trust_remote_code_enabled,
 )
@@ -157,61 +155,38 @@ def health() -> dict[str, str | bool | list[str]]:
     with _cache_lock:
         embed_keys = sorted(_embedders.keys())
         rerank_keys = sorted(_rerankers.keys())
-    return {
-        "status": "ok",
-        "ready": True,
-        "server_id": server_id(),
-        "loaded_embedding_models": embed_keys,
-        "loaded_reranker_models": rerank_keys,
-    }
+    return health_payload(loaded_embedding=embed_keys, loaded_reranker=rerank_keys)
 
 
 @app.get("/capabilities", dependencies=[Depends(require_internal_auth)])
 def capabilities() -> dict[str, Any]:
-    offline = not model_auto_download_allowed()
     with _cache_lock:
         embed_keys = sorted(_embedders.keys())
         rerank_keys = sorted(_rerankers.keys())
-    return {
-        "server_id": server_id(),
-        "policy": "lazy_hf",
-        "offline": offline,
-        "max_loaded_models": max_loaded_models(),
-        "max_concurrency": max_concurrency(),
-        "defaults": {
-            "embedding": default_embed_id(),
-            "rerank": default_rerank_id(),
-        },
-        "local_models": scan_local_model_ids(),
-        "loaded": {
-            "embedding": embed_keys,
-            "rerank": rerank_keys,
-        },
-    }
+    return capabilities_payload(
+        loaded_embedding=embed_keys,
+        loaded_reranker=rerank_keys,
+        default_embedding=default_embed_id(),
+        default_rerank=default_rerank_id(),
+    )
 
 
 @app.post("/embed", dependencies=[Depends(require_internal_auth)])
 def embed(req: EmbedRequest) -> dict:
-    if not req.inputs:
-        return {"embeddings": []}
-    model_id = (req.model or default_embed_id()).strip()
-    with _inference_limiter.get():
-        encoder = _get_embedder(model_id)
-        vectors = encoder.encode(req.inputs, normalize_embeddings=True).tolist()
-    return {"embeddings": vectors}
+    return run_embed(_get_embedder, _inference_limiter, req.inputs, req.model)
 
 
 @app.post("/rerank", dependencies=[Depends(require_internal_auth)])
 def rerank(req: RerankRequest) -> dict:
-    if not req.documents:
-        return {"results": []}
-    model_id = (req.model or default_rerank_id()).strip()
-    effective_query = effective_rerank_query(req.query, req.instruction)
-    with _inference_limiter.get():
-        cross = _get_reranker(model_id)
-        pairs = [[effective_query, doc] for doc in req.documents]
-        raw_scores = cross.predict(pairs).tolist()
-    return {"results": rank_rerank_scores(req.documents, raw_scores, req.top_n)}
+    return run_rerank(
+        _get_reranker,
+        _inference_limiter,
+        query=req.query,
+        documents=req.documents,
+        model=req.model,
+        top_n=req.top_n,
+        instruction=req.instruction,
+    )
 
 
 @app.post(
