@@ -82,9 +82,6 @@ def bind_active_org(org_id: str) -> str:
     except OrgIsolationError as exc:
         raise_from_exception(exc, status_code=400)
     set_active_org_id(org_id)
-    from local_rag.runtime.bootstrap import load_org_dotenv
-
-    load_org_dotenv(org_id)
     return org_id
 
 
@@ -104,9 +101,6 @@ def validate_project_org_access(
     try:
         assert_project_in_org(project_id, oid)
         set_active_org_id(oid)
-        from local_rag.runtime.bootstrap import load_org_dotenv
-
-        load_org_dotenv(oid)
     except OrgIsolationError as exc:
         log.warning("[security] Project-org isolation rejected project_id=%s org=%s", project_id, oid)
         raise_from_exception(exc, status_code=403)

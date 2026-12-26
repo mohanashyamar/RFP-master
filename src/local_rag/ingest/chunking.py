@@ -8,6 +8,7 @@ from pathlib import Path
 from langchain_text_splitters import MarkdownHeaderTextSplitter
 
 from local_rag.ingest.chunking_helpers import (
+    _TABULAR_CHUNK_KINDS,
     append_prose_chunks,
     append_tabular_chunk,
 )
@@ -23,7 +24,8 @@ HEADERS_TO_SPLIT_ON = [
 
 
 def file_hash(filepath: Path) -> str:
-    return hashlib.sha256(filepath.read_bytes()).hexdigest()
+    with filepath.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
 def _is_tabular_ingest(ext: str, excel_markdown_mode: str) -> bool:
@@ -44,6 +46,7 @@ def _append_tabular_or_quarantine(
     content_hash_excludes_source_prefix: bool,
 ) -> int:
     before = len(output)
+    dropped_before = dropped[0]
     append_tabular_chunk(
         output,
         raw_text=raw_text,
@@ -55,8 +58,12 @@ def _append_tabular_or_quarantine(
         tabular_min_chars=tabular_min_chars,
         content_hash_excludes_source_prefix=content_hash_excludes_source_prefix,
     )
-    if len(output) == before and raw_text.strip():
-        return 1
+    if len(output) == before and dropped[0] == dropped_before and raw_text.strip():
+        from local_rag.ingest.content_safety import sanitize_chunk_text
+
+        _, safety = sanitize_chunk_text(raw_text)
+        if safety.is_suspicious and quarantine_suspicious:
+            return 1
     return 0
 
 
@@ -142,7 +149,7 @@ def parse_file_chunks_with_quarantine(
     byte_budget = ParsedFileByteBudget(source_label=filepath.name)
     for raw_text, section_meta in parse_file(str(filepath)):
         byte_budget.add_section(raw_text)
-        if is_tabular:
+        if is_tabular or str(section_meta.get("chunk_kind") or "") in _TABULAR_CHUNK_KINDS:
             quarantined += _append_tabular_or_quarantine(
                 output,
                 raw_text=raw_text,

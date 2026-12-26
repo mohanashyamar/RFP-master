@@ -102,30 +102,6 @@ def register_ingested_document(
         return None
     with conn_ctx as conn:
         ensure_schema(conn)
-        by_hash = conn.execute(
-            """
-            SELECT document_id
-            FROM ingest_documents
-            WHERE org_id = %s
-              AND project_id = %s
-              AND doc_hash = %s
-              AND deleted_at IS NULL
-            LIMIT 1
-            """,
-            (org_id, project_id, doc_hash),
-        ).fetchone()
-        if by_hash is not None:
-            document_id = str(by_hash[0])
-            conn.execute(
-                """
-                UPDATE ingest_documents
-                SET source_key = %s, ingested_at = %s
-                WHERE document_id = %s::uuid
-                """,
-                (source_key, datetime.now(timezone.utc), document_id),
-            )
-            conn.commit()
-            return document_id
         by_source = conn.execute(
             """
             SELECT document_id
@@ -188,6 +164,33 @@ def soft_delete_by_source_keys(
               AND source_key = ANY(%s)
             """,
             (datetime.now(timezone.utc), org_id, project_id, keys),
+        )
+        conn.commit()
+        return int(cur.rowcount)
+
+
+def soft_delete_all_for_project(
+    org_id: str,
+    project_id: str,
+) -> int:
+    if not _registry_enabled() or not org_id or not project_id:
+        return 0
+    try:
+        conn_ctx = get_postgres_connection(bypass_rls=True)
+    except Exception as exc:
+        log.debug("ingest document registry project wipe skipped: %s", exc)
+        return 0
+    with conn_ctx as conn:
+        ensure_schema(conn)
+        cur = conn.execute(
+            """
+            UPDATE ingest_documents
+            SET deleted_at = %s
+            WHERE org_id = %s
+              AND project_id = %s
+              AND deleted_at IS NULL
+            """,
+            (datetime.now(timezone.utc), org_id, project_id),
         )
         conn.commit()
         return int(cur.rowcount)

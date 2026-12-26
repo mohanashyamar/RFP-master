@@ -7,7 +7,7 @@ import re
 
 from local_rag.logger import log
 
-_WORD_RE = re.compile(r"[a-z0-9]{4,}", re.IGNORECASE)
+_WORD_RE = re.compile(r"[a-z0-9]{4,}|(?:[^\x00-\x7f\W_]|[\u0300-\u036f\u0591-\u05c7\u0610-\u065f\u0670\u0900-\u0d7f]){2,}", re.IGNORECASE | re.UNICODE)
 
 
 def _token_set(text: str) -> set[str]:

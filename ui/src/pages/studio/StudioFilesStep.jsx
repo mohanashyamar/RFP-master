@@ -6,6 +6,8 @@ import { COPY, FILE_GROUPS } from '../../studio/copy'
 import { IngestLogLine } from '../../studio/ingest-log'
 import {
   cancelProjectIngest,
+  pauseProjectIngest,
+  resumeProjectIngest,
   deleteProjectIngestFile,
   getProjectIngestJob,
   listIngestFiles,
@@ -69,7 +71,9 @@ export const StudioFilesStep = ({
     Boolean(
       jobState?.running
       || jobState?.status === 'queued'
-      || jobState?.status === 'running',
+      || jobState?.status === 'running'
+      || jobState?.status === 'pausing'
+      || jobState?.status === 'cancelling',
     ), [])
 
   const refreshIngestJob = useCallback(async () => {
@@ -119,7 +123,7 @@ export const StudioFilesStep = ({
     if (snapshot.status === 'partial') {
       refreshReindexFlag()
     }
-    if (snapshot.status === 'cancelled') setBm25Warning(false)
+    if (snapshot.status === 'cancelled' || snapshot.status === 'paused') setBm25Warning(false)
     if (snapshot.status === 'error' && snapshot.logs?.length) {
       const last = snapshot.logs[snapshot.logs.length - 1]
       if (last.startsWith('ERROR:')) setError(last.replace(/^ERROR:\s*/, ''))
@@ -204,6 +208,28 @@ export const StudioFilesStep = ({
     setError('')
     try {
       await cancelProjectIngest(projectId)
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  const handlePauseIndex = async () => {
+    if (!projectId) return
+    setError('')
+    try {
+      await pauseProjectIngest(projectId)
+      await refreshIngestJob()
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  const handleResumeIndex = async () => {
+    if (!projectId || !job?.job_id) return
+    setError('')
+    try {
+      await resumeProjectIngest(projectId, job.job_id)
+      await refreshIngestJob()
     } catch (e) {
       setError(e.message)
     }
@@ -529,14 +555,39 @@ export const StudioFilesStep = ({
         >
           Index now
         </button>
-        {isIngestJobActive(job) && (
+        {isIngestJobActive(job) && job?.status !== 'pausing' && job?.status !== 'cancelling' && (
           <button
             type="button"
             disabled={readOnly || busy}
+            onClick={handlePauseIndex}
+            className="px-4 py-2 border border-slate-300 text-slate-800 text-sm rounded-lg disabled:opacity-50"
+          >
+            Pause ingest
+          </button>
+        )}
+        {job?.status === 'paused' && job?.job_id && (
+          <button
+            type="button"
+            disabled={readOnly || busy}
+            onClick={handleResumeIndex}
+            className="px-4 py-2 bg-indigo-600 text-white text-sm rounded-lg disabled:opacity-50"
+          >
+            Resume ingest
+          </button>
+        )}
+        {job?.status === 'paused' && (
+        <output className="block text-sm text-amber-800 font-medium">
+          Indexing paused. Click Resume ingest to continue from the last checkpoint.
+        </output>
+      )}
+      {isIngestJobActive(job) && (
+          <button
+            type="button"
+            disabled={readOnly || busy || job?.status === 'cancelling'}
             onClick={handleCancelIndex}
             className="px-4 py-2 border border-amber-300 text-amber-900 text-sm rounded-lg disabled:opacity-50"
           >
-            Cancel ingest
+            {job?.status === 'cancelling' ? 'Cancelling…' : 'Cancel ingest'}
           </button>
         )}
         <button
@@ -574,7 +625,13 @@ export const StudioFilesStep = ({
       {isIngestJobActive(job) && (
         <div className="space-y-2">
           <output className="block text-sm text-indigo-700 font-medium">
-            {job?.status === 'queued' ? 'Indexing queued…' : 'Indexing in progress…'}
+            {job?.status === 'queued'
+              ? 'Indexing queued…'
+              : job?.status === 'pausing'
+                ? 'Pausing ingest…'
+                : job?.status === 'cancelling'
+                  ? 'Cancelling ingest…'
+                  : 'Indexing in progress…'}
           </output>
           <IngestProgressBar progress={job.progress} />
         </div>

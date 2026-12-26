@@ -347,6 +347,39 @@ def extract_query_and_prompt(messages: list[OpenAIChatMessage]) -> tuple[str, st
     return latest_query[:4000], "\n".join(rendered_turns)
 
 
+def format_question_with_history(
+    messages: list[OpenAIChatMessage],
+    *,
+    max_prior_turns: int = 6,
+    max_total_chars: int = 4000,
+) -> str:
+    """Include bounded prior user/assistant turns separated from retrieved context."""
+    user_indices = [idx for idx, msg in enumerate(messages) if msg.role == "user"]
+    if not user_indices:
+        return ""
+    last_idx = user_indices[-1]
+    latest_query = _extract_message_text(messages[last_idx].content)
+    prior_turns: list[str] = []
+    for msg in messages[:last_idx]:
+        if msg.role not in {"user", "assistant"}:
+            continue
+        text = _extract_message_text(msg.content)
+        if text:
+            prior_turns.append(f"{msg.role}: {text[:400]}")
+    if not prior_turns:
+        return latest_query[:max_total_chars]
+    selected = prior_turns[-max_prior_turns:]
+    header = "<conversation_history>\n" + "\n".join(selected) + "\n</conversation_history>\nCurrent question: "
+    avail_for_q = max(200, max_total_chars - len(header))
+    if len(header) + len(latest_query) > max_total_chars:
+        budget_hist = max(0, max_total_chars - len(latest_query) - 80)
+        trimmed_hist = "\n".join(selected)[-budget_hist:] if budget_hist > 0 else ""
+        if trimmed_hist:
+            return f"<conversation_history>\n{trimmed_hist}\n</conversation_history>\nCurrent question: {latest_query}"[:max_total_chars]
+        return latest_query[:max_total_chars]
+    return f"{header}{latest_query[:avail_for_q]}"
+
+
 def estimate_tokens(text: str) -> int:
     stripped = (text or "").strip()
     return max(1, (len(stripped) + 3) // 4) if stripped else 0
@@ -420,20 +453,21 @@ class RagCompletionResult:
     agentic_trace: dict[str, Any] | None = None
 
 
-async def execute_openai_rag_completion(
+def prepare_openai_completion_context(
     req: OpenAIChatCompletionRequest,
     caller: CallerAuthContext,
     *,
     x_org_id: str | None = None,
-) -> RagCompletionResult:
-    """Resolve model, run real org/project-scoped RAG retrieval & generation, and package result."""
+) -> dict[str, Any]:
+    """Validate model/auth/messages and build the generate request payload."""
     project_id, org_id, canonical_model = resolve_target_model(
         req.model,
         caller,
         rag_options=req.rag_options,
         x_org_id=x_org_id,
     )
-    question, prompt_text = extract_query_and_prompt(req.messages)
+    _latest_query, prompt_text = extract_query_and_prompt(req.messages)
+    question = format_question_with_history(req.messages)
     model_wants_agentic = req.model.strip().lower().endswith("-agentic")
     agentic_enabled = bool(
         req.agentic
@@ -452,6 +486,30 @@ async def execute_openai_rag_completion(
         agentic_max_steps=agentic_steps,
     )
     include_citations = req.rag_options.include_citations if req.rag_options is not None else True
+    return {
+        "project_id": project_id,
+        "org_id": org_id,
+        "canonical_model": canonical_model,
+        "gen_req": gen_req,
+        "prompt_text": prompt_text,
+        "include_citations": include_citations,
+    }
+
+
+async def execute_openai_rag_completion(
+    req: OpenAIChatCompletionRequest,
+    caller: CallerAuthContext,
+    *,
+    x_org_id: str | None = None,
+) -> RagCompletionResult:
+    """Resolve model, run real org/project-scoped RAG retrieval & generation, and package result."""
+    ctx = prepare_openai_completion_context(req, caller, x_org_id=x_org_id)
+    project_id = ctx["project_id"]
+    org_id = ctx["org_id"]
+    canonical_model = ctx["canonical_model"]
+    gen_req = ctx["gen_req"]
+    prompt_text = ctx["prompt_text"]
+    include_citations = ctx["include_citations"]
 
     with scoped_openai_caller(caller, org_id=org_id):
         try:

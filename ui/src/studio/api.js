@@ -103,6 +103,17 @@ export const cancelProjectIngest = (projectId) =>
     method: 'POST',
   })
 
+export const pauseProjectIngest = (projectId) =>
+  requestJson(`/api/projects/${encodeURIComponent(projectId)}/ingest/pause`, {
+    method: 'POST',
+  })
+
+export const resumeProjectIngest = (projectId, jobId) =>
+  requestJson(
+    `/api/projects/${encodeURIComponent(projectId)}/ingest/resume?job_id=${encodeURIComponent(jobId)}`,
+    { method: 'POST' },
+  )
+
 export const getProjectIngestJob = (projectId) =>
   requestJson(`/api/projects/${encodeURIComponent(projectId)}/ingest/job`)
 

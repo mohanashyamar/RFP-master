@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 
 import httpx
 
 from local_rag.compatibility.catalog import get_model_spec
 from local_rag.models.routing import model_server_auth_headers, resolve_embedding_server_url, resolve_model_endpoint
+from local_rag.providers.embedding.http_retry import post_json_with_retry
 
 
 class HttpEmbeddingProvider:
@@ -19,8 +21,41 @@ class HttpEmbeddingProvider:
         self._model_path = (model_path or "").strip() or model_id
         self._base_url = resolve_embedding_server_url(model_id)
         self._dimension: int | None = None
+        self._client_lock = threading.Lock()
+        self._client: httpx.Client | None = None
+        self._client_timeout: float | None = None
+
+    def _get_client(self, timeout: float) -> httpx.Client:
+        with self._client_lock:
+            if self._client is None or self._client_timeout != timeout:
+                if self._client is not None:
+                    try:
+                        self._client.close()
+                    except Exception:
+                        pass
+                self._client = httpx.Client(timeout=timeout)
+                self._client_timeout = timeout
+            return self._client
+
+    def close(self) -> None:
+        with self._client_lock:
+            if self._client is not None:
+                try:
+                    self._client.close()
+                except Exception:
+                    pass
+                self._client = None
+                self._client_timeout = None
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
         return self._post_embed(texts)
 
     def embed_query(self, text: str) -> list[float]:
@@ -50,10 +85,9 @@ class HttpEmbeddingProvider:
         timeout = float(os.getenv("EMBED_HTTP_TIMEOUT_SECONDS", "120") or "120")
         started = time.perf_counter()
         headers = model_server_auth_headers()
-        with httpx.Client(timeout=timeout) as client:
-            response = client.post(url, json=payload, headers=headers) if headers else client.post(url, json=payload)
-            response.raise_for_status()
-            data = response.json()
+        client = self._get_client(timeout)
+        response = post_json_with_retry(client, url, payload=payload, headers=headers or None)
+        data = response.json()
         from local_rag.telemetry.metrics import record_embed_latency
 
         record_embed_latency(
@@ -71,7 +105,13 @@ class HttpEmbeddingProvider:
         if accumulator is not None:
             accumulator.record_embed(texts=texts, reported_tokens=reported)
         if isinstance(data, dict) and "embeddings" in data:
-            return [[float(v) for v in row] for row in data["embeddings"]]
-        if isinstance(data, list):
-            return [[float(v) for v in row] for row in data]
-        raise RuntimeError("Unexpected embedding server response shape")
+            vectors = [[float(v) for v in row] for row in data["embeddings"]]
+        elif isinstance(data, list):
+            vectors = [[float(v) for v in row] for row in data]
+        else:
+            raise RuntimeError("Unexpected embedding server response shape")
+        if len(vectors) != len(texts):
+            raise RuntimeError(
+                f"Embedding server response count mismatch: expected {len(texts)}, got {len(vectors)}"
+            )
+        return vectors

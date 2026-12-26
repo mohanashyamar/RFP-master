@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import time
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator
@@ -125,7 +127,8 @@ class GenerationPipeline:
         query_variants: list[str] | None = None,
     ) -> GenerateResult:
         from local_rag.core.active_context import get_active_context
-        outcome = execute_retrieval(
+        outcome = await asyncio.to_thread(
+            execute_retrieval,
             query=question,
             max_results=max_results,
             where=where,

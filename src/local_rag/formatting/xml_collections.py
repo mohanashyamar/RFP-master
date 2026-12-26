@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 from local_rag.prompt.types import CollectionPromptConfig
-from local_rag.tool_output_sanitize import sanitize_tool_output
+from local_rag.tool_output_sanitize import escape_xml_delimiter_tags, sanitize_tool_output
 
 _DEFAULT_COLLECTION = "_default"
 
@@ -27,10 +27,20 @@ def _preamble_for_type(
     return sanitize_tool_output(cfg.preamble.strip())
 
 
+def _escape_xml_attr(value: Any) -> str:
+    return (
+        str(value)
+        .replace("&", "&amp;")
+        .replace('"', "&quot;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
+
+
 def _document_lines(res: Any, index: int) -> list[str]:
-    source = getattr(res, "source", "Unknown")
-    page = getattr(res, "page", "?")
-    doc = getattr(res, "document", "").strip()
+    source = _escape_xml_attr(getattr(res, "source", "Unknown"))
+    page = _escape_xml_attr(getattr(res, "page", "?"))
+    doc = escape_xml_delimiter_tags(str(getattr(res, "document", "") or "").strip())
     score = getattr(res, "rerank_score", None)
     score_attr = f' relevance="{score:.3f}"' if score is not None else ""
     return [

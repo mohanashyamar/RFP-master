@@ -428,7 +428,7 @@ def test_resume_rejects_empty_checkpoint_org_and_preserves_checkpoint_on_dispatc
             resume_project_ingest(project_id="proj-1", scope=scope, job_id="job-1")
         assert exc.value.status_code == 503
         clear_chk.assert_not_called()
-        clear_pause.assert_not_called()
+        clear_pause.assert_called_once_with("proj-1", org_id="org-a")
 
 
 def test_reindex_required_maps_org_isolation_error_to_403() -> None:

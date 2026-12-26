@@ -25,6 +25,42 @@ from local_rag.logger import log
 from local_rag.runtime_config.access import active_rag_config
 
 
+def _max_existing_chunk_index(existing_metas: list[dict]) -> int:
+    max_idx = -1
+    for meta in existing_metas:
+        if not isinstance(meta, dict):
+            continue
+        raw = meta.get("chunk_index")
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            if raw > max_idx:
+                max_idx = raw
+        elif isinstance(raw, str) and raw.strip().isdigit():
+            val = int(raw.strip())
+            if val > max_idx:
+                max_idx = val
+    return max_idx
+
+
+def _rollback_streaming_adds(
+    collection,
+    embedding_fn,
+    *,
+    added_ids: list[str],
+    source_name: str,
+) -> None:
+    if not added_ids:
+        return
+    try:
+        dense_store = _resolve_dense_store(collection, embedding_fn)
+        if dense_store is not None:
+            dense_store.delete_by_ids(added_ids)
+        else:
+            collection.delete(ids=added_ids)
+        log.warning("      %s: rolled back %d streamed chunk(s) after failure", source_name, len(added_ids))
+    except Exception as exc:
+        log.warning("      %s: failed to roll back %d streamed chunk(s): %s", source_name, len(added_ids), exc)
+
+
 def _chunk_needs_add(
     item: dict,
     *,
@@ -56,6 +92,7 @@ def _flush_add_window(
     dry_run: bool,
     added_ids: list[str],
     index_offset: int = 0,
+    quota_additional_chunks: int | None = None,
 ) -> int:
     if not to_add:
         return 0
@@ -81,6 +118,7 @@ def _flush_add_window(
             embed_texts=embed_texts,
             metas=metas,
             cancel_check=cancel_check,
+            quota_additional_chunks=quota_additional_chunks,
         )
     else:
         commit_incremental_writes(
@@ -93,6 +131,7 @@ def _flush_add_window(
             metas=metas,
             batch_add=batch_add,
             cancel_check=cancel_check,
+            quota_additional_chunks=quota_additional_chunks,
         )
     added_ids.extend(ids)
     return len(ids)
@@ -117,6 +156,7 @@ class _IncrementalDrainContext:
     dry_run: bool
     added_ids: list[str]
     next_chunk_index: int = 0
+    remaining_reclaimable: int = 0
 
 
 def _drain_incremental_pending(ctx: _IncrementalDrainContext, *, force: bool) -> int:
@@ -128,11 +168,15 @@ def _drain_incremental_pending(ctx: _IncrementalDrainContext, *, force: bool) ->
     if hash_error:
         ctx.errors.append(hash_error)
     filtered = _enforce_chunk_token_cap(filtered, ctx.source_name)
-    to_add = [
-        item
-        for item in filtered
-        if _chunk_needs_add(item, old_hash_to_ids=ctx.old_hash_to_ids, hash_counts=ctx.hash_counts)
-    ]
+    to_add: list[dict] = []
+    for item in filtered:
+        if _chunk_needs_add(item, old_hash_to_ids=ctx.old_hash_to_ids, hash_counts=ctx.hash_counts):
+            to_add.append(item)
+        elif item.get("content_hash"):
+            ctx.remaining_reclaimable = max(0, ctx.remaining_reclaimable - 1)
+    reclaim_credit = min(len(to_add), ctx.remaining_reclaimable)
+    ctx.remaining_reclaimable -= reclaim_credit
+    quota_additional = len(to_add) - reclaim_credit
     added = _flush_add_window(
         ctx.collection,
         ctx.embedding_fn,
@@ -147,6 +191,7 @@ def _drain_incremental_pending(ctx: _IncrementalDrainContext, *, force: bool) ->
         dry_run=ctx.dry_run,
         added_ids=ctx.added_ids,
         index_offset=ctx.next_chunk_index,
+        quota_additional_chunks=quota_additional,
     )
     ctx.next_chunk_index += len(to_add)
     ctx.pending.clear()
@@ -246,34 +291,46 @@ def apply_incremental_ingest_streaming(
         cancel_check=cancel_check,
         dry_run=dry_run,
         added_ids=added_ids,
+        next_chunk_index=_max_existing_chunk_index(existing_metas) + 1,
+        remaining_reclaimable=len(existing_ids),
     )
 
-    for chunk in chunk_iter:
-        parsed_total += 1
-        pending.append(chunk)
-        if cancel_check is not None:
-            cancel_check()
-        added_total += _drain_incremental_pending(drain_ctx, force=False)
-    added_total += _drain_incremental_pending(drain_ctx, force=True)
+    try:
+        for chunk in chunk_iter:
+            parsed_total += 1
+            pending.append(chunk)
+            if cancel_check is not None:
+                cancel_check()
+            added_total += _drain_incremental_pending(drain_ctx, force=False)
+        added_total += _drain_incremental_pending(drain_ctx, force=True)
 
-    ids_to_delete = _ids_to_delete_for_hash_delta(old_hash_to_ids, hash_counts)
-    unchanged = _unchanged_chunk_count(old_hash_to_ids, hash_counts)
+        ids_to_delete = _ids_to_delete_for_hash_delta(old_hash_to_ids, hash_counts)
+        unchanged = _unchanged_chunk_count(old_hash_to_ids, hash_counts)
 
-    if not added_total and not ids_to_delete:
-        if parsed_total:
-            log.info("      %s: %d chunk(s) unchanged (incremental stream)", source_name, parsed_total)
-        return 0, 0, max(0, unchanged), added_ids, [], errors
+        if not added_total and not ids_to_delete:
+            if parsed_total:
+                log.info("      %s: %d chunk(s) unchanged (incremental stream)", source_name, parsed_total)
+            return 0, 0, max(0, unchanged), added_ids, [], errors
 
-    if dry_run:
-        return added_total, len(ids_to_delete), max(0, unchanged), added_ids, ids_to_delete, errors
+        if dry_run:
+            return added_total, len(ids_to_delete), max(0, unchanged), added_ids, ids_to_delete, errors
 
-    if ids_to_delete:
-        _commit_streaming_deletes(
-            collection,
-            embedding_fn,
-            source_name=source_name,
-            ids_to_delete=ids_to_delete,
-            batch_add=batch_add,
-            cancel_check=cancel_check,
-        )
+        if ids_to_delete:
+            _commit_streaming_deletes(
+                collection,
+                embedding_fn,
+                source_name=source_name,
+                ids_to_delete=ids_to_delete,
+                batch_add=batch_add,
+                cancel_check=cancel_check,
+            )
+    except BaseException:
+        if not dry_run and added_ids:
+            _rollback_streaming_adds(
+                collection,
+                embedding_fn,
+                added_ids=added_ids,
+                source_name=source_name,
+            )
+        raise
     return added_total, len(ids_to_delete), max(0, unchanged), added_ids, ids_to_delete, errors

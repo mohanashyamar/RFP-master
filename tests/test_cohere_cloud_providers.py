@@ -82,7 +82,7 @@ def test_cohere_cloud_embedding_posts_input_type(monkeypatch: pytest.MonkeyPatch
             captured["headers"] = headers
             return FakeResponse()
 
-    monkeypatch.setattr("local_rag.providers.embedding.cohere_cloud.httpx.Client", FakeClient)
+    monkeypatch.setattr("local_rag.providers.embedding.pooled_http.httpx.Client", FakeClient)
     provider = CohereCloudEmbeddingProvider("cohere/embed-v4.0")
     vectors = provider.embed_query("hello")
     assert vectors == [0.1, 0.2]

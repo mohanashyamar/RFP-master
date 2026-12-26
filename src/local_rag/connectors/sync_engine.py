@@ -75,7 +75,27 @@ def _connector_upload_path(project_id: str, connector_id: str, doc_name: str) ->
     return target
 
 
-def _project_bm25_dir(project_id: str) -> Path:
+def _project_bm25_dir(project_id: str, *, org_id: str | None = None) -> Path:
+    from local_rag.project.loader import load_manifest
+
+    manifest = load_manifest(project_id)
+    if manifest is not None:
+        from local_rag.org.context import reset_active_org_id, set_active_org_id
+        from local_rag.project_scope import project_runtime_scope
+        from local_rag.runtime_config.paths import active_project_root
+        from local_rag.runtime_config.snapshot import RuntimeSnapshot
+
+        snapshot = RuntimeSnapshot.from_manifest(manifest)
+        org_token = set_active_org_id(org_id) if org_id else None
+        try:
+            with project_runtime_scope(manifest, snapshot):
+                bm25_path = Path(snapshot.active_bm25_path(active_project_root()))
+                db_path = bm25_path.parent if bm25_path.suffix else bm25_path
+                db_path.mkdir(parents=True, exist_ok=True)
+                return db_path
+        finally:
+            if org_token is not None:
+                reset_active_org_id(org_token)
     db_path = project_dir(project_id) / "vector_db"
     db_path.mkdir(parents=True, exist_ok=True)
     return db_path
@@ -94,11 +114,12 @@ def _apply_bm25_upsert_and_deletes(
     project_id: str,
     removed_doc_names: set[str],
     added_rows: list[tuple[str, str, dict[str, Any]]],
+    org_id: str | None = None,
 ) -> None:
     """Atomically replace/remove connector chunks in the project's signed BM25 sidecar."""
     if not removed_doc_names and not added_rows:
         return
-    db_path = _project_bm25_dir(project_id)
+    db_path = _project_bm25_dir(project_id, org_id=org_id)
     with _bm25_sidecar_write_lock(db_path):
         existing = _load_bm25_corpus_rows(db_path)
         if existing is None:
@@ -157,7 +178,21 @@ def _chunk_and_build_rows(
     rows: list[tuple[str, str, dict[str, Any]]] = []
 
     if not chunks and doc.content.strip():
-        chunks = [{"embed_text": doc.content.strip(), "document": doc.content.strip()}]
+        from local_rag.ingest.chunking_helpers import _safety_process_chunk_text
+
+        safe_text = _safety_process_chunk_text(
+            doc.content.strip(),
+            source_label=doc_name,
+        )
+        if safe_text is not None and safe_text.strip():
+            safe_clean = safe_text.strip()
+            chunks = [{
+                "embed_text": safe_clean,
+                "document": safe_clean,
+                "page": 1,
+                "total": 1,
+                "content_hash": hashlib.sha256(safe_clean.encode("utf-8")).hexdigest()[:16],
+            }]
 
     for idx, ch in enumerate(chunks):
         text_val = str(ch.get("embed_text") or ch.get("document") or ch.get("text") or "").strip()
@@ -242,6 +277,7 @@ def _cleanup_connector_documents_locked(
             project_id=project_id,
             removed_doc_names=removed_names,
             added_rows=[],
+            org_id=org_id,
         )
     return len(removed_names)
 
@@ -345,8 +381,11 @@ def _run_connector_sync_locked(
     )
     removed_doc_names: set[str] = set()
     added_bm25_rows: list[tuple[str, str, dict[str, Any]]] = []
+    pending_upserts: list[dict[str, Any]] = []
+    pending_deletes: list[str] = []
     now_iso = _now_iso()
 
+    seen_external_ids: set[str] = set()
     org_token = set_active_org_id(org_id)
     project_token = set_scoped_project_id(project_id)
     try:
@@ -355,6 +394,7 @@ def _run_connector_sync_locked(
             if not doc.external_id:
                 stats.items_skipped += 1
                 continue
+            seen_external_ids.add(doc.external_id)
             prev = existing_map.get(doc.external_id)
 
             if doc.deleted:
@@ -370,12 +410,7 @@ def _run_connector_sync_locked(
                             p.unlink()
                     except OSError:
                         pass
-                delete_synced_item(
-                    org_id=org_id,
-                    project_id=project_id,
-                    connector_id=connector_id,
-                    external_id=doc.external_id,
-                )
+                pending_deletes.append(doc.external_id)
                 stats.items_deleted += 1
                 continue
 
@@ -414,18 +449,15 @@ def _run_connector_sync_locked(
                 removed_doc_names.add(doc_name)
                 added_bm25_rows.extend(rows)
 
-                upsert_synced_item(
-                    org_id=org_id,
-                    project_id=project_id,
-                    connector_id=connector_id,
-                    external_id=doc.external_id,
-                    content_hash=doc.content_hash,
-                    doc_name=doc_name,
-                    title=doc.title,
-                    source_url=doc.source_url,
-                    visibility=doc.visibility,
-                    acl=new_acl,
-                )
+                pending_upserts.append({
+                    "external_id": doc.external_id,
+                    "content_hash": doc.content_hash,
+                    "doc_name": doc_name,
+                    "title": doc.title,
+                    "source_url": doc.source_url,
+                    "visibility": doc.visibility,
+                    "acl": new_acl,
+                })
                 if prev is None:
                     stats.items_added += 1
                 else:
@@ -437,20 +469,78 @@ def _run_connector_sync_locked(
                 )
                 stats.errors.append(safe_err)
 
-        from local_rag.connectors.sync_dense import apply_dense_upsert_and_deletes
+        if full_sync:
+            for ext_id, prev in existing_map.items():
+                if ext_id in seen_external_ids:
+                    continue
+                old_doc_name = str(prev.get("doc_name") or "")
+                if old_doc_name:
+                    removed_doc_names.add(old_doc_name)
+                    try:
+                        p = _connector_upload_path(project_id, connector_id, old_doc_name)
+                        if p.is_file():
+                            p.unlink()
+                    except OSError:
+                        pass
+                pending_deletes.append(ext_id)
+                stats.items_deleted += 1
 
-        # Dense first: if it fails, BM25 is left untouched and the run is recorded as failed.
-        apply_dense_upsert_and_deletes(
-            org_id=org_id,
-            project_id=project_id,
-            removed_doc_names=removed_doc_names,
-            added_rows=added_bm25_rows,
+        from local_rag.connectors.sync_dense import (
+            apply_dense_upsert_and_deletes,
+            rollback_dense_rows,
         )
-        _apply_bm25_upsert_and_deletes(
-            project_id=project_id,
-            removed_doc_names=removed_doc_names,
-            added_rows=added_bm25_rows,
-        )
+
+        # Dual-write atomicity: write dense first, then BM25; on BM25 failure, roll back dense rows.
+        dual_write_ok = True
+        try:
+            apply_dense_upsert_and_deletes(
+                org_id=org_id,
+                project_id=project_id,
+                removed_doc_names=removed_doc_names,
+                added_rows=added_bm25_rows,
+            )
+        except Exception as dense_exc:
+            dual_write_ok = False
+            stats.errors.append(
+                redact_secrets_from_text(f"Dense index update failed: {dense_exc}", secret_values)
+            )
+        if dual_write_ok:
+            try:
+                _apply_bm25_upsert_and_deletes(
+                    project_id=project_id,
+                    removed_doc_names=removed_doc_names,
+                    added_rows=added_bm25_rows,
+                    org_id=org_id,
+                )
+            except Exception as bm25_exc:
+                dual_write_ok = False
+                rollback_dense_rows(
+                    org_id=org_id,
+                    project_id=project_id,
+                    added_rows=added_bm25_rows,
+                )
+                stats.errors.append(
+                    redact_secrets_from_text(f"BM25 index update failed: {bm25_exc}", secret_values)
+                )
+        if dual_write_ok:
+            for ext_id in pending_deletes:
+                delete_synced_item(
+                    org_id=org_id,
+                    project_id=project_id,
+                    connector_id=connector_id,
+                    external_id=ext_id,
+                )
+            for item in pending_upserts:
+                upsert_synced_item(
+                    org_id=org_id,
+                    project_id=project_id,
+                    connector_id=connector_id,
+                    **item,
+                )
+        else:
+            stats.items_added = 0
+            stats.items_updated = 0
+            stats.items_deleted = 0
     finally:
         reset_scoped_project_id(project_token)
         reset_active_org_id(org_token)
@@ -460,11 +550,12 @@ def _run_connector_sync_locked(
 
     stats.duration_ms = int((time.monotonic() - t0) * 1000)
     finished_at = _now_iso()
+    persisted_cursor = runtime_cfg.cursor if stats.errors else next_cursor
     update_connector_sync_state(
         org_id=org_id,
         project_id=project_id,
         connector_id=connector_id,
-        cursor=next_cursor,
+        cursor=persisted_cursor,
         status=status,
         synced_at=finished_at,
     )

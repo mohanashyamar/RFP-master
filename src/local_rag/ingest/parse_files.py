@@ -16,6 +16,7 @@ Supported formats: PDF, DOCX, XLSX, XLS, PPTX, TXT, CSV, TSV, HTML, MD, XML
 """
 
 import os
+import threading
 import warnings
 from pathlib import Path
 from typing import Generator
@@ -38,7 +39,16 @@ from local_rag.ingest.tabular import (
 )
 from local_rag.logger import log
 
-_md_converter = MarkItDown()
+_md_local = threading.local()
+_ENCRYPTED_MARKERS = ("encrypted", "password", "protected", "decryption")
+
+
+def _get_md_converter() -> MarkItDown:
+    conv = getattr(_md_local, "converter", None)
+    if conv is None:
+        conv = MarkItDown()
+        _md_local.converter = conv
+    return conv
 
 SUPPORTED_EXTENSIONS = {
     ".pdf", ".docx", ".doc", EXT_XLSX, EXT_XLSM, ".xlsb", ".ods", ".xls",
@@ -285,6 +295,7 @@ def _parse_pdf(filepath: str) -> Generator[tuple[str, dict], None, None]:
             df = pd.DataFrame(list(tbl.rows), columns=list(tbl.headers))
             sheet_label = f"Page {page_layout.page} Table {tbl.index}"
             tbl_bboxes = [tbl.bbox.to_dict()] if tbl.bbox is not None else []
+            table_emitted_kv = False
             for chunk_text, chunk_meta in yield_sheet_chunks(name, ext, {sheet_label: df}):
                 enriched = dict(chunk_meta)
                 enriched["page"] = page_layout.page
@@ -296,7 +307,8 @@ def _parse_pdf(filepath: str) -> Generator[tuple[str, dict], None, None]:
                     enriched["bboxes"] = tbl_bboxes
                 yield chunk_text, enriched
                 emitted_any = True
-            if tbl.markdown:
+                table_emitted_kv = True
+            if tbl.markdown and not table_emitted_kv:
                 md_meta: dict = {
                     "source": name,
                     "type": "pdf",
@@ -326,14 +338,25 @@ def _parse_prose(filepath: str) -> Generator[tuple[str, dict], None, None]:
     """Prose ingestion for PDF, DOCX, PPTX, TXT, HTML, XML, MD."""
     name = os.path.basename(filepath)
     ext = Path(filepath).suffix.lower()
+    from local_rag.ingest.errors import CorruptedDocumentError, EncryptedDocumentError
+
     try:
-        result = _md_converter.convert(filepath)
+        result = _get_md_converter().convert(filepath)
         text = (result.text_content or "").strip()
     except Exception as e:
         log.error("  [ERROR] MarkItDown failed on %s: %s", name, e)
-        return
+        msg = str(e).lower()
+        if any(marker in msg for marker in _ENCRYPTED_MARKERS):
+            raise EncryptedDocumentError(f"Password-protected or encrypted file {name}: {e}") from e
+        raise CorruptedDocumentError(f"Failed to parse {name}: {e}") from e
     if not text:
-        log.warning("  [WARN] No text extracted from: %s", name)
+        if ext == ".pdf":
+            log.warning(
+                "  [WARN] Scanned/image-only PDF detected (0 extractable text, OCR required): %s",
+                name,
+            )
+        else:
+            log.warning("  [WARN] No text extracted from: %s", name)
         return
     sections = [s.strip() for s in text.split("\n---\n") if s.strip()]
     if ext == ".pdf" and len(sections) <= 1:

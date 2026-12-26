@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from pathlib import Path
+import threading
 from typing import Any, Protocol
 
 from local_rag.ingest.chunking_helpers_meta import tabular_meta_fields
@@ -20,16 +22,40 @@ class _TextSplitter(Protocol):
     def split_text(self, text: str) -> list[str]: ...
 
 
-_splitter_cache: dict[tuple, _TextSplitter] = {}
+_SPLITTER_CACHE_MAX = 128
+_splitter_cache: OrderedDict[tuple, _TextSplitter] = OrderedDict()
+_splitter_cache_lock = threading.Lock()
 
 
 
-def _make_character_splitter(chunk_size_tokens: int, chunk_overlap_tokens: int) -> _TextSplitter:
+def _effective_chars_per_token(sample_text: str | None = None) -> int:
+    """Use a conservative char/token budget for non-Latin scripts and dense JSON/code."""
+    if not sample_text:
+        return 4
+    sample = sample_text[:4000]
+    total = len(sample)
+    if total == 0:
+        return 4
+    non_ascii = sum(1 for ch in sample if ord(ch) > 127)
+    if (non_ascii / total) > 0.20:
+        return 2
+    punct_density = sum(1 for ch in sample if ch in '{}[]":,;()=<>') / total
+    if punct_density > 0.15:
+        return 3
+    return 4
+
+
+def _make_character_splitter(
+    chunk_size_tokens: int,
+    chunk_overlap_tokens: int,
+    *,
+    chars_per_token: int = 4,
+) -> _TextSplitter:
     from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-    chars_per_token = 4
-    chunk_size = max(256, chunk_size_tokens * chars_per_token)
-    overlap = max(0, chunk_overlap_tokens * chars_per_token)
+    cpt = max(2, min(4, int(chars_per_token)))
+    chunk_size = max(128, chunk_size_tokens * cpt)
+    overlap = max(0, chunk_overlap_tokens * cpt)
     if overlap >= chunk_size:
         overlap = max(0, chunk_size - 1)
     return RecursiveCharacterTextSplitter(
@@ -50,26 +76,35 @@ def build_embed_text(chunk_text: str, source: str, heading: str) -> str:
     return f"[Source: {source}]\n{chunk_text}"
 
 
-def make_token_splitter() -> _TextSplitter:
+def make_token_splitter(*, sample_text: str | None = None) -> _TextSplitter:
     from local_rag.org.context import get_active_org_id
     from local_rag.project.context import get_active_project_id
 
     cfg = active_rag_config()
+    cpt = _effective_chars_per_token(sample_text)
     cache_key = (
         get_active_org_id() or "",
         get_active_project_id() or "",
         cfg.models.embedding_model,
         cfg.ingest.chunk_size_tokens,
         cfg.ingest.chunk_overlap_tokens,
+        cpt,
     )
-    cached = _splitter_cache.get(cache_key)
-    if cached is not None:
-        return cached
+    with _splitter_cache_lock:
+        cached = _splitter_cache.get(cache_key)
+        if cached is not None:
+            _splitter_cache.move_to_end(cache_key)
+            return cached
     splitter = _make_character_splitter(
         cfg.ingest.chunk_size_tokens,
         cfg.ingest.chunk_overlap_tokens,
+        chars_per_token=cpt,
     )
-    _splitter_cache[cache_key] = splitter
+    with _splitter_cache_lock:
+        _splitter_cache[cache_key] = splitter
+        _splitter_cache.move_to_end(cache_key)
+        while len(_splitter_cache) > _SPLITTER_CACHE_MAX:
+            _splitter_cache.popitem(last=False)
     return splitter
 
 
@@ -156,7 +191,17 @@ def append_tabular_chunk(
         if dropped is not None:
             dropped[0] += 1
         return
-    rerank_text = (section_meta.get("rerank_text") or "").strip() or candidate
+    raw_rerank = (section_meta.get("rerank_text") or "").strip()
+    if raw_rerank:
+        safe_rerank = _safety_process_chunk_text(
+            raw_rerank,
+            source_label=source_label or "tabular",
+            chunk_kind=str(section_meta.get("chunk_kind") or ""),
+            quarantine_suspicious=quarantine_suspicious,
+        )
+        rerank_text = (safe_rerank or "").strip() or candidate
+    else:
+        rerank_text = candidate
     rerank_text_truncated = rerank_text[:1800]
     pii = {**_pii_fields_for_text(candidate), **_pii_fields_for_text(rerank_text_truncated)}
     output.append({

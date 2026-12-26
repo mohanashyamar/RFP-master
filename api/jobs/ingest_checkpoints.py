@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from typing import Any
 
@@ -11,13 +12,20 @@ from local_rag.logger import log
 
 INGEST_PAUSE_PREFIX = "ingest:pause:"
 INGEST_CHECKPOINT_PREFIX = "ingest:checkpoint:"
+_LOCAL_CHECKPOINTS_LOCK = threading.Lock()
+_LOCAL_CHECKPOINTS: dict[str, dict[str, Any]] = {}
 
 
 def _redis_client():
-    import redis
+    from local_rag.db.redis_client import get_redis_client
 
-    url = os.getenv("REDIS_URL", "redis://localhost:6379/0").strip()
-    return redis.from_url(url, decode_responses=True)
+    client = get_redis_client(default_url="redis://localhost:6379/0")
+    if client is None:
+        import redis
+
+        url = os.getenv("REDIS_URL", "redis://localhost:6379/0").strip()
+        return redis.from_url(url, decode_responses=True)
+    return client
 
 
 def _redis_available() -> bool:
@@ -114,12 +122,23 @@ def save_ingest_checkpoint(
     if _redis_available():
         client = _redis_client()
         client.set(_checkpoint_key(jid), json.dumps(body), ex=7 * 86400)
+        return
+    log.warning(
+        "REDIS_URL is unset; storing ingest checkpoint in-process only (not durable across restarts) job_id=%s",
+        jid,
+    )
+    with _LOCAL_CHECKPOINTS_LOCK:
+        _LOCAL_CHECKPOINTS[jid] = body
 
 
 def load_ingest_checkpoint(job_id: str) -> dict[str, Any] | None:
     jid = (job_id or "").strip()
-    if not jid or not _redis_available():
+    if not jid:
         return None
+    if not _redis_available():
+        with _LOCAL_CHECKPOINTS_LOCK:
+            data = _LOCAL_CHECKPOINTS.get(jid)
+            return dict(data) if isinstance(data, dict) else None
     client = _redis_client()
     raw = client.get(_checkpoint_key(jid))
     if not raw:
@@ -133,7 +152,11 @@ def load_ingest_checkpoint(job_id: str) -> dict[str, Any] | None:
 
 def clear_ingest_checkpoint(job_id: str) -> None:
     jid = (job_id or "").strip()
-    if not jid or not _redis_available():
+    if not jid:
+        return
+    if not _redis_available():
+        with _LOCAL_CHECKPOINTS_LOCK:
+            _LOCAL_CHECKPOINTS.pop(jid, None)
         return
     client = _redis_client()
     client.delete(_checkpoint_key(jid))

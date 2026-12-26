@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -110,6 +112,36 @@ def snapshot_org_env(org_id: str) -> dict[str, str]:
         return {}
     raw = dotenv_values(env_path)
     return {str(key): str(value) for key, value in raw.items() if key and value is not None}
+
+
+@contextmanager
+def scoped_org_dotenv(org_id: str) -> Iterator[Path | None]:
+    """Temporarily apply orgs/<org_id>/.env to os.environ and restore on exit."""
+    from dotenv import dotenv_values
+
+    from local_rag.org.env_secrets import org_env_path
+
+    oid = (org_id or "").strip()
+    if not oid:
+        yield None
+        return
+    env_path = org_env_path(oid)
+    if not env_path.is_file():
+        yield None
+        return
+    raw = dotenv_values(env_path)
+    added_keys: list[str] = []
+    for key, value in raw.items():
+        if not key or value is None:
+            continue
+        if key not in os.environ:
+            os.environ[str(key)] = str(value)
+            added_keys.append(str(key))
+    try:
+        yield env_path
+    finally:
+        for key in added_keys:
+            os.environ.pop(key, None)
 
 
 def load_org_dotenv(org_id: str) -> Path | None:

@@ -41,27 +41,38 @@ class SearchOrchestrator:
         ranked_lists: list[tuple[list[SearchResult], float]] = []
         dense_hits: list[SearchResult] = []
         sparse_hits: list[SearchResult] = []
+        succeeded = 0
+        errors: list[Exception] = []
         for item in self._providers:
+            provider_name = getattr(item.provider, "name", type(item.provider).__name__)
             if not item.provider.is_ready():
                 log.warning(
                     "[retrieval] Provider skipped not-ready provider=%s",
-                    getattr(item.provider, "name", type(item.provider).__name__),
+                    provider_name,
                 )
                 ranked_lists.append(([], item.weight))
                 continue
             weight = item.weight
-            provider_name = getattr(item.provider, "name", "")
-            is_sparse = isinstance(item.provider, BM25SparseProvider) or provider_name.endswith("-sparse")
+            is_sparse = isinstance(item.provider, BM25SparseProvider) or str(provider_name).endswith("-sparse")
             if self._rrf_dense_weight is not None and not is_sparse:
                 weight = self._rrf_dense_weight
             elif self._rrf_sparse_weight is not None and is_sparse:
                 weight = self._rrf_sparse_weight
-            hits = item.provider.search(query, top_k, filters)
+            try:
+                hits = item.provider.search(query, top_k, filters)
+                succeeded += 1
+            except Exception as exc:
+                log.warning("[retrieval] Provider search failed provider=%s error=%s", provider_name, exc)
+                errors.append(exc)
+                ranked_lists.append(([], weight))
+                continue
             if is_sparse:
                 sparse_hits = hits
             else:
                 dense_hits = hits
             ranked_lists.append((hits, weight))
+        if errors and succeeded == 0:
+            raise errors[0]
         bm25 = get_bm25_provider(self._providers)
         if bm25 is not None and dense_hits and sparse_hits:
             bm25.align_chunk_ids(dense_hits, sparse_hits)

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from api.deps.org_scope import require_project_reader_in_org
@@ -31,7 +32,7 @@ async def search_project(
     req: SearchRequest,
 ) -> dict:
     try:
-        payload = run_project_search(project_id, req)
+        payload = await asyncio.to_thread(run_project_search, project_id, req)
     except Exception as exc:
         log.warning(_QUERY_ROUTE_ERROR_LOG, project_id, exc)
         raise
@@ -76,12 +77,13 @@ async def generate_project(
 async def generate_project_stream(
     project_id: Annotated[str, Depends(require_project_reader_in_org)],
     req: GenerateRequest,
+    request: Request,
 ) -> StreamingResponse:
     org_id = get_active_org_id()
 
     async def metered_stream():
         try:
-            async for chunk in project_generate_event_stream(project_id, req):
+            async for chunk in project_generate_event_stream(project_id, req, request=request):
                 yield chunk
         except Exception as exc:
             log.warning(_QUERY_ROUTE_ERROR_LOG, project_id, exc)

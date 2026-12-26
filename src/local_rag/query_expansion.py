@@ -147,8 +147,7 @@ def expand_query(query: str) -> QueryExpansionResult:
         search_variants = [original]
 
     if _word_count(original) >= long_threshold:
-        focus = _focus_phrases(original, max_phrases=1, max_chars=256)
-        rerank_query = focus[0] if focus else _truncate_chars(original, 512)
+        rerank_query = _select_rerank_query(original, max_chars=512)
     else:
         rerank_query = original
 
@@ -171,3 +170,26 @@ def _should_add_domain_templates(query_lower: str, mode: str) -> bool:
     if mode in _DOMAIN_TEMPLATE_MODES:
         return True
     return any(trigger in query_lower for trigger in _DOMAIN_TEMPLATE_TRIGGERS)
+
+
+def _select_rerank_query(original: str, *, max_chars: int = 512) -> str:
+    """Prefer the question sentence (containing '?') or final sentence for long queries."""
+    normalized = _normalize_whitespace(original)
+    raw_sentences = [s.strip() for s in re.split(r"(?<=[.!?\n])\s+", normalized) if s.strip()]
+    question_sentences = [s for s in raw_sentences if "?" in s]
+    if question_sentences:
+        primary = question_sentences[-1]
+    elif len(raw_sentences) > 1:
+        primary = raw_sentences[-1]
+    else:
+        focus = _focus_phrases(normalized, max_phrases=1, max_chars=min(256, max_chars))
+        primary = focus[0] if focus and len(focus[0]) < len(normalized) else _truncate_chars(normalized, min(256, max_chars))
+    if len(primary) >= max_chars:
+        if "?" in primary:
+            tail = primary[-max_chars:].lstrip()
+            parts = tail.split(" ", 1)
+            return parts[1].strip() if len(parts) > 1 and len(parts[1].strip()) >= max_chars // 2 else tail
+        return _truncate_chars(primary, max_chars)
+    if len(primary) < len(normalized):
+        return primary
+    return _truncate_chars(primary, max(64, min(max_chars, len(normalized) - 1)))

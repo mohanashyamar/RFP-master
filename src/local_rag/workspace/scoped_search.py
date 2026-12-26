@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextvars
+
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Any
@@ -148,17 +150,20 @@ def _execute_scoped_search_fanout(
     else:
         results = []
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = {
-                pool.submit(
-                    _search_one_project,
-                    pid,
-                    query=query,
-                    per_cap=per_cap,
-                    where=where,
-                    query_variants=query_variants,
-                ): pid
-                for pid in project_ids
-            }
+            futures = {}
+            for pid in project_ids:
+                ctx = contextvars.copy_context()
+                futures[
+                    pool.submit(
+                        ctx.run,
+                        _search_one_project,
+                        pid,
+                        query=query,
+                        per_cap=per_cap,
+                        where=where,
+                        query_variants=query_variants,
+                    )
+                ] = pid
             for future in as_completed(futures):
                 results.append(future.result())
     for _pid, hits, status in results:

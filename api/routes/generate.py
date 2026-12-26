@@ -12,9 +12,9 @@ import json
 import time
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from api.deps.org_request import legacy_org_from_header, org_scoped_execution
 from api.errors import raise_from_exception
@@ -44,7 +44,28 @@ router = APIRouter(prefix="/api", tags=["generate"])
 class GenerateRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=4000)
     max_results: int = Field(default=5, ge=1, le=20)
-    query_variants: list[str] = Field(default_factory=list)
+    query_variants: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("question")
+    @classmethod
+    def _reject_blank_question(cls, value: str) -> str:
+        if not value or not value.strip():
+            raise ValueError("question must not be blank")
+        return value
+
+    @field_validator("query_variants")
+    @classmethod
+    def _validate_query_variants(cls, variants: list[str]) -> list[str]:
+        if len(variants) > 10:
+            raise ValueError("query_variants must contain at most 10 items")
+        cleaned: list[str] = []
+        for item in variants:
+            text = str(item or "").strip()
+            if len(text) > 1000:
+                raise ValueError("each query_variant must be at most 1000 characters")
+            if text:
+                cleaned.append(text)
+        return cleaned
     agentic: bool = False
     agentic_max_steps: int = Field(default=3, ge=1, le=4)
     filter_source: str | None = None
@@ -84,9 +105,9 @@ def _assert_legacy_generate_allowed() -> None:
 
 
 def _emit_generate_usage(org_id: str) -> None:
-    from api.middleware.usage_metering import emit_usage_event
+    from api.middleware.usage_metering import schedule_usage_event
 
-    emit_usage_event(org_id=org_id, event_type="generate", metadata={"route": "legacy"})
+    schedule_usage_event(org_id=org_id, event_type="generate", metadata={"route": "legacy"})
 
 
 @router.post("/generate", responses=merge_responses(RESPONSE_400, RESPONSE_502, RESPONSE_503))
@@ -106,6 +127,8 @@ async def generate_answer(
                 max_results=req.max_results,
                 where=where,
                 query_variants=req.query_variants or None,
+                agentic=req.agentic,
+                agentic_max_steps=req.agentic_max_steps,
             )
         except OrgIsolationError as exc:
             raise_from_exception(exc, status_code=403)
@@ -123,6 +146,7 @@ async def generate_answer(
 async def generate_answer_stream(
     req: GenerateRequest,
     org_id: Annotated[str, Depends(legacy_org_from_header)],
+    request: Request,
 ) -> StreamingResponse:
     """Legacy generate stream. Retrieval and generation stay inside the org scope."""
     _assert_legacy_generate_allowed()
@@ -132,13 +156,29 @@ async def generate_answer_stream(
         try:
             with org_scoped_execution(org_id) as scope:
                 where = _where_from_request(req, org_id=org_id, project_ids=scope.project_ids)
-                ctx = prepare_org_generate(
+                from api.services.sse_helpers import is_client_disconnected, run_blocking_with_keepalive
+                from local_rag.security.stream_pii import StreamingPiiRedactor
+
+                ctx = None
+                async for kind, val in run_blocking_with_keepalive(
+                    prepare_org_generate,
                     scope,
                     question=req.question,
                     max_results=req.max_results,
                     where=where,
                     query_variants=req.query_variants or None,
-                )
+                    agentic=req.agentic,
+                    agentic_max_steps=req.agentic_max_steps,
+                    request=request,
+                ):
+                    if kind == "disconnected":
+                        return
+                    if kind == "keepalive":
+                        yield val
+                    elif kind == "result":
+                        ctx = val
+                if ctx is None:
+                    return
                 if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES:
                     payload = org_generate_payload(
                         question=req.question,
@@ -152,26 +192,36 @@ async def generate_answer_stream(
                     return
                 started = time.perf_counter()
                 answer_parts: list[str] = []
-                async for token in stream_org_generate_tokens(
-                    ctx,
-                    question=req.question,
-                    org_id=scope.org_id,
-                    scope_node_id=scope.scope_node_id,
-                ):
-                    answer_parts.append(token)
-                    yield f"data: {json.dumps({'type': 'token', 'text': token})}\n\n"
-                answer = finalize_scoped_answer(answer_parts, ctx)
-                generation_ms = (time.perf_counter() - started) * 1000
-                payload = org_generate_payload(
-                    question=req.question,
-                    ctx=ctx,
-                    answer=answer,
-                    generation_ms=generation_ms,
-                    org_id=scope.org_id,
-                    scope_node_id=scope.scope_node_id,
-                )
-                yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
-                _emit_generate_usage(org_id)
+                redactor = StreamingPiiRedactor()
+                try:
+                    async for token in stream_org_generate_tokens(
+                        ctx,
+                        question=req.question,
+                        org_id=scope.org_id,
+                        scope_node_id=scope.scope_node_id,
+                    ):
+                        if await is_client_disconnected(request):
+                            return
+                        answer_parts.append(token)
+                        safe_tok = redactor.feed(token)
+                        if safe_tok:
+                            yield f"data: {json.dumps({'type': 'token', 'text': safe_tok})}\n\n"
+                    tail_tok = redactor.flush()
+                    if tail_tok:
+                        yield f"data: {json.dumps({'type': 'token', 'text': tail_tok})}\n\n"
+                    answer = finalize_scoped_answer(answer_parts, ctx)
+                    generation_ms = (time.perf_counter() - started) * 1000
+                    payload = org_generate_payload(
+                        question=req.question,
+                        ctx=ctx,
+                        answer=answer,
+                        generation_ms=generation_ms,
+                        org_id=scope.org_id,
+                        scope_node_id=scope.scope_node_id,
+                    )
+                    yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+                finally:
+                    _emit_generate_usage(org_id)
         except OrgIsolationError as exc:
             log.warning("Generate stream isolation error org=%s: %s", org_id, exc)
             yield f"data: {json.dumps({'type': 'error', 'error': 'Organization isolation error.'})}\n\n"

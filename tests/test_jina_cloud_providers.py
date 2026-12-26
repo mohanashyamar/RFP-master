@@ -86,7 +86,7 @@ def test_jina_cloud_embedding_posts_task_and_parses_vectors(monkeypatch: pytest.
             captured["headers"] = headers
             return FakeResponse()
 
-    monkeypatch.setattr("local_rag.providers.embedding.jina_cloud.httpx.Client", FakeClient)
+    monkeypatch.setattr("local_rag.providers.embedding.pooled_http.httpx.Client", FakeClient)
     provider = JinaCloudEmbeddingProvider("jinaai/jina-embeddings-v3")
     vectors = provider.embed_documents(["doc one", "doc two"])
     assert vectors == [[0.1, 0.2], [0.3, 0.4]]

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import httpx
+from local_rag.providers.embedding.http_retry import post_json_with_retry
+from local_rag.providers.embedding.pooled_http import PooledHttpEmbeddingMixin
 
 from local_rag.compatibility.catalog import get_model_spec
 from local_rag.providers.inference_backend import (
@@ -14,13 +15,14 @@ from local_rag.providers.inference_backend import (
 _EMBED_BATCH_SIZE = 96
 
 
-class CohereCloudEmbeddingProvider:
+class CohereCloudEmbeddingProvider(PooledHttpEmbeddingMixin):
     """EmbeddingProvider backed by https://api.cohere.com/v2/embed."""
 
     def __init__(self, model_id: str) -> None:
         self._catalog_model_id = model_id
         self._api_model_id = cohere_cloud_model_id(model_id)
         self._dimension: int | None = None
+        self._init_pooled_http()
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         return self._embed_batch(texts, input_type="search_document")
@@ -72,10 +74,14 @@ class CohereCloudEmbeddingProvider:
             "input_type": input_type,
             "embedding_types": ["float"],
         }
-        with httpx.Client(timeout=120.0) as client:
-            response = client.post(COHERE_EMBED_URL, json=payload, headers=self._headers())
-            response.raise_for_status()
-            data = response.json()
+        client = self._get_client()
+        response = post_json_with_retry(
+            client,
+            COHERE_EMBED_URL,
+            payload=payload,
+            headers=self._headers(),
+        )
+        data = response.json()
         self._record_usage(data, texts)
         vectors = self._parse_float_embeddings(data)
         if len(vectors) != len(texts):

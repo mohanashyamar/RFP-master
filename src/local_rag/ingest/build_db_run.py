@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, TimeoutError as FuturesTimeoutError, as_completed
+from local_rag.ingest.build_db_pool_helpers import (
+    parse_file_timeout_seconds as _parse_file_timeout_seconds,
+    record_parse_worker_failure as _record_parse_worker_failure_helper,
+    terminate_pool_processes as _terminate_pool_processes,
+)
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -201,66 +206,7 @@ def _reconcile_doc_hash_rename(
     )
 
 
-def _parse_timeout_seconds() -> float:
-    import os
-
-    raw = os.getenv("INGEST_PARSE_TIMEOUT_SECONDS", "0").strip()
-    if not raw:
-        return 0.0
-    try:
-        return max(0.0, float(raw))
-    except ValueError:
-        return 0.0
-
-
-def _parse_cancellable(
-    filepath_str: str,
-    ingest_source: str,
-    cancel_token: IngestCancelToken | None,
-) -> tuple[list[dict], int, int]:
-    """Parse a file while respecting the cancel token.
-
-    When a cancel token is present the parse runs in a daemon thread so the
-    main thread can escape within ~250 ms of a cancellation request even if
-    the underlying parser (MarkItDown, pdfplumber, pandas) has no interruption
-    mechanism.  The daemon thread finishes in the background; it won't block
-    process exit.
-    """
-    from local_rag.ingest.chunking import parse_file_chunks_with_quarantine
-
-    parse_timeout = _parse_timeout_seconds()
-    if cancel_token is None and parse_timeout <= 0:
-        return parse_file_chunks_with_quarantine(filepath_str, ingest_source=ingest_source)
-
-    import threading
-    import time
-    from local_rag.ingest.errors import IngestCancelled
-
-    result: list = []
-    error: list = []
-
-    def _worker() -> None:
-        try:
-            result.append(
-                parse_file_chunks_with_quarantine(filepath_str, ingest_source=ingest_source)
-            )
-        except Exception as exc:  # noqa: BLE001
-            error.append(exc)
-
-    thread = threading.Thread(target=_worker, daemon=True)
-    thread.start()
-    started = time.monotonic()
-    while thread.is_alive():
-        thread.join(timeout=0.25)
-        if parse_timeout > 0 and (time.monotonic() - started) > parse_timeout:
-            raise TimeoutError(
-                f"Parse timeout exceeded ({parse_timeout:.0f}s): {filepath_str}",
-            )
-        if cancel_token is not None and cancel_token.is_cancelled():
-            raise IngestCancelled(CANCELLED_ERROR)
-    if error:
-        raise error[0]
-    return result[0]
+from local_rag.ingest.build_db_parse import _parse_cancellable, _parse_timeout_seconds  # noqa: E402
 
 
 def _ingest_single_file(
@@ -487,15 +433,22 @@ def _collect_staged_parse_queue(
 ) -> list[Path]:
     to_parse: list[Path] = []
     for filepath in all_files:
-        size_err = check_file_size_limit(filepath)
-        if size_err:
-            stats.errors.append(size_err)
-            continue
         source_key = ingest_source_key(
             filepath,
             staging_roots=staging_roots,
             project_id=hash_tracker.project_id,
         )
+        size_err = check_file_size_limit(filepath)
+        if size_err:
+            stats.errors.append(size_err)
+            stats.failed_files.append(source_key)
+            _record_file_outcome(
+                stats,
+                path=str(filepath),
+                status="failed",
+                error=size_err,
+            )
+            continue
         digest = file_hash(filepath)
         if hash_tracker.should_skip(source_key, digest, clean_first=clean_first):
             if _file_has_indexed_chunks(
@@ -539,12 +492,14 @@ def _run_staged_parse_pool(
         }
     if ctx.hash_tracker.project_id:
         worker_config = {**worker_config, "project_id": ctx.hash_tracker.project_id}
+    parse_timeout_s = _parse_file_timeout_seconds()
     executor = ProcessPoolExecutor(
         max_workers=worker_count,
         initializer=init_worker_config,
         initargs=(worker_config,),
     )
     batch_size = max(1, worker_count * 2)
+    terminated_early = False
     try:
         completed_files = 0
         for batch_start in range(0, len(to_parse), batch_size):
@@ -553,61 +508,69 @@ def _run_staged_parse_pool(
                 executor.submit(parse_file_in_worker, str(path), ingest_source=ctx.ingest_source): str(path)
                 for path in batch
             }
-            for future in as_completed(futures):
-                if ctx.cancel_token is not None:
-                    ctx.cancel_token.check_between_files()
-                file_path = futures[future]
-                filepath = file_by_path[file_path]
-                completed_files += 1
-                from local_rag.ingest.progress import emit_ingest_progress
+            done_futures: set = set()
+            batch_timeout = parse_timeout_s * max(1, len(batch)) if parse_timeout_s > 0 else None
+            try:
+                for future in as_completed(futures, timeout=batch_timeout):
+                    done_futures.add(future)
+                    if ctx.cancel_token is not None:
+                        ctx.cancel_token.check_between_files()
+                    file_path = futures[future]
+                    filepath = file_by_path[file_path]
+                    completed_files += 1
+                    from local_rag.ingest.progress import emit_ingest_progress
 
-                emit_ingest_progress(
-                    ctx.on_progress,
-                    "ingest_file",
-                    completed_files,
-                    total_files,
-                    file_name=filepath.name,
-                    file_path=str(filepath),
-                    stage="parse",
-                )
-                try:
-                    parsed_chunks, q_count, d_count = future.result()
-                except Exception as worker_error:
-                    source_key = ingest_source_key(
-                        filepath,
-                        staging_roots=ctx.staging_roots,
-                        project_id=ctx.hash_tracker.project_id,
+                    emit_ingest_progress(
+                        ctx.on_progress,
+                        "ingest_file",
+                        completed_files,
+                        total_files,
+                        file_name=filepath.name,
+                        file_path=str(filepath),
+                        stage="parse",
                     )
-                    message = f"{source_key}: {worker_error}"
-                    log.error("  Worker failed for %s", message, exc_info=True)
-                    stats.errors.append(message)
-                    stats.failed_files.append(source_key)
-                    ctx.hash_tracker.remove_keys({source_key})
-                    _record_file_outcome(
+                    try:
+                        parsed_chunks, q_count, d_count = future.result(
+                            timeout=parse_timeout_s if parse_timeout_s > 0 else None
+                        )
+                    except Exception as worker_error:
+                        _record_parse_worker_failure_helper(stats, filepath, worker_error, ctx, _record_file_outcome)
+                        continue
+                    _ingest_worker_result(
                         stats,
-                        path=str(filepath),
-                        status="failed",
-                        error=message,
+                        collection,
+                        embedding_fn,
+                        filepath,
+                        parsed_chunks,
+                        q_count,
+                        d_count,
+                        ctx,
                     )
-                    from local_rag.telemetry.metrics import record_ingest_parse_failure
-
-                    record_ingest_parse_failure()
-                    continue
-                _ingest_worker_result(
-                    stats,
-                    collection,
-                    embedding_fn,
-                    filepath,
-                    parsed_chunks,
-                    q_count,
-                    d_count,
-                    ctx,
-                )
-    except Exception:
+            except FuturesTimeoutError:
+                _terminate_pool_processes(executor)
+                terminated_early = True
+                for pending_future, file_path in futures.items():
+                    if pending_future in done_futures:
+                        continue
+                    pending_future.cancel()
+                    filepath = file_by_path[file_path]
+                    _record_parse_worker_failure_helper(
+                        stats,
+                        filepath,
+                        TimeoutError(f"parse timed out after {parse_timeout_s:.1f}s"),
+                        ctx,
+                        _record_file_outcome,
+                    )
+                break
+    except BaseException:
+        _terminate_pool_processes(executor)
         executor.shutdown(wait=False, cancel_futures=True)
         raise
     else:
-        executor.shutdown(wait=True, cancel_futures=False)
+        if terminated_early:
+            executor.shutdown(wait=False, cancel_futures=True)
+        else:
+            executor.shutdown(wait=True, cancel_futures=False)
 
 
 def run_staged_file_ingest(
@@ -690,3 +653,5 @@ def run_staged_file_ingest(
     finally:
         if not dry_run:
             hash_tracker.flush()
+
+

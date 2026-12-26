@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import os
+import threading
 from pathlib import Path
 
-from fastapi import HTTPException, UploadFile
+from fastapi import HTTPException
 
 from api.services.upload_validation import (
     has_control_or_null_chars,
-    magic_byte_mismatch_reason,
     reject_double_extension_filename,
 )
-from local_rag.logger import log
+
+_UNIQUE_DEST_LOCK = threading.Lock()
 
 
 def assert_safe_filename(filename: str) -> str:
@@ -52,61 +54,29 @@ def resolve_upload_name(
     return safe_name, None
 
 
+def _try_reserve_file(candidate: Path) -> bool:
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    try:
+        fd = os.open(candidate, flags, 0o600)
+        os.close(fd)
+        return True
+    except FileExistsError:
+        return False
+
+
 def resolve_unique_dest(uploads: Path, safe_name: str) -> Path:
+    """Atomically reserve a unique destination path under uploads/ without TOCTOU races."""
+    uploads.mkdir(parents=True, exist_ok=True)
     base = uploads.resolve()
-    dest = uploads / safe_name
-    if not dest.exists():
-        resolved = dest.resolve()
-        if not resolved.is_relative_to(base):
-            raise HTTPException(status_code=400, detail="Invalid upload destination")
-        return dest
-    stem, suffix = dest.stem, dest.suffix
-    index = 1
-    while dest.exists():
-        dest = uploads / f"{stem}_{index}{suffix}"
-        index += 1
-    resolved = dest.resolve()
-    if not resolved.is_relative_to(base):
-        raise HTTPException(status_code=400, detail="Invalid upload destination")
-    return dest
-
-
-async def stage_upload_file(
-    upload: UploadFile,
-    uploads: Path,
-    supported_extensions: set[str],
-    *,
-    max_bytes: int,
-) -> tuple[dict[str, str] | None, str | None]:
-    """Stage one upload. Returns (saved_entry, reject_reason)."""
-    safe_name, reject_reason = resolve_upload_name(upload.filename, supported_extensions)
-    if reject_reason:
-        return None, reject_reason
-    dest = resolve_unique_dest(uploads, safe_name)
-    try:
-        content = await upload.read()
-    except Exception as exc:
-        log.exception("Upload read failed for %s", safe_name)
-        raise HTTPException(
-            status_code=400,
-            detail=f"Failed to read upload {safe_name}: {exc}",
-        ) from exc
-    if not content:
-        return None, f"{upload.filename} (empty file)"
-    if len(content) > max_bytes:
-        limit_mb = max_bytes // (1024 * 1024)
-        return None, f"{upload.filename} (exceeds {limit_mb} MB limit)"
-    ext = Path(safe_name).suffix.lower()
-    mismatch = magic_byte_mismatch_reason(content, ext)
-    if mismatch:
-        return None, f"{upload.filename} ({mismatch})"
-    try:
-        dest.write_bytes(content)
-    except OSError as exc:
-        log.exception("Upload write failed for %s", safe_name)
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to save {safe_name}: {exc}",
-        ) from exc
-    log.info("Upload staged: %s (%d bytes)", dest.name, len(content))
-    return {"original_filename": upload.filename, "saved_as": dest.name}, None
+    initial = uploads / safe_name
+    stem, suffix = initial.stem, initial.suffix
+    with _UNIQUE_DEST_LOCK:
+        index = 0
+        while True:
+            candidate = initial if index == 0 else uploads / f"{stem}_{index}{suffix}"
+            resolved = candidate.resolve()
+            if not resolved.is_relative_to(base):
+                raise HTTPException(status_code=400, detail="Invalid upload destination")
+            if _try_reserve_file(candidate):
+                return candidate
+            index += 1

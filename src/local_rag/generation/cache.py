@@ -17,13 +17,39 @@ _pipeline_cache: OrderedDict[tuple[str, str, str, str], GenerationPipeline] = Or
 _pipeline_cache_lock = threading.RLock()
 
 
+def _org_prompt_digest(org_id: str) -> str:
+    oid = org_id.strip()
+    if not oid:
+        try:
+            from local_rag.org.context import get_active_org_id
+
+            oid = (get_active_org_id() or "").strip()
+        except Exception:
+            oid = ""
+    if not oid:
+        return ""
+    try:
+        from local_rag.prompt.store import load_org_prompt_config
+
+        cfg = load_org_prompt_config(oid)
+        if cfg is None:
+            return ""
+        payload = cfg.to_dict() if hasattr(cfg, "to_dict") else repr(cfg)
+        return hashlib.sha256(
+            json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()[:12]
+    except Exception:
+        return ""
+
+
 def _cache_key(manifest: dict[str, Any]) -> tuple[str, str, str, str]:
     project_id = str(manifest.get("project_id", ""))
     generation = manifest.get("generation") if isinstance(manifest.get("generation"), dict) else {}
     template_id = str((generation or {}).get("template_id", "general-qa"))
     org_id = str(manifest.get("org_id", "") or "")
+    org_digest = _org_prompt_digest(org_id)
     digest = hashlib.sha256(
-        json.dumps(generation or {}, sort_keys=True, default=str).encode("utf-8"),
+        json.dumps({"generation": generation or {}, "org_prompt": org_digest}, sort_keys=True, default=str).encode("utf-8"),
     ).hexdigest()[:16]
     return project_id, template_id, org_id, digest
 

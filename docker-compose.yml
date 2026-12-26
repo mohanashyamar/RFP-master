@@ -43,6 +43,8 @@ x-api-shared-env: &api-shared-env
   MODEL_SERVER_EMBED_URL: http://bge:8002
   MODEL_SERVER_RERANK_URL: http://bge:8002
   MODEL_SERVER_JINA_URL: ${MODEL_SERVER_JINA_URL:-}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
+  RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}
   HF_OFFLINE: "true"
   LOG_DIR: /app/logs
   LLM_PROVIDER: ${LLM_PROVIDER:-}
@@ -325,6 +327,8 @@ services:
       MODEL_SERVER_EMBED_URL: http://bge:8002
       MODEL_SERVER_RERANK_URL: http://bge:8002
       MODEL_SERVER_JINA_URL: ${MODEL_SERVER_JINA_URL:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
+      RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}
       HF_OFFLINE: "true"
       LOG_DIR: /app/logs
     volumes:

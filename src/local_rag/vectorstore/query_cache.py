@@ -44,8 +44,12 @@ def _active_store_identity() -> str:
     try:
         from local_rag.org.context import get_active_org_id
         from local_rag.runtime_config.access import active_rag_config
+        from local_rag.vectorstore import bm25_index_loaded
 
         cfg = active_rag_config()
+        backend = str(getattr(cfg, "vector_backend", "") or getattr(getattr(cfg, "index", None), "backend", "") or "")
+        rrf_k = str(getattr(getattr(cfg, "retrieval", None), "rrf_k", ""))
+        bm25_flag = "1" if bm25_index_loaded() else "0"
         return "|".join(
             [
                 (get_active_org_id() or "").strip(),
@@ -54,6 +58,9 @@ def _active_store_identity() -> str:
                 str(cfg.active_bm25_path()),
                 cfg.active_tenant() or "",
                 cfg.active_database() or "",
+                backend,
+                rrf_k,
+                bm25_flag,
             ]
         )
     except Exception:
@@ -97,6 +104,8 @@ class HybridQueryCache:
     ) -> tuple[str, str, str]:
         where_blob = json.dumps(where, sort_keys=True, default=str) if where else ""
         store_identity = _active_store_identity()
+        if not store_identity:
+            return ("__bypass__", "", "")
         digest = hashlib.sha256(
             (
                 f"{query.strip()}|{where_blob}|{top_k}|"
@@ -107,6 +116,8 @@ class HybridQueryCache:
         return (embedding_model, digest, epoch)
 
     def get(self, key: tuple[str, str, str]) -> list[SearchResult] | None:
+        if not key or key[0] == "__bypass__":
+            return None
         now = time.monotonic()
         with self._lock:
             entry = self._entries.get(key)
@@ -120,6 +131,8 @@ class HybridQueryCache:
             return _clone_hits(hits)
 
     def set(self, key: tuple[str, str, str], hits: list[SearchResult]) -> None:
+        if not key or key[0] == "__bypass__":
+            return
         expires_at = time.monotonic() + self._ttl_seconds
         with self._lock:
             self._entries[key] = (expires_at, _clone_hits(hits))

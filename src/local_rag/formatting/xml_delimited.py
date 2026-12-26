@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, is_dataclass, replace
 from typing import Any, Protocol
 
 from local_rag.formatting.xml_collections import format_grouped_document_collections
 from local_rag.prompt.types import CollectionPromptConfig
-from local_rag.tool_output_sanitize import sanitize_tool_output
+from local_rag.tool_output_sanitize import escape_xml_delimiter_tags, sanitize_tool_output
 
 DEFAULT_ROOT_TAG = "reference_materials"
 DEFAULT_EMPTY_MESSAGE = "No relevant information found in knowledge base."
@@ -85,12 +85,35 @@ def compile_xml_context(
         trimmed = trial
     if not trimmed and ordered:
         trimmed = [ordered[0]]
-    return formatter.format(trimmed)
+    rendered = formatter.format(trimmed)
+    if len(rendered) > budget and len(trimmed) == 1:
+        top = trimmed[0]
+        doc_text = str(getattr(top, "document", "") or "")
+        overhead = max(0, len(rendered) - len(doc_text))
+        avail = max(0, budget - overhead - 3)
+        truncated_doc = (doc_text[:avail].rstrip() + "...") if avail > 0 else ""
+        if is_dataclass(top):
+            trimmed = [replace(top, document=truncated_doc)]
+        else:
+            trimmed = [_TruncatedDocProxy(top, truncated_doc)]
+        rendered = formatter.format(trimmed)
+        if len(rendered) > budget:
+            rendered = rendered[:budget]
+    return rendered
+
+
+class _TruncatedDocProxy:
+    def __init__(self, wrapped: Any, document: str) -> None:
+        self._wrapped = wrapped
+        self.document = document
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._wrapped, name)
 
 
 def wrap_mcp_tool_output(*, directive: str, data: str) -> str:
-    directive_text = sanitize_tool_output((directive or "").strip())
-    body = sanitize_tool_output((data or "").strip())
+    directive_text = escape_xml_delimiter_tags(sanitize_tool_output((directive or "").strip()))
+    body = escape_xml_delimiter_tags(sanitize_tool_output((data or "").strip()))
     parts = ["<platform_directive>", directive_text, "</platform_directive>"]
     if body:
         parts.extend(["<tool_output_data>", body, "</tool_output_data>"])

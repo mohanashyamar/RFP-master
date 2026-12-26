@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import glob
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -28,7 +29,7 @@ def _find_staged_file(uploads_dir: Path, safe_name: str) -> Path | None:
         return direct
     matches = [
         p
-        for p in uploads_dir.rglob(safe_name)
+        for p in uploads_dir.rglob(glob.escape(safe_name))
         if p.is_file() and p.name == safe_name and p.resolve().is_relative_to(base)
     ]
     if not matches:
@@ -121,6 +122,10 @@ def delete_ingest_file(*, project_id: str, filename: str, org_id: str | None = N
 
         removed_upload = _unlink_if_exists(staged)
         deleted_chunks = int((payload or {}).get("deleted_chunks") or 0)
+        if deleted_chunks > 0 or removed_upload:
+            from local_rag.db.ingest_document_store import soft_delete_by_source_keys
+
+            soft_delete_by_source_keys(resolved_org, project_id, {safe_name})
 
         if deleted_chunks > 0 and removed_upload:
             from_where = "index_and_staging"

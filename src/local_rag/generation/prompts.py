@@ -51,8 +51,33 @@ def project_prompts_dir(project_id: str) -> Path:
     return active_project_root() / "projects" / _safe_project_id(project_id) / "prompts"
 
 
+def _safe_prompt_filename(filename: str) -> str:
+    raw = (filename or "").strip()
+    if (
+        not raw
+        or "\x00" in raw
+        or "/" in raw
+        or "\\" in raw
+        or raw in {".", ".."}
+        or ".." in raw
+        or PurePosixPath(raw).name != raw
+    ):
+        raise ValueError(f"Invalid prompt filename: {filename!r}")
+    return raw
+
+
+def _resolve_prompt_path(directory: Path, filename: str) -> Path:
+    safe_name = _safe_prompt_filename(filename)
+    base = directory.resolve()
+    target = (directory / safe_name).resolve()
+    if not target.is_relative_to(base):
+        raise ValueError(f"Prompt path escapes prompts directory: {filename!r}")
+    return target
+
+
 def load_prompt_file(project_id: str, filename: str) -> str | None:
-    path = project_prompts_dir(project_id) / filename
+    directory = project_prompts_dir(project_id)
+    path = _resolve_prompt_path(directory, filename)
     if not path.is_file():
         return None
     return path.read_text(encoding="utf-8").strip()
@@ -61,7 +86,7 @@ def load_prompt_file(project_id: str, filename: str) -> str | None:
 def save_prompt_file(project_id: str, filename: str, content: str) -> Path:
     directory = project_prompts_dir(project_id)
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / filename
+    path = _resolve_prompt_path(directory, filename)
     path.write_text(content, encoding="utf-8")
     return path
 

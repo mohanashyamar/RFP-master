@@ -29,10 +29,15 @@ def memory_webhook_retry_depth(*, org_id: str | None = None) -> int:
 
 
 def _redis_client():
-    import redis
+    from local_rag.db.redis_client import get_redis_client
 
-    url = os.getenv("REDIS_URL", "redis://localhost:6379/0").strip()
-    return redis.from_url(url, decode_responses=True)
+    client = get_redis_client(default_url="redis://localhost:6379/0")
+    if client is None:
+        import redis
+
+        url = os.getenv("REDIS_URL", "redis://localhost:6379/0").strip()
+        return redis.from_url(url, decode_responses=True)
+    return client
 
 
 def _redis_available() -> bool:

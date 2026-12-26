@@ -353,12 +353,15 @@ _KNOWN_PREDICATE_OPS = frozenset({"$eq", "$in", _CONTAINS})
 
 
 def _matches_contains(value: Any, needle: str) -> bool:
+    needle_lower = needle.strip().lower()
+    if not needle_lower:
+        return True
     if isinstance(value, list):
-        return needle in {str(item) for item in value}
+        return needle_lower in {str(item or "").strip().lower() for item in value}
     haystack = "" if value is None else str(value)
     if "," in haystack:
-        return needle in {part.strip() for part in haystack.split(",") if part.strip()}
-    return haystack == needle
+        return needle_lower in {part.strip().lower() for part in haystack.split(",") if part.strip()}
+    return haystack.strip().lower() == needle_lower
 
 
 def _scalar_equal(key: str, value: Any, expected: Any) -> bool:

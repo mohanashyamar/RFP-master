@@ -142,23 +142,44 @@ class ChromaDenseStore:
         oid = resolve_chroma_org_id(org_id=org_id, filters=filters, operation="query_by_text")
         if top_k <= 0:
             return []
-        where = merge_org_chroma_where(oid, filters)
+        from local_rag.index.filters_chroma import (
+            matches_contains_post_filters,
+            split_chroma_contains_filters,
+        )
+
+        raw_where = merge_org_chroma_where(oid, filters)
+        where, contains_filters = split_chroma_contains_filters(raw_where)
         raw_embeddings = self._embed_query([query])
         embeddings, _ = validate_vector_batch(raw_embeddings)
         if not embeddings:
             raise ValueError("query embedding must not be empty")
-        kwargs: dict = {
-            "query_embeddings": embeddings,
-            "n_results": top_k,
-            "include": ["documents", "metadatas", "distances"],
-        }
-        if where:
-            kwargs["where"] = where
         from local_rag.index.legacy_metadata import repair_chroma_collection
 
         collection_name = str(getattr(self._collection, "name", "") or "chroma")
         repair_chroma_collection(self._collection, cache_key=f"chroma-store:{collection_name}")
-        res = self._collection.query(**kwargs)
+        fetch_k = min(max(top_k * 4, top_k + 20), 200) if contains_filters else top_k
+        try:
+            coll_count = int(self._collection.count())
+        except Exception:
+            coll_count = fetch_k
+        if coll_count <= 0:
+            return []
+        effective_k = min(fetch_k, max(1, coll_count))
+        kwargs: dict = {
+            "query_embeddings": embeddings,
+            "n_results": effective_k,
+            "include": ["documents", "metadatas", "distances"],
+        }
+        if where:
+            kwargs["where"] = where
+        try:
+            res = self._collection.query(**kwargs)
+        except Exception as exc:
+            if "n_results" in str(exc).lower() and effective_k > 1:
+                kwargs["n_results"] = 1
+                res = self._collection.query(**kwargs)
+            else:
+                raise
         doc_rows = res.get("documents") or []
         if not doc_rows:
             return []
@@ -171,6 +192,8 @@ class ChromaDenseStore:
             meta = metas[index] if index < len(metas) else {}
             chunk_id = id_rows[index] if index < len(id_rows) else ""
             doc, meta = decode_stored_hit(doc, meta)
+            if contains_filters and not matches_contains_post_filters(meta, contains_filters):
+                continue
             dist = dists[index] if index < len(dists) else 1.0
             hits.append(search_result_from_stored_hit(
                 doc,
@@ -178,6 +201,8 @@ class ChromaDenseStore:
                 chunk_id=chunk_id or "",
                 vector_score=round(similarity_from_chroma_cosine_distance(dist), 4),
             ))
+            if len(hits) >= top_k:
+                break
         return hits
 
     def iter_all_chunks(

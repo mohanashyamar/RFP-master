@@ -86,11 +86,15 @@ def _postgres_ingest_config_enabled() -> bool:
 
 
 def collect_staged_paths(uploads: Path, supported_extensions: set[str]) -> list[str]:
-    return [
-        str(path)
-        for path in sorted(uploads.rglob("*"))
-        if path.is_file() and path.suffix.lower() in supported_extensions
-    ]
+    connectors_dir = (uploads / "connectors").resolve()
+    staged: list[str] = []
+    for path in sorted(uploads.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in supported_extensions:
+            continue
+        if path.resolve().is_relative_to(connectors_dir):
+            continue
+        staged.append(str(path))
+    return staged
 
 
 def enforce_staged_start_limits(staged_paths: list[str], *, org_id: str | None = None) -> int:

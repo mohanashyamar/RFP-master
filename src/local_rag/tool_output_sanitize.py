@@ -17,6 +17,21 @@ _INSTRUCTION_LINE_RE = re.compile(
 _DANGEROUS_TAG_RE = re.compile(
     r"(?i)</?\s*(script|iframe|object|embed|style)\b[^>]*>"
 )
+_XML_DELIMITER_TAG_RE = re.compile(
+    r"(?i)(</?\s*(?:document|documents|document_collection|collection|"
+    r"reference_materials|reading_instructions|tool_output_data|"
+    r"platform_directive|retrieved_context)\b[^>]*>)"
+)
+
+
+def escape_xml_delimiter_tags(text: str) -> str:
+    """Neutralize reserved XML context/MCP delimiter tags inside untrusted content."""
+    if not text:
+        return text
+    return _XML_DELIMITER_TAG_RE.sub(
+        lambda m: m.group(1).replace("<", "&lt;").replace(">", "&gt;"),
+        text,
+    )
 
 
 def sanitize_retrieval_documents(results: list) -> list:

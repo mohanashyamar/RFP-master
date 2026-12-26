@@ -77,19 +77,28 @@ def run_project_search(project_id: str, req: SearchRequest) -> dict:
     if manifest is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     registry = get_registry()
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+    from local_rag.org.storage import resolve_project_org_context
+
     if registry.is_running(project_id):
         entry = registry.get_running(project_id)
-        with project_runtime_scope(entry.manifest, entry.snapshot):
-            if not vectorstore.is_ready():
-                log.warning("Project vectorstore not ready project_id=%s", project_id)
-                raise HTTPException(
-                    status_code=503,
-                    detail="Knowledge base is not ready. Add files and run indexing first.",
-                )
-            if vectorstore.status().chunk_count == 0:
-                log.warning("Project knowledge base is empty project_id=%s", project_id)
-                return {"query": req.query, "results": [], "total_found": 0, "status": "empty_kb"}
-            return _search_under_scope(entry.manifest, req, rag_ctx=entry.rag_ctx)
+        org_id, _node_id = resolve_project_org_context(project_id)
+        org_tok = set_active_org_id(org_id) if org_id else None
+        try:
+            with project_runtime_scope(entry.manifest, entry.snapshot):
+                if not vectorstore.is_ready():
+                    log.warning("Project vectorstore not ready project_id=%s", project_id)
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Knowledge base is not ready. Add files and run indexing first.",
+                    )
+                if vectorstore.status().chunk_count == 0:
+                    log.warning("Project knowledge base is empty project_id=%s", project_id)
+                    return {"query": req.query, "results": [], "total_found": 0, "status": "empty_kb"}
+                return _search_under_scope(entry.manifest, req, rag_ctx=entry.rag_ctx)
+        finally:
+            if org_tok is not None:
+                reset_active_org_id(org_tok)
     return run_test_search(project_id, req)
 
 
@@ -107,20 +116,27 @@ def run_test_search(project_id: str, req: SearchRequest) -> dict:
     from local_rag.org.runtime import manifest_with_resolved_index
     from local_rag.org.storage import resolve_project_org_context
 
+    from local_rag.org.context import reset_active_org_id, set_active_org_id
+
     org_id, _node_id = resolve_project_org_context(project_id)
     if org_id:
         manifest = manifest_with_resolved_index(manifest, org_id)
     snapshot = RuntimeSnapshot.from_manifest(manifest)
-    with project_runtime_scope(manifest, snapshot):
-        core_config.reload_runtime_config()
-        vectorstore.load()
-        if not vectorstore.is_ready():
-            log.warning("Project vectorstore not ready project_id=%s", project_id)
-            raise HTTPException(
-                status_code=503,
-                detail="Knowledge base is not ready. Add files and run indexing first.",
-            )
-        if vectorstore.status().chunk_count == 0:
-            log.warning("Project knowledge base is empty project_id=%s", project_id)
-            return {"query": req.query, "results": [], "total_found": 0}
-        return _search_under_scope(manifest, req)
+    org_tok = set_active_org_id(org_id) if org_id else None
+    try:
+        with project_runtime_scope(manifest, snapshot):
+            core_config.reload_runtime_config()
+            vectorstore.load()
+            if not vectorstore.is_ready():
+                log.warning("Project vectorstore not ready project_id=%s", project_id)
+                raise HTTPException(
+                    status_code=503,
+                    detail="Knowledge base is not ready. Add files and run indexing first.",
+                )
+            if vectorstore.status().chunk_count == 0:
+                log.warning("Project knowledge base is empty project_id=%s", project_id)
+                return {"query": req.query, "results": [], "total_found": 0, "status": "empty_kb"}
+            return _search_under_scope(manifest, req)
+    finally:
+        if org_tok is not None:
+            reset_active_org_id(org_tok)

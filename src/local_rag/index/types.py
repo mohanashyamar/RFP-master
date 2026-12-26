@@ -59,10 +59,22 @@ def similarity_from_chroma_cosine_distance(distance: float) -> float:
 
 
 _MAX_BM25_TOKENIZE_CHARS = 200_000
-_BM25_TOKEN = re.compile(r"[a-z0-9]+")
+_BM25_WORD_RE = re.compile(r"(?:[^\W_]|[\u0300-\u036f\u0591-\u05c7\u0610-\u065f\u0670\u0900-\u0d7f])+", re.UNICODE)
+_CJK_SPAN_RE = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]+")
 
 
 def tokenize_for_bm25(text: str) -> list[str]:
-    """Tokenize for BM25 without regex backtracking on untrusted long input."""
+    """Unicode-aware BM25 tokenizer with CJK character/bigram support."""
     snippet = text[:_MAX_BM25_TOKENIZE_CHARS].lower()
-    return _BM25_TOKEN.findall(snippet)
+    tokens: list[str] = []
+    for raw in _BM25_WORD_RE.findall(snippet):
+        if _CJK_SPAN_RE.search(raw):
+            tokens.append(raw)
+            for span in _CJK_SPAN_RE.findall(raw):
+                if len(span) > 1:
+                    tokens.extend(span[i : i + 2] for i in range(len(span) - 1))
+                else:
+                    tokens.append(span)
+        else:
+            tokens.append(raw)
+    return tokens
