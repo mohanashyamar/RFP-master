@@ -65,11 +65,14 @@ def _redis_client():
     if not url:
         return None
     try:
-        import redis
+        from local_rag.db.redis_client import get_redis_client
 
-        return redis.from_url(url, decode_responses=True)
+        client = get_redis_client()
+        if client is not None:
+            return client
     except Exception:
-        return None
+        pass
+    return None
 
 
 def _redis_reserve_key(org_id: str) -> str:

@@ -132,9 +132,11 @@ async def upload_project_files(
     allowed_extensions = resolve_allowed_extensions(org_id) or SUPPORTED_EXTENSIONS
     max_file_bytes = resolve_max_parsed_file_bytes(org_id)
     max_staged_bytes = resolve_ingest_max_staged_bytes(org_id)
+    import fcntl
+
     uploads = project_uploads_dir(project_id)
     uploads.mkdir(parents=True, exist_ok=True)
-    staged_bytes_used = existing_staged_bytes(uploads)
+    lock_path = uploads / ".upload.lock"
     saved: list[str] = []
     rejected: list[str] = []
     for upload in files:
@@ -146,8 +148,31 @@ async def upload_project_files(
             rejected.append(reject_reason)
             continue
         dest = resolve_unique_dest(uploads, safe_name)
+        committed = False
         try:
-            size = await write_upload_stream(upload, dest, max_bytes=max_file_bytes)
+            def _check_quota_locked(size: int, commit_fn) -> None:
+                if detail := upload_too_large_detail(size):
+                    raise UploadTooLargeError(detail)
+                with lock_path.open("a+b") as lock_fh:
+                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+                    try:
+                        current_used = existing_staged_bytes(uploads)
+                        if current_used + size > max_staged_bytes:
+                            raise UploadTooLargeError(
+                                f"Staged payload too large ({current_used + size} bytes). "
+                                f"Maximum staged size is {max_staged_bytes} bytes."
+                            )
+                        commit_fn()
+                    finally:
+                        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+
+            await write_upload_stream(
+                upload,
+                dest,
+                max_bytes=max_file_bytes,
+                on_before_commit=_check_quota_locked,
+            )
+            committed = True
         except UploadTooLargeError as exc:
             dest.unlink(missing_ok=True)
             raise HTTPException(status_code=413, detail=str(exc)) from exc
@@ -155,19 +180,10 @@ async def upload_project_files(
             dest.unlink(missing_ok=True)
             rejected.append(str(exc))
             continue
-        if detail := upload_too_large_detail(size):
-            dest.unlink(missing_ok=True)
-            raise HTTPException(status_code=413, detail=detail)
-        if staged_bytes_used + size > max_staged_bytes:
-            dest.unlink(missing_ok=True)
-            raise HTTPException(
-                status_code=413,
-                detail=(
-                    f"Staged payload too large ({staged_bytes_used + size} bytes). "
-                    f"Maximum staged size is {max_staged_bytes} bytes."
-                ),
-            )
-        staged_bytes_used += size
+        except BaseException:
+            if not committed:
+                dest.unlink(missing_ok=True)
+            raise
         saved.append(dest.name)
     from local_rag.db.audit import audit_log
 
@@ -281,6 +297,9 @@ def start_project_ingest(
             trace_id=correlation_id,
         )
 
+    from api.jobs.ingest_checkpoints import clear_ingest_pause
+
+    clear_ingest_pause(project_id, org_id=org_id)
     log.info(
         "Project ingest starting project_id=%s org=%s staged=%d clean_first=%s sweep=%s",
         project_id,

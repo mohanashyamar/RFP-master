@@ -88,8 +88,28 @@ def text_binary_payload_reason(path: Path, *, extension: str | None = None) -> s
     except OSError as exc:
         return f"failed to inspect text file: {exc}"
     if b"\x00" in sample:
+        if _is_valid_utf16_text(sample):
+            return None
         return f"binary payload disguised as text ({ext})"
     return None
+
+
+def _is_valid_utf16_text(sample: bytes) -> bool:
+    """Allow genuine UTF-16 LE/BE text files (which naturally contain NUL high bytes)."""
+    if len(sample) < 2:
+        return False
+    has_bom = sample.startswith((b"\xff\xfe", b"\xfe\xff"))
+    if not has_bom:
+        return False
+    # Truncate trailing odd byte when 8192-byte sample splits a 2-byte code unit
+    aligned = sample[: len(sample) - (len(sample) % 2)]
+    try:
+        decoded = aligned.decode("utf-16")
+    except UnicodeDecodeError:
+        return False
+    if "\x00" in decoded:
+        return False
+    return True
 
 
 def _int_env(name: str, default: int) -> int:

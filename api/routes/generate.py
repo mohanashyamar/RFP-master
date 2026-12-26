@@ -105,9 +105,9 @@ def _assert_legacy_generate_allowed() -> None:
 
 
 def _emit_generate_usage(org_id: str) -> None:
-    from api.middleware.usage_metering import emit_usage_event
+    from api.middleware.usage_metering import schedule_usage_event
 
-    emit_usage_event(org_id=org_id, event_type="generate", metadata={"route": "legacy"})
+    schedule_usage_event(org_id=org_id, event_type="generate", metadata={"route": "legacy"})
 
 
 @router.post("/generate", responses=merge_responses(RESPONSE_400, RESPONSE_502, RESPONSE_503))
@@ -193,33 +193,35 @@ async def generate_answer_stream(
                 started = time.perf_counter()
                 answer_parts: list[str] = []
                 redactor = StreamingPiiRedactor()
-                async for token in stream_org_generate_tokens(
-                    ctx,
-                    question=req.question,
-                    org_id=scope.org_id,
-                    scope_node_id=scope.scope_node_id,
-                ):
-                    if await is_client_disconnected(request):
-                        return
-                    answer_parts.append(token)
-                    safe_tok = redactor.feed(token)
-                    if safe_tok:
-                        yield f"data: {json.dumps({'type': 'token', 'text': safe_tok})}\n\n"
-                tail_tok = redactor.flush()
-                if tail_tok:
-                    yield f"data: {json.dumps({'type': 'token', 'text': tail_tok})}\n\n"
-                answer = finalize_scoped_answer(answer_parts, ctx)
-                generation_ms = (time.perf_counter() - started) * 1000
-                payload = org_generate_payload(
-                    question=req.question,
-                    ctx=ctx,
-                    answer=answer,
-                    generation_ms=generation_ms,
-                    org_id=scope.org_id,
-                    scope_node_id=scope.scope_node_id,
-                )
-                yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
-                _emit_generate_usage(org_id)
+                try:
+                    async for token in stream_org_generate_tokens(
+                        ctx,
+                        question=req.question,
+                        org_id=scope.org_id,
+                        scope_node_id=scope.scope_node_id,
+                    ):
+                        if await is_client_disconnected(request):
+                            return
+                        answer_parts.append(token)
+                        safe_tok = redactor.feed(token)
+                        if safe_tok:
+                            yield f"data: {json.dumps({'type': 'token', 'text': safe_tok})}\n\n"
+                    tail_tok = redactor.flush()
+                    if tail_tok:
+                        yield f"data: {json.dumps({'type': 'token', 'text': tail_tok})}\n\n"
+                    answer = finalize_scoped_answer(answer_parts, ctx)
+                    generation_ms = (time.perf_counter() - started) * 1000
+                    payload = org_generate_payload(
+                        question=req.question,
+                        ctx=ctx,
+                        answer=answer,
+                        generation_ms=generation_ms,
+                        org_id=scope.org_id,
+                        scope_node_id=scope.scope_node_id,
+                    )
+                    yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+                finally:
+                    _emit_generate_usage(org_id)
         except OrgIsolationError as exc:
             log.warning("Generate stream isolation error org=%s: %s", org_id, exc)
             yield f"data: {json.dumps({'type': 'error', 'error': 'Organization isolation error.'})}\n\n"

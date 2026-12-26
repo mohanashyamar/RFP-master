@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
@@ -162,7 +163,8 @@ async def _retrieve_and_build_payload(
     if getattr(req, "agentic", False):
         from local_rag.retrieval.agentic import run_agentic_retrieval
 
-        agentic_res = run_agentic_retrieval(
+        agentic_res = await asyncio.to_thread(
+            run_agentic_retrieval,
             question=req.question,
             org_id=org_id,
             project_id=project_id,
@@ -327,27 +329,18 @@ async def project_generate_event_stream(
 
     org_token = set_active_org_id(org_id)
     try:
-      with project_runtime_scope(scope_manifest, scope_snapshot):
-          if warm is None:
-              from local_rag import config as core_config
-              core_config.reload_runtime_config()
-              vectorstore.load()
-          if not vectorstore.is_ready():
-              yield (
-                  _SSE_PREFIX
-                  + json.dumps(
-                      {
-                          "type": "error",
-                          "detail": "Knowledge base is not ready. Run ingest first.",
-                      }
-                  )
-                  + "\n\n"
-              )
-              return
-          outcome = None
-          agentic_trace: dict[str, Any] | None = None
+      from api.services.sse_helpers import is_client_disconnected, run_blocking_with_keepalive
+
+      def _load_and_retrieve() -> tuple[Any, dict[str, Any] | None]:
+          t_org = set_active_org_id(org_id)
           try:
-              try:
+              with project_runtime_scope(scope_manifest, scope_snapshot):
+                  if warm is None:
+                      from local_rag import config as core_config
+                      core_config.reload_runtime_config()
+                      vectorstore.load()
+                  if not vectorstore.is_ready():
+                      raise KBNotReadyError("Knowledge base is not ready. Run ingest first.")
                   if getattr(req, "agentic", False):
                       from local_rag.retrieval.agentic import run_agentic_retrieval
 
@@ -360,39 +353,46 @@ async def project_generate_event_stream(
                           rag_ctx=rag_ctx,
                           max_steps=getattr(req, "agentic_max_steps", 3),
                       )
-                      outcome = agentic_res.outcome
-                      agentic_trace = agentic_res.trace.to_dict()
-                  else:
-                      outcome = execute_retrieval_strict(
+                      return agentic_res.outcome, agentic_res.trace.to_dict()
+                  return (
+                      execute_retrieval_strict(
                           query=req.question,
                           max_results=req.max_results,
                           where=where,
                           query_variants=req.query_variants or None,
                           ctx=rag_ctx,
-                      )
-              except KBNotReadyError:
-                  yield (
-                      _SSE_PREFIX
-                      + json.dumps(
-                          {
-                              "type": "error",
-                              "detail": "Knowledge base is not ready. Run ingest first.",
-                          }
-                      )
-                      + "\n\n"
+                      ),
+                      None,
                   )
+          finally:
+              reset_active_org_id(t_org)
+
+      with project_runtime_scope(scope_manifest, scope_snapshot):
+          outcome = None
+          agentic_trace: dict[str, Any] | None = None
+          try:
+              try:
+                  retrieved = None
+                  async for kind, val in run_blocking_with_keepalive(
+                      _load_and_retrieve,
+                      request=request,
+                  ):
+                      if kind == "disconnected":
+                          return
+                      if kind == "keepalive":
+                          yield val
+                      elif kind == "result":
+                          retrieved = val
+                  if retrieved is None:
+                      return
+                  outcome, agentic_trace = retrieved
+              except KBNotReadyError:
+                  msg = "Knowledge base is not ready. Run ingest first."
+                  yield f"{_SSE_PREFIX}{json.dumps({'type': 'error', 'code': 'kb_not_ready', 'error': msg, 'detail': msg})}\n\n"
                   return
               except EmptyKBError:
-                  yield (
-                      _SSE_PREFIX
-                      + json.dumps(
-                          {
-                              "type": "error",
-                              "detail": "Knowledge base is empty. Upload documents first.",
-                          }
-                      )
-                      + "\n\n"
-                  )
+                  msg = "Knowledge base is empty. Upload documents first."
+                  yield f"{_SSE_PREFIX}{json.dumps({'type': 'error', 'code': 'kb_empty', 'error': msg, 'detail': msg})}\n\n"
                   return
               from local_rag.retrieval.http_audit import audit_retrieval_outcome
 
@@ -411,8 +411,9 @@ async def project_generate_event_stream(
                   from local_rag.generation.extractive import synthesize_extractive_answer
 
                   extractive = synthesize_extractive_answer(req.question, outcome.results)
-                  yield f"{_SSE_PREFIX}{json.dumps({'type': 'token', 'text': extractive})}\n\n"
-                  payload = _results_payload(req, outcome, extractive, generation_ms=0.0, agentic_trace=agentic_trace)
+                  safe_extractive = sanitize_generation_answer(extractive)
+                  yield f"{_SSE_PREFIX}{json.dumps({'type': 'token', 'text': safe_extractive})}\n\n"
+                  payload = _results_payload(req, outcome, safe_extractive, generation_ms=0.0, agentic_trace=agentic_trace)
                   yield f"{_SSE_PREFIX}{json.dumps({'type': 'done', **payload})}\n\n"
                   return
               context = pipeline.compile_context(outcome.results)
@@ -421,7 +422,6 @@ async def project_generate_event_stream(
                   question=req.question,
                   context=context,
               )
-              from api.services.sse_helpers import is_client_disconnected
               from local_rag.security.stream_pii import StreamingPiiRedactor
 
               t0 = time.perf_counter()
@@ -458,7 +458,7 @@ async def project_generate_event_stream(
               if outcome is None:
                   yield (
                       _SSE_PREFIX
-                      + json.dumps({"type": "error", "error": LLM_UNAVAILABLE_DETAIL})
+                      + json.dumps({"type": "error", "error": LLM_UNAVAILABLE_DETAIL, "detail": LLM_UNAVAILABLE_DETAIL})
                       + "\n\n"
                   )
                   return

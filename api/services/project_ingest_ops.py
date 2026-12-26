@@ -19,7 +19,7 @@ def existing_staged_bytes(uploads: Path) -> int:
     connectors_dir = (uploads / "connectors").resolve()
     total = 0
     for path in uploads.rglob("*"):
-        if not path.is_file():
+        if not path.is_file() or path.name.startswith("."):
             continue
         if path.resolve().is_relative_to(connectors_dir):
             continue

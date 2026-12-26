@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 import anyio
@@ -37,6 +38,7 @@ async def write_upload_stream(
     dest: Path,
     *,
     max_bytes: int | None = None,
+    on_before_commit: Callable[[int, Callable[[], None]], None] | None = None,
 ) -> int:
     """Stream upload to a unique sibling temp file, validate off-loop, and atomically swap."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -56,11 +58,23 @@ async def write_upload_stream(
                 original_suffix=dest.suffix.lower(),
             ),
         )
-        os.replace(tmp_path, dest)
+        if on_before_commit is not None:
+            await anyio.to_thread.run_sync(lambda: _commit_with_hook(tmp_path, dest, total, on_before_commit))
+        else:
+            os.replace(tmp_path, dest)
         return total
     except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise
+
+
+def _commit_with_hook(
+    tmp_path: Path,
+    dest: Path,
+    total: int,
+    on_before_commit: Callable[[int, Callable[[], None]], None],
+) -> None:
+    on_before_commit(total, lambda: os.replace(tmp_path, dest))
 
 
 async def _write_stream_to_disk(

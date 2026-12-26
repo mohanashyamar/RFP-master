@@ -184,8 +184,45 @@ def record_ingest_job_audit(
     )
 
 
-def _cleanup_staged_files(staged_paths: list[str]) -> None:
+def _failed_staged_keep_set(
+    staged_paths: list[str],
+    *,
+    job: dict,
+    result: object | None = None,
+) -> set[str]:
+    """Identify staged file paths that failed so partial ingests keep them for retry."""
+    keep_exact: set[str] = set()
+    keep_names: set[str] = set()
+    outcomes = getattr(result, "file_outcomes", None) or job.get("file_outcomes") or []
+    for entry in outcomes:
+        if isinstance(entry, dict) and entry.get("status") == "failed":
+            p = str(entry.get("path") or "").strip()
+            if p:
+                keep_exact.add(p)
+                keep_exact.add(str(Path(p).resolve()))
+    failed_files = getattr(result, "failed_files", None) or job.get("failed_files") or []
+    for item in failed_files:
+        name = str(item or "").strip()
+        if name:
+            keep_exact.add(name)
+            keep_names.add(Path(name).name)
+    keep: set[str] = set()
     for path_str in staged_paths:
+        p = Path(path_str)
+        if path_str in keep_exact or str(p.resolve()) in keep_exact or p.name in keep_names:
+            keep.add(path_str)
+    return keep
+
+
+def _cleanup_staged_files(
+    staged_paths: list[str],
+    *,
+    keep_paths: set[str] | None = None,
+) -> None:
+    keep = keep_paths or set()
+    for path_str in staged_paths:
+        if path_str in keep:
+            continue
         try:
             Path(path_str).unlink(missing_ok=True)
         except Exception:
@@ -213,9 +250,16 @@ def finalize_ingest_job(
     final_status: str,
     staged_paths: list[str],
     on_success: Callable[[], None] | None,
+    *,
+    result: object | None = None,
 ) -> None:
     if final_status in {"done", "partial"}:
-        _cleanup_staged_files(staged_paths)
+        keep_paths = (
+            _failed_staged_keep_set(staged_paths, job=job, result=result)
+            if final_status == "partial"
+            else None
+        )
+        _cleanup_staged_files(staged_paths, keep_paths=keep_paths)
         _run_post_success_hook(job, lock, on_success)
     with lock:
         if job.get("finished_at") is None:
@@ -438,7 +482,14 @@ def finish_ingest_job(
             )
     finally:
         try:
-            finalize_ingest_job(job, lock, final_status, staged_paths, on_success)
+            finalize_ingest_job(
+                job,
+                lock,
+                final_status,
+                staged_paths,
+                on_success,
+                result=outcome.result,
+            )
         except Exception:
             log.exception("INGEST finalize failed project_id=%s", project_id)
         if resolved_org and project_id:

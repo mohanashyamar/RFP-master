@@ -38,9 +38,12 @@ def _open_store(org_id: str, project_id: str) -> Any | None:
         )
         return None
     if backend in {"pgvector", "qdrant"}:
+        from local_rag.ingest.dimension_guard import assert_dense_store_dimension_compatible
+
         store = open_dense_store_for_project(backend, collection=collection, org_id=org_id)
         if store is None:
             raise ConnectorDenseIndexError(f"Dense store for backend {backend!r} is unavailable.")
+        assert_dense_store_dimension_compatible(store)
         return store
     if backend != "chroma":
         raise ConnectorDenseIndexError(f"Unsupported dense backend {backend!r} for connector sync.")
@@ -139,6 +142,11 @@ def apply_dense_upsert_and_deletes(
                 continue
         fallback_delete_sources.append(source)
 
+    deleted = 0
+    # Delete fallback sources BEFORE upserting so newly upserted chunks for the same source are never deleted.
+    for source in fallback_delete_sources:
+        deleted += _delete_source(store, source, org_id=org_id)
+
     upserted_ids: list[str] = []
     if added_rows:
         from local_rag.ingest.org_quota import reserve_org_chunk_quota
@@ -160,7 +168,6 @@ def apply_dense_upsert_and_deletes(
                 _rollback_ids(store, upserted_ids, org_id=org_id)
                 raise
 
-    deleted = 0
     for stale_ids in stale_ids_by_source.values():
         if not stale_ids:
             continue
@@ -169,8 +176,6 @@ def apply_dense_upsert_and_deletes(
         except TypeError:
             store.delete_by_ids(stale_ids)
         deleted += len(stale_ids)
-    for source in fallback_delete_sources:
-        deleted += _delete_source(store, source, org_id=org_id)
 
     try:
         from local_rag.index.cache_invalidation import invalidate_kb_caches
@@ -179,3 +184,21 @@ def apply_dense_upsert_and_deletes(
     except Exception as exc:  # cache invalidation must not fail the sync
         log.debug("connector sync cache invalidation skipped: %s", exc)
     return deleted
+
+
+def rollback_dense_rows(
+    *,
+    org_id: str,
+    project_id: str,
+    added_rows: list[tuple[str, str, dict[str, Any]]],
+) -> None:
+    """Best-effort compensating delete when BM25 write fails after dense upsert succeeded."""
+    if not added_rows:
+        return
+    try:
+        store = _open_store(org_id, project_id)
+        if store is None:
+            return
+        _rollback_ids(store, [row[0] for row in added_rows], org_id=org_id)
+    except Exception as exc:
+        log.warning("connector sync: compensating dense rollback failed: %s", exc)

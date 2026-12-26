@@ -385,6 +385,7 @@ def _run_connector_sync_locked(
     pending_deletes: list[str] = []
     now_iso = _now_iso()
 
+    seen_external_ids: set[str] = set()
     org_token = set_active_org_id(org_id)
     project_token = set_scoped_project_id(project_id)
     try:
@@ -393,6 +394,7 @@ def _run_connector_sync_locked(
             if not doc.external_id:
                 stats.items_skipped += 1
                 continue
+            seen_external_ids.add(doc.external_id)
             prev = existing_map.get(doc.external_id)
 
             if doc.deleted:
@@ -467,35 +469,78 @@ def _run_connector_sync_locked(
                 )
                 stats.errors.append(safe_err)
 
-        from local_rag.connectors.sync_dense import apply_dense_upsert_and_deletes
+        if full_sync:
+            for ext_id, prev in existing_map.items():
+                if ext_id in seen_external_ids:
+                    continue
+                old_doc_name = str(prev.get("doc_name") or "")
+                if old_doc_name:
+                    removed_doc_names.add(old_doc_name)
+                    try:
+                        p = _connector_upload_path(project_id, connector_id, old_doc_name)
+                        if p.is_file():
+                            p.unlink()
+                    except OSError:
+                        pass
+                pending_deletes.append(ext_id)
+                stats.items_deleted += 1
 
-        # Dense first: if it fails, BM25 is left untouched and the run is recorded as failed.
-        apply_dense_upsert_and_deletes(
-            org_id=org_id,
-            project_id=project_id,
-            removed_doc_names=removed_doc_names,
-            added_rows=added_bm25_rows,
+        from local_rag.connectors.sync_dense import (
+            apply_dense_upsert_and_deletes,
+            rollback_dense_rows,
         )
-        _apply_bm25_upsert_and_deletes(
-            project_id=project_id,
-            removed_doc_names=removed_doc_names,
-            added_rows=added_bm25_rows,
-            org_id=org_id,
-        )
-        for ext_id in pending_deletes:
-            delete_synced_item(
+
+        # Dual-write atomicity: write dense first, then BM25; on BM25 failure, roll back dense rows.
+        dual_write_ok = True
+        try:
+            apply_dense_upsert_and_deletes(
                 org_id=org_id,
                 project_id=project_id,
-                connector_id=connector_id,
-                external_id=ext_id,
+                removed_doc_names=removed_doc_names,
+                added_rows=added_bm25_rows,
             )
-        for item in pending_upserts:
-            upsert_synced_item(
-                org_id=org_id,
-                project_id=project_id,
-                connector_id=connector_id,
-                **item,
+        except Exception as dense_exc:
+            dual_write_ok = False
+            stats.errors.append(
+                redact_secrets_from_text(f"Dense index update failed: {dense_exc}", secret_values)
             )
+        if dual_write_ok:
+            try:
+                _apply_bm25_upsert_and_deletes(
+                    project_id=project_id,
+                    removed_doc_names=removed_doc_names,
+                    added_rows=added_bm25_rows,
+                    org_id=org_id,
+                )
+            except Exception as bm25_exc:
+                dual_write_ok = False
+                rollback_dense_rows(
+                    org_id=org_id,
+                    project_id=project_id,
+                    added_rows=added_bm25_rows,
+                )
+                stats.errors.append(
+                    redact_secrets_from_text(f"BM25 index update failed: {bm25_exc}", secret_values)
+                )
+        if dual_write_ok:
+            for ext_id in pending_deletes:
+                delete_synced_item(
+                    org_id=org_id,
+                    project_id=project_id,
+                    connector_id=connector_id,
+                    external_id=ext_id,
+                )
+            for item in pending_upserts:
+                upsert_synced_item(
+                    org_id=org_id,
+                    project_id=project_id,
+                    connector_id=connector_id,
+                    **item,
+                )
+        else:
+            stats.items_added = 0
+            stats.items_updated = 0
+            stats.items_deleted = 0
     finally:
         reset_scoped_project_id(project_token)
         reset_active_org_id(org_token)
@@ -505,11 +550,12 @@ def _run_connector_sync_locked(
 
     stats.duration_ms = int((time.monotonic() - t0) * 1000)
     finished_at = _now_iso()
+    persisted_cursor = runtime_cfg.cursor if stats.errors else next_cursor
     update_connector_sync_state(
         org_id=org_id,
         project_id=project_id,
         connector_id=connector_id,
-        cursor=next_cursor,
+        cursor=persisted_cursor,
         status=status,
         synced_at=finished_at,
     )

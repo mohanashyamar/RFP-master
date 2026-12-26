@@ -117,9 +117,9 @@ def _flush_logs_to_redis(
 
 
 def _wait_for_embedding_server() -> None:
-    while not embedding_server_ready_for_ingest():
+    while not _shutdown_requested.is_set() and not embedding_server_ready_for_ingest():
         log.info(_EMBED_WAIT_LOG)
-        time.sleep(_EMBED_WAIT_SECONDS)
+        _shutdown_requested.wait(_EMBED_WAIT_SECONDS)
 
 
 def _requeue_job(client, queue_key: str, job_id: str, record, repo: IngestJobRepository) -> None:
@@ -434,6 +434,10 @@ def _process_job(job_id: str, queue_key: str) -> None:
         if record.status in {"done", "partial", "cancelled", "paused", "error"}:
             finalize_ingest_reservation(record.namespace, org_id=record.org_id)
             clear_ingest_cancel_requested(record.namespace, org_id=record.org_id)
+        if record.status in {"done", "partial", "cancelled", "error"}:
+            from api.jobs.ingest_checkpoints import clear_ingest_pause
+
+            clear_ingest_pause(record.namespace, org_id=record.org_id)
 
     _health_state["jobs_processed"] += 1
     _set_worker_health("idle")
@@ -488,9 +492,9 @@ def main() -> None:
     tenant_org = os.getenv("TENANT_NAMESPACE", "").strip()
     if tenant_org:
         log.info("Tenant-scoped ingest worker org=%s", tenant_org)
-    _wait_for_embedding_server()
     signal.signal(signal.SIGTERM, _handle_shutdown_signal)
     signal.signal(signal.SIGINT, _handle_shutdown_signal)
+    _wait_for_embedding_server()
     reconcile_stale_running_jobs(tenant_org=tenant_org or None)
     _consecutive_redis_errors = 0
     while not _shutdown_requested.is_set():

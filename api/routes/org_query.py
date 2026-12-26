@@ -163,9 +163,9 @@ async def query_organization(
                     agentic=req.agentic,
                     agentic_max_steps=req.agentic_max_steps,
                 )
-                from api.middleware.usage_metering import emit_usage_event
+                from api.middleware.usage_metering import schedule_usage_event
 
-                emit_usage_event(org_id=org_id, event_type="generate", metadata={"max_results": req.max_results})
+                schedule_usage_event(org_id=org_id, event_type="generate", metadata={"max_results": req.max_results})
                 _record_query_audit(org_id, req, action="generate")
                 return payload
             payload = await asyncio.to_thread(
@@ -178,9 +178,9 @@ async def query_organization(
                 agentic=req.agentic,
                 agentic_max_steps=req.agentic_max_steps,
             )
-            from api.middleware.usage_metering import emit_usage_event
+            from api.middleware.usage_metering import schedule_usage_event
 
-            emit_usage_event(org_id=org_id, event_type="search", metadata={"max_results": req.max_results})
+            schedule_usage_event(org_id=org_id, event_type="search", metadata={"max_results": req.max_results})
             _record_query_audit(org_id, req, action="search")
             return payload
     except OrgIsolationError as exc:
@@ -239,37 +239,45 @@ async def query_organization_stream(
                 started = time.perf_counter()
                 answer_parts: list[str] = []
                 redactor = StreamingPiiRedactor()
-                async for token in stream_org_generate_tokens(
-                    ctx, question=question, org_id=scope.org_id, scope_node_id=scope.scope_node_id
-                ):
-                    if await is_client_disconnected(request):
-                        return
-                    answer_parts.append(token)
-                    safe_tok = redactor.feed(token)
-                    if safe_tok:
-                        yield f"data: {json.dumps({'type': 'token', 'text': safe_tok})}\n\n"
-                tail_tok = redactor.flush()
-                if tail_tok:
-                    yield f"data: {json.dumps({'type': 'token', 'text': tail_tok})}\n\n"
-                answer = finalize_scoped_answer(answer_parts, ctx)
-                generation_ms = (time.perf_counter() - started) * 1000
-                payload = org_generate_payload(
-                    question=question,
-                    ctx=ctx,
-                    answer=answer,
-                    generation_ms=generation_ms,
-                    org_id=scope.org_id,
-                    scope_node_id=scope.scope_node_id,
-                )
-                yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
-                from api.middleware.usage_metering import emit_usage_event
+                completed = False
+                try:
+                    async for token in stream_org_generate_tokens(
+                        ctx, question=question, org_id=scope.org_id, scope_node_id=scope.scope_node_id
+                    ):
+                        if await is_client_disconnected(request):
+                            return
+                        answer_parts.append(token)
+                        safe_tok = redactor.feed(token)
+                        if safe_tok:
+                            yield f"data: {json.dumps({'type': 'token', 'text': safe_tok})}\n\n"
+                    tail_tok = redactor.flush()
+                    if tail_tok:
+                        yield f"data: {json.dumps({'type': 'token', 'text': tail_tok})}\n\n"
+                    answer = finalize_scoped_answer(answer_parts, ctx)
+                    generation_ms = (time.perf_counter() - started) * 1000
+                    payload = org_generate_payload(
+                        question=question,
+                        ctx=ctx,
+                        answer=answer,
+                        generation_ms=generation_ms,
+                        org_id=scope.org_id,
+                        scope_node_id=scope.scope_node_id,
+                    )
+                    yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
+                    completed = True
+                finally:
+                    from api.middleware.usage_metering import schedule_usage_event
 
-                emit_usage_event(
-                    org_id=scope.org_id,
-                    event_type="generate",
-                    metadata={"route": "org_stream", "max_results": req.max_results},
-                )
-                _record_query_audit(scope.org_id, req, action="generate")
+                    schedule_usage_event(
+                        org_id=scope.org_id,
+                        event_type="generate",
+                        metadata={
+                            "route": "org_stream",
+                            "max_results": req.max_results,
+                            **({"disconnected": True} if not completed else {}),
+                        },
+                    )
+                    _record_query_audit(scope.org_id, req, action="generate")
         except OrgIsolationError as exc:
             log.warning("[org_query] Scope error org=%s: %s", org_id, exc)
             yield f"data: {json.dumps({'type': 'error', 'error': SCOPE_ERROR_DETAIL})}\n\n"
