@@ -19,7 +19,44 @@ export const ensureAccessToken = async () => {
 /** API failures are logged server-side and streamed to LogPanel via SSE. */
 const reportApiFailure = (_path, _method, _status, _message) => {}
 
-const isAuthPath = (url) => String(url).includes('/api/auth/')
+export const AUTH_SESSION_CLEARED_EVENT = 'auth:session-cleared'
+
+export const notifyAuthSessionCleared = () => {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(AUTH_SESSION_CLEARED_EVENT))
+  }
+}
+
+const PUBLIC_AUTH_PREFIXES = [
+  '/api/auth/login',
+  '/api/auth/signup',
+  '/api/auth/refresh',
+  '/api/auth/logout',
+  '/api/auth/lookup',
+  '/api/auth/trial',
+  '/api/auth/public-config',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
+  '/api/auth/otp/',
+  '/api/auth/invitations/',
+  '/api/auth/sso/',
+  '/api/auth/social/providers',
+  '/api/auth/social/start',
+  '/api/auth/social/callback',
+  '/api/auth/social/exchange',
+  '/api/auth/social/link/',
+  '/api/auth/social/verify-email/',
+  '/api/auth/passkey/authenticate',
+  '/api/auth/passkeys/login/',
+]
+
+export const isPublicAuthPath = (url) => {
+  const path = String(url || '').split('?')[0]
+  if (PUBLIC_AUTH_PREFIXES.some((prefix) => path.includes(prefix))) {
+    return true
+  }
+  return path.includes('/api/auth/social/') && path.endsWith('/authorize')
+}
 
 const resolveOrgSnapshot = (headers = {}) => {
   if (headers['X-Org-Id']) return headers['X-Org-Id']
@@ -75,13 +112,14 @@ export const fetchWithAuthRetry = async ({
 
   let res = await doFetch()
 
-  if (res.status === 401 && allowRetry && hasAuthSession() && !isAuthPath(url)) {
+  if (res.status === 401 && allowRetry && hasAuthSession() && !isPublicAuthPath(url)) {
     try {
       await refreshSession()
     } catch (err) {
       const status = err instanceof AuthApiError ? err.status : 0
       if (status === 401 || status === 403) {
         clearAuthSession()
+        notifyAuthSessionCleared()
       }
       await throwFromResponse(res, url, method)
     }

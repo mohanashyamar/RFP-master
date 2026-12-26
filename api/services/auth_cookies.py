@@ -6,10 +6,25 @@ import os
 from urllib.parse import urlparse
 
 from fastapi import HTTPException, Request, Response
+from typing import NoReturn
+
+from api.deps.client_ip import _is_trusted, _trusted_proxies
 
 REFRESH_COOKIE_NAME = "rag_studio_refresh_token"
 REFRESH_COOKIE_PATH = "/api/auth"
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "testserver"})
+
+
+def _is_trusted_proxy_request(request: Request | None) -> bool:
+    """Return True only when the direct TCP peer is listed in TRUSTED_PROXY_IPS/HOSTS."""
+    client = getattr(request, "client", None) if request is not None else None
+    if client is None:
+        return False
+    peer = (getattr(client, "host", None) or "").strip()
+    if not peer:
+        return False
+    exact_ips, networks = _trusted_proxies()
+    return _is_trusted(peer, exact_ips, networks)
 
 
 def is_secure_cookie_request(request: Request | None) -> bool:
@@ -18,13 +33,20 @@ def is_secure_cookie_request(request: Request | None) -> bool:
         return False
     if request is None:
         return True
-    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
-    if forwarded_proto == "https":
-        return True
+    trusted_proxy = _is_trusted_proxy_request(request)
+    if trusted_proxy:
+        forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+        if forwarded_proto == "https":
+            return True
     if getattr(request.url, "scheme", "") == "https":
         return True
-    host_header = (
+    forwarded_host = (
         (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+        if trusted_proxy
+        else ""
+    )
+    host_header = (
+        forwarded_host
         or (request.headers.get("host") or "").strip()
         or (getattr(request.url, "hostname", None) or "")
     )
@@ -69,6 +91,26 @@ def clear_refresh_token_cookie(
     )
 
 
+def clear_refresh_cookie_headers(request: Request | None = None) -> dict[str, str]:
+    """Build Set-Cookie header dict that expires any stale refresh cookie on 401 errors."""
+    tmp = Response()
+    clear_refresh_token_cookie(tmp, request=request)
+    cookie_header = tmp.headers.get("set-cookie")
+    return {"Set-Cookie": cookie_header} if cookie_header else {}
+
+
+def raise_refresh_unauthorized(
+    request: Request | None = None,
+    detail: str = "Invalid or expired refresh token.",
+) -> NoReturn:
+    """Raise HTTP 401 while also clearing any stale refresh cookie on the response."""
+    raise HTTPException(
+        status_code=401,
+        detail=detail,
+        headers=clear_refresh_cookie_headers(request),
+    )
+
+
 def get_refresh_token_from_cookie(request: Request | None) -> str | None:
     """Read the refresh token from the HttpOnly cookie if present."""
     if request is None:
@@ -97,11 +139,18 @@ def verify_cookie_csrf(request: Request | None) -> None:
 
     parsed = urlparse(source)
     source_netloc = (parsed.netloc or "").strip().lower()
+    trusted_host = (
+        request.headers.get("x-forwarded-host")
+        if _is_trusted_proxy_request(request)
+        else None
+    )
     expected_host = _normalized_host(
-        request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+        trusted_host or request.headers.get("host") or ""
     )
     if expected_host and source_netloc and source_netloc != expected_host:
         raise HTTPException(status_code=403, detail="Cross-site auth request blocked.")
+
+
 def resolve_refresh_token(
     request: Request,
     body_token: str | None,

@@ -13,7 +13,7 @@ from local_rag.logger import log
 from local_rag.org.isolation import OrgIsolationError
 from local_rag.runtime.security_flags import get_runtime_security_flags
 from local_rag.security.api_key_hash import hash_api_key_secret
-from local_rag.security.org_roles import API_KEY_ROLE_MEMBER, normalize_api_key_role
+from local_rag.security.org_roles import API_KEY_ROLE_MEMBER, API_KEY_ROLE_READONLY, normalize_api_key_role
 
 _API_KEY_HEADER = "X-API-Key"
 _ADMIN_SCOPE = frozenset({"*"})
@@ -86,6 +86,10 @@ def _parse_scoped_keys(raw: str) -> tuple[dict[str, frozenset[str]], dict[str, d
     return registry, role_maps
 
 
+def _is_sha256_hex(value: str) -> bool:
+    return len(value) == 64 and all(ch in "0123456789abcdefABCDEF" for ch in value)
+
+
 def _match_scope_in_registry(
     provided: str,
     registry: dict[str, frozenset[str]],
@@ -95,12 +99,11 @@ def _match_scope_in_registry(
     matched_scope: frozenset[str] | None = None
     matched_key: str | None = None
     for secret, scope in registry.items():
-        # Env registries store the raw secret. Postgres registries store the hash.
-        is_match = (
-            _keys_match(provided, secret)
-            or _keys_match(provided_hash, secret)
-            or _keys_match(provided_hash, hash_api_key_secret(secret))
-        )
+        # Postgres registries store 64-char hex SHA-256 hashes: never allow pass-the-hash.
+        if _is_sha256_hex(secret):
+            is_match = _keys_match(provided_hash, secret.lower())
+        else:
+            is_match = _keys_match(provided, secret)
         if is_match and matched_scope is None:
             matched_scope = scope
             matched_key = secret
@@ -120,11 +123,11 @@ def load_scoped_api_key_registries() -> tuple[dict[str, frozenset[str]], dict[st
         from local_rag.db.postgres import is_postgres_store_enabled
 
         if is_postgres_store_enabled():
-            from local_rag.security.api_key_cache import load_cached_postgres_api_keys
+            from local_rag.security.api_key_cache import load_cached_postgres_api_key_registries
             from local_rag.security.postgres_api_keys import load_postgres_api_key_registries
 
-            pg_registry, pg_roles = load_postgres_api_key_registries()
-            registry.update(load_cached_postgres_api_keys(lambda: pg_registry))
+            pg_registry, pg_roles = load_cached_postgres_api_key_registries(load_postgres_api_key_registries)
+            registry.update(pg_registry)
             role_maps.update(pg_roles)
             return registry, role_maps
     raw = os.getenv("SMARTD_API_KEYS", "").strip()
@@ -170,12 +173,24 @@ def authenticate_api_key_with_registry(
         scope, matched_key = _match_scope_in_registry(provided, registry)
         if scope is None:
             return None
-        org_roles = roles_by_key.get(matched_key or "", {})
+        raw_roles = roles_by_key.get(matched_key or "")
+        if role_maps is not None:
+            resolved_roles: dict[str, str] = {}
+            for oid in scope:
+                if oid == "*":
+                    continue
+                if raw_roles is not None and oid in raw_roles:
+                    resolved_roles[oid] = raw_roles[oid]
+                else:
+                    # Fail closed when a role-map entry is missing for an org in scope.
+                    resolved_roles[oid] = API_KEY_ROLE_READONLY
+        else:
+            resolved_roles = dict(raw_roles or {})
         if os.getenv("PROJECT_STORE", "").strip().lower() == "postgres":
             from local_rag.security.postgres_api_keys import touch_api_key_last_used
 
             touch_api_key_last_used(hash_api_key_secret(provided))
-        return ApiKeyAuthResult(org_scope=scope, org_roles=dict(org_roles))
+        return ApiKeyAuthResult(org_scope=scope, org_roles=resolved_roles)
     expected = legacy_admin_key()
     if not expected:
         return None

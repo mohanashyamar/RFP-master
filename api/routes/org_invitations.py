@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from api.deps.api_key_scope import assert_caller_may_access_org
-from api.deps.org_role import require_org_members_admin
+from api.deps.org_role import assert_caller_may_assign_org_role, require_org_members_admin
 from api.openapi_responses import RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409, merge_responses
 from api.services.org_invitation_service import (
     InvitationRejected,
@@ -68,6 +68,7 @@ async def list_invitations_api(org_id: str) -> dict[str, Any]:
 async def create_invitation_api(org_id: str, req: CreateInvitationRequest) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
     require_org_members_admin(org_id)
+    assert_caller_may_assign_org_role(org_id, req.role)
     _require_postgres()
     try:
         return create_org_invitation(
@@ -124,6 +125,7 @@ class BulkInvitationsRequest(BaseModel):
 async def bulk_create_invitations_api(org_id: str, req: BulkInvitationsRequest) -> dict[str, Any]:
     assert_caller_may_access_org(org_id)
     require_org_members_admin(org_id)
+    assert_caller_may_assign_org_role(org_id, req.default_role)
     _require_postgres()
     try:
         return bulk_create_org_invitations(
@@ -131,6 +133,7 @@ async def bulk_create_invitations_api(org_id: str, req: BulkInvitationsRequest) 
             csv_text=req.csv,
             invited_by=_actor(),
             default_role=req.default_role,
+            role_guard=lambda target_role: assert_caller_may_assign_org_role(org_id, target_role),
         )
     except InvitationRejected as exc:
         _raise_invitation(exc)

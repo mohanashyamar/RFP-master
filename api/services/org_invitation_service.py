@@ -436,6 +436,7 @@ def bulk_create_org_invitations(
     csv_text: str,
     invited_by: str | None,
     default_role: str = "member",
+    role_guard: Any | None = None,
 ) -> dict[str, Any]:
     """Parse a CSV of email[,role] rows and return per-row outcomes."""
     oid = _require_org(org_id)
@@ -467,6 +468,8 @@ def bulk_create_org_invitations(
             results.append({"row": idx, "email": raw_email, "status": "duplicate", "detail": "Duplicate email in CSV."})
             continue
         seen_emails.add(raw_email)
+        if role_guard is not None:
+            role_guard(raw_role)
         try:
             payload = create_org_invitation(
                 oid,

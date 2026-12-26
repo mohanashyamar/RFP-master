@@ -13,6 +13,7 @@ _REDIS_API_KEY_VER_KEY = "auth:api_key_cache_ver"
 
 _cache_lock = threading.Lock()
 _cached_registry: dict[str, frozenset[str]] | None = None
+_cached_role_maps: dict[str, dict[str, str]] | None = None
 _cached_at: float = 0.0
 _cached_version: str | None = None
 _redis_client: Any = None
@@ -65,33 +66,53 @@ def _ttl_seconds() -> float:
 
 
 def invalidate_api_key_cache() -> None:
-    global _cached_registry, _cached_at, _cached_version
+    global _cached_registry, _cached_role_maps, _cached_at, _cached_version
     with _cache_lock:
         _cached_registry = None
+        _cached_role_maps = None
         _cached_at = 0.0
         _cached_version = None
     _bump_redis_version()
 
 
-def load_cached_postgres_api_keys(loader: Any) -> dict[str, frozenset[str]]:
-    """Return cached registry or reload via loader (callable, no args)."""
-    global _cached_registry, _cached_at, _cached_version
+def _clone_role_maps(role_maps: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+    return {k: dict(v) for k, v in role_maps.items()}
+
+
+def load_cached_postgres_api_key_registries(
+    loader: Any,
+) -> tuple[dict[str, frozenset[str]], dict[str, dict[str, str]]]:
+    """Return cached (registry, role_maps) atomically or reload via loader."""
+    global _cached_registry, _cached_role_maps, _cached_at, _cached_version
     ttl = _ttl_seconds()
     redis_ver = _read_redis_version() if ttl > 0 else None
     now = time.monotonic()
     if ttl > 0:
         with _cache_lock:
             version_ok = redis_ver is None or _cached_version == redis_ver
-            if _cached_registry is not None and version_ok and (now - _cached_at) < ttl:
-                return dict(_cached_registry)
-    fresh = loader()
+            if (
+                _cached_registry is not None
+                and _cached_role_maps is not None
+                and version_ok
+                and (now - _cached_at) < ttl
+            ):
+                return dict(_cached_registry), _clone_role_maps(_cached_role_maps)
+    fresh_registry, fresh_roles = loader()
     with _cache_lock:
         if ttl > 0:
-            _cached_registry = dict(fresh)
+            _cached_registry = dict(fresh_registry)
+            _cached_role_maps = _clone_role_maps(fresh_roles)
             _cached_at = time.monotonic()
             _cached_version = redis_ver
         else:
             _cached_registry = None
+            _cached_role_maps = None
             _cached_at = 0.0
             _cached_version = None
-        return dict(fresh)
+        return dict(fresh_registry), _clone_role_maps(fresh_roles)
+
+
+def load_cached_postgres_api_keys(loader: Any) -> dict[str, frozenset[str]]:
+    """Backward-compatible wrapper returning only the cached registry."""
+    registry, _ = load_cached_postgres_api_key_registries(lambda: (loader(), {}))
+    return registry

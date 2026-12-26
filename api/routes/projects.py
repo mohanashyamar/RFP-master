@@ -53,6 +53,7 @@ from api.deps.admin import require_platform_admin
 from api.deps.org_role import require_api_authenticated
 from api.deps.org_scope import (
     ProjectOrgScope,
+    require_project_admin_in_org,
     require_project_in_org,
     require_project_member_in_org,
     require_project_org_scope_for_member,
@@ -75,6 +76,7 @@ router = APIRouter(prefix="/api/projects", tags=["projects"])
 ScopedProjectId = Annotated[str, Depends(require_project_in_org)]
 ScopedProjectReaderId = Annotated[str, Depends(require_project_reader_in_org)]
 ScopedProjectMemberId = Annotated[str, Depends(require_project_member_in_org)]
+ScopedProjectAdminId = Annotated[str, Depends(require_project_admin_in_org)]
 ScopedProjectOrgScope = Annotated[ProjectOrgScope, Depends(require_project_org_scope_for_member)]
 ScopedProjectReaderOrgScope = Annotated[
     ProjectOrgScope,
@@ -180,9 +182,30 @@ def _manifest_summary(manifest: ProjectManifest) -> dict[str, Any]:
     }
 
 
-@router.get("/archived")
-async def get_archived_projects() -> dict[str, Any]:
-    return {"archived": list_archived_projects()}
+@router.get("/archived", responses=RESPONSE_403)
+async def get_archived_projects(
+    org_id: str | None = None,
+    x_org_id: Annotated[str | None, Header(alias="X-Org-Id")] = None,
+) -> dict[str, Any]:
+    from api.deps.api_key_scope import assert_caller_may_access_org
+    from local_rag.org.context import get_active_org_id
+    from local_rag.workspace.org import project_ids_for_org
+
+    filter_org = (org_id or x_org_id or get_active_org_id() or "").strip() or None
+    allowed: set[str] | None = None
+    if filter_org:
+        assert_caller_may_access_org(filter_org)
+        allowed = set(project_ids_for_org(filter_org))
+    else:
+        require_platform_admin()
+    archived = list_archived_projects()
+    if allowed is not None:
+        archived = [
+            item
+            for item in archived
+            if (item.get("project_id") if isinstance(item, dict) else item) in allowed
+        ]
+    return {"archived": archived}
 
 
 @router.post("/{project_id}/restore", responses=merge_responses(RESPONSE_404, RESPONSE_409, RESPONSE_500))
@@ -328,8 +351,8 @@ async def get_project(project_id: ScopedProjectReaderId) -> dict[str, Any]:
     }
 
 
-@router.delete("/{project_id}", responses=merge_responses(RESPONSE_400, RESPONSE_404))
-async def remove_project(project_id: ScopedProjectMemberId, hard: bool = True) -> dict[str, Any]:
+@router.delete("/{project_id}", responses=merge_responses(RESPONSE_400, RESPONSE_403, RESPONSE_404))
+async def remove_project(project_id: ScopedProjectAdminId, hard: bool = True) -> dict[str, Any]:
     with log_context(project_id=project_id, phase="studio"):
         if load_manifest(project_id) is None:
             raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND_DETAIL)

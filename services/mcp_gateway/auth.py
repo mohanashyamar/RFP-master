@@ -15,7 +15,7 @@ from local_rag.security.api_key_registry import (
     production_requires_api_key,
     resolve_api_key_from_headers,
 )
-from local_rag.security.auth_policy import mfa_enrollment_required
+from local_rag.security.auth_policy import mfa_enrollment_required, password_change_required_for_age
 from local_rag.security.http_request_auth import (
     auth_registry_configured,
     authenticate_api_key_headers,
@@ -65,6 +65,11 @@ class McpAuthMiddleware(BaseHTTPMiddleware):
             from local_rag.security.user_store import get_user_by_id
 
             user = get_user_by_id(claims.user_id)
+            if user is not None and password_change_required_for_age(user):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Password change required.", "code": "must_change_password"},
+                )
             if user is not None and mfa_enrollment_required(user):
                 return JSONResponse(
                     status_code=403,
