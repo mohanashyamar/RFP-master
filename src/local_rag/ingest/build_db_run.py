@@ -561,6 +561,14 @@ def _run_staged_parse_pool(
                         ctx,
                         _record_file_outcome,
                     )
+                for unexecuted_path in to_parse[batch_start + batch_size:]:
+                    _record_parse_worker_failure_helper(
+                        stats,
+                        file_by_path[str(unexecuted_path)],
+                        TimeoutError(f"parse aborted after batch timeout ({parse_timeout_s:.1f}s)"),
+                        ctx,
+                        _record_file_outcome,
+                    )
                 break
     except BaseException:
         _terminate_pool_processes(executor)

@@ -164,10 +164,6 @@ def resolve_social_user(
     if not existing.is_active:
         raise SocialLoginError("failed")
     _reject_force_sso(existing)
-    if existing.password_login_enabled or user_has_social_provider(existing.id, provider):
-        raise SocialLoginError("account_exists")
-    link_social_identity(provider=provider, subject=subject, user_id=existing.id, email=email)
-    if invitation is not None and not existing.is_platform_admin:
-        upsert_user_org_grant(existing.id, invitation.org_id, invitation.role)
-        mark_invitation_accepted(invitation.id)
-    return existing
+    # Never silently auto-link an unlinked OAuth provider to an existing account (even passwordless)
+    # solely by matching email; require explicit account linking/confirmation.
+    raise SocialLoginError("account_exists")

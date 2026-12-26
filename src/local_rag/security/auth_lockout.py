@@ -79,28 +79,87 @@ def _read_bucket(bucket_key: str) -> tuple[int, datetime | None]:
         return _mem_buckets.get(bucket_key, (0, None))
 
 
-def _write_bucket(bucket_key: str, attempts: int, locked_until: datetime | None) -> None:
+def _atomic_increment_password_bucket(bucket_key: str) -> tuple[int, int]:
+    """Atomically increment failed_attempts and compute lockout duration."""
     if is_postgres_store_enabled() and pg_db._pool is not None:
         try:
             with get_postgres_connection(bypass_rls=True) as conn:
                 ensure_schema(conn)
-                conn.execute(
+                row = conn.execute(
                     """
                     INSERT INTO auth_lockouts (bucket_key, failed_attempts, locked_until, updated_at)
-                    VALUES (%s, %s, %s, now())
+                    VALUES (%s, 1, NULL, now())
                     ON CONFLICT (bucket_key) DO UPDATE
-                    SET failed_attempts = EXCLUDED.failed_attempts,
-                        locked_until = EXCLUDED.locked_until,
+                    SET failed_attempts = auth_lockouts.failed_attempts + 1,
+                        locked_until = CASE
+                            WHEN auth_lockouts.failed_attempts + 1 >= 11 THEN now() + interval '900 seconds'
+                            WHEN auth_lockouts.failed_attempts + 1 >= 8 THEN now() + interval '300 seconds'
+                            WHEN auth_lockouts.failed_attempts + 1 >= 5 THEN now() + interval '60 seconds'
+                            ELSE NULL
+                        END,
                         updated_at = now()
+                    RETURNING failed_attempts
                     """,
-                    (bucket_key, attempts, locked_until),
-                )
+                    (bucket_key,),
+                ).fetchone()
                 conn.commit()
-            return
+            if row is not None:
+                attempts = int(row[0])
+                return attempts, _password_lockout_seconds(attempts)
         except Exception as exc:
-            log.debug("[auth_lockout] DB write fallback bucket=%s err=%s", bucket_key[:16], exc)
+            log.debug("[auth_lockout] DB atomic password increment fallback bucket=%s err=%s", bucket_key[:16], exc)
     with _mem_lock:
-        _mem_buckets[bucket_key] = (attempts, locked_until)
+        attempts, _ = _mem_buckets.get(bucket_key, (0, None))
+        next_attempts = attempts + 1
+        duration = _password_lockout_seconds(next_attempts)
+        locked_until = datetime.now(UTC) + timedelta(seconds=duration) if duration > 0 else None
+        _mem_buckets[bucket_key] = (next_attempts, locked_until)
+        return next_attempts, duration
+
+
+def _atomic_increment_mfa_bucket(bucket_key: str) -> tuple[int, bool]:
+    """Atomically increment MFA failed_attempts, resetting if prior lockout expired."""
+    if is_postgres_store_enabled() and pg_db._pool is not None:
+        try:
+            with get_postgres_connection(bypass_rls=True) as conn:
+                ensure_schema(conn)
+                row = conn.execute(
+                    """
+                    INSERT INTO auth_lockouts (bucket_key, failed_attempts, locked_until, updated_at)
+                    VALUES (%s, 1, NULL, now())
+                    ON CONFLICT (bucket_key) DO UPDATE
+                    SET failed_attempts = CASE
+                            WHEN auth_lockouts.locked_until IS NOT NULL AND auth_lockouts.locked_until <= now() THEN 1
+                            ELSE auth_lockouts.failed_attempts + 1
+                        END,
+                        locked_until = CASE
+                            WHEN auth_lockouts.locked_until IS NOT NULL AND auth_lockouts.locked_until <= now() THEN NULL
+                            WHEN auth_lockouts.failed_attempts + 1 >= %s THEN now() + (%s * interval '1 second')
+                            ELSE NULL
+                        END,
+                        updated_at = now()
+                    RETURNING failed_attempts, locked_until
+                    """,
+                    (bucket_key, MFA_MAX_ATTEMPTS, MFA_LOCKOUT_SECONDS),
+                ).fetchone()
+                conn.commit()
+            if row is not None:
+                attempts = int(row[0])
+                locked = row[1] is not None and _as_utc(row[1]) > datetime.now(UTC)
+                return attempts, locked
+        except Exception as exc:
+            log.debug("[auth_lockout] DB atomic MFA increment fallback bucket=%s err=%s", bucket_key[:16], exc)
+    now = datetime.now(UTC)
+    with _mem_lock:
+        attempts, locked_until = _mem_buckets.get(bucket_key, (0, None))
+        if locked_until is not None and locked_until <= now:
+            attempts = 0
+        next_attempts = attempts + 1
+        if next_attempts >= MFA_MAX_ATTEMPTS:
+            _mem_buckets[bucket_key] = (next_attempts, now + timedelta(seconds=MFA_LOCKOUT_SECONDS))
+            return next_attempts, True
+        _mem_buckets[bucket_key] = (next_attempts, None)
+        return next_attempts, False
 
 
 def _delete_bucket(bucket_key: str) -> None:
@@ -136,12 +195,7 @@ def check_password_lockout(email: str) -> LockoutState:
 
 
 def record_password_failure(email: str) -> LockoutState:
-    bucket = _password_bucket(email)
-    attempts, _ = _read_bucket(bucket)
-    next_attempts = attempts + 1
-    duration = _password_lockout_seconds(next_attempts)
-    locked_until = datetime.now(UTC) + timedelta(seconds=duration) if duration > 0 else None
-    _write_bucket(bucket, next_attempts, locked_until)
+    next_attempts, duration = _atomic_increment_password_bucket(_password_bucket(email))
     if duration > 0:
         return LockoutState(locked=True, retry_after_seconds=duration, failed_attempts=next_attempts, remaining_attempts=0)
     return LockoutState(
@@ -172,22 +226,14 @@ def check_mfa_lockout(user_id: str) -> LockoutState:
 
 
 def record_mfa_failure(user_id: str) -> LockoutState:
-    bucket = _mfa_bucket(user_id)
-    attempts, locked_until = _read_bucket(bucket)
-    now = datetime.now(UTC)
-    if locked_until is not None and locked_until <= now:
-        attempts = 0
-    next_attempts = attempts + 1
-    if next_attempts >= MFA_MAX_ATTEMPTS:
-        until = now + timedelta(seconds=MFA_LOCKOUT_SECONDS)
-        _write_bucket(bucket, next_attempts, until)
+    next_attempts, locked = _atomic_increment_mfa_bucket(_mfa_bucket(user_id))
+    if locked:
         return LockoutState(
             locked=True,
             retry_after_seconds=MFA_LOCKOUT_SECONDS,
             failed_attempts=next_attempts,
             remaining_attempts=0,
         )
-    _write_bucket(bucket, next_attempts, None)
     return LockoutState(
         locked=False,
         failed_attempts=next_attempts,

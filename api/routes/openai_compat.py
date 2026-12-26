@@ -21,6 +21,8 @@ from api.services.openai_compat import (
     list_authorized_models,
     openai_error_response,
     prepare_openai_completion_context,
+    resolve_target_model,
+    resolve_verified_org_id,
     stream_chat_completion_events,
 )
 from local_rag.logger import log
@@ -76,7 +78,8 @@ async def list_openai_models(
             authorization=authorization,
             x_api_key=x_api_key,
         )
-        rate_block = await _enforce_openai_rate_limit(caller, org_id=x_org_id)
+        verified_org_id = resolve_verified_org_id(caller, x_org_id=x_org_id)
+        rate_block = await _enforce_openai_rate_limit(caller, org_id=verified_org_id)
         if rate_block is not None:
             return rate_block
         models = list_authorized_models(caller, x_org_id=x_org_id)
@@ -99,7 +102,13 @@ async def create_openai_chat_completion(
             authorization=authorization,
             x_api_key=x_api_key,
         )
-        rate_block = await _enforce_openai_rate_limit(caller, org_id=x_org_id)
+        _project_id, resolved_org_id, _model_id = resolve_target_model(
+            req.model,
+            caller,
+            rag_options=req.rag_options,
+            x_org_id=x_org_id,
+        )
+        rate_block = await _enforce_openai_rate_limit(caller, org_id=resolved_org_id)
         if rate_block is not None:
             return rate_block
         if req.stream:

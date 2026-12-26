@@ -215,24 +215,24 @@ def test_social_signup_rejects_when_self_signup_disabled(
     provision.assert_not_called()
 
 
-def test_social_login_links_passwordless_invited_account() -> None:
+def test_social_login_blocks_silent_auto_link_on_passwordless_account() -> None:
     invited = _user(password_login_enabled=False, password_hash=None)
     with (
         patch("api.services.social_login.get_social_identity", return_value=None, autospec=True),
         patch("api.services.social_login.get_user_by_email", return_value=invited, autospec=True),
         patch("api.services.social_login.get_user_org_grants", return_value=[], autospec=True),
-        patch("api.services.social_login.user_has_social_provider", return_value=False, autospec=True),
         patch("api.services.social_login.link_social_identity", autospec=True) as link,
     ):
-        user = resolve_social_user(
-            provider="google",
-            subject="sub-9",
-            email="person@example.test",
-            email_verified=True,
-            display_name="Person",
-        )
-    assert user.id == "user-1"
-    link.assert_called_once()
+        with pytest.raises(SocialLoginError) as caught:
+            resolve_social_user(
+                provider="google",
+                subject="sub-9",
+                email="person@example.test",
+                email_verified=True,
+                display_name="Person",
+            )
+    assert caught.value.code == "account_exists"
+    link.assert_not_called()
 
 
 def test_social_login_blocks_force_sso_org() -> None:

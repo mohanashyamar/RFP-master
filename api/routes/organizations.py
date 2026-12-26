@@ -15,7 +15,13 @@ from pydantic import BaseModel, Field
 
 from api.deps.admin import require_admin
 from api.deps.api_key_scope import assert_caller_may_access_org
-from api.deps.org_role import require_org_admin, require_org_members_admin, require_org_reader
+from api.deps.org_role import (
+    assert_caller_may_assign_org_role,
+    assert_caller_may_modify_org_member,
+    require_org_admin,
+    require_org_members_admin,
+    require_org_reader,
+)
 from api.openapi_responses import RESPONSE_400, RESPONSE_403, RESPONSE_404, RESPONSE_409, RESPONSE_503, merge_responses
 
 _ORG_ROUTE_RESPONSES = merge_responses(RESPONSE_403, RESPONSE_404)
@@ -362,6 +368,7 @@ async def invite_organization_member(org_id: str, req: InviteOrgMemberRequest) -
     """Create a pending invitation. Password and MCP key fields are ignored."""
     assert_caller_may_access_org(org_id)
     require_org_members_admin(org_id)
+    assert_caller_may_assign_org_role(org_id, req.role)
     from api.services.org_invitation_service import InvitationRejected, create_org_invitation
 
     _require_postgres_for_org_members()
@@ -416,16 +423,38 @@ async def replace_organization_members(org_id: str, req: ReplaceOrgMembersReques
     normalized_desired: list[tuple[str, str, object]] = []
     for item in req.members:
         user_obj = get_user_by_id(item.user_id)
-        if user_obj is None:
-            raise HTTPException(status_code=404, detail=f"User not found: {item.user_id}")
-        role = normalize_user_org_role_for_org(item.role, org_id)
         if item.user_id not in current and not is_platform_admin:
-            if not has_accepted_invitation(org_id, user_obj.email):
+            # Uniform 403 prevents cross-tenant user UUID existence oracle (404 vs 403).
+            if user_obj is None or not has_accepted_invitation(org_id, user_obj.email):
                 raise HTTPException(
                     status_code=403,
                     detail="New members must accept an invitation before being added. Use the invitation endpoint instead.",
                 )
+        if user_obj is None:
+            raise HTTPException(status_code=404, detail=f"User not found: {item.user_id}")
+        try:
+            role = normalize_user_org_role_for_org(item.role, org_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        existing_member = current.get(item.user_id)
+        existing_role = str(existing_member.get("role") or "") if existing_member is not None else None
+        if existing_role != role:
+            assert_caller_may_modify_org_member(
+                org_id,
+                target_user_id=item.user_id,
+                current_role=existing_role,
+                desired_role=role,
+            )
         normalized_desired.append((item.user_id, role, user_obj))
+
+    removed_ids = sorted(current.keys() - desired_ids)
+    for removed_uid in removed_ids:
+        assert_caller_may_modify_org_member(
+            org_id,
+            target_user_id=removed_uid,
+            current_role=str(current[removed_uid].get("role") or ""),
+            desired_role=None,
+        )
 
     current_admin_ids = {
         uid for uid, member in current.items() if str(member.get("role") or "") == USER_ORG_ROLE_ADMIN
@@ -438,8 +467,6 @@ async def replace_organization_members(org_id: str, req: ReplaceOrgMembersReques
             status_code=400,
             detail="Cannot remove or demote the last organization administrator.",
         )
-
-    removed_ids = sorted(current.keys() - desired_ids)
     for user_id in removed_ids:
         from local_rag.security.personal_api_keys import revoke_personal_api_keys_for_user_org
 

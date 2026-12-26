@@ -130,6 +130,25 @@ def _authenticate_jwt_token(token: str) -> CallerAuthContext | None:
     user = get_user_by_id(claims.user_id)
     if user is None:
         return None
+    from local_rag.security.auth_policy import (
+        mfa_enrollment_required,
+        password_change_required_for_age,
+    )
+
+    if snapshot.must_change_password or password_change_required_for_age(user):
+        raise OpenAICompatError(
+            403,
+            "Password change required.",
+            error_type="permission_error",
+            code="must_change_password",
+        )
+    if mfa_enrollment_required(user):
+        raise OpenAICompatError(
+            403,
+            "MFA enrollment required.",
+            error_type="permission_error",
+            code="mfa_enrollment_required",
+        )
     org_scope = frozenset({"*"}) if snapshot.is_platform_admin else snapshot.org_grants
     principal = principal_from_org_roles(
         user_id=user.id,
@@ -234,6 +253,18 @@ def _allowed_org_ids(caller: CallerAuthContext, *, x_org_id: str | None = None) 
             )
         return [requested_org]
     return allowed
+
+
+def resolve_verified_org_id(
+    caller: CallerAuthContext,
+    *,
+    x_org_id: str | None = None,
+) -> str | None:
+    """Validate optional X-Org-Id against caller membership before rate-limiting."""
+    allowed = _allowed_org_ids(caller, x_org_id=x_org_id)
+    if (x_org_id or "").strip():
+        return allowed[0]
+    return allowed[0] if len(allowed) == 1 else None
 
 
 def list_authorized_models(

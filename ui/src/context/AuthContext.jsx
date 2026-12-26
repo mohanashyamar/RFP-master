@@ -2,6 +2,7 @@ import { toast } from 'sonner'
 import PropTypes from 'prop-types'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { clearOrgContext } from '../lib/active-org-id'
+import { AUTH_SESSION_CLEARED_EVENT } from '../lib/api-client'
 import { clearAuthSession, hasAuthSession } from '../lib/auth-session'
 import {
   AuthApiError,
@@ -108,11 +109,25 @@ export const AuthProvider = ({ children }) => {
     return loadProfile()
   }, [loadProfile])
 
+  useEffect(() => {
+    const handleSessionCleared = () => {
+      clearTrialSession()
+      clearOrgContext()
+      setSessionHold(false)
+      setUser(null)
+    }
+    window.addEventListener(AUTH_SESSION_CLEARED_EVENT, handleSessionCleared)
+    return () => window.removeEventListener(AUTH_SESSION_CLEARED_EVENT, handleSessionCleared)
+  }, [])
+
   const logout = useCallback(async () => {
     try {
       await logoutApi()
-    } catch {
-      // Tokens are already cleared. The UI must still leave the signed-in state.
+    } catch (err) {
+      // Surface non-network logout errors in diagnostics while still clearing local state.
+      if (err && err.name !== 'TypeError') {
+        console.warn('Logout request failed:', err)
+      }
     } finally {
       clearTrialSession()
       clearOrgContext()

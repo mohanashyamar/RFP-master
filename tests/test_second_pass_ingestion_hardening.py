@@ -265,3 +265,73 @@ def test_p2_9_utf16_text_and_csv_accepted_while_binary_rejected(tmp_path: Path) 
     binary_fake = tmp_path / "evil.txt"
     binary_fake.write_bytes(b"\x7fELF\x00\x01\x02\x03")
     assert text_binary_payload_reason(binary_fake) is not None
+
+
+def test_staged_parse_pool_timeout_records_unexecuted_subsequent_batches(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FuturesTimeoutError in batch 1 must also record unexecuted files in later batches as failed."""
+    from concurrent.futures import TimeoutError as FuturesTimeoutError
+    from types import SimpleNamespace
+    from local_rag.ingest import build_db_run
+    from local_rag.ingest.build_db_run import IngestRunStats
+
+    files = [tmp_path / f"doc_{i}.txt" for i in range(4)]
+    for f in files:
+        f.write_text("sample content", encoding="utf-8")
+
+    class _FakeFuture:
+        def __init__(self) -> None:
+            self.cancelled = False
+
+        def cancel(self) -> bool:
+            self.cancelled = True
+            return True
+
+    class _FakePool:
+        def __init__(self, *args, **kwargs) -> None:
+            self._processes = {}
+
+        def submit(self, fn, *args, **kwargs):
+            return _FakeFuture()
+
+        def shutdown(self, wait: bool = True, cancel_futures: bool = False) -> None:
+            return None
+
+    monkeypatch.setattr(build_db_run, "ProcessPoolExecutor", _FakePool)
+    monkeypatch.setattr(build_db_run, "_terminate_pool_processes", lambda executor: None)
+    monkeypatch.setattr(
+        build_db_run,
+        "as_completed",
+        lambda futures, timeout=None: (_ for _ in ()).throw(FuturesTimeoutError()),
+    )
+
+    stats = IngestRunStats()
+    stats.total_files = len(files)
+    monkeypatch.setattr(build_db_run, "_parse_file_timeout_seconds", lambda: 5.0)
+    ctx = SimpleNamespace(
+        ingest_source="upload",
+        cancel_token=None,
+        on_progress=None,
+        on_note=None,
+        dry_run=True,
+        staging_roots=[tmp_path],
+        hash_tracker=SimpleNamespace(project_id=None, remove_keys=lambda keys: None),
+    )
+    # worker_count=1 -> batch_size=2 -> batch 1 has files[0..1], batch 2 has files[2..3]
+    build_db_run._run_staged_parse_pool(
+        stats,
+        files,
+        {str(p): p for p in files},
+        len(files),
+        1,
+        None,
+        None,
+        ctx,
+    )
+
+    assert len(stats.failed_files) == 4
+    assert set(stats.failed_files) == {"doc_0.txt", "doc_1.txt", "doc_2.txt", "doc_3.txt"}
+    assert len(stats.errors) == 4
+    assert len(stats.file_outcomes) == 4

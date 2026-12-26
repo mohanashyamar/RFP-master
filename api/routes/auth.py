@@ -12,7 +12,7 @@ from api.deps.admin import require_admin
 from api.deps.auth import AuthenticatedUser, require_authenticated_user
 from local_rag.logger import log
 from api.errors import ErrorCode, problem_detail
-from api.services.auth_cookies import clear_refresh_token_cookie, resolve_refresh_token, set_refresh_token_cookie
+from api.services.auth_cookies import clear_refresh_token_cookie, raise_refresh_unauthorized, resolve_refresh_token, set_refresh_token_cookie
 from local_rag.security.messages import INVALID_CREDENTIALS_DETAIL
 from api.middleware.auth_rate_limit import login_rate_limit_status
 from local_rag.security.rate_limit.service import LoginRateLimitStatus
@@ -539,21 +539,26 @@ def change_password(
 )
 def refresh_tokens(request: Request, response: Response, body: RefreshRequest | None = None) -> TokenResponse:
     _ensure_identity_ready()
-    raw_refresh_token = resolve_refresh_token(request, body.refresh_token if body else None, required=True)
+    try:
+        raw_refresh_token = resolve_refresh_token(request, body.refresh_token if body else None, required=True)
+    except HTTPException as exc:
+        if exc.status_code == 401:
+            raise_refresh_unauthorized(request, str(exc.detail))
+        raise
     record = get_refresh_token_by_plaintext(raw_refresh_token)
     if record is None:
         log.warning("Refresh rejected: unknown token")
-        raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
+        raise_refresh_unauthorized(request)
     if getattr(record, "revoked_at", None) is not None:
         from local_rag.security.user_store import bump_token_version, revoke_all_refresh_tokens_for_user
 
         log.warning("[security] Refresh token reuse detected; revoking all sessions user_id=%s", record.user_id)
         revoke_all_refresh_tokens_for_user(record.user_id)
         bump_token_version(record.user_id)
-        raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
+        raise_refresh_unauthorized(request)
     if not _refresh_token_valid(record):
         log.warning("Refresh rejected: expired token")
-        raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
+        raise_refresh_unauthorized(request)
     user = get_user_by_id(record.user_id)
     if user is None or not user.is_active:
         log.warning("Refresh rejected: account inactive user_id=%s", record.user_id)
@@ -564,7 +569,7 @@ def refresh_tokens(request: Request, response: Response, body: RefreshRequest | 
         log.warning("[security] Concurrent refresh token replay detected; revoking all sessions user_id=%s", record.user_id)
         revoke_all_refresh_tokens_for_user(record.user_id)
         bump_token_version(record.user_id)
-        raise HTTPException(status_code=401, detail="Invalid or expired refresh token.")
+        raise_refresh_unauthorized(request)
     log.debug("Tokens refreshed user_id=%s", user.id)
     from local_rag.security.trial_access import is_trial_user
 

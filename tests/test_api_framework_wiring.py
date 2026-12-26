@@ -107,14 +107,19 @@ def test_ingest_job_state_includes_progress() -> None:
 
 def test_projects_archived_route() -> None:
     from api.routes import projects
+    from local_rag.security.api_key_registry import bind_request_api_key_scope
 
     client = _app_with_router(projects.router)
-    with patch(
-        "api.routes.projects.list_archived_projects",
-        return_value=[{"project_id": "old-lib", "archived_at": "2026-01-01"}],
-        autospec=True,
-    ):
-        response = client.get("/api/projects/archived")
+    bind_request_api_key_scope(frozenset({"*"}))
+    try:
+        with patch(
+            "api.routes.projects.list_archived_projects",
+            return_value=[{"project_id": "old-lib", "archived_at": "2026-01-01"}],
+            autospec=True,
+        ):
+            response = client.get("/api/projects/archived")
+    finally:
+        bind_request_api_key_scope(None)
     assert response.status_code == 200
     assert response.json()["archived"][0]["project_id"] == "old-lib"
 
