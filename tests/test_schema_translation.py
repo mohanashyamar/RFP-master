@@ -23,7 +23,7 @@ def test_absent_in_filter_is_contains_on_every_backend() -> None:
 
     sql, params = translate_index_filter_to_sql(ast)
     assert "jsonb_typeof" in sql
-    assert "ILIKE" in sql
+    assert "string_to_array" in sql
     assert "Vendor B" in params
 
     assert _metadata_matches_where({"absent_in": ["Vendor B", "Vendor C"]}, ast) is True

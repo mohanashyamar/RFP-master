@@ -60,6 +60,44 @@ def _org_id_for_project_ids(project_ids: list[str]) -> str:
     return next(iter(org_ids))
 
 
+def _narrow_where_for_project(
+    where: dict[str, Any] | None,
+    project_id: str,
+) -> dict[str, Any]:
+    """Ensure a worker searching one project cannot return chunks from sibling projects."""
+    scoped_clause: dict[str, Any] = {"project_id": {"$eq": project_id}}
+    if not where:
+        return scoped_clause
+    if "$and" in where and isinstance(where.get("$and"), list):
+        kept = [
+            item
+            for item in where["$and"]
+            if not (isinstance(item, dict) and set(item.keys()) == {"project_id"})
+        ]
+        other = {k: v for k, v in where.items() if k not in {"$and", "project_id"}}
+        clauses = [*kept, scoped_clause]
+        if other:
+            clauses.append(other)
+        return {"$and": clauses} if len(clauses) > 1 else clauses[0]
+    cleaned = {k: v for k, v in where.items() if k != "project_id"}
+    if not cleaned:
+        return scoped_clause
+    return {"$and": [cleaned, scoped_clause]}
+
+
+def _dedupe_scoped_hits(hits: list[ScopedSearchHit]) -> list[ScopedSearchHit]:
+    """Deduplicate merged multi-project hits by chunk_id (or document text), keeping best score."""
+    best: dict[str, ScopedSearchHit] = {}
+    for hit in hits:
+        key = hit.result.chunk_id or f"{hit.project_id}:{hit.result.source}:{hit.result.page}:{hit.result.document}"
+        existing = best.get(key)
+        if existing is None or (hit.result.rerank_score or 0.0) > (existing.result.rerank_score or 0.0):
+            best[key] = hit
+    deduped = list(best.values())
+    deduped.sort(key=lambda h: h.result.rerank_score, reverse=True)
+    return deduped
+
+
 def _search_one_project(
     project_id: str,
     *,
@@ -67,6 +105,7 @@ def _search_one_project(
     per_cap: int,
     where: dict[str, Any] | None,
     query_variants: list[str] | None = None,
+    include_low_confidence: bool = False,
 ) -> tuple[str, list[ScopedSearchHit], str]:
     manifest = load_manifest(project_id)
     if manifest is None:
@@ -87,10 +126,11 @@ def _search_one_project(
             if vectorstore.status().chunk_count == 0:
                 return project_id, [], "empty"
             rag_ctx = RAGContext.for_snapshot(snapshot, manifest_dict)
+            project_where = _narrow_where_for_project(where, project_id)
             outcome = execute_retrieval(
                 query=query,
                 max_results=per_cap,
-                where=where,
+                where=project_where,
                 query_variants=query_variants,
                 ctx=rag_ctx,
             )
@@ -104,10 +144,18 @@ def _search_one_project(
             )
             if outcome.status != "ok":
                 if outcome.status == "no_match":
-                    return project_id, [], "no_match"
+                    low_hits = (
+                        [
+                            ScopedSearchHit(project_id=str(hit.project_id or project_id), result=hit)
+                            for hit in outcome.results
+                        ]
+                        if include_low_confidence and outcome.results
+                        else []
+                    )
+                    return project_id, low_hits, "no_match"
                 return project_id, [], outcome.status
             hits = [
-                ScopedSearchHit(project_id=project_id, result=hit)
+                ScopedSearchHit(project_id=str(hit.project_id or project_id), result=hit)
                 for hit in outcome.results
             ]
             return project_id, hits, "ok" if hits else "no_match"
@@ -125,9 +173,11 @@ def _execute_scoped_search_fanout(
     max_workers: int,
     per_project_max: int | None,
     query_variants: list[str] | None = None,
+    include_low_confidence: bool = False,
 ) -> ScopedSearchOutcome:
     per_cap = per_project_max if per_project_max is not None else max(max_results, 1)
     all_hits: list[ScopedSearchHit] = []
+    low_confidence_hits: list[ScopedSearchHit] = []
     summary = ScopedSearchSummary(
         projects_searched=len(project_ids),
         projects_ok=0,
@@ -143,6 +193,7 @@ def _execute_scoped_search_fanout(
                 per_cap=per_cap,
                 where=where,
                 query_variants=query_variants,
+                include_low_confidence=include_low_confidence,
             )
             for pid in project_ids
         )
@@ -162,6 +213,7 @@ def _execute_scoped_search_fanout(
                         per_cap=per_cap,
                         where=where,
                         query_variants=query_variants,
+                        include_low_confidence=include_low_confidence,
                     )
                 ] = pid
             for future in as_completed(futures):
@@ -172,10 +224,11 @@ def _execute_scoped_search_fanout(
             all_hits.extend(hits)
         elif status in {"empty", "no_match"}:
             summary.projects_empty += 1
+            if include_low_confidence and hits:
+                low_confidence_hits.extend(hits)
         else:
             summary.projects_failed += 1
-    all_hits.sort(key=lambda h: h.result.rerank_score, reverse=True)
-    top_hits = all_hits[:max(1, max_results)]
+    top_hits = _dedupe_scoped_hits(all_hits)[:max(1, max_results)]
     if top_hits:
         return ScopedSearchOutcome(
             status="ok",
@@ -192,10 +245,15 @@ def _execute_scoped_search_fanout(
             project_ids=project_ids,
             summary=summary,
         )
+    fallback_hits = (
+        _dedupe_scoped_hits(low_confidence_hits)[:max(1, max_results)]
+        if include_low_confidence and low_confidence_hits
+        else []
+    )
     return ScopedSearchOutcome(
         status="no_match",
         message="No relevant content found in scoped collections.",
-        hits=[],
+        hits=fallback_hits,
         project_ids=project_ids,
         summary=summary,
     )
@@ -211,6 +269,7 @@ def execute_scoped_search(
     max_workers: int = 4,
     per_project_max: int | None = None,
     query_variants: list[str] | None = None,
+    include_low_confidence: bool = False,
 ) -> ScopedSearchOutcome:
     """Search collections within one organization."""
     if scope_node_id:
@@ -286,4 +345,5 @@ def execute_scoped_search(
         max_workers=max_workers,
         per_project_max=per_project_max,
         query_variants=query_variants,
+        include_low_confidence=include_low_confidence,
     )

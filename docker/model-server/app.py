@@ -121,6 +121,7 @@ class RerankRequest(BaseModel):
     documents: list[str]
     model: str | None = None
     top_n: int = 10
+    instruction: str | None = None
 
 
 class CatalogDownloadRequest(BaseModel):
@@ -232,6 +233,8 @@ def capabilities() -> dict[str, Any]:
 
 @app.post("/embed", dependencies=[Depends(_require_internal_auth)])
 def embed(req: EmbedRequest) -> dict:
+    if not req.inputs:
+        return {"embeddings": []}
     model_id = (req.model or default_embed_id()).strip()
     sem = _get_inference_semaphore()
     with sem:
@@ -242,18 +245,26 @@ def embed(req: EmbedRequest) -> dict:
 
 @app.post("/rerank", dependencies=[Depends(_require_internal_auth)])
 def rerank(req: RerankRequest) -> dict:
+    if not req.documents:
+        return {"results": []}
     model_id = (req.model or default_rerank_id()).strip()
+    effective_query = (
+        f"{req.instruction.strip()}\n{req.query}"
+        if (req.instruction or "").strip()
+        else req.query
+    )
     sem = _get_inference_semaphore()
     with sem:
         cross = _get_reranker(model_id)
-        pairs = [[req.query, doc] for doc in req.documents]
-        scores = cross.predict(pairs).tolist()
+        pairs = [[effective_query, doc] for doc in req.documents]
+        raw_scores = cross.predict(pairs).tolist()
+    scores = [raw_scores] if isinstance(raw_scores, (int, float)) else raw_scores
     ranked = sorted(
         [{"index": idx, "score": float(scores[idx])} for idx in range(len(req.documents))],
         key=lambda row: row["score"],
         reverse=True,
     )
-    return {"results": ranked[: req.top_n]}
+    return {"results": ranked[: max(1, req.top_n)]}
 
 
 @app.post(

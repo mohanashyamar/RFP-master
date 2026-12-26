@@ -96,7 +96,8 @@ def test_rebuild_writes_signed_json_when_encryption_enabled(tmp_path: Path) -> N
     assert json_path.is_file()
     assert not hmac_path.is_file()
     payload = json.loads(json_path.read_text(encoding="utf-8"))
-    assert payload.get("tokenized") == [["plain"]]
+    assert payload.get("tokenized") == []
+    assert payload.get("tokenized_enc")
     assert payload.get("hmac")
 
 

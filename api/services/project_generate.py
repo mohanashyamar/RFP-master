@@ -238,7 +238,8 @@ async def _retrieve_and_build_payload(
         from local_rag.generation.extractive import synthesize_extractive_answer
 
         extractive = synthesize_extractive_answer(req.question, outcome.results)
-        return _results_payload(req, outcome, extractive, generation_ms=gen_ms, agentic_trace=agentic_trace)
+        safe_extractive = sanitize_generation_answer(extractive)
+        return _results_payload(req, outcome, safe_extractive, generation_ms=gen_ms, agentic_trace=agentic_trace)
     return _results_payload(req, outcome, gen_answer, generation_ms=gen_ms, agentic_trace=agentic_trace)
 
 
@@ -286,8 +287,11 @@ async def _run_project_generate_scoped_inner(
     with project_runtime_scope(manifest_obj):
         from local_rag import config as core_config
 
-        core_config.reload_runtime_config()
-        vectorstore.load()
+        def _cold_load() -> None:
+            core_config.reload_runtime_config()
+            vectorstore.load()
+
+        await asyncio.to_thread(_cold_load)
         _ensure_vectorstore_ready()
         return await _retrieve_and_build_payload(
             project_id, req, manifest_dict, warm, where

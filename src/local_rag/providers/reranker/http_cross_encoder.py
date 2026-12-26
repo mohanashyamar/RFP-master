@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import threading
 from copy import deepcopy
 
 import httpx
@@ -62,6 +64,37 @@ class HttpCrossEncoderReranker:
         self._model_id = model_id
         self._model_path = (model_path or "").strip() or model_id
         self._base_url = resolve_reranker_server_url(model_id)
+        self._client_lock = threading.Lock()
+        self._client: httpx.Client | None = None
+        self._client_timeout: float | None = None
+
+    def _get_client(self, timeout: float) -> httpx.Client:
+        with self._client_lock:
+            if self._client is None or self._client_timeout != timeout:
+                if self._client is not None:
+                    try:
+                        self._client.close()
+                    except Exception:
+                        pass
+                self._client = httpx.Client(timeout=timeout)
+                self._client_timeout = timeout
+            return self._client
+
+    def close(self) -> None:
+        with self._client_lock:
+            if self._client is not None:
+                try:
+                    self._client.close()
+                except Exception:
+                    pass
+                self._client = None
+                self._client_timeout = None
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def rerank(
         self,
@@ -90,15 +123,16 @@ class HttpCrossEncoderReranker:
         if clean_instruction:
             payload["instruction"] = clean_instruction
         try:
-            from local_rag.http_retry import post_with_retry_sync
+            from local_rag.providers.embedding.http_retry import post_json_with_retry
 
+            timeout = float(os.getenv("RERANK_HTTP_TIMEOUT_SECONDS", "120") or "120")
             headers = model_server_auth_headers()
-            response = post_with_retry_sync(
+            client = self._get_client(timeout)
+            response = post_json_with_retry(
+                client,
                 url,
-                json=payload,
+                payload=payload,
                 headers=headers or None,
-                timeout=120.0,
-                client_cls=httpx.Client,
             )
             data = response.json()
         except Exception as exc:

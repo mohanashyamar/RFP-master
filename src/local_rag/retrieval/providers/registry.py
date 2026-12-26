@@ -81,40 +81,48 @@ class WeightedProvider:
 def _weight_for_name(name: str, cfg: RetrievalConfig) -> float:
     if name in {"chroma-dense", "pgvector-dense", "qdrant-dense", "qdrant-hybrid"}:
         return cfg.rrf_weight_dense
-    if name == "bm25-sparse":
+    if name in {"bm25-sparse", "elastic-sparse"}:
         return cfg.rrf_weight_sparse
     return 1.0
 
 
+def _build_provider_by_name(name: str) -> RetrievalProvider | None:
+    if name == "chroma-dense":
+        return ChromaDenseProvider(get_db())
+    if name == "bm25-sparse":
+        from local_rag.index.bm25_sidecar import get_bm25_sidecar
+
+        return BM25SparseProvider(get_bm25_sidecar())
+    if name == "elastic-sparse":
+        from local_rag.retrieval.providers.elastic_sparse import ElasticSparseProvider
+
+        return ElasticSparseProvider()
+    if name == "pgvector-dense":
+        from local_rag.retrieval.providers.pgvector_dense import PgVectorDenseProvider
+
+        return PgVectorDenseProvider()
+    if name == "qdrant-dense":
+        from local_rag.retrieval.providers.qdrant_dense import QdrantDenseProvider
+
+        return QdrantDenseProvider()
+    if name == "qdrant-hybrid":
+        from local_rag.retrieval.providers.qdrant_hybrid import QdrantHybridProvider
+
+        return QdrantHybridProvider()
+    return None
+
+
 def build_weighted_providers(cfg: RetrievalConfig) -> list[WeightedProvider]:
     names = _default_provider_names()
-    from local_rag.index.bm25_sidecar import get_bm25_sidecar
-
-    chroma_store = get_db()
-    bm25_binding = get_bm25_sidecar()
-    bm25_binding.reload_payload()
-    registry: dict[str, RetrievalProvider] = {
-        "chroma-dense": ChromaDenseProvider(chroma_store),
-        "bm25-sparse": BM25SparseProvider(bm25_binding),
-    }
-    from local_rag.retrieval.providers.elastic_sparse import ElasticSparseProvider
-    from local_rag.retrieval.providers.pgvector_dense import PgVectorDenseProvider
-    from local_rag.retrieval.providers.qdrant_dense import QdrantDenseProvider
-    from local_rag.retrieval.providers.qdrant_hybrid import QdrantHybridProvider
-
-    registry["elastic-sparse"] = ElasticSparseProvider()
-    registry["pgvector-dense"] = PgVectorDenseProvider()
-    registry["qdrant-dense"] = QdrantDenseProvider()
-    registry["qdrant-hybrid"] = QdrantHybridProvider()
     out: list[WeightedProvider] = []
     for name in names:
-        provider = registry.get(name)
+        provider = _build_provider_by_name(name)
         if provider is None:
             log.warning("[retrieval] Unknown provider skipped name=%s", name)
             continue
         out.append(WeightedProvider(provider=provider, weight=_weight_for_name(name, cfg)))
     if not out:
-        out.append(WeightedProvider(provider=ChromaDenseProvider(chroma_store), weight=cfg.rrf_weight_dense))
+        out.append(WeightedProvider(provider=ChromaDenseProvider(get_db()), weight=cfg.rrf_weight_dense))
     return out
 
 

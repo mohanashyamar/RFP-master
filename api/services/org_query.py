@@ -6,7 +6,11 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES, resolve_generation_api_status
+from local_rag.generation.status import (
+    RETRIEVAL_NO_LLM_STATUSES,
+    no_llm_status_answer,
+    resolve_generation_api_status,
+)
 from local_rag.org.request_scope import (  # re-exported for API routes and MCP
     OrgScopeContext,
     org_request_scope,
@@ -167,10 +171,10 @@ def _execute_org_agentic_search(
         hits=hits,
         project_ids=list(scope.project_ids),
         summary=ScopedSearchSummary(
-            total_projects=len(scope.project_ids),
-            searched_projects=len(scope.project_ids),
-            matched_projects=len({h.project_id for h in hits if h.project_id}),
-            total_hits=len(hits),
+            projects_searched=len(scope.project_ids),
+            projects_ok=len({h.project_id for h in hits if h.project_id}),
+            projects_empty=max(0, len(scope.project_ids) - len({h.project_id for h in hits if h.project_id})),
+            projects_failed=0,
         ),
         retrieval_meta=agentic_res.outcome.metadata,
     )
@@ -186,6 +190,7 @@ def run_org_search(
     query_variants: list[str] | None = None,
     agentic: bool = False,
     agentic_max_steps: int = 3,
+    include_low_confidence: bool = False,
 ) -> dict[str, Any]:
     if not scope.project_ids:
         log.warning("Org search scope is empty org_id=%s scope_node_id=%s", scope.org_id, scope.scope_node_id)
@@ -219,6 +224,7 @@ def run_org_search(
                 where=where,
                 scope_node_id=scope.scope_node_id,
                 query_variants=query_variants,
+                include_low_confidence=include_low_confidence,
             )
     except Exception as exc:
         log.error("Org search failed org_id=%s scope_node_id=%s error=%s", scope.org_id, scope.scope_node_id, exc, exc_info=True)
@@ -347,6 +353,9 @@ def org_generate_payload(
                 "doc_type": hit.result.doc_type,
                 "page": hit.result.page,
                 "score": hit.result.rerank_score,
+                "vector_score": float(getattr(hit.result, "vector_score", 0.0) or 0.0),
+                "rerank_score": float(getattr(hit.result, "rerank_score", 0.0) or 0.0),
+                "chunk_id": str(getattr(hit.result, "chunk_id", "") or ""),
                 "bboxes": list(getattr(hit.result, "bboxes", None) or []),
                 "section_heading": str(getattr(hit.result, "section_heading", "") or ""),
             }

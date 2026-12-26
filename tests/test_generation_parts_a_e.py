@@ -54,7 +54,7 @@ def test_pipeline_skips_llm_on_kb_not_ready() -> None:
                 result = await pipeline.retrieve_and_generate(question="hi")
         mock_llm.assert_not_called()
         assert abs(result.generation_ms - 0.0) < 1e-9
-        assert "not found" in (result.answer or "").lower()
+        assert "not ready" in (result.answer or "").lower()
 
     asyncio.run(_run())
 

@@ -335,6 +335,8 @@ def _search_org_knowledge_impl(
         return deny
     if deny := assert_mcp_org_reader(org_id):
         return deny
+    if len(query or "") > 4000:
+        return "[ERROR] query must be at most 4000 characters."
     max_results = min(max(1, max_results), _FINAL_TOP_N)
     log.info(
         "search_org_knowledge org_id=%s query=%r max_results=%s",
@@ -353,6 +355,7 @@ def _search_org_knowledge_impl(
                 query=query,
                 max_results=max_results,
                 where=where,
+                include_low_confidence=True,
             )
     except OrgIsolationError as exc:
         return f"[ERROR] {exc}"

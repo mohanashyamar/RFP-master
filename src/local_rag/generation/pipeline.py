@@ -15,7 +15,11 @@ from local_rag.generation.config import (
     generation_from_manifest,
     validate_generation_config,
 )
-from local_rag.generation.status import GENERATION_FAILED_PREFIX, RETRIEVAL_NO_LLM_STATUSES
+from local_rag.generation.status import (
+    GENERATION_FAILED_PREFIX,
+    RETRIEVAL_NO_LLM_STATUSES,
+    no_llm_status_answer,
+)
 from local_rag.generation.prompts import build_user_message, merge_prompts_from_files
 from local_rag.generation.runtime import generation_llm_env
 from local_rag.generation.grounding import apply_grounding_check
@@ -100,18 +104,18 @@ class GenerationPipeline:
     def config(self) -> GenerationConfig:
         return self._config
 
-    def compile_context(self, ranked: list[Any]) -> str:
+    def _trim_for_context(self, ranked: list[Any]) -> list[Any]:
+        if not ranked:
+            return []
         from local_rag.formatting.token_budget import trim_results_to_token_budget
+
+        formatter = get_context_formatter(self._config.context_profile)
+        return trim_results_to_token_budget(ranked, formatter=formatter)
+
+    def compile_context(self, ranked: list[Any]) -> str:
         from local_rag.formatting.xml_delimited import compile_xml_context
 
-        if not ranked:
-            return compile_xml_context(
-                ranked,
-                profile_id=self._config.context_profile,
-                collection_configs=self._resolved.collection_prompts,
-            )
-        formatter = get_context_formatter(self._config.context_profile)
-        trimmed = trim_results_to_token_budget(ranked, formatter=formatter)
+        trimmed = self._trim_for_context(ranked)
         return compile_xml_context(
             trimmed,
             profile_id=self._config.context_profile,
@@ -138,7 +142,7 @@ class GenerationPipeline:
         if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
             return GenerateResult(
                 question=question,
-                answer="Information not found in knowledge base.",
+                answer=no_llm_status_answer(outcome.status, outcome.message),
                 outcome=outcome,
                 context="",
                 generation_ms=0.0,
@@ -153,8 +157,15 @@ class GenerationPipeline:
                 generation_ms=0.0,
                 citations=[],
             )
-        context = self.compile_context(outcome.results)
-        citations = _citations_from_results(outcome.results)
+        trimmed_results = self._trim_for_context(outcome.results)
+        from local_rag.formatting.xml_delimited import compile_xml_context
+
+        context = compile_xml_context(
+            trimmed_results,
+            profile_id=self._config.context_profile,
+            collection_configs=self._resolved.collection_prompts,
+        )
+        citations = _citations_from_results(trimmed_results)
         user_message = build_user_message(
             user_template=self._config.user_template,
             question=question,
@@ -206,7 +217,8 @@ class GenerationPipeline:
     ) -> AsyncIterator[str]:
         """Retrieve context then stream LLM tokens."""
         from local_rag.core.active_context import get_active_context
-        outcome = execute_retrieval(
+        outcome = await asyncio.to_thread(
+            execute_retrieval,
             query=question,
             max_results=max_results,
             where=where,
@@ -214,7 +226,7 @@ class GenerationPipeline:
             ctx=self._ctx or get_active_context(),
         )
         if outcome.status in RETRIEVAL_NO_LLM_STATUSES:
-            yield "Information not found in knowledge base."
+            yield no_llm_status_answer(outcome.status, outcome.message)
             return
         if not self._config.enabled:
             return

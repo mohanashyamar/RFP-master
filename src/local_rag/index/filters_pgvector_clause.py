@@ -85,13 +85,16 @@ def translate_metadata_predicate(
                 clauses.append(f"{table_alias}.metadata->>%s = %s")
                 params.extend([key, str(predicate["$eq"])])
         elif op == "$contains":
-            needle = str(predicate["$contains"])
-            escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            needle = str(predicate["$contains"]).strip()
             clauses.append(
-                f"((jsonb_typeof({table_alias}.metadata->%s) = 'array' AND {table_alias}.metadata->%s ? %s) "
-                f"OR (jsonb_typeof({table_alias}.metadata->%s) <> 'array' AND {table_alias}.metadata->>%s ILIKE %s ESCAPE '\\'))"
+                f"((jsonb_typeof({table_alias}.metadata->%s) = 'array' "
+                f"AND EXISTS (SELECT 1 FROM jsonb_array_elements_text({table_alias}.metadata->%s) AS _elem "
+                f"WHERE lower(btrim(_elem)) = lower(%s))) "
+                f"OR (jsonb_typeof({table_alias}.metadata->%s) <> 'array' "
+                f"AND EXISTS (SELECT 1 FROM unnest(string_to_array(COALESCE({table_alias}.metadata->>%s, ''), ',')) AS _part "
+                f"WHERE lower(btrim(_part)) = lower(%s))))"
             )
-            params.extend([key, key, needle, key, key, f"%{escaped}%"])
+            params.extend([key, key, needle, key, key, needle])
         elif op == "$in":
             values = validate_in_values(predicate.get("$in"), field=key, op="$in")
             if not values:

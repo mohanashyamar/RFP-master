@@ -14,6 +14,7 @@ export const EMPTY_SEARCH_FILTERS = {
   filter_group_label: '',
   filter_absent_in: '',
   filter_period: '',
+  filter_corpus_tags: null,
 }
 
 export const TABULAR_SEARCH_FILTER_FIELDS = [
@@ -37,6 +38,17 @@ export const isTabularSearchContext = (filters = {}) => {
 export const buildFilterPayload = (filters = {}) => {
   const payload = {}
   Object.entries(filters).forEach(([key, value]) => {
+    if (value == null) return
+    if (typeof value === 'object' && !Array.isArray(value)) {
+      const cleaned = {}
+      Object.entries(value).forEach(([tagKey, tagVal]) => {
+        const k = String(tagKey || '').trim()
+        const v = String(tagVal ?? '').trim()
+        if (k && v) cleaned[k] = v
+      })
+      if (Object.keys(cleaned).length > 0) payload[key] = cleaned
+      return
+    }
     const text = String(value || '').trim()
     if (text) payload[key] = text
   })

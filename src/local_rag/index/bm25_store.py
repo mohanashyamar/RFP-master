@@ -14,6 +14,7 @@ from local_rag.db_crypto import (
     decrypt_documents_batch,
     decrypt_metadata,
     decrypt_text,
+    encrypt_text,
     is_db_encryption_enabled,
     prepare_storage_batch,
 )
@@ -81,13 +82,23 @@ def _write_json_corpus(
     metadatas: list[dict],
     tokenized: list[list[str]],
 ) -> None:
-    payload = {
-        "version": 2,
-        "ids": ids,
-        "documents": documents,
-        "metadatas": metadatas,
-        "tokenized": tokenized,
-    }
+    if is_db_encryption_enabled():
+        payload: dict[str, Any] = {
+            "version": 3,
+            "ids": ids,
+            "documents": documents,
+            "metadatas": metadatas,
+            "tokenized": [],
+            "tokenized_enc": encrypt_text(json.dumps(tokenized, ensure_ascii=False)),
+        }
+    else:
+        payload = {
+            "version": 2,
+            "ids": ids,
+            "documents": documents,
+            "metadatas": metadatas,
+            "tokenized": tokenized,
+        }
     # Sign the payload before adding the hmac field so the signature covers a
     # deterministic serialisation (sort_keys guarantees stable key order).
     inner_text = json.dumps(payload, ensure_ascii=False, sort_keys=True)
@@ -268,6 +279,8 @@ def search_bm25_payload(
     if not payload or n_results <= 0:
         return []
     tokenized_query = tokenize_for_bm25(query)
+    if not tokenized_query:
+        return []
     bm25 = payload["index"]
     ids_list = payload.get("ids") or []
     metas = payload.get("metadatas") or []
