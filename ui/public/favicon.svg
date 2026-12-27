@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Nexus RAG Platform">
+  <defs>
+    <linearGradient id="nexus-favicon-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4F46E5"/>
+      <stop offset="0.52" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#7C3AED"/>
+    </linearGradient>
+    <linearGradient id="nexus-favicon-sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="nexus-favicon-clip"><rect width="64" height="64" rx="15"/></clipPath>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#nexus-favicon-bg)"/>
+  <g clip-path="url(#nexus-favicon-clip)">
+    <rect width="64" height="64" fill="url(#nexus-favicon-sheen)"/>
+    <ellipse cx="14" cy="-6" rx="40" ry="22" fill="#FFFFFF" fill-opacity="0.1"/>
+  </g>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/>
+  <g stroke-width="5.2" stroke-linecap="round">
+    <line x1="20.5" y1="18.5" x2="20.5" y2="45.5" stroke="#E0E7FF" stroke-opacity="0.92"/>
+    <line x1="43.5" y1="18.5" x2="43.5" y2="45.5" stroke="#E0E7FF" stroke-opacity="0.92"/>
+    <line x1="20.5" y1="18.5" x2="43.5" y2="45.5" stroke="#FFFFFF"/>
+  </g>
+  <circle cx="20.5" cy="18.5" r="6.2" fill="#FFFFFF"/>
+  <circle cx="20.5" cy="45.5" r="6.2" fill="#FFFFFF"/>
+  <circle cx="43.5" cy="18.5" r="6.2" fill="#FFFFFF"/>
+  <circle cx="43.5" cy="45.5" r="6.2" fill="#FFFFFF"/>
+</svg>

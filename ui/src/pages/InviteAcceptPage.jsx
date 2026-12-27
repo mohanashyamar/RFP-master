@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { BrandLogo } from '../components/BrandLogo'
 import { Button } from '../components/ui/button'
 import { useAuth } from '../context/AuthContext'
 import { useSafeNavigate } from '../hooks/useSafeNavigate'
@@ -157,9 +158,7 @@ const InviteAcceptPage = () => {
     <div className="min-h-screen bg-gradient-to-b from-indigo-50 via-slate-50 to-white flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-lg shadow-indigo-100/60">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-indigo-600 text-white text-sm font-semibold">
-            RS
-          </div>
+          <BrandLogo size={40} className="shrink-0 rounded-[23%] shadow-sm shadow-indigo-200/70" />
           <div>
             <h1 className="text-xl font-semibold text-slate-900">{STUDIO_TITLE}</h1>
             <p className="text-sm text-slate-600">Accept your invitation</p>
