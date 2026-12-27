@@ -19,4 +19,7 @@ def set_active_org_id(org_id: str | None) -> contextvars.Token[str | None]:
 
 
 def reset_active_org_id(token: contextvars.Token[str | None]) -> None:
-    _active_org_id.reset(token)
+    try:
+        _active_org_id.reset(token)
+    except ValueError:
+        _active_org_id.set(None)

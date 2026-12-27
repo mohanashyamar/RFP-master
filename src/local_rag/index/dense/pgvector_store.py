@@ -366,17 +366,18 @@ class PgVectorDenseStore:
             return []
         provider = self._embedding_provider()
         vector = validate_vector(provider.embed_query(query), label="query embedding")
+        dim = len(vector)
         where_sql, params = translate_index_filter_to_sql(filters, table_alias="c")
         vector_literal = self._vector_literal(vector)
         sql = f"""
             SELECT c.chunk_id, c.document_text, c.metadata,
-                   1 - (c.embedding <=> %s::vector) AS score
+                   1 - (c.embedding::vector({dim}) <=> %s::vector({dim})) AS score
             FROM {self._table} c
-            WHERE c.collection = %s AND c.org_id = %s AND ({where_sql})
-            ORDER BY c.embedding <=> %s::vector
+            WHERE c.collection = %s AND c.org_id = %s AND c.embedding_dim = %s AND ({where_sql})
+            ORDER BY c.embedding::vector({dim}) <=> %s::vector({dim})
             LIMIT %s
         """
-        bind = [vector_literal, self._collection, oid, *params, vector_literal, top_k]
+        bind = [vector_literal, self._collection, oid, dim, *params, vector_literal, top_k]
         hits: list[SearchResult] = []
         with self._connection(org_id=oid) as conn:
             rows = conn.execute(sql, bind).fetchall()

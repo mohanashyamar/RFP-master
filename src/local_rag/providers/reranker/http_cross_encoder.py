@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from copy import deepcopy
 
 import httpx
@@ -9,6 +10,7 @@ import httpx
 from local_rag.index.types import SearchResult
 from local_rag.logger import log
 from local_rag.models.routing import model_server_auth_headers, resolve_model_endpoint, resolve_reranker_server_url
+from local_rag.providers.timeout_http_client import TimeoutPooledHttpClient
 
 _PASSAGE_MAX_CHARS = 1800
 
@@ -62,6 +64,19 @@ class HttpCrossEncoderReranker:
         self._model_id = model_id
         self._model_path = (model_path or "").strip() or model_id
         self._base_url = resolve_reranker_server_url(model_id)
+        self._http = TimeoutPooledHttpClient(lambda timeout: httpx.Client(timeout=timeout))
+
+    def _get_client(self, timeout: float) -> httpx.Client:
+        return self._http.get(timeout)
+
+    def close(self) -> None:
+        self._http.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def rerank(
         self,
@@ -90,15 +105,16 @@ class HttpCrossEncoderReranker:
         if clean_instruction:
             payload["instruction"] = clean_instruction
         try:
-            from local_rag.http_retry import post_with_retry_sync
+            from local_rag.providers.embedding.http_retry import post_json_with_retry
 
+            timeout = float(os.getenv("RERANK_HTTP_TIMEOUT_SECONDS", "120") or "120")
             headers = model_server_auth_headers()
-            response = post_with_retry_sync(
+            client = self._get_client(timeout)
+            response = post_json_with_retry(
+                client,
                 url,
-                json=payload,
+                payload=payload,
                 headers=headers or None,
-                timeout=120.0,
-                client_cls=httpx.Client,
             )
             data = response.json()
         except Exception as exc:

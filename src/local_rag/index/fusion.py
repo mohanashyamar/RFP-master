@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 
 from local_rag.index.types import SearchResult
 
@@ -17,12 +18,28 @@ def result_fusion_key(hit: SearchResult) -> str:
 
 def merge_rrf_candidate(existing: SearchResult | None, incoming: SearchResult) -> SearchResult:
     if existing is None:
-        return incoming
-    if incoming.chunk_id and not existing.chunk_id:
-        existing.chunk_id = incoming.chunk_id
-    if incoming.rerank_text and not existing.rerank_text:
-        existing.rerank_text = incoming.rerank_text
-    return existing
+        return replace(incoming, bboxes=list(incoming.bboxes))
+    merged = existing
+    if incoming.chunk_id and not merged.chunk_id:
+        merged.chunk_id = incoming.chunk_id
+    if incoming.rerank_text and not merged.rerank_text:
+        merged.rerank_text = incoming.rerank_text
+    if incoming.bboxes and not merged.bboxes:
+        merged.bboxes = list(incoming.bboxes)
+    if incoming.section_heading and not merged.section_heading:
+        merged.section_heading = incoming.section_heading
+    if incoming.corpus_type and not merged.corpus_type:
+        merged.corpus_type = incoming.corpus_type
+    if incoming.project_id and not merged.project_id:
+        merged.project_id = incoming.project_id
+    if incoming.access_mode == "restricted" and merged.access_mode != "restricted":
+        merged.access_mode = incoming.access_mode
+        merged.access_read = incoming.access_read
+    elif incoming.access_read and not merged.access_read:
+        merged.access_read = incoming.access_read
+    if incoming.pii_detected and not merged.pii_detected:
+        merged.pii_detected = incoming.pii_detected
+    return merged
 
 
 def align_sparse_chunk_ids_from_dense(
@@ -53,10 +70,16 @@ def weighted_rrf_fusion_multi(
     for hits, weight in ranked_lists:
         if weight <= 0:
             continue
-        for rank, hit in enumerate(hits, start=1):
+        seen_in_list: set[str] = set()
+        effective_rank = 0
+        for hit in hits:
             key = result_fusion_key(hit)
-            scores[key] = scores.get(key, 0.0) + weight * (1.0 / (k + rank))
             items[key] = merge_rrf_candidate(items.get(key), hit)
+            if key in seen_in_list:
+                continue
+            seen_in_list.add(key)
+            effective_rank += 1
+            scores[key] = scores.get(key, 0.0) + weight * (1.0 / (k + effective_rank))
     ranked_keys = sorted(scores.keys(), key=lambda x: scores[x], reverse=True)
     final_results: list[SearchResult] = []
     for key in ranked_keys:

@@ -29,12 +29,17 @@ def _org_prompt_digest(org_id: str) -> str:
     if not oid:
         return ""
     try:
-        from local_rag.prompt.store import load_org_prompt_config
+        from local_rag.db.org_prompt_config_store import get_org_prompt_config
 
-        cfg = load_org_prompt_config(oid)
+        cfg = get_org_prompt_config(oid)
         if cfg is None:
             return ""
-        payload = cfg.to_dict() if hasattr(cfg, "to_dict") else repr(cfg)
+        if hasattr(cfg, "to_dict"):
+            payload = cfg.to_dict()
+        elif hasattr(cfg, "__dict__"):
+            payload = dict(vars(cfg))
+        else:
+            payload = repr(cfg)
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
         ).hexdigest()[:12]

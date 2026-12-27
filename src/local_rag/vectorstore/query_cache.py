@@ -17,7 +17,10 @@ _DEFAULT_TTL_SECONDS = 300.0
 
 
 def _clone_hits(hits: list[SearchResult]) -> list[SearchResult]:
-    return [replace(hit) for hit in hits]
+    return [
+        replace(hit, bboxes=[dict(box) for box in (hit.bboxes or [])])
+        for hit in hits
+    ]
 
 
 def query_cache_enabled() -> bool:

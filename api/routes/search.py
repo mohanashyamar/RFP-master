@@ -11,8 +11,9 @@ from __future__ import annotations
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from local_rag.logger import log, log_context
+from local_rag.security.api_key_registry import get_request_api_key_scope
 
 from api.deps.org_request import legacy_org_from_header, org_scoped_execution
 from api.errors import raise_from_exception
@@ -20,6 +21,19 @@ from api.models import SearchRequest, SearchResponse, ChunkResult
 from api.openapi_responses import RESPONSE_410, RESPONSE_503, merge_responses
 
 router = APIRouter(prefix="/api", tags=["search"])
+
+
+def _assert_legacy_search_allowed() -> None:
+    scope = get_request_api_key_scope()
+    if scope is None or "*" in scope:
+        return
+    raise HTTPException(
+        status_code=403,
+        detail=(
+            "Legacy /api/search endpoint is disabled for org-scoped API keys. "
+            "Use /api/projects/{project_id}/search or /api/organizations/{org_id}/search."
+        ),
+    )
 
 
 @router.post(
@@ -43,6 +57,7 @@ async def search(
     )
     from local_rag.org.isolation import OrgIsolationError
 
+    _assert_legacy_search_allowed()
     with org_scoped_execution(org_id) as scope:
         filters = OrgQueryFilters(
             filter_source=req.filter_source,

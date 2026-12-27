@@ -378,7 +378,7 @@ def test_generation_skips_llm_on_kb_not_ready() -> None:
             ),
         ):
             result = await pipeline.retrieve_and_generate(question="hi")
-        assert "Information not found" in (result.answer or "")
+        assert "not ready" in (result.answer or "").lower()
         assert result.generation_ms == 0
 
     asyncio.run(_run())

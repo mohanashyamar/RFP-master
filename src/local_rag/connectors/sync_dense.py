@@ -179,7 +179,9 @@ def apply_dense_upsert_and_deletes(
 
     try:
         from local_rag.index.cache_invalidation import invalidate_kb_caches
+        from local_rag.vectorstore.revision import bump_kb_revision_marker
 
+        bump_kb_revision_marker()
         invalidate_kb_caches(project_id=project_id)
     except Exception as exc:  # cache invalidation must not fail the sync
         log.debug("connector sync cache invalidation skipped: %s", exc)

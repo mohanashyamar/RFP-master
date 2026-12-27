@@ -8,6 +8,22 @@ import re
 from local_rag.logger import log
 
 _WORD_RE = re.compile(r"[a-z0-9]{4,}|(?:[^\x00-\x7f\W_]|[\u0300-\u036f\u0591-\u05c7\u0610-\u065f\u0670\u0900-\u0d7f]){2,}", re.IGNORECASE | re.UNICODE)
+_ABSTENTION_PHRASES = (
+    "information not found in knowledge base",
+    "not found in the knowledge base",
+    "not found in knowledge base",
+    "cannot be answered from the provided",
+    "does not contain enough information",
+    "no relevant information found",
+    "not mentioned in the provided",
+)
+
+
+def _is_abstention_answer(answer: str) -> bool:
+    low = (answer or "").strip().lower()
+    if not low:
+        return True
+    return any(phrase in low for phrase in _ABSTENTION_PHRASES)
 
 
 def _token_set(text: str) -> set[str]:
@@ -68,6 +84,8 @@ def finalize_generated_answer(answer: str | None, context: str) -> str | None:
 def apply_grounding_check(answer: str, context: str) -> tuple[str, bool]:
     """Append a warning when the answer is weakly grounded in context."""
     if not _grounding_check_enabled():
+        return answer, True
+    if _is_abstention_answer(answer):
         return answer, True
     try:
         min_ratio = float(os.getenv("GROUNDING_MIN_RATIO", "0.12"))

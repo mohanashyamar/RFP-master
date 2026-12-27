@@ -6,7 +6,7 @@ Shared adaptive retrieval orchestration for API and MCP callers.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, is_dataclass, replace
 
 from local_rag import vectorstore
 from local_rag.core.context import RAGContext
@@ -216,9 +216,15 @@ def _rerank_with_fallback(
 def _vector_only_ranking(raw_results: list, *, top_n: int) -> list:
     ordered = sorted(raw_results, key=lambda hit: getattr(hit, "vector_score", 0.0), reverse=True)
     limited = ordered[: max(1, top_n)]
+    out: list = []
     for hit in limited:
-        hit.rerank_score = getattr(hit, "vector_score", 0.0)
-    return limited
+        score = getattr(hit, "vector_score", 0.0)
+        if is_dataclass(hit):
+            out.append(replace(hit, rerank_score=score))
+        else:
+            hit.rerank_score = score
+            out.append(hit)
+    return out
 
 
 def _passes_confidence_gate(
@@ -238,7 +244,13 @@ def _passes_confidence_gate(
     if top_score >= threshold:
         return True
     margin = confidence_margin
-    if len(ranked) >= 2 and (top_score - ranked[1].rerank_score) >= margin:
+    min_floor = max(0.0, threshold * 0.5)
+    if (
+        margin > 0
+        and top_score >= min_floor
+        and len(ranked) >= 2
+        and (top_score - ranked[1].rerank_score) >= margin
+    ):
         return True
     return False
 

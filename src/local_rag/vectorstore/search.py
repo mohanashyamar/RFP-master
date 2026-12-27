@@ -189,6 +189,12 @@ def search_with_diagnostics(
             raise RuntimeError("Vector store not loaded after KB sync. Call vectorstore.load() first.")
     retrieval = active_rag_config().retrieval
     chunk_count = active_dense_chunk_count()
+    if chunk_count <= 0:
+        return [], SearchDiagnostics(
+            variant_count=len(queries),
+            variant_failures=0,
+            candidate_count=0,
+        )
     fetch_n = min(max(retrieval.vector_fetch_per_query, top_n), chunk_count)
     pool_cap = top_n * retrieval.rerank_pool_multiplier
     bounded, variant_failures = _collect_variant_hits(

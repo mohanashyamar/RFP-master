@@ -33,7 +33,7 @@ from api.services.org_query import (
     run_org_generate,
     stream_org_generate_tokens,
 )
-from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES
+from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES, no_llm_status_answer
 from local_rag.logger import log, log_context
 from local_rag.org.isolation import OrgIsolationError
 from local_rag.security.api_key_registry import get_request_api_key_scope
@@ -183,11 +183,12 @@ async def generate_answer_stream(
                     payload = org_generate_payload(
                         question=req.question,
                         ctx=ctx,
-                        answer="Information not found in knowledge base.",
+                        answer=no_llm_status_answer(ctx.search_outcome.status, ctx.search_outcome.message),
                         generation_ms=0.0,
                         org_id=scope.org_id,
                         scope_node_id=scope.scope_node_id,
                     )
+                    _emit_generate_usage(org_id)
                     yield f"data: {json.dumps({'type': 'done', **payload})}\n\n"
                     return
                 started = time.perf_counter()

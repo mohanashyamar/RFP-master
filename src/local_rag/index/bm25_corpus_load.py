@@ -17,6 +17,17 @@ def parse_bm25_corpus_payload(raw_text: str) -> dict | None:
         log.warning("BM25 JSON corpus unreadable: %s", exc)
         return None
     tokenized = raw.get("tokenized") or []
+    if not tokenized and raw.get("tokenized_enc"):
+        try:
+            from local_rag.db_crypto import decrypt_text
+
+            decrypted = decrypt_text(str(raw["tokenized_enc"]))
+            parsed = json.loads(decrypted)
+            if isinstance(parsed, list):
+                tokenized = parsed
+        except Exception as exc:
+            log.warning("BM25 encrypted tokenized corpus unreadable: %s", exc)
+            return None
     if not tokenized:
         return None
     return {

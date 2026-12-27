@@ -150,15 +150,6 @@ async def create_openai_chat_completion(
         },
     )
 
-    if req.stream:
-        return StreamingResponse(
-            stream_chat_completion_events(result),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "X-Accel-Buffering": "no",
-            },
-        )
     return JSONResponse(status_code=200, content=build_chat_completion_response(result))
 
 

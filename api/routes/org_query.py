@@ -11,7 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from api.deps.org_request import org_scoped_execution, require_org_path_reader
 from api.errors import raise_from_exception
@@ -100,8 +100,22 @@ class OrgQueryRequest(BaseModel):
 class OrgGenerateRequest(OrgQueryRequest):
     """Backward-compatible body for /generate routes (generate implied)."""
 
+    query: str | None = Field(default=None, max_length=4000)
     generate: bool = True
     question: str = Field(..., min_length=1, max_length=4000)
+
+    @field_validator("query")
+    @classmethod
+    def _reject_blank_query(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("query must not be blank")
+        return value
+
+    @model_validator(mode="after")
+    def _default_query_from_question(self) -> OrgGenerateRequest:
+        if not self.query or not self.query.strip():
+            self.query = self.question
+        return self
 
 
 def _filters_from_request(req: OrgQueryRequest) -> OrgQueryFilters:
@@ -223,13 +237,13 @@ async def query_organization_stream(
                         ctx = val
                 if ctx is None:
                     return
-                from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES
+                from local_rag.generation.status import RETRIEVAL_NO_LLM_STATUSES, no_llm_status_answer
 
                 if ctx.search_outcome.status in RETRIEVAL_NO_LLM_STATUSES:
                     payload = org_generate_payload(
                         question=question,
                         ctx=ctx,
-                        answer="Information not found in knowledge base.",
+                        answer=no_llm_status_answer(ctx.search_outcome.status, ctx.search_outcome.message),
                         generation_ms=0.0,
                         org_id=scope.org_id,
                         scope_node_id=scope.scope_node_id,

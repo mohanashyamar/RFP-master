@@ -156,7 +156,7 @@ class ChunkResult(BaseModel):
     source       : str   = Field(description="Source filename")
     doc_type     : str   = Field(description="File type: PDF, DOCX, XLSX, etc.")
     page         : Any   = Field(description="Page or sheet number/name")
-    vector_score : float = Field(description="Cosine similarity score (0-1)")
+    vector_score : float = Field(description="Hybrid RRF fusion score or dense cosine similarity score")
     rerank_score : float = Field(
         description="Calibrated rerank score (sigmoid of cross-encoder logit minus bias); compare to RETRIEVAL_CONFIDENCE_THRESHOLD",
     )

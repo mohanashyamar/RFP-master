@@ -231,10 +231,14 @@ def rerank_and_resolve(
     rerank_query: str | None,
     rerank_ms: float = 0.0,
     rescue: bool = False,
+    pre_filtered_acl: bool = False,
 ) -> RankedPhase:
     from local_rag.retrieval import _rerank_with_fallback, _resolve_retrieval_status
 
-    authorized_raw, _dropped = _filter_candidates_by_acl(raw_results)
+    if pre_filtered_acl:
+        authorized_raw = raw_results
+    else:
+        authorized_raw, _dropped = _filter_candidates_by_acl(raw_results)
     rerank_start = time.perf_counter()
     trace.start("rerank")
     rerank_instruction = _effective_rerank_instruction(authorized_raw, retrieval_cfg)
@@ -273,6 +277,7 @@ def maybe_apply_rescue(
     query: str,
     query_variants: list[str] | None,
     max_results: int,
+    fetch_k: int | None = None,
     where: dict | None,
     retrieval_cfg: RetrievalConfig,
     plan: RetrievalPlan,
@@ -281,7 +286,7 @@ def maybe_apply_rescue(
     phase: RankedPhase,
     threshold: float,
     retrieval_ms: float,
-) -> tuple[RankedPhase, float, bool]:
+) -> tuple[RankedPhase, float, bool, int]:
     from local_rag.retrieval.adaptive_policy import should_run_rescue
 
     if not should_run_rescue(
@@ -292,13 +297,14 @@ def maybe_apply_rescue(
         confidence_margin=retrieval_cfg.confidence_margin,
         has_candidates=bool(phase.ranked),
     ):
-        return phase, retrieval_ms, False
+        return phase, retrieval_ms, False, 0
     rescue_expansion = vectorstore.expand_query_for_search(
         query,
         query_variants or None,
         mode=retrieval_cfg.rescue_variant_mode,
     )
-    rescue_top_n = max_results * retrieval_cfg.rescue_topn_multiplier
+    base_k = fetch_k if fetch_k is not None else _acl_overfetch_top_k(max_results)
+    rescue_top_n = min(base_k * retrieval_cfg.rescue_topn_multiplier, 200)
     retrieval_start = time.perf_counter()
     rescue_raw, rescue_diagnostics = vectorstore.search_with_diagnostics(
         rescue_expansion.search_variants,
@@ -308,11 +314,12 @@ def maybe_apply_rescue(
         rrf_sparse_weight=plan.rrf_sparse_weight,
     )
     retrieval_ms += (time.perf_counter() - retrieval_start) * 1000
+    rescue_allowed, rescue_dropped = _filter_candidates_by_acl(rescue_raw)
     rescue_phase = rerank_and_resolve(
         trace=trace,
         reranker_impl=reranker_impl,
         query=query,
-        raw_results=rescue_raw,
+        raw_results=rescue_allowed,
         max_results=max_results,
         retrieval_cfg=retrieval_cfg,
         diagnostics=rescue_diagnostics,
@@ -320,9 +327,10 @@ def maybe_apply_rescue(
         rerank_query=rescue_expansion.rerank_query,
         rerank_ms=phase.rerank_ms,
         rescue=True,
+        pre_filtered_acl=True,
     )
     if _rescue_improves_phase(phase, rescue_phase):
-        return rescue_phase, retrieval_ms, True
+        return rescue_phase, retrieval_ms, True, rescue_dropped
     kept = RankedPhase(
         ranked=phase.ranked,
         reranker_used=phase.reranker_used,
@@ -332,7 +340,7 @@ def maybe_apply_rescue(
         message=phase.message,
         diagnostics=phase.diagnostics,
     )
-    return kept, retrieval_ms, True
+    return kept, retrieval_ms, True, rescue_dropped
 
 
 def _acl_overfetch_top_k(max_results: int) -> int:
@@ -452,7 +460,7 @@ def finalize_retrieval_outcome(
         rescue_mode=retrieval_cfg.rescue_mode,
         no_match_forensics_mode=retrieval_cfg.no_match_forensics_mode,
     )
-    sanitize_retrieval_documents(phase.ranked)
+    sanitized_ranked = sanitize_retrieval_documents(phase.ranked)
     record_retrieval(status=phase.status, latency_seconds=total_ms / 1000.0)
     spans = trace.spans()
     from local_rag.org.context import get_active_org_id
@@ -461,7 +469,7 @@ def finalize_retrieval_outcome(
     return RetrievalOutcome(
         status=phase.status,
         message=phase.message,
-        results=phase.ranked,
+        results=sanitized_ranked,
         metadata=metadata,
         traces=spans,
     )
@@ -522,6 +530,7 @@ def execute_retrieval_pipeline(
         diagnostics=diagnostics,
         threshold=threshold,
         rerank_query=expansion.rerank_query,
+        pre_filtered_acl=True,
     )
     hop_before = ran_multi_hop
     raw_results, diagnostics, retrieval_ms, ran_multi_hop = maybe_apply_multi_hop(
@@ -553,11 +562,13 @@ def execute_retrieval_pipeline(
             threshold=threshold,
             rerank_query=expansion.rerank_query,
             rerank_ms=phase.rerank_ms,
+            pre_filtered_acl=True,
         )
-    phase, retrieval_ms, used_rescue = maybe_apply_rescue(
+    phase, retrieval_ms, used_rescue, rescue_dropped = maybe_apply_rescue(
         query=query,
         query_variants=query_variants,
         max_results=max_results,
+        fetch_k=fetch_k,
         where=where,
         retrieval_cfg=retrieval_cfg,
         plan=plan,
@@ -567,13 +578,17 @@ def execute_retrieval_pipeline(
         threshold=threshold,
         retrieval_ms=retrieval_ms,
     )
-    phase, post_acl_dropped = apply_acl_filter(
-        phase,
-        retrieval_cfg=retrieval_cfg,
-        threshold=threshold,
-        max_results=max_results,
-    )
-    acl_filtered_count += post_acl_dropped
+    acl_filtered_count += rescue_dropped
+    if len(phase.ranked) > max_results:
+        phase = RankedPhase(
+            ranked=phase.ranked[:max_results],
+            reranker_used=phase.reranker_used,
+            rerank_ms=phase.rerank_ms,
+            top_score=phase.top_score,
+            status=phase.status,
+            message=phase.message,
+            diagnostics=phase.diagnostics,
+        )
     return finalize_retrieval_outcome(
         query=query,
         plan=plan,

@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import gc
-import hmac
-import os
 import threading
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from typing import Any
 
 import uvicorn
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from catalog_download import (
@@ -21,16 +19,21 @@ from catalog_download import (
     start_catalog_download,
 )
 from common import (
+    InferenceLimiter,
+    capabilities_payload,
     default_embed_id,
     default_rerank_id,
     download_on_start_enabled,
+    health_payload,
     listen_host,
     listen_port,
+    local_files_only,
     log_model_load_context,
-    model_auto_download_allowed,
+    max_loaded_models,
     preload_enabled,
-    scan_local_model_ids,
-    server_id,
+    require_internal_auth,
+    run_embed,
+    run_rerank,
     startup_embedding_models,
     trust_remote_code_enabled,
 )
@@ -46,53 +49,11 @@ _embedders: OrderedDict[str, Any] = OrderedDict()
 _rerankers: OrderedDict[str, Any] = OrderedDict()
 _lru_order: OrderedDict[tuple[str, str], None] = OrderedDict()
 _cache_lock = threading.RLock()
-_semaphore_lock = threading.Lock()
-_inference_semaphore: threading.BoundedSemaphore | None = None
-_inference_semaphore_limit: int = 0
-
-
-def _max_loaded_models() -> int:
-    raw = (os.getenv("MODEL_SERVER_MAX_LOADED_MODELS") or "2").strip()
-    try:
-        return max(1, int(raw))
-    except ValueError:
-        return 2
-
-
-def _max_concurrency() -> int:
-    raw = (os.getenv("MODEL_SERVER_MAX_CONCURRENCY") or "4").strip()
-    try:
-        return max(1, int(raw))
-    except ValueError:
-        return 4
-
-
-def _get_inference_semaphore() -> threading.BoundedSemaphore:
-    global _inference_semaphore, _inference_semaphore_limit
-    limit = _max_concurrency()
-    with _semaphore_lock:
-        if _inference_semaphore is None or _inference_semaphore_limit != limit:
-            _inference_semaphore = threading.BoundedSemaphore(limit)
-            _inference_semaphore_limit = limit
-        return _inference_semaphore
-
-
-def _require_internal_auth(
-    authorization: str | None = Header(default=None),
-) -> None:
-    expected = (os.getenv("MODEL_SERVER_AUTH_TOKEN") or "").strip()
-    if not expected:
-        return
-    raw = (authorization or "").strip()
-    if not raw.lower().startswith("bearer "):
-        raise HTTPException(status_code=401, detail="Model server authentication required.")
-    provided = raw[7:].strip()
-    if not provided or not hmac.compare_digest(provided, expected):
-        raise HTTPException(status_code=403, detail="Invalid model server authentication token.")
+_inference_limiter = InferenceLimiter()
 
 
 def _evict_lru_if_needed() -> None:
-    limit = _max_loaded_models()
+    limit = max_loaded_models()
     evicted = False
     while len(_lru_order) > limit:
         (kind, old_id), _ = _lru_order.popitem(last=False)
@@ -121,6 +82,7 @@ class RerankRequest(BaseModel):
     documents: list[str]
     model: str | None = None
     top_n: int = 10
+    instruction: str | None = None
 
 
 class CatalogDownloadRequest(BaseModel):
@@ -135,10 +97,6 @@ class CatalogFilesDeleteRequest(BaseModel):
     repo_id: str | None = None
 
 
-def _local_files_only() -> bool:
-    return not model_auto_download_allowed()
-
-
 def _get_embedder(model_id: str) -> Any:
     mid = (model_id or default_embed_id()).strip()
     with _cache_lock:
@@ -151,7 +109,7 @@ def _get_embedder(model_id: str) -> Any:
         encoder = SentenceTransformer(
             ensure_local_weights(mid, "embedding"),
             trust_remote_code=trust_remote_code_enabled(),
-            local_files_only=_local_files_only(),
+            local_files_only=local_files_only(),
         )
         _embedders[mid] = encoder
         _touch_lru("embedding", mid)
@@ -171,7 +129,7 @@ def _get_reranker(model_id: str) -> Any:
         cross = CrossEncoder(
             ensure_local_weights(mid, "reranking"),
             trust_remote_code=trust_remote_code_enabled(),
-            local_files_only=_local_files_only(),
+            local_files_only=local_files_only(),
         )
         _rerankers[mid] = cross
         _touch_lru("rerank", mid)
@@ -197,69 +155,44 @@ def health() -> dict[str, str | bool | list[str]]:
     with _cache_lock:
         embed_keys = sorted(_embedders.keys())
         rerank_keys = sorted(_rerankers.keys())
-    return {
-        "status": "ok",
-        "ready": True,
-        "server_id": server_id(),
-        "loaded_embedding_models": embed_keys,
-        "loaded_reranker_models": rerank_keys,
-    }
+    return health_payload(loaded_embedding=embed_keys, loaded_reranker=rerank_keys)
 
 
-@app.get("/capabilities", dependencies=[Depends(_require_internal_auth)])
+@app.get("/capabilities", dependencies=[Depends(require_internal_auth)])
 def capabilities() -> dict[str, Any]:
-    offline = not model_auto_download_allowed()
     with _cache_lock:
         embed_keys = sorted(_embedders.keys())
         rerank_keys = sorted(_rerankers.keys())
-    return {
-        "server_id": server_id(),
-        "policy": "lazy_hf",
-        "offline": offline,
-        "max_loaded_models": _max_loaded_models(),
-        "max_concurrency": _max_concurrency(),
-        "defaults": {
-            "embedding": default_embed_id(),
-            "rerank": default_rerank_id(),
-        },
-        "local_models": scan_local_model_ids(),
-        "loaded": {
-            "embedding": embed_keys,
-            "rerank": rerank_keys,
-        },
-    }
-
-
-@app.post("/embed", dependencies=[Depends(_require_internal_auth)])
-def embed(req: EmbedRequest) -> dict:
-    model_id = (req.model or default_embed_id()).strip()
-    sem = _get_inference_semaphore()
-    with sem:
-        encoder = _get_embedder(model_id)
-        vectors = encoder.encode(req.inputs, normalize_embeddings=True).tolist()
-    return {"embeddings": vectors}
-
-
-@app.post("/rerank", dependencies=[Depends(_require_internal_auth)])
-def rerank(req: RerankRequest) -> dict:
-    model_id = (req.model or default_rerank_id()).strip()
-    sem = _get_inference_semaphore()
-    with sem:
-        cross = _get_reranker(model_id)
-        pairs = [[req.query, doc] for doc in req.documents]
-        scores = cross.predict(pairs).tolist()
-    ranked = sorted(
-        [{"index": idx, "score": float(scores[idx])} for idx in range(len(req.documents))],
-        key=lambda row: row["score"],
-        reverse=True,
+    return capabilities_payload(
+        loaded_embedding=embed_keys,
+        loaded_reranker=rerank_keys,
+        default_embedding=default_embed_id(),
+        default_rerank=default_rerank_id(),
     )
-    return {"results": ranked[: req.top_n]}
+
+
+@app.post("/embed", dependencies=[Depends(require_internal_auth)])
+def embed(req: EmbedRequest) -> dict:
+    return run_embed(_get_embedder, _inference_limiter, req.inputs, req.model)
+
+
+@app.post("/rerank", dependencies=[Depends(require_internal_auth)])
+def rerank(req: RerankRequest) -> dict:
+    return run_rerank(
+        _get_reranker,
+        _inference_limiter,
+        query=req.query,
+        documents=req.documents,
+        model=req.model,
+        top_n=req.top_n,
+        instruction=req.instruction,
+    )
 
 
 @app.post(
     "/catalog/download",
     status_code=202,
-    dependencies=[Depends(_require_internal_auth)],
+    dependencies=[Depends(require_internal_auth)],
     responses={400: {"description": "Invalid catalog download request"}},
 )
 def catalog_download(req: CatalogDownloadRequest) -> dict[str, bool | str]:
@@ -274,7 +207,7 @@ def catalog_download(req: CatalogDownloadRequest) -> dict[str, bool | str]:
 
 @app.get(
     "/catalog/download/{model_id}",
-    dependencies=[Depends(_require_internal_auth)],
+    dependencies=[Depends(require_internal_auth)],
     responses={404: {"description": "Download job not found"}},
 )
 def catalog_download_progress(model_id: str) -> dict[str, str | int | None]:
@@ -294,7 +227,7 @@ def catalog_download_progress(model_id: str) -> dict[str, str | int | None]:
 @app.delete(
     "/catalog/files",
     status_code=204,
-    dependencies=[Depends(_require_internal_auth)],
+    dependencies=[Depends(require_internal_auth)],
     responses={400: {"description": "Invalid delete request"}},
 )
 def catalog_delete_files(req: CatalogFilesDeleteRequest) -> None:

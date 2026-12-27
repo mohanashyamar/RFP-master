@@ -61,4 +61,7 @@ def generation_llm_env(cfg: GenerationConfig, *, org_id: str | None = None) -> I
         ):
             yield
     finally:
-        _llm_org_context.reset(org_token)
+        try:
+            _llm_org_context.reset(org_token)
+        except ValueError:
+            _llm_org_context.set(None)
