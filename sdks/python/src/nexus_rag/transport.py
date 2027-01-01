@@ -46,7 +46,7 @@ class BaseTransport:
         )
 
     def _url(self, path: str) -> str:
-        if path.startswith("http://") or path.startswith("https://"):
+        if path.startswith(("http://", "https://")):
             return path
         return f"{self.base_url}{path}"
 
@@ -173,9 +173,8 @@ class AsyncTransport(BaseTransport):
         params: Mapping[str, Any] | None = None,
         files: Any = None,
         headers: Mapping[str, str] | None = None,
-        timeout: float | None = None,
     ) -> Any:
-        response = await self._send(method, path, json=json, params=params, files=files, headers=headers, timeout=timeout)
+        response = await self._send(method, path, json=json, params=params, files=files, headers=headers)
         return _decode(response)
 
     async def stream_sse(
@@ -185,7 +184,6 @@ class AsyncTransport(BaseTransport):
         *,
         json: Any = None,
         headers: Mapping[str, str] | None = None,
-        timeout: float | None = None,
     ) -> AsyncIterator[Any]:
         extra = {"Accept": "text/event-stream"}
         if headers:
@@ -198,7 +196,7 @@ class AsyncTransport(BaseTransport):
                     self._url(path),
                     json=json,
                     headers=self._headers(extra, json_body=json is not None),
-                    timeout=timeout or self.timeout,
+                    timeout=self.timeout,
                 ) as response:
                     if should_retry(method, response.status_code, attempt, self.retry.max_retries):
                         retry_after = parse_retry_after(response.headers.get("Retry-After"))
@@ -228,7 +226,6 @@ class AsyncTransport(BaseTransport):
         params: Mapping[str, Any] | None,
         files: Any,
         headers: Mapping[str, str] | None,
-        timeout: float | None,
     ) -> httpx.Response:
         attempt = 0
         while True:
@@ -240,7 +237,7 @@ class AsyncTransport(BaseTransport):
                     params=_clean_params(params),
                     files=files,
                     headers=self._headers(headers, json_body=json is not None and files is None),
-                    timeout=timeout or self.timeout,
+                    timeout=self.timeout,
                 )
             except httpx.TimeoutException as exc:
                 raise NexusTimeoutError(str(exc)) from exc

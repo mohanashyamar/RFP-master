@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -147,14 +146,15 @@ class AsyncNexusClient:
         return IngestJob.model_validate(await self._transport.request("GET", _paths.project(project_id, "/ingest/job")))
 
     async def wait_for_ingest(self, project_id: str, *, timeout: float = 600.0, poll_interval: float = 1.0) -> IngestJob:
-        deadline = time.monotonic() + timeout
-        while True:
-            job = await self.ingest_job(project_id)
-            if job.is_terminal:
-                return job
-            if time.monotonic() >= deadline:
-                raise NexusTimeoutError(f"Ingest for {project_id} did not finish within {timeout}s")
-            await asyncio.sleep(poll_interval)
+        try:
+            async with asyncio.timeout(timeout):
+                while True:
+                    job = await self.ingest_job(project_id)
+                    if job.is_terminal:
+                        return job
+                    await asyncio.sleep(poll_interval)
+        except TimeoutError as exc:
+            raise NexusTimeoutError(f"Ingest for {project_id} did not finish within {timeout}s") from exc
 
     async def ingest_and_wait(
         self,

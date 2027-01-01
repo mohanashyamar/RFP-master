@@ -29,6 +29,11 @@ describe("SSE", () => {
     await expect(iterator.next()).rejects.toBeInstanceOf(NexusStreamError);
   });
 
+  it("does not stringify object error payloads", async () => {
+    const iterator = iterateSse(streamFrom('data: {"type":"error","error":{"code":"x"}}\n\n'));
+    await expect(iterator.next()).rejects.toThrow("Generation stream failed");
+  });
+
   it("streams ask tokens from the client", async () => {
     const client = new NexusClient({
       baseUrl: "http://nexus.test",

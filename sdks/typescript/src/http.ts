@@ -10,6 +10,14 @@ import {
 import { iterateSse } from "./sse.js";
 import type { NexusClientOptions, StreamEvent } from "./types.js";
 
+type RequestInitOptions = {
+  json?: unknown;
+  params?: Record<string, string | number | boolean | undefined>;
+  body?: BodyInit;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+};
+
 export class HttpTransport {
   baseUrl: string;
   apiKey: string | undefined;
@@ -36,13 +44,7 @@ export class HttpTransport {
   async request<T>(
     method: string,
     path: string,
-    init: {
-      json?: unknown;
-      params?: Record<string, string | number | boolean | undefined>;
-      body?: BodyInit;
-      headers?: Record<string, string>;
-      timeoutMs?: number;
-    } = {},
+    init: RequestInitOptions = {},
   ): Promise<T> {
     const response = await this.send(method, path, init);
     if (response.status === 204) return undefined as T;
@@ -92,13 +94,7 @@ export class HttpTransport {
   private async send(
     method: string,
     path: string,
-    init: {
-      json?: unknown;
-      params?: Record<string, string | number | boolean | undefined>;
-      body?: BodyInit;
-      headers?: Record<string, string>;
-      timeoutMs?: number;
-    },
+    init: RequestInitOptions,
   ): Promise<Response> {
     let attempt = 0;
     while (true) {
@@ -124,13 +120,7 @@ export class HttpTransport {
   private async raw(
     method: string,
     path: string,
-    init: {
-      json?: unknown;
-      params?: Record<string, string | number | boolean | undefined>;
-      body?: BodyInit;
-      headers?: Record<string, string>;
-      timeoutMs?: number;
-    },
+    init: RequestInitOptions,
   ): Promise<Response> {
     const url = new URL(path.startsWith("http") ? path : `${this.baseUrl}${path}`);
     if (init.params) {

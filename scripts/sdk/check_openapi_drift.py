@@ -9,6 +9,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
 OPERATIONS_PATH = ROOT / "sdks" / "operations.json"
@@ -18,8 +19,18 @@ def load_operations() -> dict:
     return json.loads(OPERATIONS_PATH.read_text(encoding="utf-8"))
 
 
+def _validated_openapi_url(url: str) -> str:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("OpenAPI URL must be http(s) with a hostname")
+    if parsed.username or parsed.password:
+        raise ValueError("OpenAPI URL must not include credentials")
+    return url
+
+
 def fetch_spec(url: str) -> dict:
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    safe_url = _validated_openapi_url(url)
+    request = urllib.request.Request(safe_url, headers={"Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.loads(response.read().decode("utf-8"))
 
@@ -41,7 +52,7 @@ def load_spec(url: str | None, allow_missing: bool) -> dict | None:
     for candidate in candidates:
         try:
             return fetch_spec(candidate)
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError):
             continue
     try:
         return generate_spec()
@@ -56,7 +67,7 @@ def load_spec(url: str | None, allow_missing: bool) -> dict | None:
         ) from exc
 
 
-def check(spec: dict, catalog: dict) -> list[str]:
+def _missing_operations(spec: dict, catalog: dict) -> list[str]:
     errors: list[str] = []
     paths = spec.get("paths") or {}
     for operation in catalog["operations"]:
@@ -68,18 +79,24 @@ def check(spec: dict, catalog: dict) -> list[str]:
             continue
         if method not in {key.lower() for key in entry}:
             errors.append(f"missing {operation['method']} {path}")
-    schemas = ((spec.get("components") or {}).get("schemas") or {})
-    search = schemas.get("SearchRequest") or {}
-    properties = search.get("properties") or {}
-    for field in catalog.get("schemas", {}).get("SearchRequest", []):
-        if properties and field not in properties:
-            errors.append(f"SearchRequest missing field {field}")
-    health = schemas.get("HealthResponse") or {}
-    health_props = health.get("properties") or {}
-    for field in catalog.get("schemas", {}).get("HealthResponse", []):
-        if health_props and field not in health_props:
-            errors.append(f"HealthResponse missing field {field}")
     return errors
+
+
+def _missing_schema_fields(spec: dict, catalog: dict) -> list[str]:
+    errors: list[str] = []
+    schemas = ((spec.get("components") or {}).get("schemas") or {})
+    for schema_name, fields in (catalog.get("schemas") or {}).items():
+        properties = (schemas.get(schema_name) or {}).get("properties") or {}
+        if not properties:
+            continue
+        for field in fields:
+            if field not in properties:
+                errors.append(f"{schema_name} missing field {field}")
+    return errors
+
+
+def check(spec: dict, catalog: dict) -> list[str]:
+    return _missing_operations(spec, catalog) + _missing_schema_fields(spec, catalog)
 
 
 def main() -> int:

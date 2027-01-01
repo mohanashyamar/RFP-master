@@ -52,7 +52,13 @@ function eventFromData(dataLines: string[]): StreamEvent | undefined {
   }
   const event = payload as StreamEvent;
   if (event.type === "error") {
-    throw new NexusStreamError(String(event.error ?? event.detail ?? "Generation stream failed"));
+    throw new NexusStreamError(streamErrorMessage(event.error, event.detail));
   }
   return event;
+}
+
+function streamErrorMessage(error: unknown, detail: unknown): string {
+  if (typeof error === "string" && error.trim()) return error;
+  if (typeof detail === "string" && detail.trim()) return detail;
+  return "Generation stream failed";
 }
