@@ -25,7 +25,8 @@ def _loopback_http_url(host: str, port: int, path: str) -> str:
     """Local Chroma and the model server speak HTTP on loopback only."""
     if host not in {"127.0.0.1", "localhost"}:
         raise RuntimeError(f"Benchmark services must use a loopback host, got {host!r}")
-    return f"http://{host}:{port}{path}"
+    # Loopback-only: local Chroma and the model server do not expose TLS.
+    return f"http://{host}:{port}{path}"  # NOSONAR python:S5332
 
 
 def _wait_http(url: str, *, timeout_s: float = 90.0) -> None:
