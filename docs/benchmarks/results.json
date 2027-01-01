@@ -1,14 +1,14 @@
 {
-  "commit": "f20cf8b2f1edb61872ca232a3444c7db9a02ec0b",
+  "commit": "7141228ecb8463acbf72f8d10fc9c663e30c9521",
   "cost": {
     "assumptions": "Compute uses measured ingest wall time \u00d7 host vCPU count \u00d7 $0.042/vCPU-hour. Storage uses measured index bytes \u00d7 $0.08/GB-month. Rates are planning assumptions, not a cloud invoice. Query-time embedding cost is excluded from this indexing figure.",
     "chunk_count": 656,
-    "compute_usd_per_million_chunks": 34.835742937561,
-    "ingest_seconds": 489.69101500800025,
-    "storage_bytes": 30657303,
-    "storage_gb": 0.028551838360726833,
-    "storage_usd_per_million_chunks_month": 3.481931507405712,
-    "total_usd_per_million_chunks_first_month": 38.31767444496671,
+    "compute_usd_per_million_chunks": 35.56689098417688,
+    "ingest_seconds": 499.9688675490006,
+    "storage_bytes": 30612247,
+    "storage_gb": 0.02850987669080496,
+    "storage_usd_per_million_chunks_month": 3.4768142305859713,
+    "total_usd_per_million_chunks_first_month": 39.04370521476285,
     "usd_per_gb_month": 0.08,
     "usd_per_vcpu_hour": 0.042,
     "vcpu_count": 4
@@ -41,11 +41,11 @@
     "enabled": false,
     "reason": "off by default; pass --faithfulness to score generated answers"
   },
-  "generated_at": "2027-01-01T17:33:15.051056+00:00",
+  "generated_at": "2027-01-01T17:54:24.118358+00:00",
   "ingest": {
     "added": 656,
     "chunk_count": 656,
-    "elapsed_s": 489.69101500800025,
+    "elapsed_s": 499.9688675490006,
     "embedding_model": "BAAI/bge-m3"
   },
   "limitations": [
@@ -60,9 +60,9 @@
   "modes": {
     "bm25": {
       "latency_ms": {
-        "mean": 5.466666079983042,
-        "p50": 5.326030999640352,
-        "p95": 6.914962000337255
+        "mean": 5.231901259976439,
+        "p50": 5.122816000039165,
+        "p95": 6.769754000742978
       },
       "metrics": {
         "mrr_at_10": 0.8125,
@@ -76,9 +76,9 @@
     },
     "dense": {
       "latency_ms": {
-        "mean": 138.8187201799792,
-        "p50": 133.96234700030618,
-        "p95": 164.56531500034544
+        "mean": 147.46289706003154,
+        "p50": 145.80883899998298,
+        "p95": 173.59015500005626
       },
       "metrics": {
         "mrr_at_10": 0.8483333333333334,
@@ -92,9 +92,9 @@
     },
     "hybrid": {
       "latency_ms": {
-        "mean": 156.09044805998565,
-        "p50": 149.1932630001429,
-        "p95": 202.9010860001108
+        "mean": 169.5510268200269,
+        "p50": 163.44629699960933,
+        "p95": 238.15881700011232
       },
       "metrics": {
         "mrr_at_10": 0.8815000000000001,
@@ -108,9 +108,9 @@
     },
     "hybrid_rerank": {
       "latency_ms": {
-        "mean": 3821.6369613999723,
-        "p50": 3820.2068539999345,
-        "p95": 4524.92387600023
+        "mean": 4235.014700819993,
+        "p50": 4048.2584890005455,
+        "p95": 5309.870679000596
       },
       "metrics": {
         "mrr_at_10": 0.9056666666666667,

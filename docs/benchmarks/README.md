@@ -17,7 +17,7 @@ Missing weights fail with a clear error instead of downloading.
 
 ## Environment
 
-- Commit: `f20cf8b2f1edb61872ca232a3444c7db9a02ec0b`
+- Commit: `7141228ecb8463acbf72f8d10fc9c663e30c9521`
 - Seed: `13`
 - Python: `3.12.3`
 - Platform: `Linux-6.12.120+-x86_64-with-glibc2.39`
@@ -41,10 +41,10 @@ SciFact is downloaded at run time and is not redistributed in this repository.
 
 | Mode | Recall@5 | Recall@10 | MRR@10 | nDCG@10 | p50 ms | p95 ms |
 |---|---:|---:|---:|---:|---:|---:|
-| bm25 | 0.8900 | 0.9100 | 0.8125 | 0.8318 | 5.3 | 6.9 |
-| dense | 0.9100 | 0.9100 | 0.8483 | 0.8569 | 134.0 | 164.6 |
-| hybrid | 0.9400 | 0.9600 | 0.8815 | 0.8962 | 149.2 | 202.9 |
-| hybrid_rerank | 0.9600 | 0.9600 | 0.9057 | 0.9173 | 3820.2 | 4524.9 |
+| bm25 | 0.8900 | 0.9100 | 0.8125 | 0.8318 | 5.1 | 6.8 |
+| dense | 0.9100 | 0.9100 | 0.8483 | 0.8569 | 145.8 | 173.6 |
+| hybrid | 0.9400 | 0.9600 | 0.8815 | 0.8962 | 163.4 | 238.2 |
+| hybrid_rerank | 0.9600 | 0.9600 | 0.9057 | 0.9173 | 4048.3 | 5309.9 |
 
 Modes:
 
@@ -58,11 +58,11 @@ Adaptive query routing, multi-hop, rescue, and query cache were turned off so th
 ## Indexing cost (estimated)
 
 - Chunks indexed: 656
-- Ingest wall time: 489.7 s
-- Index storage: 0.0286 GiB
-- Compute USD / 1M chunks: 34.84
+- Ingest wall time: 500.0 s
+- Index storage: 0.0285 GiB
+- Compute USD / 1M chunks: 35.57
 - Storage USD / 1M chunks-month: 3.48
-- First-month total USD / 1M chunks: 38.32
+- First-month total USD / 1M chunks: 39.04
 
 Compute uses measured ingest wall time × host vCPU count × $0.042/vCPU-hour. Storage uses measured index bytes × $0.08/GB-month. Rates are planning assumptions, not a cloud invoice. Query-time embedding cost is excluded from this indexing figure.
 
