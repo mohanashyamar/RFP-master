@@ -97,6 +97,7 @@ dev = [
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+testpaths = ["tests"]
 addopts = "--cov=src --cov-report=xml:coverage.xml --junitxml=pytest-report.xml"
 markers = [
     "chroma: tests that require a live Chroma HTTP server (CHROMA_HOST set)",

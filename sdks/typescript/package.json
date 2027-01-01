@@ -1,0 +1,39 @@
+{
+  "name": "@nexus-rag/sdk",
+  "version": "0.1.0",
+  "description": "Official TypeScript SDK for the Nexus RAG Platform HTTP API",
+  "type": "module",
+  "license": "SEE LICENSE IN REPOSITORY",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "rag",
+    "nexus",
+    "sdk"
+  ],
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
