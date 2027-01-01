@@ -12,13 +12,20 @@ from pathlib import Path
 import httpx
 
 from local_rag.bench.dataset import repo_root
-from local_rag.bench.fetch import models_root, require_local_models
+from local_rag.bench.fetch import EMBEDDING_MODEL, RERANKER_MODEL, models_root, require_local_models
 
 
 def _port_open(host: str, port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(0.4)
         return sock.connect_ex((host, port)) == 0
+
+
+def _loopback_http_url(host: str, port: int, path: str) -> str:
+    """Local Chroma and the model server speak HTTP on loopback only."""
+    if host not in {"127.0.0.1", "localhost"}:
+        raise RuntimeError(f"Benchmark services must use a loopback host, got {host!r}")
+    return f"http://{host}:{port}{path}"
 
 
 def _wait_http(url: str, *, timeout_s: float = 90.0) -> None:
@@ -56,7 +63,7 @@ class ManagedServices:
         if not self.chroma_host:
             self._start_chroma(work_dir / "chroma")
         else:
-            _wait_http(f"http://{self.chroma_host}:{self.chroma_port}/api/v2/heartbeat", timeout_s=30)
+            _wait_http(_loopback_http_url(self.chroma_host, self.chroma_port, "/api/v2/heartbeat"), timeout_s=30)
         if not self.embed_url:
             self._start_model_server()
         else:
@@ -96,15 +103,15 @@ class ManagedServices:
         self.chroma_port = port
         os.environ["CHROMA_HOST"] = self.chroma_host
         os.environ["CHROMA_PORT"] = str(port)
-        _wait_http(f"http://127.0.0.1:{port}/api/v2/heartbeat")
+        _wait_http(_loopback_http_url("127.0.0.1", port, "/api/v2/heartbeat"))
 
     def _start_model_server(self) -> None:
         port = _free_port()
         env = os.environ.copy()
         env["MODELS_ROOT"] = str(models_root())
         env["LOCAL_MODELS_DIR"] = str(models_root() / "local")
-        env["EMBEDDING_MODEL"] = "BAAI/bge-m3"
-        env["RERANKER_MODEL"] = "BAAI/bge-reranker-base"
+        env["EMBEDDING_MODEL"] = EMBEDDING_MODEL
+        env["RERANKER_MODEL"] = RERANKER_MODEL
         env["MODEL_SERVER_PORT"] = str(port)
         env["MODEL_SERVER_BIND_HOST"] = "127.0.0.1"
         env["ALLOW_MODEL_AUTO_DOWNLOAD"] = "false"
@@ -120,7 +127,7 @@ class ManagedServices:
             stderr=subprocess.DEVNULL,
         )
         self.procs.append(proc)
-        url = f"http://127.0.0.1:{port}"
+        url = _loopback_http_url("127.0.0.1", port, "")
         self.embed_url = url
         self.rerank_url = url
         os.environ["EMBEDDING_SERVER_URL"] = url

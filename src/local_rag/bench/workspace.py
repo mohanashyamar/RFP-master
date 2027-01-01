@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from local_rag.bench.dataset import RetrievalDataset, write_corpus_files
+from local_rag.bench.fetch import EMBEDDING_MODEL, RERANKER_MODEL
 from local_rag.project.loader import apply_project, save_manifest
 from local_rag.project.manifest import new_project_manifest
 
@@ -29,8 +30,8 @@ def configure_offline_runtime() -> None:
     os.environ.setdefault("RESCUE_MODE", "off")
     os.environ.setdefault("QUERY_VARIANT_MODE", "minimal")
     os.environ.setdefault("RETRIEVAL_CONFIDENCE_THRESHOLD", "0.01")
-    os.environ.setdefault("EMBEDDING_MODEL", "BAAI/bge-m3")
-    os.environ.setdefault("RERANKER_MODEL", "BAAI/bge-reranker-base")
+    os.environ.setdefault("EMBEDDING_MODEL", EMBEDDING_MODEL)
+    os.environ.setdefault("RERANKER_MODEL", RERANKER_MODEL)
     os.environ.setdefault("RERANK_HTTP_TIMEOUT_SECONDS", "180")
     from local_rag.runtime.model_download_guard import enforce_model_download_policy
     from local_rag.security.request_principal import RequestPrincipal, bind_request_principal
@@ -59,8 +60,8 @@ def _link_project_under_org() -> None:
         display_name="Retrieval Bench",
         parent_id=team.id,
         project_id=PROJECT_ID,
-        embedding_model="BAAI/bge-m3",
-        reranker_model="BAAI/bge-reranker-base",
+        embedding_model=EMBEDDING_MODEL,
+        reranker_model=RERANKER_MODEL,
     )
 
 
@@ -91,8 +92,8 @@ def prepare_workspace(work_root: Path, dataset: RetrievalDataset) -> tuple[Path,
     manifest = new_project_manifest(
         PROJECT_ID,
         display_name="Retrieval benchmark",
-        embedding_model="BAAI/bge-m3",
-        reranker_model="BAAI/bge-reranker-base",
+        embedding_model=EMBEDDING_MODEL,
+        reranker_model=RERANKER_MODEL,
         org_id=ORG_ID,
     )
     manifest.index["backend"] = "chroma"
@@ -104,7 +105,7 @@ def prepare_workspace(work_root: Path, dataset: RetrievalDataset) -> tuple[Path,
         "query_cache": "off",
         "rescue": "off",
         "confidence_threshold": 0.01,
-        "rerank": {"provider": "local", "model": "BAAI/bge-reranker-base"},
+        "rerank": {"provider": "local", "model": RERANKER_MODEL},
     }
     save_manifest(manifest)
     issues = apply_project(manifest, force_reindex=True)

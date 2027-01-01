@@ -124,6 +124,55 @@ def _search_mode(query: str, *, top_k: int, rerank: bool) -> tuple[list[str], fl
     return _ranked_ids_from_hits(hits), elapsed_ms
 
 
+def _ensure_reranker_ready() -> None:
+    from local_rag.bench.fetch import RERANKER_MODEL
+    from local_rag.core.active_context import get_active_context
+
+    ctx = get_active_context()
+    preload = getattr(getattr(ctx, "reranker", None), "preload", None)
+    if callable(preload) and not preload():
+        raise RuntimeError(f"Reranker is not ready. Start the model server with {RERANKER_MODEL}.")
+
+
+def _score_one_mode(
+    mode: str,
+    query_items: list[tuple[str, str]],
+    qrels: dict[str, dict[str, float]],
+    *,
+    top_k: int,
+    warmup: int,
+) -> dict[str, Any]:
+    if mode not in MODES:
+        raise ValueError(f"Unknown mode {mode!r}. Choose from {sorted(MODES)}")
+    _set_mode(mode)
+    rerank = bool(MODES[mode]["rerank"])
+    if rerank:
+        _ensure_reranker_ready()
+    fetch_k = max(top_k, 10)
+    for _qid, text in query_items[:warmup]:
+        _search_mode(text, top_k=fetch_k, rerank=rerank)
+    run: dict[str, list[str]] = {}
+    latencies: list[float] = []
+    total = len(query_items)
+    print(f"scoring {mode}: {total} queries", flush=True)
+    for index, (qid, text) in enumerate(query_items, start=1):
+        ranked, elapsed_ms = _search_mode(text, top_k=fetch_k, rerank=rerank)
+        run[qid] = ranked
+        latencies.append(elapsed_ms)
+        if index == total or index % 10 == 0:
+            print(f"  {mode}: {index}/{total}", flush=True)
+    return {
+        "metrics": evaluate_run(run, qrels),
+        "latency_ms": {
+            "p50": percentile(latencies, 50),
+            "p95": percentile(latencies, 95),
+            "mean": (sum(latencies) / len(latencies)) if latencies else 0.0,
+        },
+        "providers": MODES[mode]["providers"],
+        "rerank": rerank,
+    }
+
+
 def score_modes(
     dataset: RetrievalDataset,
     *,
@@ -131,45 +180,11 @@ def score_modes(
     top_k: int = 10,
     warmup: int = 2,
 ) -> dict[str, Any]:
-    out: dict[str, Any] = {}
     query_items = list(dataset.queries.items())
-    for mode in modes:
-        if mode not in MODES:
-            raise ValueError(f"Unknown mode {mode!r}. Choose from {sorted(MODES)}")
-        _set_mode(mode)
-        rerank = bool(MODES[mode]["rerank"])
-        if rerank:
-            from local_rag.core.active_context import get_active_context
-
-            ctx = get_active_context()
-            preload = getattr(getattr(ctx, "reranker", None), "preload", None)
-            if callable(preload) and not preload():
-                raise RuntimeError("Reranker is not ready. Start the model server with BAAI/bge-reranker-base.")
-        fetch_k = max(top_k, 10)
-        for qid, text in query_items[:warmup]:
-            _search_mode(text, top_k=fetch_k, rerank=rerank)
-        run: dict[str, list[str]] = {}
-        latencies: list[float] = []
-        total = len(query_items)
-        print(f"scoring {mode}: {total} queries", flush=True)
-        for index, (qid, text) in enumerate(query_items, start=1):
-            ranked, elapsed_ms = _search_mode(text, top_k=fetch_k, rerank=rerank)
-            run[qid] = ranked
-            latencies.append(elapsed_ms)
-            if index == total or index % 10 == 0:
-                print(f"  {mode}: {index}/{total}", flush=True)
-        metrics = evaluate_run(run, dataset.qrels)
-        out[mode] = {
-            "metrics": metrics,
-            "latency_ms": {
-                "p50": percentile(latencies, 50),
-                "p95": percentile(latencies, 95),
-                "mean": (sum(latencies) / len(latencies)) if latencies else 0.0,
-            },
-            "providers": MODES[mode]["providers"],
-            "rerank": rerank,
-        }
-    return out
+    return {
+        mode: _score_one_mode(mode, query_items, dataset.qrels, top_k=top_k, warmup=warmup)
+        for mode in modes
+    }
 
 
 def maybe_faithfulness(dataset: RetrievalDataset, *, enabled: bool, limit: int = 8) -> dict[str, Any]:

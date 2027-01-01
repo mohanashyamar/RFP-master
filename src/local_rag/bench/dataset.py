@@ -36,12 +36,15 @@ class RetrievalDataset:
         return len(self.queries)
 
 
+BENCH_DIR_NAME = ".bench"
+
+
 def repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
 def default_cache_dir() -> Path:
-    return repo_root() / ".bench" / "datasets"
+    return repo_root() / BENCH_DIR_NAME / "datasets"
 
 
 def gate_fixture_dir() -> Path:

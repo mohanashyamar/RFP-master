@@ -24,7 +24,9 @@ def scifact_dir(cache_dir: Path | None = None) -> Path:
 
 
 def _md5(path: Path) -> str:
-    digest = hashlib.md5()
+    # BEIR publishes an MD5 digest for the SciFact zip. This checks archive
+    # integrity against that published value; it is not a security control.
+    digest = hashlib.md5(usedforsecurity=False)
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from local_rag.bench.dataset import (
+    BENCH_DIR_NAME,
     default_cache_dir,
     load_beir_dir,
     load_gate_fixture,
@@ -107,9 +108,9 @@ def _run_benchmark(args: argparse.Namespace, *, dataset_name: str) -> dict:
     dataset = _load_dataset(args)
     need_reranker = "hybrid_rerank" in args.modes
     require_local_models(need_reranker=need_reranker)
-    default_work = repo_root() / ".bench" / ("gate-workspace" if dataset_name == "gate" else "workspace")
+    default_work = repo_root() / BENCH_DIR_NAME / ("gate-workspace" if dataset_name == "gate" else "workspace")
     work_root = Path(args.work_dir) if args.work_dir else default_work
-    if work_root.exists() and ".bench" in work_root.resolve().parts:
+    if work_root.exists() and BENCH_DIR_NAME in work_root.resolve().parts:
         shutil.rmtree(work_root)
     services = ManagedServices()
     try:
@@ -243,8 +244,8 @@ def build_parser() -> argparse.ArgumentParser:
     gate.set_defaults(
         dataset="gate",
         modes=["bm25", "dense", "hybrid"],
-        json_out=str(repo_root() / ".bench" / "gate_results.json"),
-        md_out=str(repo_root() / ".bench" / "gate_report.md"),
+        json_out=str(repo_root() / BENCH_DIR_NAME / "gate_results.json"),
+        md_out=str(repo_root() / BENCH_DIR_NAME / "gate_report.md"),
         func=cmd_gate,
     )
     gate.add_argument("--baseline", default=str(repo_root() / "eval" / "bench" / "gate_baseline.json"))

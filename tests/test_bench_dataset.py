@@ -67,7 +67,8 @@ def test_write_corpus_files_and_source_roundtrip(tmp_path: Path) -> None:
     files = write_corpus_files(dataset, tmp_path / "out")
     assert len(files) == 3
     text = (tmp_path / "out" / "10.txt").read_text(encoding="utf-8")
-    assert "Alpha" in text and "alpha body" in text
+    assert "Alpha" in text
+    assert "alpha body" in text
     assert doc_id_from_source("projects/x/10.txt") == "10"
 
 
@@ -75,7 +76,8 @@ def test_subset_keeps_gold_docs(tmp_path: Path) -> None:
     _write_mini_beir(tmp_path)
     dataset = load_beir_dir(tmp_path, name="mini")
     subset = subset_dataset(dataset, max_docs=2, max_queries=1, seed=13)
-    assert "10" in subset.corpus and "20" in subset.corpus
+    assert "10" in subset.corpus
+    assert "20" in subset.corpus
     assert subset.query_count == 1
 
 
