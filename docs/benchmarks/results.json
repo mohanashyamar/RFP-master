@@ -1,0 +1,130 @@
+{
+  "commit": "7141228ecb8463acbf72f8d10fc9c663e30c9521",
+  "cost": {
+    "assumptions": "Compute uses measured ingest wall time \u00d7 host vCPU count \u00d7 $0.042/vCPU-hour. Storage uses measured index bytes \u00d7 $0.08/GB-month. Rates are planning assumptions, not a cloud invoice. Query-time embedding cost is excluded from this indexing figure.",
+    "chunk_count": 656,
+    "compute_usd_per_million_chunks": 35.56689098417688,
+    "ingest_seconds": 499.9688675490006,
+    "storage_bytes": 30612247,
+    "storage_gb": 0.02850987669080496,
+    "storage_usd_per_million_chunks_month": 3.4768142305859713,
+    "total_usd_per_million_chunks_first_month": 39.04370521476285,
+    "usd_per_gb_month": 0.08,
+    "usd_per_vcpu_hour": 0.042,
+    "vcpu_count": 4
+  },
+  "dataset": {
+    "cache_dir": "/agent/repos/RFP-master/.bench/datasets",
+    "doc_count": 650,
+    "license": {
+      "abstracts": "ODC-By 1.0 (Semantic Scholar S2ORC, as distributed with SciFact)",
+      "beir_release": "https://github.com/beir-cellar/beir",
+      "claims": "CC BY 4.0",
+      "dataset": "BEIR SciFact (Wadden et al., 2020; Thakur et al., 2021)",
+      "download": "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip",
+      "md5": "5f7d1de60b170fc8027bb7898e2efca1",
+      "upstream_license": "https://github.com/allenai/scifact/blob/master/LICENSE.md"
+    },
+    "name": "scifact",
+    "query_count": 50,
+    "split": "test"
+  },
+  "embedding_model": "BAAI/bge-m3",
+  "environment": {
+    "cpu": "Intel(R) Xeon(R) Processor",
+    "platform": "Linux-6.12.120+-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "ram_gb": 15.63,
+    "vcpu_count": 4
+  },
+  "faithfulness": {
+    "enabled": false,
+    "reason": "off by default; pass --faithfulness to score generated answers"
+  },
+  "generated_at": "2027-01-01T17:54:24.118358+00:00",
+  "ingest": {
+    "added": 656,
+    "chunk_count": 656,
+    "elapsed_s": 499.9688675490006,
+    "embedding_model": "BAAI/bge-m3"
+  },
+  "limitations": [
+    "Default SciFact run uses a seed-13 subset of 650 documents and 50 queries; gold documents for the selected queries are retained. Pass --full for the complete 5,183-document corpus and all 300 test queries.",
+    "The harness binds a platform-admin principal because SciFact has no document ACL; otherwise the API path overfetches candidates for a missing principal.",
+    "SciFact abstracts are short; most documents become a single chunk.",
+    "Framework BM25 uses rank-bm25, so scores are not identical to Anserini BM25.",
+    "Latency is measured on this host after a short warmup and includes HTTP embedding.",
+    "Cost figures use stated planning rates, not a cloud bill.",
+    "Faithfulness stays off unless --faithfulness is set and an LLM provider is configured."
+  ],
+  "modes": {
+    "bm25": {
+      "latency_ms": {
+        "mean": 5.231901259976439,
+        "p50": 5.122816000039165,
+        "p95": 6.769754000742978
+      },
+      "metrics": {
+        "mrr_at_10": 0.8125,
+        "ndcg_at_10": 0.8318362597409639,
+        "queries": 50.0,
+        "recall_at_10": 0.91,
+        "recall_at_5": 0.89
+      },
+      "providers": "bm25-sparse",
+      "rerank": false
+    },
+    "dense": {
+      "latency_ms": {
+        "mean": 147.46289706003154,
+        "p50": 145.80883899998298,
+        "p95": 173.59015500005626
+      },
+      "metrics": {
+        "mrr_at_10": 0.8483333333333334,
+        "ndcg_at_10": 0.8568527689417581,
+        "queries": 50.0,
+        "recall_at_10": 0.91,
+        "recall_at_5": 0.91
+      },
+      "providers": "chroma-dense",
+      "rerank": false
+    },
+    "hybrid": {
+      "latency_ms": {
+        "mean": 169.5510268200269,
+        "p50": 163.44629699960933,
+        "p95": 238.15881700011232
+      },
+      "metrics": {
+        "mrr_at_10": 0.8815000000000001,
+        "ndcg_at_10": 0.8961804850736153,
+        "queries": 50.0,
+        "recall_at_10": 0.96,
+        "recall_at_5": 0.94
+      },
+      "providers": "chroma-dense,bm25-sparse",
+      "rerank": false
+    },
+    "hybrid_rerank": {
+      "latency_ms": {
+        "mean": 4235.014700819993,
+        "p50": 4048.2584890005455,
+        "p95": 5309.870679000596
+      },
+      "metrics": {
+        "mrr_at_10": 0.9056666666666667,
+        "ndcg_at_10": 0.9172565906378907,
+        "queries": 50.0,
+        "recall_at_10": 0.96,
+        "recall_at_5": 0.96
+      },
+      "providers": "chroma-dense,bm25-sparse",
+      "rerank": true
+    }
+  },
+  "reranker_model": "BAAI/bge-reranker-base",
+  "schema": "nexus-rag-retrieval-bench-v1",
+  "seed": 13,
+  "vector_backend": "chroma"
+}

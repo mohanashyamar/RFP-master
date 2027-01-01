@@ -23,3 +23,4 @@ Requires **Docker Desktop** and **Python 3.11+**. First run builds images locall
 - Compose shortcuts: [Makefile](Makefile)
 - Deploy checklist: [docs/runbooks/deploy-checklist.md](docs/runbooks/deploy-checklist.md)
 - SonarQube: [docs/SONARQUBE_LOCAL.md](docs/SONARQUBE_LOCAL.md)
+- Retrieval benchmark: [docs/benchmarks/README.md](docs/benchmarks/README.md) (`make bench`, `make bench-gate`)
