@@ -26,6 +26,26 @@ jobs:
             tests/test_org_connection_details.py \
             tests/test_api_key_registry.py \
             tests/test_api_key_org_routes.py
+      - name: Retrieval benchmark unit tests
+        run: |
+          .venv/bin/pytest -q -o addopts= \
+            tests/test_bench_metrics.py \
+            tests/test_bench_dataset.py \
+            tests/test_bench_gate.py \
+            tests/test_bench_fetch.py \
+            tests/test_bench_cost.py
+      - name: Retrieval benchmark regression gate
+        env:
+          ALLOW_MODEL_AUTO_DOWNLOAD: "false"
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          if [ -d models/embedding/BAAI__bge-m3 ]; then
+            .venv/bin/python -m local_rag.bench gate
+          else
+            echo "Skipping live gate: BAAI/bge-m3 weights are not present and auto-download is disabled."
+            echo "Run make bench-gate locally after: python -m local_rag.bench fetch-models --allow-download"
+          fi
 
   ui:
     runs-on: ubuntu-latest

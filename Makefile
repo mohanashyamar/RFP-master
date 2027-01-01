@@ -30,7 +30,7 @@ ENV_LOCAL = $(wildcard .env.local)
 # versions.env is always loaded first — it defines image tags (CHROMA_VERSION, REDIS_VERSION etc.)
 COMPOSE_ENV_FILES = --env-file versions.env $(if $(ENV_FILE),--env-file .env,) $(if $(ENV_LOCAL),--env-file .env.local,)
 
-.PHONY: dev dev-pgvector dev-qdrant prod pgvector gpu observe down dev-recreate logs ps build build-all chroma-reset dev-urls preflight preflight-for-up sync-env-dev sync-env-prod bootstrap-secrets lock k8s-diff k8s-secret k8s-apply k8s-provision-tenant ops-deploy-checklist hooks scan eval-retrieval check-branding
+.PHONY: dev dev-pgvector dev-qdrant prod pgvector gpu observe down dev-recreate logs ps build build-all chroma-reset dev-urls preflight preflight-for-up sync-env-dev sync-env-prod bootstrap-secrets lock k8s-diff k8s-secret k8s-apply k8s-provision-tenant ops-deploy-checklist hooks scan eval-retrieval check-branding bench bench-gate bench-fetch
 
 ## Regenerate all Docker lock files from their respective requirements-*.txt sources.
 ## Run this whenever you change versions in requirements-*.txt or pyproject.toml,
@@ -160,6 +160,21 @@ build-all:
 
 eval-retrieval:
 	python -m local_rag.eval.run_retrieval_eval --gold eval/retrieval_gold.jsonl --top-k 5 --min-recall 0
+
+## Public SciFact retrieval benchmark (downloads dataset; models must already be local).
+bench:
+	python -m local_rag.bench fetch-dataset
+	python -m local_rag.bench run --dataset scifact --offline --max-docs 650 --max-queries 50
+
+## Fast regression gate on the committed fixture. Fails if Recall@5/MRR@10 drop past the baseline.
+bench-gate:
+	python -m pytest tests/test_bench_metrics.py tests/test_bench_dataset.py tests/test_bench_gate.py tests/test_bench_fetch.py tests/test_bench_cost.py -q -o addopts=
+	python -m local_rag.bench gate
+
+## Manual opt-in weight download. Never runs unless you invoke this target.
+bench-fetch:
+	python -m local_rag.bench fetch-dataset
+	python -m local_rag.bench fetch-models --allow-download
 
 ## Fail if legacy RFP product identifiers reappear in platform code paths.
 check-branding:

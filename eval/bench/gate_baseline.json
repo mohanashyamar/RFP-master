@@ -1,0 +1,33 @@
+{
+  "schema": "nexus-rag-retrieval-bench-gate-v1",
+  "dataset": "gate-fixture",
+  "seed": 13,
+  "embedding_model": "BAAI/bge-m3",
+  "modes": {
+    "bm25": {
+      "metrics": {
+        "recall_at_5": 1.0,
+        "recall_at_10": 1.0,
+        "mrr_at_10": 1.0,
+        "ndcg_at_10": 1.0
+      }
+    },
+    "dense": {
+      "metrics": {
+        "recall_at_5": 1.0,
+        "recall_at_10": 1.0,
+        "mrr_at_10": 1.0,
+        "ndcg_at_10": 1.0
+      }
+    },
+    "hybrid": {
+      "metrics": {
+        "recall_at_5": 1.0,
+        "recall_at_10": 1.0,
+        "mrr_at_10": 1.0,
+        "ndcg_at_10": 1.0
+      }
+    }
+  },
+  "notes": "Measured on the committed 12-document fixture. The gate fails if hybrid Recall@5 or MRR@10 drops by more than 0.03."
+}
