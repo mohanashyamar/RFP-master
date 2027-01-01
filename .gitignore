@@ -86,5 +86,11 @@ node_modules/
 ui/node_modules/
 out.txt
 
+# Official SDK build artifacts
+sdks/python/dist/
+sdks/python/.venv/
+sdks/typescript/dist/
+sdks/typescript/coverage/
+
 # Local Sonar issue exports (fetch via Sonar MCP / SonarCloud instead)
 scripts/sonar_open_issues.json

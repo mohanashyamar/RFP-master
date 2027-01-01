@@ -19,6 +19,7 @@ Requires **Docker Desktop** and **Python 3.11+**. First run builds images locall
 ## Developers
 
 - Local dev (after setup): `.\run-docker-dev.ps1` or `make dev`
+- SDK quickstart (Python, TypeScript, MCP): [docs/quickstart.md](docs/quickstart.md)
 - Compose shortcuts: [Makefile](Makefile)
 - Deploy checklist: [docs/runbooks/deploy-checklist.md](docs/runbooks/deploy-checklist.md)
 - SonarQube: [docs/SONARQUBE_LOCAL.md](docs/SONARQUBE_LOCAL.md)
